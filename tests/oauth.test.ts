@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { makeSite, reset, sql, stop } from "./helpers.ts";
+import { makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, tokensForCode, type Ask, type Tokens } from "../lib/auth/oauth.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { setPassword } from "../lib/auth/password.ts";
@@ -11,7 +11,7 @@ import manifest from "../package.json" with { type: "json" };
 const HOME = "https://stats.example.com", BACK = "https://claude.ai/api/mcp/auth_callback";
 const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
 const proof = () => { const verifier = randomBytes(32).toString("base64url"); return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") }; };
-const person = async (email = "jo@example.com", role = "admin") => (await sql("insert into frondsight.members (email, password_hash, role) values ($1, 'x', $2) returning id", [email, role]))[0].id as string;
+const person = async (email = "jo@example.com", role: "admin" | "viewer" = "admin") => (await makeMember(email, role)).id;
 const app = async (redirect_uris: unknown = [BACK], client_name: unknown = "Claude") => (await registerApp({ redirect_uris, client_name })).client_id;
 const query = (client_id: string, challenge: string, more: Record<string, unknown> = {}) => ({ client_id, redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s 1&2", resource: `${HOME}/api/mcp`, ...more });
 /** From registering to the first tokens, the way an app goes through it. */

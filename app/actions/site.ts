@@ -6,20 +6,20 @@ import { refresh } from "next/cache";
 import { requireMember, startSession } from "@/lib/auth/session.ts";
 import { checkEmail, checkPassword } from "@/lib/auth/rules.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
-import { setPassword } from "@/lib/auth/password.ts";
-import { one, sql } from "@/lib/core/db.ts";
-import { encrypt, hashPassword, randomToken, verifyPassword } from "@/lib/core/secret.ts";
+import { confirmPassword, setPassword } from "@/lib/auth/password.ts";
+import { one, sql, tx } from "@/lib/core/db.ts";
+import { encrypt, hashPassword, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite, siteById } from "@/lib/core/sites.ts";
 import { notify, validSlackWebhook } from "@/lib/alerts/notify.ts";
 import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
 import { weeklyMessage } from "@/lib/alerts/weekly.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
-import { limits } from "@/lib/ingest/ratelimit.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { sentNames } from "@/lib/query/known.ts";
 import { changeSource, removeSource } from "@/lib/sync/change.ts";
 import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
 import { checkSource, exploreSource, listSources, readerLogin, sourceUrl, syncSoon, syncSource } from "@/lib/sync/run.ts";
+import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { run } from "./run.ts";
 
 const admin = () => requireMember("admin");
@@ -50,8 +50,8 @@ export async function createSite(_: unknown, form: FormData) {
     const name = word(form.get("name"), 60);
     if (!name) throw new Error("Give the site a name.");
     id = `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "site"}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
-    await sql("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_noun) values ($1, $2, $3, $4, $5, $6)",
-      [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account"]);
+    await sql("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun) values ($1, $2, $3, $4, $5, $6, $7)",
+      [id, await homeWorkspace(), name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account"]);
   });
   if (result.ok) redirect(`/${id}`);
   return result;
@@ -223,9 +223,14 @@ export const deleteKey = async (siteId: string, id: string) => run(async () => {
 
 export const addMember = async (form: FormData) => run(async () => {
   await admin();
-  const email = checkEmail(form.get("email")), role = form.get("role") === "admin" ? "admin" : "viewer", password = randomToken(12);
-  if (await one("select 1 from frondsight.members where email = $1", [email])) throw new Error("This person already has access.");
-  await sql("insert into frondsight.members (email, password_hash, role) values ($1, $2, $3)", [email, await hashPassword(password), role]); refresh();
+  const email = checkEmail(form.get("email")), role = form.get("role") === "admin" ? "admin" : "viewer", password = randomToken(12), hash = await hashPassword(password);
+  await tx(async db => {
+    // Version 0.2 gives nobody a place in a workspace. Whoever it added after an update was taken back is a member here already, and gets one now.
+    const [{ id }] = (await db.query("insert into frondsight.members as m (email, password_hash) values ($1, $2) on conflict (email) do update set password_hash = excluded.password_hash, session_epoch = m.session_epoch + 1 returning id", [email, hash])).rows;
+    const placed = (await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, $3) on conflict do nothing returning 1", [await homeWorkspace(db), id, role])).rows.length;
+    if (!placed) throw new Error("This person already has access.");
+  });
+  refresh();
   return { email, password };
 });
 export const removeMember = async (id: string) => run(async () => {
@@ -245,13 +250,10 @@ export const setRole = async (id: string, role: "admin" | "viewer") => run(async
   const me = await admin();
   // Nobody changes their own role, so there is always an admin left.
   if (me.id === id) throw new Error("Another admin has to change your role.");
-  await sql("update frondsight.members set role = $2 where id = $1", [id, role === "admin" ? "admin" : "viewer"]); refresh();
+  await sql("update frondsight.workspace_members set role = $3 where workspace_id = $1 and member_id = $2", [await homeWorkspace(), id, role === "admin" ? "admin" : "viewer"]); refresh();
 });
 export const changePassword = async (form: FormData) => run(async () => {
   const me = await requireMember();
-  if (!limits.password.allow(me.id)) throw new Error("Too many tries. Wait a minute and try again.");
-  if (String(form.get("current") ?? "").length > 200) throw new Error("The current password is wrong.");
-  const row = await one("select password_hash from frondsight.members where id = $1", [me.id]);
-  if (!(await verifyPassword(String(form.get("current") ?? ""), row!.password_hash))) throw new Error("The current password is wrong.");
+  await confirmPassword(me.id, form.get("current"));
   await startSession((await setPassword(me.id, checkPassword(form.get("next"))))!);
 });

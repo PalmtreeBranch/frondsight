@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_DAYS } from "../billing/plans.ts";
 import { one } from "../core/db.ts";
-import { publicUrl } from "../core/env.ts";
+import { hosted, publicUrl } from "../core/env.ts";
 import { hmac, safeEqual } from "../core/secret.ts";
 import { signInPath } from "./rules.ts";
 
@@ -26,7 +26,8 @@ export async function currentMember(): Promise<Member | undefined> {
   let payload: { m: string; e: number; x: number };
   try { payload = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return undefined; }
   if (!(payload.x > Date.now())) return undefined;
-  const member = await one<Member>("select id, email, role, session_epoch from frondsight.members where id = $1", [payload.m]);
+  // With several workspaces there is no such thing as the role of a member, so nobody counts as an admin here.
+  const member = await one<Member>("select m.id, m.email, m.session_epoch, coalesce((select p.role from frondsight.workspace_members p where p.member_id = m.id and not $2::boolean limit 1), 'viewer') as role from frondsight.members m where m.id = $1", [payload.m, hosted()]);
   // Changing a password raises the epoch, which signs every other device out.
   return member && member.session_epoch === payload.e ? member : undefined;
 }
@@ -37,7 +38,7 @@ export async function hasMembers(): Promise<boolean> {
 
 export async function requireMember(role?: "admin"): Promise<Member> {
   const member = await currentMember();
-  if (!member) redirect((await hasMembers()) ? signInPath((await headers()).get("x-path")) : "/setup");
+  if (!member) redirect(hosted() || (await hasMembers()) ? signInPath((await headers()).get("x-path")) : "/setup");
   if (role === "admin" && member.role !== "admin") throw new Error("Only an admin can do this.");
   return member;
 }

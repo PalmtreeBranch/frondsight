@@ -6,6 +6,7 @@ import { endSession, hasMembers, startSession } from "@/lib/auth/session.ts";
 import { allowSetup, allowSignIn } from "@/lib/auth/throttle.ts";
 import { run, type Result } from "./run.ts";
 import { checkEmail, checkPassword, ownPath } from "@/lib/auth/rules.ts";
+import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 
 const DECOY = hashPassword("no account uses this password");
 
@@ -34,7 +35,9 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
       // The lock makes sure that two people opening a new install at once cannot both become its first admin.
       await db.query("select pg_advisory_xact_lock(7823, 1)");
       if ((await db.query("select 1 from frondsight.members limit 1")).rows.length) throw new Error("This install already has an admin. Sign in instead.");
-      return (await db.query("insert into frondsight.members (email, password_hash, role) values ($1, $2, 'admin') returning id, session_epoch", [email, hash])).rows[0];
+      const [member] = (await db.query("insert into frondsight.members (email, password_hash) values ($1, $2) returning id, session_epoch", [email, hash])).rows;
+      await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [await homeWorkspace(db), member.id]);
+      return member;
     });
     await startSession(member);
   });

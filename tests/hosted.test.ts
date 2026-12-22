@@ -1,11 +1,21 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { hostedOn, stop } from "./helpers.ts";
+import { connect, createServer, type AddressInfo, type Server } from "node:net";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { register } from "../instrumentation.ts";
 import { checkEmail, mailKey } from "../lib/auth/rules.ts";
+import { migrate, pool, tx } from "../lib/core/db.ts";
 import { hosted } from "../lib/core/env.ts";
+import { migrations } from "../lib/core/migrations.ts";
+import { startScheduler } from "../lib/core/scheduler.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { checkStart, WrongSettings } from "../lib/core/start.ts";
 import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, supportEmail } from "../lib/operator.ts";
 
+vi.mock("../lib/core/scheduler.ts", () => ({ startScheduler: vi.fn() }));
+
 let off = () => {};
-afterEach(() => { off(); off = () => {}; });
+beforeEach(async () => { await reset(); vi.mocked(startScheduler).mockClear(); });
+afterEach(() => { off(); off = () => {}; vi.restoreAllMocks(); });
 afterAll(stop);
 /** A hosted install that lacks nothing but what `over` changes. */
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
@@ -64,6 +74,93 @@ describe("what is missing before strangers can sign up", () => {
   });
 });
 
+describe("the start", () => {
+  const kept = async () => (await sql("select relpersistence as kept from pg_class where oid = 'frondsight.daily_salts'::regclass"))[0].kept;
+  it("stops an install of one's own that would show several customers to each other", async () => {
+    await checkStart(); await insert("workspaces", { name: "One" }); await checkStart();
+    await insert("workspaces", { name: "Two" }); await expect(checkStart()).rejects.toThrow(WrongSettings); await expect(checkStart()).rejects.toThrow(/Set HOSTED=on/);
+    service(); await checkStart();
+    service({ HOSTED: "ture" }); await expect(checkStart()).rejects.toThrow('HOSTED is "ture", which is neither on nor off.');
+  });
+  it("keeps the salts of visitors out of every backup of a service, and changes nothing on an install of one's own", async () => {
+    await sql("alter table frondsight.daily_salts set logged"); await sql("insert into frondsight.daily_salts (day, salt) values ('2026-12-22', 'x')");
+    try {
+      await checkStart(); expect(await kept()).toBe("p");
+      service(); await checkStart(); expect(await kept()).toBe("u"); await checkStart();
+      expect(await sql("select salt from frondsight.daily_salts")).toEqual([{ salt: "x" }]);
+    } finally { await sql("alter table frondsight.daily_salts set logged"); }
+  });
+
+  describe("of the app", () => {
+    const direct = process.env.DATABASE_URL!, world = globalThis as unknown as Record<string, unknown>, POOL = ["__frondsightPool", "__frondsightReady", "__frondsightAddress", "__frondsightPooler"];
+    let mine: unknown[], runtime: string | undefined, door: Server | undefined;
+    const texts = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(call => call.join(" "));
+    const listen = (server: Server, port = 0) => new Promise<number>(resolve => server.listen(port, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
+    beforeEach(() => {
+      // A process that has not asked its database for anything yet. What waits two seconds for the next try waits only a moment.
+      mine = POOL.map(name => world[name]); for (const name of POOL) delete world[name];
+      runtime = process.env.NEXT_RUNTIME; process.env.NEXT_RUNTIME = "nodejs";
+      const real = setTimeout; vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) => real(run, ms === 2_000 ? 30 : ms, ...rest)) as typeof setTimeout);
+    });
+    afterEach(async () => {
+      await (world.__frondsightPool as { end(): Promise<void> } | undefined)?.end(); door?.close(); door = undefined;
+      POOL.forEach((name, i) => { if (mine[i] === undefined) delete world[name]; else world[name] = mine[i]; });
+      if (runtime === undefined) delete process.env.NEXT_RUNTIME; else process.env.NEXT_RUNTIME = runtime;
+      process.env.DATABASE_URL = direct;
+    });
+
+    it("waits for a database that is later than the app, and begins the background work after it", async () => {
+      const nobody = createServer(), port = await listen(nobody), address = new URL(direct), to = { port: Number(address.port || 5432), host: address.hostname }; await new Promise(resolve => nobody.close(resolve));
+      address.hostname = "127.0.0.1"; address.port = String(port); process.env.DATABASE_URL = address.href;
+      const failed = vi.spyOn(console, "error").mockImplementation(() => {}), said = vi.spyOn(console, "log").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+      // The app does not wait, so it can answer that it is not ready.
+      const started = performance.now(); await register(); expect(performance.now() - started).toBeLessThan(1_000);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled()); await new Promise(resolve => setTimeout(resolve, 200));
+      // Several tries by now, and one line.
+      expect(texts(failed)).toEqual([expect.stringMatching(/^\[frondsight\] database not ready: Nothing answers at the address in DATABASE_URL/)]); expect(startScheduler).not.toHaveBeenCalled();
+      door = createServer(client => { const database = connect(to).on("error", () => client.destroy()); client.on("error", () => database.destroy()).pipe(database).pipe(client); }); await listen(door, port);
+      await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledOnce(), { timeout: 10_000 });
+      expect(texts(said)).toEqual(["[frondsight] database ready"]); expect(texts(failed)).toHaveLength(1); expect(exit).not.toHaveBeenCalled();
+    });
+    it("ends over settings that do not fit, before anybody is served", async () => {
+      const failed = vi.spyOn(console, "error").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+      service({ HOSTED: "ture" }); await register(); expect(exit.mock.calls).toEqual([[1]]);
+      expect(texts(failed)).toEqual([expect.stringContaining('[frondsight] HOSTED is "ture", which is neither on nor off.')]); expect(world.__frondsightPool).toBeUndefined();
+      service({ HOSTED: "off" }); await insert("workspaces", { name: "One" }); await insert("workspaces", { name: "Two" });
+      await register(); await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2)); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
+      expect(startScheduler).not.toHaveBeenCalled();
+    });
+    it("says what is missing before strangers can sign up, and that no mail goes out", async () => {
+      const warned = vi.spyOn(console, "warn").mockImplementation(() => {}); vi.spyOn(console, "log").mockImplementation(() => {});
+      service({ OPERATOR_NAME: undefined, BACKUP_DAYS: undefined }); await register();
+      await vi.waitFor(() => { expect(startScheduler).toHaveBeenCalledOnce(); expect(warned).toHaveBeenCalledTimes(3); });
+      expect(texts(warned)).toEqual([expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set OPERATOR_NAME/), expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set BACKUP_DAYS/), expect.stringMatching(/^\[frondsight\] the mail server does not answer as it should, so no mail goes out: .*ECONNREFUSED/)]);
+      // An install of one's own hears about none of it, whatever its settings are.
+      service({ HOSTED: undefined, OPERATOR_NAME: undefined }); await register(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledTimes(2)); expect(warned).toHaveBeenCalledTimes(3);
+    });
+  });
+});
+
+describe("the database", () => {
+  it("does not repeat a customer's row in an error of a service", async () => {
+    const fail = async (work: Promise<unknown>) => work.then(() => undefined, error => ({ code: error.code, detail: error.detail, where: error.where })), broken = `{"card": 4242 x}`;
+    const both = async () => [await fail(sql("select $1::text::json", [broken])), await fail(tx(db => db.query("select $1::text::json", [broken])))];
+    for (const error of await both()) { expect(error!.where).toContain("4242"); expect(error!.detail).toBeTruthy(); }
+    service(); for (const error of await both()) expect(error).toEqual({ code: "22P02", detail: undefined, where: undefined });
+  });
+  it("runs a migration again that Postgres stopped over a deadlock, and gives up over anything else", async () => {
+    // A number that was taken from a sequence stays taken when the rest is rolled back.
+    await sql("create sequence frondsight.tries"); const tries = async () => (await sql("select last_value as n from frondsight.tries"))[0].n;
+    const failing = (code: string) => `do $$ begin if nextval('frondsight.tries') < 3 then raise exception using errcode = '${code}', message = 'stopped'; end if; end $$`;
+    migrations.push({ id: "test_stopped", sql: failing("40P01") });
+    try {
+      await migrate(); expect(await tries()).toBe(3); expect(await sql("select id from frondsight.migrations where id = 'test_stopped'")).toHaveLength(1);
+      await sql("delete from frondsight.migrations where id = 'test_stopped'"); await sql("alter sequence frondsight.tries restart"); migrations.at(-1)!.sql = failing("P0001");
+      await expect(migrate()).rejects.toThrow("stopped"); expect(await tries()).toBe(1);
+    } finally { migrations.pop(); await sql("drop sequence frondsight.tries"); await sql("delete from frondsight.migrations where id = 'test_stopped'"); }
+  });
+});
+
 describe("addresses of people", () => {
   it("are one plain address, or refused", () => {
     for (const email of ["jo@example.com", " Jo+Test@Example.co.uk ", "o'hara@example.com", "jö@exämple.se", "a@b.c"]) expect(checkEmail(email)).toBe(email.trim().toLowerCase());
@@ -71,5 +168,22 @@ describe("addresses of people", () => {
   });
   it("have one key for a mailbox, whatever stands after a plus", () => {
     expect(["Jo+a@Example.com", "jo+b+c@example.com", "jo@example.com", "joe@example.com", "+x@example.com"].map(mailKey)).toEqual(["jo@example.com", "jo@example.com", "jo@example.com", "joe@example.com", "@example.com"]);
+  });
+});
+
+describe("a site", () => {
+  it("has the guard for visitors' data switched on when it is a customer's", async () => {
+    const own = await makeSite("s1", { privacy_guard: false }); expect(own.privacy_guard).toBe(false);
+    service(); expect((await siteById("s1"))!.privacy_guard).toBe(true);
+  });
+  it("is asked for with anything at all, and only a real id finds one", async () => {
+    await makeSite(); for (const id of ["", "s2", "S1", "s1'--"]) expect(await siteById(id)).toBeUndefined();
+    const asked = vi.spyOn(pool(), "query");
+    // What cannot be an id costs no question and is not remembered, and one that is not there costs a single question.
+    for (const id of ["x".repeat(81), "x".repeat(100_000), undefined, null, 7, {}, ["s1"]]) expect(await siteById(id as string)).toBeUndefined();
+    await siteById("s2"); expect(asked).not.toHaveBeenCalled(); await siteById("s3"); await siteById("s3"); expect(asked).toHaveBeenCalledOnce();
+  });
+  it("goes with its workspace from one moment to the next", async () => {
+    service(); const id = await workspaceIn("active"); await makeSite("s1", { workspace_id: id }); await sql("update frondsight.workspaces set closed_at = now() where id = $1", [id]); expect(await siteById("s1", true)).toBeUndefined();
   });
 });

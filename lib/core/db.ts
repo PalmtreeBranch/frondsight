@@ -1,6 +1,6 @@
 import pg from "pg";
 import { connect, travelsOpen, waysTo } from "./connect.ts";
-import { numberEnv } from "./env.ts";
+import { hosted, numberEnv } from "./env.ts";
 import { migrations } from "./migrations.ts";
 
 /** int8 and numeric come back as numbers here: every value we store is far below 2^53. */
@@ -86,10 +86,16 @@ export async function gatherStatistics(tables?: string[]): Promise<void> {
 /** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */
 const plain = (values: unknown[]) => values.map(value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "") : value));
 
+/** Postgres quotes the row that did not fit. On a hosted install that is a customer's data, and an error ends up in a log. */
+function withoutRow(error: unknown): never {
+  if (hosted() && error instanceof Error) { delete (error as pg.DatabaseError).detail; delete (error as pg.DatabaseError).where; }
+  throw error;
+}
+
 export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
   await ready();
   if (holder.__frondsightPooler) return (await tx(db => db.query(text, values))).rows as T[];
-  return (await pool().query(text, plain(values))).rows as T[];
+  return (await pool().query(text, plain(values)).catch(withoutRow)).rows as T[];
 }
 
 export async function one<T = Row>(text: string, values: unknown[] = []): Promise<T | undefined> {
@@ -97,33 +103,38 @@ export async function one<T = Row>(text: string, values: unknown[] = []): Promis
 }
 
 const RETRY = new Set(["40P01", "40001"]);
-
-/**
- * Runs `run` in a transaction. When two transactions wait for each other, Postgres stops one of them, and that one is simply
- * run again, so `run` must not keep anything from an earlier try. `slow` is for work on a whole table.
- */
-export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> {
-  await ready();
+/** When two transactions wait for each other, Postgres stops one of them. That one is simply run again. */
+async function again<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const client = await pool().connect();
-    let broken: Error | undefined;
-    try {
-      await client.query(begin(options.slow));
-      const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig) });
-      await client.query("commit");
-      return result;
-    } catch (error) {
-      await client.query("rollback").catch((failed: Error) => { broken = failed; });
-      if (attempt >= 3 || !RETRY.has((error as { code?: string })?.code ?? "")) throw error;
-    } finally {
-      // A connection that could not roll back is closed instead of being handed to the next request.
-      client.release(broken);
-    }
+    try { return await run(); }
+    catch (error) { if (attempt >= 3 || !RETRY.has((error as { code?: string })?.code ?? "")) withoutRow(error); }
     await new Promise(resolve => setTimeout(resolve, 20 * 2 ** attempt * (1 + Math.random())));
   }
 }
 
-export async function migrate(): Promise<void> {
+/** Runs `run` in a transaction, and once more after a deadlock, so `run` must not keep anything from an earlier try. `slow` is for work on a whole table. */
+export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> {
+  await ready();
+  return again(async () => {
+    const client = await pool().connect();
+    let broken: Error | undefined;
+    try {
+      await client.query(begin(options.slow));
+      const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig).catch(withoutRow) });
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch((failed: Error) => { broken = failed; });
+      throw error;
+    } finally {
+      // A connection that could not roll back is closed instead of being handed to the next request.
+      client.release(broken);
+    }
+  });
+}
+
+/** During an update the version from before still takes in visits, and a migration can wait for one that waits for the migration. So this too is run again. */
+export const migrate = (): Promise<void> => again(async () => {
   const client = await pool().connect();
   try {
     await client.query(begin(true));
@@ -146,7 +157,7 @@ export async function migrate(): Promise<void> {
   } finally {
     client.release();
   }
-}
+});
 
 /** Collects bind values so a query can be assembled from parts without ever putting a value in its text. */
 export class Params {

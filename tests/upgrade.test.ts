@@ -1,6 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { migrations } from "../lib/core/migrations.ts";
+import { sha256 } from "../lib/core/secret.ts";
 
 /** A database of its own, filled by the first version. Everything after 005 then runs the way it does when somebody upgrades. */
 const main = process.env.TEST_DATABASE_URL!, old = new URL(main), name = `${old.pathname.slice(1)}_upgrade`, since = migrations.findIndex(item => item.id === "006_tidy_tags");
@@ -11,7 +12,12 @@ beforeAll(async () => {
   await run(main, `drop database if exists "${name}" with (force)`, `create database "${name}"`);
   await run(old.href, "create schema frondsight; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
     ...migrations.slice(0, since).flatMap(({ id, sql }) => [sql, `insert into frondsight.migrations (id) values ('${id}')`]),
-    "insert into frondsight.sites (id, name, timezone, currency, hostnames) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}')",
+    "insert into frondsight.sites (id, name, timezone, currency, hostnames, created_at) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}', '2026-01-02'), ('s2', 'Blog', 'Europe/Stockholm', 'SEK', '{y.se}', '2026-01-03')",
+    // One team: an admin whose app reads one site, and a viewer whose app reads all of them.
+    "insert into frondsight.members (email, password_hash, role, created_at) values ('ann@example.com', 'x', 'admin', '2026-01-01'), ('vic@example.com', 'x', 'viewer', '2026-02-01')",
+    "insert into frondsight.oauth_clients (id, name, redirect_uris) values ('c1', 'App', '{https://example.com/cb}')",
+    `insert into frondsight.oauth_grants (client_id, member_id, site_id, access_hash, access_expires_at) select 'c1', id, case role when 'admin' then 's1' end, case role when 'admin' then '${sha256("fs_app_one")}' else '${sha256("fs_app_all")}' end, now() + interval '1 hour' from frondsight.members`,
+    "insert into frondsight.sources (site_id, name, url_env, mapping) values ('s2', 'Main', 'SOURCE_MAIN_URL', '{}')",
     // What was imported had a hash of its days, channel, source and campaign as its id, and what came from the API its own.
     `insert into frondsight.spend (site_id, first_day, last_day, channel, utm_source, utm_campaign, amount, external_id) values
        ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Spring Sale', 60, repeat('a', 32)), ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'spring  SALE', 40, repeat('b', 32)),
@@ -40,4 +46,30 @@ it("brings the data of the first version along", async () => {
   await saveSpend("s1", readSpend("Day,Campaign,Campaign ID,Cost\n2026-12-03,Brand,21837465910,20", site, { source: "google" }).rows);
   expect((await visits())[1]).toEqual(["brand", "21837465910", true]);
   expect((await sql("select id, utm_source, utm_campaign from frondsight.accounts order by id")).map(row => [row.id, row.utm_source, row.utm_campaign])).toEqual([["a", "google", "spring-sale"], ["b", "google", null], ["c", "google", "brand"]]);
+});
+
+it("turns the team into the one workspace, and everybody may do what they could do before", async () => {
+  const { hostedOn, sql } = await import("./helpers.ts"), { readerFor } = await import("../lib/auth/oauth.ts"), { sitesFor } = await import("../lib/auth/rights.ts"), { checkStart } = await import("../lib/core/start.ts"), { standing } = await import("../lib/workspace/standing.ts"), { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
+  await checkStart();
+  const home = await homeWorkspace(), people = await sql("select m.id, m.email, p.role, p.workspace_id, p.created_at = m.created_at as since from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id order by m.email");
+  expect(await sql("select id, name, trial_ends_at, closed_at from frondsight.workspaces")).toEqual([{ id: home, name: "FrondSight", trial_ends_at: null, closed_at: null }]);
+  expect(people.map(({ id, ...row }) => row)).toEqual([{ email: "ann@example.com", role: "admin", workspace_id: home, since: true }, { email: "vic@example.com", role: "viewer", workspace_id: home, since: true }]);
+  for (const { id, role } of people) expect((await sitesFor(id)).map(site => [site.id, site.role])).toEqual([["s1", role], ["s2", role]]);
+  const opens = async (token: string) => (await readerFor(new Headers({ authorization: `Bearer ${token}` })))?.sites.map(site => site.id);
+  expect([await opens("fs_app_one"), await opens("fs_app_all")]).toEqual([["s1"], ["s1", "s2"]]);
+  expect(await sql("select site_id, url_env, address_enc from frondsight.sources")).toEqual([{ site_id: "s2", url_env: "SOURCE_MAIN_URL", address_enc: null }]);
+  // Whoever offers the service to others later locks nobody out who was there before.
+  const off = hostedOn();
+  try { await checkStart(); expect(await standing(home)).toMatchObject({ state: "open", reports: true, collects: true, deletesAt: null }); } finally { off(); }
+});
+
+it("makes no workspace for an install that nobody has used yet", async () => {
+  const empty = new URL(main); empty.pathname = `/${name}_empty`;
+  await run(main, `drop database if exists "${name}_empty" with (force)`, `create database "${name}_empty"`);
+  const client = new pg.Client({ connectionString: empty.href }); await client.connect();
+  try {
+    await client.query("create schema frondsight");
+    for (const { sql } of migrations) await client.query(sql);
+    expect((await client.query("select 1 from frondsight.workspaces")).rowCount).toBe(0);
+  } finally { await client.end(); await run(main, `drop database "${name}_empty" with (force)`); }
 });

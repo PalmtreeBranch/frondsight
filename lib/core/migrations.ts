@@ -404,4 +404,123 @@ update frondsight.spend set auto_channel = channel, title = utm_campaign, extern
 alter table frondsight.spend alter column auto_channel set not null;
 `,
   },
+  {
+    id: "008_workspaces",
+    sql: /* sql */ `
+create table frondsight.workspaces (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  created_at timestamptz not null default now(),
+  -- Empty for one that is nobody's customer: the only one of an install you run yourself, one from before HOSTED was switched on, and every one that is made while no billing is set up.
+  trial_ends_at timestamptz,
+  -- A plan from the operator. Without a date it has no end.
+  gift_plan text, gift_until timestamptz,
+  -- Until then collecting stops at ten times the plan instead of three.
+  lifted_until timestamptz,
+  suspended_at timestamptz, suspended_for text,
+  -- When the background work first found the trial or plan over. It is emptied when a plan runs again, so every end gets its full time.
+  ended_at timestamptz,
+  -- From closed_at on nobody can open it. After delete_after the background work deletes its data in steps.
+  closed_at timestamptz, delete_after timestamptz
+);
+create table frondsight.workspace_members (
+  workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
+  member_id uuid not null references frondsight.members(id) on delete cascade,
+  role text not null default 'viewer' check (role in ('admin', 'viewer')),
+  created_at timestamptz not null default now(),
+  primary key (workspace_id, member_id)
+);
+create index workspace_members_member on frondsight.workspace_members (member_id);
+-- An install from before has one team that sees everything. That is one workspace.
+insert into frondsight.workspaces (name) select 'FrondSight' where exists (select 1 from frondsight.members) or exists (select 1 from frondsight.sites);
+insert into frondsight.workspace_members (workspace_id, member_id, role, created_at) select w.id, m.id, m.role, m.created_at from frondsight.workspaces w cross join frondsight.members m;
+-- members.role stays for one release, because version 0.2 reads it. Nothing here reads or writes it.
+-- alone_since: when the background work first found somebody without any workspace.
+alter table frondsight.members add column alone_since timestamptz;
+
+alter table frondsight.sites add column workspace_id uuid references frondsight.workspaces(id) on delete cascade, add column closed_at timestamptz, add column delete_after timestamptz, add column unsorted_at timestamptz;
+update frondsight.sites set workspace_id = (select id from frondsight.workspaces);
+alter table frondsight.sites alter column workspace_id set not null, add constraint sites_in_workspace unique (id, workspace_id);
+create index sites_workspace on frondsight.sites (workspace_id);
+
+-- A connection without a site reads every site of its workspace. It ends with the site, and with the place of its member in the workspace.
+alter table frondsight.oauth_grants add column workspace_id uuid;
+update frondsight.oauth_grants set workspace_id = (select id from frondsight.workspaces);
+alter table frondsight.oauth_grants alter column workspace_id set not null,
+  add constraint oauth_grants_member_inside foreign key (workspace_id, member_id) references frondsight.workspace_members (workspace_id, member_id) on delete cascade,
+  add constraint oauth_grants_site_inside foreign key (site_id, workspace_id) references frondsight.sites (id, workspace_id) on delete cascade;
+create index oauth_grants_workspace on frondsight.oauth_grants (workspace_id, member_id);
+alter table frondsight.api_keys add column created_by uuid references frondsight.members(id) on delete set null;
+
+-- A customer of a hosted install gives the address itself. It is kept encrypted, and then there is no setting to name.
+-- full_at: Standing.past as it was when rows were left out. wanted_at: somebody asked for a read now.
+alter table frondsight.sources alter column url_env drop not null, add column address_enc text, add column full_at bigint, add column wanted_at timestamptz,
+  add constraint sources_address check (num_nonnulls(url_env, address_enc) = 1);
+-- What this stream had to leave out, by day. frondsight.usage.refused holds the sum of all of them.
+alter table frondsight.source_cursors add column left_out jsonb not null default '{}';
+
+create table frondsight.invitations (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
+  email text not null,
+  role text not null check (role in ('admin', 'viewer')),
+  token_hash text not null unique,
+  invited_by uuid not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  unique (workspace_id, email),
+  -- An invitation is worth as much as whoever sent it. When they go, it goes.
+  foreign key (workspace_id, invited_by) references frondsight.workspace_members (workspace_id, member_id) on delete cascade
+);
+create table frondsight.mail_links (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('signup', 'reset', 'email')),
+  email text not null,
+  member_id uuid references frondsight.members(id) on delete cascade,
+  token_hash text not null unique,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index mail_links_email on frondsight.mail_links (email, kind);
+-- One trial for a person, remembered without the address.
+create table frondsight.trials (address_hash text primary key, used_at timestamptz not null default now());
+
+-- What was taken in and what was turned away, both by the day the event happened, in UTC. Browser and browser_bytes are the part that came from the script.
+create table frondsight.usage (
+  workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
+  day date not null,
+  events bigint not null default 0, browser bigint not null default 0, bytes bigint not null default 0, browser_bytes bigint not null default 0, refused bigint not null default 0, slowed bigint not null default 0,
+  primary key (workspace_id, day)
+);
+create table frondsight.subscriptions (
+  workspace_id uuid primary key references frondsight.workspaces(id) on delete cascade,
+  customer_id text unique, subscription_id text unique, checkout_id text,
+  plan text, interval text check (interval in ('month', 'year')), events bigint,
+  -- 'none' as long as nothing was bought, otherwise Stripe's own word.
+  status text not null default 'none',
+  period_end timestamptz, cancel_at timestamptz, past_due_since timestamptz,
+  checked_at timestamptz not null default now()
+);
+-- Each message goes out once for what it is about.
+create table frondsight.notices (
+  workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
+  kind text not null, period text not null, sent_at timestamptz not null default now(),
+  primary key (workspace_id, kind, period)
+);
+-- Who agreed to which texts. No reference on purpose: it has to outlive the workspace.
+create table frondsight.agreements (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null, company text not null, country text not null, address text, company_number text,
+  accepted_by text not null, accepted_at timestamptz not null default now(), terms text not null, dpa text not null,
+  workspace_deleted_at timestamptz
+);
+create index agreements_workspace on frondsight.agreements (workspace_id, accepted_at desc);
+-- What was deleted lately, so it can be deleted again after a backup was put back.
+create table frondsight.removed (kind text not null check (kind in ('workspace', 'site', 'member')), id text not null, at timestamptz not null default now(), primary key (kind, id));
+-- What a person has to look at. Goes to SUPPORT_EMAIL, all of it in one message a day.
+create table frondsight.operator_notes (key text primary key, text text not null, noted_at timestamptz not null default now(), sent_at timestamptz);
+-- How many people are here now is asked every few seconds.
+create index sessions_live on frondsight.sessions (site_id, last_at);
+`,
+  },
 ];

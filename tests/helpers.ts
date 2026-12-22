@@ -1,23 +1,77 @@
 import pg from "pg";
+import type { State } from "../lib/workspace/standing.ts";
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-if (!/test/.test(new URL(process.env.DATABASE_URL!).pathname)) throw new Error("The test database name must contain \"test\", because its data is deleted.");
+const database = new URL(process.env.DATABASE_URL!).pathname.slice(1);
+if (!/test/.test(database)) throw new Error("The test database name must contain \"test\", because its data is deleted.");
 
 const { sql, pool, ready } = await import("../lib/core/db.ts");
+const { hosted } = await import("../lib/core/env.ts");
 const { siteById, forgetSite } = await import("../lib/core/sites.ts");
+const { limits } = await import("../lib/ingest/ratelimit.ts");
+const { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
 
+/** The name of a role for a test. Roles belong to the whole server, and other databases are tested on it at the same time. At most 17 letters. */
+export const own = (name: string) => `${name}_${database}`;
+
+/** What the process remembers of sites and standings, which is wrong once a test changes the tables or the settings behind it. */
+const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
+
+/** Empties every table and forgets what was counted against the limits. */
 export async function reset() {
   await ready();
-  await sql("truncate frondsight.sites, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients cascade");
+  await sql("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes cascade");
+  forgetAll();
+  for (const limiter of Object.values(limits)) (limiter as unknown as { buckets: Map<string, unknown> }).buckets.clear();
 }
+
+/** One row, with the columns by their names. */
+export const insert = async (table: string, row: Record<string, unknown>) => { const names = Object.keys(row); return (await sql(`insert into frondsight.${table} (${names.join(", ")}) values (${names.map((_, i) => `$${i + 1}`).join(", ")}) returning *`, Object.values(row)))[0]; };
+
+/** `extra` are more columns. Without a `workspace_id` it goes into the one workspace of a self-hosted install, and on a hosted one into a workspace of its own. */
 export async function makeSite(id = "s1", extra: Record<string, unknown> = {}) {
-  const keys = Object.keys(extra);
-  await sql(`insert into frondsight.sites (id, name, timezone, currency${keys.map(key => `, ${key}`).join("")}) values ($1, 'Test', 'Europe/Stockholm', 'SEK'${keys.map((_, i) => `, $${i + 2}`).join("")})`, [id, ...Object.values(extra)]);
+  await insert("sites", { id, workspace_id: extra.workspace_id ?? (await somewhere()), name: "Test", timezone: "Europe/Stockholm", currency: "SEK", ...extra });
   forgetSite(id);
   return (await siteById(id, true))!;
 }
-/** What the process remembers of sites and standings, which is wrong once a test changes the tables or the settings behind it. */
-const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
+const somewhere = () => (hosted() ? workspaceIn("open") : homeWorkspace());
+
+/**
+ * Somebody with a role in a workspace, by default a new one of their own, or the one of a self-hosted install. With null they
+ * are in none. An address that is there already gets one more place, and keeps the others.
+ */
+export async function makeMember(email = "jo@example.com", role: "admin" | "viewer" = "admin", workspace?: string | null) {
+  const [member] = await sql<{ id: string; email: string; session_epoch: number }>("insert into frondsight.members as m (email, password_hash) values ($1, 'x') on conflict (email) do update set email = m.email returning id, email, session_epoch", [email]);
+  const place = workspace === undefined ? await somewhere() : workspace;
+  if (place) await insert("workspace_members", { workspace_id: place, member_id: member.id, role });
+  return { ...member, role, workspace: place! };
+}
+
+/** So many days from now, before now with a minus. */
+export const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+
+const bought = { plan: "growth", interval: "month", events: 500_000, period_end: inDays(20) };
+const STATES: Record<State, [daysOld: number, workspace: Record<string, unknown>, subscription?: Record<string, unknown>]> = {
+  open: [40, {}],
+  trial: [4, { trial_ends_at: inDays(10) }],
+  active: [40, { trial_ends_at: inDays(-26) }, { ...bought, status: "active" }],
+  past_due: [40, { trial_ends_at: inDays(-26) }, { ...bought, status: "past_due", past_due_since: inDays(-3) }],
+  ended: [40, { trial_ends_at: inDays(-26), ended_at: inDays(-3) }],
+  new: [1, { trial_ends_at: inDays(-1), ended_at: inDays(-1) }],
+  suspended: [4, { trial_ends_at: inDays(10), suspended_at: inDays(-1), suspended_for: "Test" }],
+  closed: [4, { closed_at: inDays(-1), delete_after: inDays(6) }],
+};
+let made = 0;
+/**
+ * A workspace that stands like this on a hosted install with billing, and gives back its id. `extra` and `subscription` change
+ * columns, such as `workspaceIn("ended", { ended_at: inDays(-20) })` for one where collecting has stopped too. Of two that are
+ * equally old, the one that was asked for first is the older one.
+ */
+export async function workspaceIn(state: State, extra: Record<string, unknown> = {}, subscription: Record<string, unknown> = {}): Promise<string> {
+  const n = ++made, [daysOld, workspace, plan] = STATES[state], { id } = await insert("workspaces", { name: "Acme", created_at: new Date(inDays(-daysOld).getTime() + n * 1_000), ...workspace, ...extra });
+  if (plan || Object.keys(subscription).length) await insert("subscriptions", { workspace_id: id, ...(plan ? { customer_id: `cus_${n}`, subscription_id: `sub_${n}`, ...plan } : {}), ...subscription });
+  return id;
+}
 
 /** Every setting of a hosted install that lacks nothing. No address in it leads anywhere, so nothing is ever really sent or charged. */
 const SERVICE: Record<string, string | undefined> = {

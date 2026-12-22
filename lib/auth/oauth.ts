@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hmac, randomToken, safeEqual, sha256 } from "../core/secret.ts";
 import { listSites, siteById, type Site } from "../core/sites.ts";
+import { homeWorkspace } from "../workspace/workspaces.ts";
 import { siteForKey } from "./keys.ts";
 
 /**
@@ -103,8 +104,8 @@ export async function readAsk(query: Record<string, unknown>, origin: string): P
 
 /** Somebody said yes. The address that comes back takes a code to the app, good for five minutes and for one use. */
 export async function letIn(ask: Ask, origin: string, memberId: string, siteId: string | null): Promise<string> {
-  const code = `fs_code_${randomToken(32)}`;
-  await sql("insert into frondsight.oauth_grants (client_id, member_id, site_id, code_hash, code_expires_at, code_challenge, redirect_uri) values ($1, $2, $3, $4, now() + interval '5 minutes', $5, $6)", [ask.app, memberId, siteId, sha256(code), ask.challenge, ask.redirect]);
+  const code = `fs_code_${randomToken(32)}`, workspace = siteId === null ? await homeWorkspace() : (await siteById(siteId))?.workspace_id;
+  await sql("insert into frondsight.oauth_grants (client_id, member_id, workspace_id, site_id, code_hash, code_expires_at, code_challenge, redirect_uri) values ($1, $2, $3, $4, $5, now() + interval '5 minutes', $6, $7)", [ask.app, memberId, workspace, siteId, sha256(code), ask.challenge, ask.redirect]);
   return answerAt(ask.redirect, origin, ask.state, { code });
 }
 

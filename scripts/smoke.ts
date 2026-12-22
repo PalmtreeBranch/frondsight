@@ -3,17 +3,22 @@ import { strict as assert } from "node:assert";
 import { createHmac, randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { pool, ready, sql } from "../lib/core/db.ts";
+import { pool, sql } from "../lib/core/db.ts";
+import { hosted } from "../lib/core/env.ts";
 import { encrypt } from "../lib/core/secret.ts";
+import { checkStart } from "../lib/core/start.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { createFrondSight } from "../sdk/frondsight.mjs";
 
 const base = (process.argv[2] || "http://localhost:3000").replace(/\/$/, ""), site = `smoke-${randomUUID().slice(0, 8)}`, secret = "whsec_smoke";
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
 const checks: [string, () => Promise<void>][] = [];
 const check = (name: string, run: () => Promise<void>) => checks.push([name, run]);
-await ready();
-await sql("insert into frondsight.sites (id, name, stripe_secret_enc) values ($1, 'Smoke test', $2)", [site, encrypt(secret)]);
+await checkStart();
+// On a hosted install the test is a customer of its own, one without an end or a limit.
+const workspace = hosted() ? (await sql("insert into frondsight.workspaces (name) values ('Smoke test') returning id"))[0].id : await homeWorkspace();
+await sql("insert into frondsight.sites (id, workspace_id, name, stripe_secret_enc) values ($1, $2, 'Smoke test', $3)", [site, workspace, encrypt(secret)]);
 const write = await createKey(site, "smoke", "write"), read = await createKey(site, "smoke", "read"), auth = (key: string) => ({ authorization: `Bearer ${key}` });
 const events = () => sql("select * from frondsight.events where site_id = $1 order by id", [site]);
 
@@ -89,5 +94,5 @@ check("erases an account", async () => {
 
 let failed = 0;
 for (const [name, run] of checks) { try { await run(); console.log(`ok      ${name}`); } catch (error) { failed++; console.log(`FAILED  ${name}\n        ${error instanceof Error ? error.message : error}`); } }
-await sql("delete from frondsight.sites where id = $1", [site]); await pool().end();
+await sql("delete from frondsight.sites where id = $1", [site]); if (hosted()) await sql("delete from frondsight.workspaces where id = $1", [workspace]); await pool().end();
 process.exitCode = failed ? 1 : 0;

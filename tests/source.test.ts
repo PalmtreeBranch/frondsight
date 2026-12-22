@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { admin, makeSite, reset, sql, stop } from "./helpers.ts";
+import { admin, makeSite, own, reset, sql, stop } from "./helpers.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { changeSource, removeSource } from "../lib/sync/change.ts";
 import { grantSql, parseMapping, type Mapping } from "../lib/sync/mapping.ts";
 import { checkSource, exploreSource, openSource, syncSoon, syncSource } from "../lib/sync/run.ts";
 
-/** Roles belong to the whole server, so every test file has one of its own. This one looks like it was made for something else. */
-const ROLE = "test_reporting";
+/** Looks like it was made for something else. */
+const ROLE = own("test_reporting");
 const tasks = { name: "tasks", table: "crm.tasks", id: "id", cursor: "updated_at", event: "task_created", time: "created_at", account: "project_id", through: [{ table: "crm.projects", id: "id", account: "org_id" }], user: "made_by", props: { status: "status" } };
 const comments = { name: "comments", table: "crm.comments", id: ["task_id", "no"], event: "comment_added", time: "created_at", account: "task_id", through: [{ table: "crm.tasks", id: "id", account: "project_id" }, { table: "crm.projects", id: "id", account: "org_id" }] };
 const orgs = { name: "orgs", table: "crm.orgs", id: "id", account: "id", created_at: "created_at", props: { plan: "plan", size: "size" }, exclude_when: [{ column: "kind", op: "eq", value: "demo" }], attribution: { utm_source: "came_from" } };
@@ -154,8 +154,8 @@ it("lists what a user without rights may not read, and gives the SQL that change
   await expect(reader.read("select name from crm.orgs")).rejects.toThrow(/permission denied/);
   await reader.end();
   // Our own user is made the first time, and keeps its password when the SQL runs again.
-  const own = grantSql(mapping, { role: "frondsight_test_maker" }).replace("CHANGE_ME", "first"), password = () => admin("select rolpassword from pg_authid where rolname = 'frondsight_test_maker'").then(result => result.rows[0].rolpassword);
-  await admin(own); const before = await password(); await admin(own.replace("first", "second"));
+  const role = own("frondsight_maker"), ours = grantSql(mapping, { role }).replace("CHANGE_ME", "first"), password = () => admin(`select rolpassword from pg_authid where rolname = '${role}'`).then(result => result.rows[0].rolpassword);
+  await admin(ours); const before = await password(); await admin(ours.replace("first", "second"));
   expect(await password()).toBe(before);
-  await admin("drop owned by frondsight_test_maker; drop role frondsight_test_maker");
+  await admin(`drop owned by ${role}; drop role ${role}`);
 });
