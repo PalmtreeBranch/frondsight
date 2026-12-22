@@ -30,6 +30,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - An Events page.
 - Claude and other MCP programs can sign in instead of using a key, and read more reports.
 - Visits and events can be deleted after a time you choose.
+- Behind Cloudflare, visitors are told apart without a setting. The bundled Caddy answers on IPv4 only, because Docker hides who comes over IPv6 and all of them counted as one visitor.
 - Reports stay under three seconds with two million events.
 
 **Security**

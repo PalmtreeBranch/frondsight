@@ -6,7 +6,7 @@ Settings go in a file called `.env` next to `docker-compose.yml`. [`.env.example
 
 ## On a server with a domain
 
-Point the domain at the server and leave ports 80 and 443 open. Then, on the server:
+Point the domain at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
 
 ```bash
 git clone https://github.com/PalmtreeBranch/frondsight.git
@@ -42,12 +42,15 @@ location / {
 }
 ```
 
-FrondSight tells visitors apart by their address. A proxy on the same machine or network is recognised, and anything a visitor writes into `X-Forwarded-For` themselves is ignored. Two cases need a setting:
+FrondSight tells visitors apart by their address. It recognises a proxy on the same machine or network, and Cloudflare in front of that. What a visitor writes into `X-Forwarded-For` themselves is ignored. Other services need a setting, and **Settings → Server** says which one:
 
 | What stands in front | Set |
 | --- | --- |
-| A service such as Cloudflare, with nothing between it and FrondSight | `CLIENT_IP_HEADER=cf-connecting-ip`, and let only that service reach the server |
-| Two proxies, such as Cloudflare and then nginx | `TRUSTED_PROXY_HOPS=2` |
+| A service on the internet, and nothing else | `TRUSTED_PROXY_HOPS=1` |
+| Such a service, and then your own proxy | `TRUSTED_PROXY_HOPS=2` |
+| The same, and your own proxy is Caddy, which drops what came before it | `CLIENT_IP_HEADER` with the name of the header where the service writes the address |
+
+If your proxy runs in Docker, publish its ports as `0.0.0.0:80:80` and `0.0.0.0:443:443`. Docker hides who comes over IPv6, and all of them would count as one visitor.
 
 Some proxies block every path that starts with a dot. Let `/.well-known/` through, or [Claude](claude.md) cannot sign in.
 

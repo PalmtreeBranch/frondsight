@@ -1,10 +1,11 @@
 import { isIP } from "node:net";
 import { emailReady } from "./alerts/notify.ts";
 import { databaseIsOpen, one } from "./core/db.ts";
-import { publicUrl } from "./core/env.ts";
+import { numberEnv, publicUrl } from "./core/env.ts";
 import { ago, bytes } from "./format.ts";
 import { lastRound } from "./core/scheduler.ts";
-import { clientIp, isPrivate } from "./ingest/client.ts";
+import { announced, clientIp, isPrivate } from "./ingest/client.ts";
+import { sharedAddress } from "./ingest/shared.ts";
 import { VERSION } from "./version.ts";
 
 /** One thing about this server: how it stands, and what to do about it. */
@@ -15,6 +16,16 @@ const isLocal = (host: string) => /^(localhost|127\.|\[::1\])/.test(host) || /\.
 export function isPublic(origin: string): boolean {
   const { protocol, host, hostname, port } = new URL(origin), name = hostname.replace(/^\[|\]$/g, "");
   return protocol === "https:" && !port && !isLocal(host) && (isIP(name) ? !isPrivate(name) : name.includes("."));
+}
+
+/** Visitors are told apart by their address, so a proxy that hides it makes one visitor of everybody. */
+function whoIsWho(headers: Headers, ip: string): Omit<Check, "name"> {
+  const said = announced(headers), shared = sharedAddress(), inside = !isIP(ip) || isPrivate(ip), hops = numberEnv("TRUSTED_PROXY_HOPS", 1, 0, 10);
+  if (said && said.hops < hops && !process.env.CLIENT_IP_HEADER) return { state: "look", text: `TRUSTED_PROXY_HOPS is ${hops}, and only ${said.hops} ${said.hops === 1 ? "proxy stands" : "proxies stand"} in front. A visitor can then write any address. Set it to ${said.hops}.` };
+  if (said && said.ip !== ip) return { state: "look", text: `You seem to arrive from ${ip}, and the proxies in front say ${said.ip}. If that is your address, set TRUSTED_PROXY_HOPS=${said.hops}. Until then everybody counts as the same visitor.` };
+  if (inside) return { state: "look", text: `You arrive from ${ip}, an address inside a private network. That is right if it is the one of your computer. If not, everybody counts as the same visitor, and the proxy in front has to pass on X-Forwarded-For.` };
+  if (shared) return { state: "look", text: `Several visitors came from ${shared} today and count as one, because that address is inside your own network. Docker does this to everyone who comes over IPv6. Publish the ports of your proxy as 0.0.0.0:80:80 and 0.0.0.0:443:443.` };
+  return { state: "good", text: `You arrive from ${ip}. If that is not your own address, a service in front hides it, and CLIENT_IP_HEADER has to name the header where it writes it down.` };
 }
 
 /** The mistakes that people make when they put this online, each looked up instead of asked. */
@@ -29,8 +40,7 @@ export async function serverChecks(headers: Headers, now = new Date()): Promise<
   checks.push(known?.protocol === "https:" || secure ? { name: "Https", state: "good", text: "Sign-ins and visits travel encrypted." }
     : local ? { name: "Https", state: "off", text: "Not needed while only this computer can reach it." }
       : { name: "Https", state: "look", text: "This address is not encrypted, and sites on https cannot send visits to it. Put a proxy with a certificate in front. The bundled one starts with the https profile." });
-  if (!local) checks.push(isIP(ip) && !isPrivate(ip) ? { name: "Visitor addresses", state: "good", text: `You arrive from ${ip}. If that is not your own address, set TRUSTED_PROXY_HOPS.` }
-    : { name: "Visitor addresses", state: "look", text: `Everyone seems to arrive from ${ip || "nowhere"}, so visitors cannot be told apart. Set TRUSTED_PROXY_HOPS to the number of proxies in front of FrondSight.` });
+  if (!local) checks.push({ name: "Visitor addresses", ...whoIsWho(headers, ip) });
 
   const round = lastRound();
   checks.push(process.env.SCHEDULER === "off" ? { name: "Background work", state: process.env.CRON_SECRET ? (round ? "good" : "look") : "look", text: !process.env.CRON_SECRET ? "The timer is off and CRON_SECRET is not set, so nothing syncs and no alert is sent." : round ? `The timer is off. /api/cron last ran ${ago(round, now.getTime()).toLowerCase()}.` : "The timer is off, and /api/cron has not been called since the start." }

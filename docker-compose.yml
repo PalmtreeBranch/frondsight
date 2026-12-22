@@ -49,7 +49,9 @@ services:
     restart: unless-stopped
     depends_on: [app]
     command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
-    ports: ["80:80", "443:443"]
+    # Over IPv6, Docker hides who is visiting, and everybody would count as one visitor. So this answers on IPv4 only, and
+    # a browser that tried IPv6 first goes on to that by itself.
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
     volumes:
       - caddy:/data
 

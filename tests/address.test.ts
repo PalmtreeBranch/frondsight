@@ -31,6 +31,19 @@ describe("the address of a visitor", () => {
     expect(seen("162.158.1.1", { "cf-connecting-ip": PUBLIC, "x-forwarded-for": forged })).toBe(PUBLIC);
     expect(seen("162.158.1.1", { "cf-connecting-ip": "not an address" })).toBe("162.158.1.1");
   });
+  it("is the one Cloudflare names, and only when Cloudflare is asking", () => {
+    const named = { "cf-connecting-ip": PUBLIC };
+    // Straight from Cloudflare, through a proxy that adds to the list, and through Caddy, which writes a new one.
+    expect(seen("162.158.1.1", { ...named, "x-forwarded-for": `${forged}, ${PUBLIC}` })).toBe(PUBLIC);
+    expect(seen("127.0.0.1", { ...named, "x-forwarded-for": `${forged}, ${PUBLIC}, 172.70.12.3` })).toBe(PUBLIC);
+    expect(seen("172.18.0.3", { ...named, "x-forwarded-for": "2606:4700:10::1" })).toBe(PUBLIC);
+    expect(seen("::ffff:104.16.0.9", { "cf-connecting-ip": "2001:db8::7" })).toBe("2001:db8::7");
+    // Somebody who found the server behind Cloudflare cannot use the header.
+    expect(seen("81.2.69.200", { "cf-connecting-ip": forged })).toBe("81.2.69.200");
+    expect(seen("127.0.0.1", { "cf-connecting-ip": forged, "x-forwarded-for": "81.2.69.200" })).toBe("81.2.69.200");
+    expect(seen("162.158.1.1", { "cf-connecting-ip": "nonsense" })).toBe("162.158.1.1");
+    expect(console.warn).not.toHaveBeenCalled();
+  });
   it("cannot be written by the visitor on a real connection", async () => {
     expect(peersKnown()).toBe(true);
     const server = createServer((req, res) => res.end(String(req.headers[PEER_HEADER])));

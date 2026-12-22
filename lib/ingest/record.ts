@@ -8,6 +8,7 @@ import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from ".
 import { goneAmong } from "./erase.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, cleanTag, hostOf, looksPersonal, scrubPath, type Props } from "./privacy.ts";
+import { noteAddress } from "./shared.ts";
 import { signal } from "./signals.ts";
 import { claimVisits, linkVisit, visitKey } from "./visit.ts";
 
@@ -42,7 +43,8 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const { props } = cleanProps(hit.p, guard);
   const sentUser = cleanId(hit.uid, guard).id, sentAccount = cleanId(hit.aid, guard).id;
   const persistent = typeof hit.vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(hit.vid) ? `p${hit.vid}` : null;
-  const daily = persistent && hit.vn !== 1 ? null : await visitorIds(site.id, clientIp(headers), ua, now.getTime());
+  const address = clientIp(headers), daily = persistent && hit.vn !== 1 ? null : await visitorIds(site.id, address, ua, now.getTime());
+  if (daily && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
   const visitorId = persistent ?? daily!.today;
   // The same visit can stand under another id: yesterday's just after midnight, or today's when the visitor just agreed to a lasting one.
   const known = [visitorId, ...(daily ? [daily.today, daily.yesterday] : [])].filter(Boolean);
