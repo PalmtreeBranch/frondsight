@@ -72,7 +72,7 @@ Set `DATABASE_URL` in `.env`. FrondSight makes a schema called `frondsight` and 
 docker compose up -d --no-deps app
 ```
 
-The connection is encrypted when the database offers it. To check the certificate as well, add `?sslmode=verify-full` to the address. If the database signs its own, hand over the certificate of the signer:
+Over the internet, the connection is encrypted when the database offers it. To check the certificate as well, add `?sslmode=verify-full` to the address. If the database signs its own, hand over the certificate of the signer:
 
 ```bash
 docker compose cp ca.crt app:/data/ca.crt

@@ -18,10 +18,14 @@ export function proxy(request: NextRequest) {
   search.delete("_rsc");
   headers.set("x-path", request.nextUrl.pathname + (search.size ? `?${search}` : ""));
   headers.set("content-security-policy", policy);
+  // A proxy that changes the host makes every form look as if it came from another site, and Next refuses it. The browser says
+  // where it is, no page can make that up, and when it is the address you set, the form is ours.
+  const own = publicUrl();
+  if (own && headers.get("origin") === own) headers.set("x-forwarded-host", new URL(own).host);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
-  if (publicUrl().startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  if (own.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
   return response;
 }
 

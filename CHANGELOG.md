@@ -24,6 +24,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - A list on the first page leads through the setup. Code to paste for eleven kinds of websites, and a prompt for coding assistants.
 - **Settings → Server** looks up what usually goes wrong with an installation.
 - With `DOMAIN` in `.env`, `PUBLIC_URL` is no longer needed.
+- With `PUBLIC_URL`, forms work behind a proxy that changes the host. Without it, they say what to change.
 
 **Also new**
 

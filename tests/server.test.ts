@@ -1,4 +1,5 @@
 import { transformSync } from "esbuild";
+import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { isPublic, serverChecks } from "../lib/checks.ts";
@@ -9,6 +10,7 @@ import { an } from "../lib/format.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
 import { setupState } from "../lib/setup.ts";
+import { proxy } from "../proxy.ts";
 
 const ME = "81.2.69.142";
 beforeEach(async () => { await reset(); rememberPeers(); vi.spyOn(console, "warn").mockImplementation(() => {}); });
@@ -21,6 +23,14 @@ describe("the address people use", () => {
     for (const text of ["https://analytics.example.com", "https://analytics.example.com/", " https://Analytics.Example.com/login ", "analytics.example.com"]) expect(as(text), text).toBe("https://analytics.example.com");
     expect(as("http://10.0.0.4:3000/")).toBe("http://10.0.0.4:3000");
     for (const text of ["", "  ", "ftp://example.com", "https://", "not an address"]) expect(as(text), text).toBe("");
+  });
+  it("is the one a form came from, also when a proxy changed the host, and no other site can say so", () => {
+    vi.stubEnv("PUBLIC_URL", "https://analytics.example.com");
+    const host = (origin?: string) => proxy(new NextRequest("http://127.0.0.1:3000/login", { method: "POST", headers: { host: "127.0.0.1:3000", ...(origin ? { origin } : {}) } })).headers.get("x-middleware-request-x-forwarded-host");
+    expect(host("https://analytics.example.com")).toBe("analytics.example.com");
+    for (const other of ["https://evil.example", "http://analytics.example.com", "https://analytics.example.com.evil.example", "null", undefined]) expect(host(other), other).toBeNull();
+    vi.stubEnv("PUBLIC_URL", "");
+    expect(host("https://analytics.example.com")).toBeNull();
   });
   it("is public only when a service on the internet can come there", () => {
     for (const yes of ["https://analytics.example.com", "https://81.2.69.142"]) expect(isPublic(yes), yes).toBe(true);

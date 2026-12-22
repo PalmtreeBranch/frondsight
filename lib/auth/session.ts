@@ -11,7 +11,7 @@ const COOKIE = "frondsight_session", DAYS = 30;
 
 export async function startSession(member: Pick<Member, "id" | "session_epoch">) {
   const body = Buffer.from(JSON.stringify({ m: member.id, e: member.session_epoch, x: Date.now() + DAYS * 86_400_000 })).toString("base64url");
-  const secure = (await headers()).get("x-forwarded-proto") === "https" || publicUrl().startsWith("https://");
+  const secure = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim() === "https" || publicUrl().startsWith("https://");
   (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: DAYS * 86_400 });
 }
 
