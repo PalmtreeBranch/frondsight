@@ -1,0 +1,44 @@
+import { json } from "@/lib/api/http.ts";
+import { currentMember } from "@/lib/auth/session.ts";
+import { sql } from "@/lib/core/db.ts";
+import { siteById, type Site } from "@/lib/core/sites.ts";
+import { toCsv } from "@/lib/csv.ts";
+import { valueLabel } from "@/lib/labels.ts";
+import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
+import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
+import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
+import { readFilters } from "@/lib/query/filters.ts";
+import { isoDate, resolveRange, type Range } from "@/lib/query/range.ts";
+
+type Query = Record<string, string>;
+const names = Object.keys(MODELS) as Model[];
+const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
+
+/** The tables of the dashboard, whole and as they are filtered on screen. */
+const tables: Record<string, (site: Site, range: Range, query: Query) => Promise<string>> = {
+  async sources(site, range, query) {
+    const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters: readFilters(query) }), linkNames(site.id)]);
+    return toCsv([SOURCE_BY[by].label, "Visitors", ...(goal ? [goal] : []), "New accounts", "New paying", `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [valueLabel(by, row.value, links), row.visitors, ...(goal ? [row.goals] : []), row.signups, row.customers, row.revenue, row.cost]));
+  },
+  async revenue(site, range, query) {
+    const by = isMoneyBy(query.by) ? query.by : "channel", [report, links] = await Promise.all([moneyReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first" }), linkNames(site.id)]);
+    return toCsv([by.startsWith("prop:") ? by.slice(5) : SOURCE_BY[by as keyof typeof SOURCE_BY].label, `Revenue ${site.currency}`, "New paying", `Ad spend ${site.currency}`, ...names.map(name => `Revenue, ${MODELS[name].label.toLowerCase()}`)], report.rows.map(row => [valueLabel(by, row.value, links), row.revenue, row.customers, row.cost, ...names.map(name => row.models[name])]));
+  },
+  async accounts(site, _, query) {
+    const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
+    const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, ["last_seen", "created", "events", "revenue"]), perPage: 50_000 }), keys = [...new Set(rows.flatMap(row => Object.keys(row.props)))].slice(0, 60);
+    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...keys.map(key => row.props[key])]));
+  },
+};
+
+export async function GET(request: Request, { params }: { params: Promise<{ site: string }> }) {
+  if (!(await currentMember())) return json({ error: "Sign in again." }, 401);
+  const site = await siteById((await params).site), query: Query = Object.fromEntries(new URL(request.url).searchParams);
+  if (!site) return json({ error: "This site no longer exists." }, 404);
+  if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
+  const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone);
+  try {
+    const text = await tables[query.report](site, range, query);
+    return new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${query.report === "accounts" ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
+  } catch (error) { console.error("[frondsight] export failed:", error); return json({ error: "The table could not be made. The server log has the details." }, 500); }
+}

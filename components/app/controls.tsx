@@ -10,7 +10,8 @@ import { Select } from "@/components/arc/select/select";
 import { FILTER_KEYS, filterLabel, type FilterKey } from "@/lib/query/filters.ts";
 import { RANGE_OPTIONS } from "@/lib/query/range.ts";
 import type { BreakdownRow } from "@/lib/query/web.ts";
-import { country, count } from "@/lib/format.ts";
+import { count } from "@/lib/format.ts";
+import { valueLabel } from "@/lib/labels.ts";
 import { ui } from "./ui";
 
 /** The address bar holds the state of every report, so a view can be shared, saved and gone back to. */
@@ -45,8 +46,6 @@ export function RangePicker({ value, label, from, to, today }: { value: string; 
     </PopoverContent>
   </Popover>;
 }
-
-export const valueLabel = (key: string, value: string) => value === "(none)" ? "Unknown" : key === "country" ? country(value) : value;
 
 export function FilterMenu({ siteId }: { siteId: string }) {
   const { search, set } = useQuery(), [open, setOpen] = useState(false), [key, setKey] = useState<FilterKey>("channel"), [state, setState] = useState<{ rows?: BreakdownRow[]; failed?: boolean }>({});
@@ -86,10 +85,10 @@ export function FilterChips() {
 
 export function QueryTabs({ name, label, options, value, fallback }: { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string }) {
   const { set } = useQuery();
-  return <SegmentedControl label={label} options={options} value={value} onValueChange={next => set({ [name]: next === fallback ? null : next, page: null })} />;
+  return <SegmentedControl label={label} options={options} value={value} onValueChange={next => set({ [name]: next === fallback ? null : next, p: null })} />;
 }
 
 export function QuerySelect({ name, label, options, value, fallback }: { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string }) {
   const { set } = useQuery();
-  return <Select label={label} options={options} value={value} onValueChange={next => set({ [name]: next === fallback ? null : next, page: null })} />;
+  return <Select label={label} options={options} value={value} onValueChange={next => set({ [name]: next === fallback ? null : next, p: null })} />;
 }

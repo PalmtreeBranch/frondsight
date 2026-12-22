@@ -1,6 +1,7 @@
 import { sql } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
-import { productTotals, revenueReport } from "../query/accounts.ts";
+import { productTotals } from "../query/accounts.ts";
+import { moneyReport, UNKNOWN } from "../query/attribution.ts";
 import { listFunnels, runFunnel } from "../query/funnels.ts";
 import { isoDate, localDate, resolveRange } from "../query/range.ts";
 import { webOverview } from "../query/web.ts";
@@ -18,7 +19,7 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
   const money = new Intl.NumberFormat("en-GB", { style: "currency", currency: site.currency, maximumFractionDigits: 0 });
   const nouns = plural(site.account_noun), counted = (n: number, word: string) => `${number.format(n)} ${word} ${n === 1 ? site.account_noun : nouns}`;
   const [web, product, before, revenue, funnels, rules] = await Promise.all([
-    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), revenueReport(site, range), listFunnels(site.id), listRules(site.id),
+    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), moneyReport(site, range), listFunnels(site.id), listRules(site.id),
   ]);
   const lines: Message["lines"] = [
     { text: `${counted(product.created, "new")}, ${change(product.created, before.created)}` },
@@ -26,7 +27,7 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
     { text: `${number.format(web.totals.visitors)} ${web.totals.visitors === 1 ? "visitor" : "visitors"}, ${change(web.totals.visitors, web.previous.visitors)}` },
   ];
   if (product.revenue || before.revenue) {
-    const top = revenue.rows.find(row => row.value !== "Unknown" && row.revenue > 0);
+    const top = revenue.rows.find(row => row.value !== UNKNOWN && row.revenue > 0);
     lines.push({ text: `${money.format(product.revenue)} in revenue, ${money.format(before.revenue)} the week before${top ? `. Most came from ${top.value} (${money.format(top.revenue)})` : ""}` });
   }
   for (const funnel of funnels.slice(0, 3)) {

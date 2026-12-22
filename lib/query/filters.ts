@@ -7,6 +7,8 @@ export const DIMENSIONS = {
   utm_source: { label: "Campaign source", column: "utm_source" },
   utm_medium: { label: "Campaign medium", column: "utm_medium" },
   utm_campaign: { label: "Campaign", column: "utm_campaign" },
+  utm_content: { label: "Ad or link", column: "utm_content" },
+  utm_term: { label: "Search term", column: "utm_term" },
   entry: { label: "Entry page", column: "entry_path" },
   exit: { label: "Exit page", column: "exit_path" },
   country: { label: "Country", column: "country" },
@@ -34,12 +36,11 @@ export function readFilters(input: Record<string, string | string[] | undefined>
 export const notExcluded = (alias: string) =>
   `(${alias}.account_id is null or not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded))`;
 
-export function sessionWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string {
-  const where = [`${alias}.site_id = ${params.add(siteId)}`, `${alias}.started_at >= ${params.add(from)}`, `${alias}.started_at < ${params.add(to)}`, notExcluded(alias)];
-  for (const [key, value] of Object.entries(filters) as [FilterKey, string][]) {
-    if (key === "page") where.push(`exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = '$pageview' and f.path = ${params.add(value)})`);
-    else if (key === "event") where.push(`exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = ${params.add(value)})`);
-    else where.push(value === "(none)" ? `${alias}.${DIMENSIONS[key].column} is null` : `${alias}.${DIMENSIONS[key].column} = ${params.add(value)}`);
-  }
-  return where.join(" and ");
-}
+/** One test per filter, for a row of sessions called `alias`. */
+export const filterSql = (params: Params, filters: Filters, alias = "s"): string[] => (Object.entries(filters) as [FilterKey, string][]).map(([key, value]) =>
+  key === "page" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = '$pageview' and f.path = ${params.add(value)})`
+    : key === "event" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = ${params.add(value)})`
+      : value === "(none)" ? `${alias}.${DIMENSIONS[key].column} is null` : `${alias}.${DIMENSIONS[key].column} = ${params.add(value)}`);
+
+export const sessionWhere = (params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string =>
+  [`${alias}.site_id = ${params.add(siteId)}`, `${alias}.started_at >= ${params.add(from)}`, `${alias}.started_at < ${params.add(to)}`, notExcluded(alias), ...filterSql(params, filters, alias)].join(" and ");

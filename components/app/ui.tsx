@@ -39,8 +39,18 @@ export function Stat({ label, value, delta, note }: { label: string; value: Reac
   return <div className={styles.stat}><dt>{label}</dt><dd><span className={styles.statValue}>{value}</span>{delta}</dd>{note && <dd className={styles.delta}>{note}</dd>}</div>;
 }
 
-export function Table({ label, head, children }: { label: string; head: { label: string; num?: boolean }[]; children: ReactNode }) {
+export interface Head { label: string; num?: boolean; /** Where a click on the heading goes, to sort by it. With `chosen` it picks the column instead. */ href?: string; sorted?: boolean; chosen?: boolean }
+export function Table({ label, head, children }: { label: string; head: Head[]; children: ReactNode }) {
   return <div className={cx(styles.card, styles.flush)}><div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}>
-    <table className={styles.table}><thead><tr>{head.map(cell => <th key={cell.label} scope="col" className={cell.num ? styles.num : undefined}>{cell.label}</th>)}</tr></thead><tbody>{children}</tbody></table>
+    <table className={styles.table}><thead><tr>{head.map(cell => <th key={cell.label} scope="col" className={cell.num ? styles.num : undefined} aria-sort={cell.sorted ? "descending" : undefined} data-chosen={cell.chosen ? "" : undefined}>
+      {cell.href ? <Link href={cell.href} scroll={false} className={styles.sort} aria-current={cell.chosen ? "true" : undefined} title={cell.chosen === undefined ? `Sort by ${cell.label.toLowerCase()}` : `Use ${cell.label.toLowerCase()} on this page`}>{cell.label}{cell.sorted && <span aria-hidden="true"> ↓</span>}</Link> : cell.label}</th>)}</tr></thead><tbody>{children}</tbody></table>
   </div></div>;
 }
+
+/** A few labelled amounts, drawn next to each other. */
+export function Bars({ rows }: { rows: { label: string; value: number }[] }) {
+  const most = Math.max(...rows.map(row => row.value), 1);
+  return <ol className={styles.miniSteps}>{rows.map(row => <li key={row.label}><span>{row.label}</span><span className={styles.track} aria-hidden="true"><i style={{ width: `${(row.value / most) * 100}%` }} /></span><b>{count(row.value)}</b></li>)}</ol>;
+}
+
+export const Download = ({ href }: { href: string }) => <a className={styles.link} href={href} download>Download as CSV</a>;

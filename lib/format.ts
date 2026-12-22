@@ -3,9 +3,12 @@ const whole = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
 export const count = (value: number) => whole.format(Math.round(value));
+/** Shared credit gives parts of an account, so one decimal is shown when there is one. */
+export const part = (value: number) => (Math.abs(value - Math.round(value)) < .05 ? whole.format(Math.round(value)) : value.toFixed(1));
 export const short = (value: number) => Math.abs(value) < 10_000 ? whole.format(Math.round(value * 10) / 10) : compact.format(value);
 export const percent = (share: number, digits = 0) => `${(share * 100).toFixed(share > 0 && share < .1 && digits === 0 ? 1 : digits)}%`;
-export const money = (value: number, currency: string, brief = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code", ...(brief ? { notation: "compact", maximumFractionDigits: 1 } : { minimumFractionDigits: 0, maximumFractionDigits: Number.isInteger(value) ? 0 : 2 }) }).format(value).replace(/\u00a0/g, " ");
+/** Whole amounts are written without decimals, and nothing is never written as minus nothing. */
+export const money = (value: number, currency: string, brief = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code", signDisplay: "negative", ...(brief ? { notation: "compact", maximumFractionDigits: 1 } : Number.isInteger(value) ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }).format(value).replace(/\u00a0/g, " ");
 
 export function duration(seconds: number): string {
   const s = Math.round(seconds);

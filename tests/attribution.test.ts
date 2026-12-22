@@ -74,11 +74,15 @@ describe("where the money came from", () => {
     expect(await of("linear")).toMatchObject({ "Organic search": 45, Email: 45, Direct: 45, "Paid social": 45 });
     expect(await of("position")).toMatchObject({ "Organic search": 72, Email: 18, Direct: 18, "Paid social": 72 });
     const report = await moneyReport(site, range, { model: "first" });
-    expect(report.totals).toEqual({ revenue: 260, fresh: 180, repeat: 100, refunds: -20, unknown: 30, payers: 3, customers: 3 });
+    expect(report.totals).toEqual({ revenue: 260, fresh: 180, repeat: 100, refunds: -20, payers: 3, customers: 3 });
+    expect(report.unknown).toBe(30);
+    expect(report.otherCurrencies).toEqual([{ currency: "EUR", revenue: 7 }]);
     for (const name of names) expect(report.rows.reduce((sum, row) => sum + row.models[name], 0), name).toBeCloseTo(260, 6);
     expect(report.paths[0]).toMatchObject({ steps: ["Organic search", "Email", "Direct", "Paid social"], customers: 1, revenue: 180, days: 9 });
     expect(report.timing).toMatchObject({ visits: 2.5, byVisits: [{ customers: 1 }, { customers: 0 }, { customers: 0 }, { customers: 1 }, { customers: 0 }] });
-    expect(report.series.reduce((sum, slot) => sum + Object.values(slot.parts).reduce((a, b) => a + b, 0), 0)).toBeCloseTo(260, 6);
+    expect(report.series).toHaveLength(22);
+    expect(report.series.reduce((sum, slot) => sum + slot.revenue, 0)).toBeCloseTo(260, 6);
+    expect(report.series.reduce((sum, slot) => sum + slot.fresh, 0)).toBeCloseTo(180, 6);
     expect((await moneyReport(site, range, { by: "utm_campaign", model: "linear" })).rows.find(row => row.value === "december")!.revenue).toBe(45);
   });
 
@@ -92,12 +96,46 @@ describe("where the money came from", () => {
     const site = await story();
     await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, amount) values ('s1', '2026-12-01', '2026-12-31', 'Paid social', 310), ('s1', '2026-11-01', '2026-11-30', 'Paid social', 999)");
     const report = await sourceReport(site, range, { model: "last", goal: "paid" });
-    expect(report.totals).toMatchObject({ visitors: 1, signups: 2, goals: 3, customers: 3, revenue: 260, cost: 220 });
+    expect(report.totals).toMatchObject({ visitors: 1, signups: 2, goals: 3, customers: 3, revenue: 260 });
+    expect(report.ads).toEqual({ spent: 220, earned: 180 });
     expect(report.rows.find(row => row.value === "Paid social")).toEqual({ value: "Paid social", visitors: 1, signups: 0, goals: 1, customers: 1, revenue: 180, cost: 220 });
     // At signup the last visit was the direct one.
     expect(report.rows.find(row => row.value === "Direct")).toMatchObject({ signups: 1 });
     expect(report.rows.at(-1)).toMatchObject({ value: UNKNOWN, revenue: 30, customers: 1 });
     expect((await sourceReport(site, range, { by: "entry" })).rows.map(row => row.value)).toContain("/");
+  });
+
+  it("narrows to one source without moving any credit", async () => {
+    const site = await story();
+    const paid = await sourceReport(site, range, { by: "utm_source", model: "linear", filters: { channel: "Paid social" } });
+    expect(paid.totals).toMatchObject({ visitors: 1, revenue: 45 });
+    expect(paid.rows.map(row => [row.value, row.revenue])).toEqual([["linkedin", 45]]);
+    // What the signup form noted passes the filters by what it says.
+    expect((await sourceReport(site, range, { by: "utm_source", filters: { channel: "Partner" } })).rows).toEqual([expect.objectContaining({ value: "acme", revenue: 50, signups: 1 })]);
+    // Filters on the visit itself, such as the page it began on or an event in it, work too.
+    expect((await sourceReport(site, range, { model: "linear", filters: { entry: "/" } })).totals.revenue).toBeCloseTo(180, 6);
+    expect((await sourceReport(site, range, { filters: { event: "never_happened" } })).totals).toMatchObject({ visitors: 0, revenue: 0, signups: 0 });
+    for (const filters of [{ referrer: "(none)" }, { country: "SE", device: "desktop" }, { utm_term: "x", utm_content: "y" }, { exit: "/", browser: "Chrome", os: "macOS", page: "/" }]) await sourceReport(site, range, { by: "country", filters });
+  });
+
+  it("credits a saved campaign link, the most exact one first", async () => {
+    const site = await story();
+    const [[broad], [exact]] = [await sql("insert into frondsight.links (site_id, name, url, utm_source) values ('s1', 'All LinkedIn', 'https://x.se/?utm_source=linkedin', 'linkedin') returning id"), await sql("insert into frondsight.links (site_id, name, url, utm_source, utm_medium) values ('s1', 'Paid LinkedIn', 'https://x.se/?utm_source=linkedin&utm_medium=cpc', 'linkedin', 'cpc') returning id")];
+    const rows = (await sourceReport(site, range, { by: "link", model: "last" })).rows;
+    expect(rows.find(row => row.value === exact.id)).toMatchObject({ visitors: 1, revenue: 180 });
+    expect(rows.find(row => row.value === broad.id)).toBeUndefined();
+  });
+
+  it("splits money by a property of the account, the same under every model", async () => {
+    const site = await story();
+    await sql("update frondsight.accounts set props = '{\"plan\": \"pro\"}' where id = 'org1'");
+    for (const model of names) expect((await moneyReport(site, range, { by: "prop:plan", model })).rows.map(row => [row.value, row.revenue])).toEqual([["pro", 180], ["(none)", 80]]);
+  });
+
+  it("answers for an empty site", async () => {
+    const site = await makeSite();
+    expect(await sourceReport(site, range)).toMatchObject({ rows: [], totals: { visitors: 0, signups: 0, revenue: 0 }, ads: null });
+    expect(await moneyReport(site, range)).toMatchObject({ rows: [], paths: [], totals: { revenue: 0, customers: 0 }, timing: { days: null, visits: null } });
   });
 
   it("shows the way of one account, with the shares that add up", async () => {

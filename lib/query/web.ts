@@ -61,7 +61,7 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
     return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
   }
   const column = DIMENSIONS[key].column;
-  const optional = ["referrer", "utm_source", "utm_medium", "utm_campaign"].includes(key);
+  const optional = ["referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].includes(key);
   const rows = await sql<{ value: string; visitors: number; total: number }>(`
     with base as (select s.visitor_id, s.${column} as value from frondsight.sessions s where ${where})
     select coalesce(value, '(none)') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total

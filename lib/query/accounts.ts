@@ -2,7 +2,6 @@ import { one, Params, sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { conditionLabel } from "./conditions.ts";
 import { listFunnels } from "./funnels.ts";
-import type { Range } from "./range.ts";
 
 export interface AccountRow {
   id: string; props: Record<string, string | number | boolean>; created_at: Date | null; first_seen_at: Date | null; last_seen_at: Date | null; excluded: boolean; channel: string | null;
@@ -106,36 +105,3 @@ export async function productTotals(site: Site, from: Date, to: Date): Promise<P
 }
 
 export const propKeys = async (siteId: string) => (await sql<{ key: string }>("select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);
-
-export type RevenueBy = "channel" | "utm_source" | "utm_campaign" | "referrer_host" | "landing_path" | `prop:${string}`;
-export interface RevenueRow { value: string; revenue: number; paying: number; accounts: number }
-export interface RevenueReport {
-  totals: ProductTotals; previous: ProductTotals; rows: RevenueRow[]; series: { at: string; revenue: number }[]; unattributed: number;
-  otherCurrencies: { currency: string; revenue: number }[]; medianDaysToPay: number | null; recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; source: string; channel: string | null; props: Record<string, unknown> | null }[];
-}
-
-/** Money by where the account first came from. Refunds count as negative amounts. */
-export async function revenueReport(site: Site, range: Range, by: RevenueBy = "channel"): Promise<RevenueReport> {
-  const field = by.startsWith("prop:") ? "a.props ->> $5" : `a.${["channel", "utm_source", "utm_campaign", "referrer_host", "landing_path"].includes(by) ? by : "channel"}`;
-  const prop = by.startsWith("prop:") ? by.slice(5) : "";
-  const money = "e.site_id = $1 and e.revenue is not null and e.ts >= $2 and e.ts < $3 and not coalesce(a.excluded, false)";
-  const join = "frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
-  const [totals, previous, rows, series, other, pay, recent] = await Promise.all([
-    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo),
-    sql<RevenueRow>(`
-      with money as (select coalesce(${field}, 'Unknown') as value, sum(e.revenue)::float8 as revenue, count(distinct e.account_id) filter (where e.revenue > 0) as paying from ${join} where ${money} and e.currency = $4 and $5::text is not null group by 1),
-      born as (select coalesce(${field}, 'Unknown') as value, count(*) as accounts from frondsight.accounts a where a.site_id = $1 and not a.excluded and a.created_at >= $2 and a.created_at < $3 group by 1)
-      select coalesce(m.value, b.value) as value, coalesce(m.revenue, 0) as revenue, coalesce(m.paying, 0) as paying, coalesce(b.accounts, 0) as accounts from money m full join born b on b.value = m.value order by 2 desc, 4 desc, 1 limit 100`,
-      [site.id, range.from, range.to, site.currency, prop]),
-    sql(`with slots as (select generate_series(date_trunc('${range.bucket}', $2::timestamptz at time zone $5), date_trunc('${range.bucket}', ($3::timestamptz - interval '1 second') at time zone $5), interval '1 ${range.bucket}') as slot),
-      data as (select date_trunc('${range.bucket}', e.ts at time zone $5) as slot, sum(e.revenue)::float8 as revenue from ${join} where ${money} and e.currency = $4 group by 1)
-      select to_char(slot, 'YYYY-MM-DD"T"HH24:MI') as at, coalesce(revenue, 0) as revenue from slots left join data using (slot) order by slot`, [site.id, range.from, range.to, site.currency, site.timezone]),
-    sql(`select e.currency, sum(e.revenue)::float8 as revenue from ${join} where ${money} and e.currency <> $4 group by 1 order by 1`, [site.id, range.from, range.to, site.currency]),
-    one(`select percentile_cont(0.5) within group (order by extract(epoch from p.first - a.created_at) / 86400) as days from frondsight.accounts a
-      join (select account_id, min(ts) as first from frondsight.events where site_id = $1 and revenue > 0 group by 1) p on p.account_id = a.id
-      where a.site_id = $1 and not a.excluded and p.first >= a.created_at and p.first >= $2 and p.first < $3`, [site.id, range.from, range.to]),
-    sql(`select e.id, e.ts, e.account_id, e.name, e.revenue, e.source, a.channel, a.props from ${join} where ${money} and e.currency = $4 order by e.ts desc limit 25`, [site.id, range.from, range.to, site.currency]),
-  ]);
-  return { totals, previous, rows, series, unattributed: rows.find(row => row.value === "Unknown")?.revenue ?? 0, otherCurrencies: other, medianDaysToPay: pay?.days ?? null, recent } as RevenueReport;
-}
-

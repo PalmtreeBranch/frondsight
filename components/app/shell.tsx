@@ -28,8 +28,9 @@ export function AppShell({ sites, siteId, email, role, nouns, children }: { site
       }}
       nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "live", label: "Live", icon: icons.live }]}
       sections={[
+        { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "revenue", label: "Revenue", icon: icons.revenue }] },
         { id: "product", label: "Product", items: [{ id: "funnels", label: "Funnels", icon: icons.funnels }, { id: "retention", label: "Retention", icon: icons.retention }, { id: "journeys", label: "Journeys", icon: icons.journeys }, { id: "accounts", label: nouns.charAt(0).toUpperCase() + nouns.slice(1), icon: icons.accounts }] },
-        { id: "business", label: "Business", items: [{ id: "revenue", label: "Revenue", icon: icons.revenue }, { id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
+        { id: "manage", label: "Manage", items: [{ id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
       ]}
       itemHref={address} onNavigate={id => go(address(id))}
       account={{

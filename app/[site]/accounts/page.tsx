@@ -7,9 +7,10 @@ import { QuerySelect, QueryTabs } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
 import { Pager } from "@/components/app/pager";
 import { SearchBox } from "@/components/app/search-box";
-import { cx, Page, Table, ui } from "@/components/app/ui";
+import { cx, Download, Page, Table, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
+import { withQuery } from "@/lib/href.ts";
 import { accountName } from "@/lib/names.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { accountCounts, listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
@@ -21,10 +22,10 @@ const EXPLAIN: Record<AccountStatus, string> = { all: "", active: "Seen in the l
 
 export default async function Accounts({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, query } = await openPage(params, searchParams), now = Date.now(), nouns = plural(site.account_noun), Nouns = nouns.charAt(0).toUpperCase() + nouns.slice(1);
-  const status = STATUSES.find(item => item.value === text(query.status))?.value ?? "all", sort = SORTS.find(item => item.value === text(query.sort))?.value ?? "last_seen", page = Math.max(1, Math.floor(Number(text(query.page))) || 1), q = text(query.q) ?? "";
+  const status = STATUSES.find(item => item.value === text(query.status))?.value ?? "all", sort = SORTS.find(item => item.value === text(query.sort))?.value ?? "last_seen", page = Math.min(10_000, Math.max(1, Math.floor(Number(text(query.p))) || 1)), q = text(query.q) ?? "";
   const [counts, { rows, total }] = await Promise.all([accountCounts(site), listAccounts(site, { status, sort, page, search: q })]);
   if (!counts.all && !counts.excluded) return <Page title={Nouns}><EmptyState icon={<Icon icon={Building03Icon} size={20} />} title={`No ${nouns} yet`} description={`They come from your database, from identify on the page, or from events your server sends with an account id.`} action={<LinkButton href={`/${site.id}/settings?tab=database`}>Connect a database</LinkButton>} /></Page>;
-  return <Page title={Nouns} lead={EXPLAIN[status] || undefined}>
+  return <Page title={Nouns} lead={EXPLAIN[status] || undefined} actions={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "accounts", p: null })} />}>
     <div className={cx(ui.row, ui.between)}>
       <QueryTabs name="status" label="Status" fallback="all" value={status} options={STATUSES.map(item => ({ value: item.value, label: `${item.label} ${count(counts[item.value])}` }))} />
       <div className={ui.row} style={{ alignItems: "end" }}><SearchBox label={`Search ${nouns}`} placeholder="Id, plan or channel" /><div style={{ minWidth: 160 }}><QuerySelect name="sort" label="Sort by" fallback="last_seen" value={sort} options={SORTS} /></div></div>

@@ -1,0 +1,64 @@
+import { RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
+import { cleanText } from "../ingest/privacy.ts";
+import { Params, tx, type Queryable } from "./db.ts";
+import { withLease } from "./lease.ts";
+import { forgetSite, siteById } from "./sites.ts";
+
+export type RuleInput = Omit<ChannelRule, "id">;
+
+export function parseRules(input: unknown): RuleInput[] {
+  if (!Array.isArray(input)) throw new Error("There are no rules to save.");
+  if (input.length > 50) throw new Error("Keep it to 50 rules.");
+  return input.map((rule, i) => {
+    const { field, op } = (rule ?? {}) as RuleInput, text = cleanText(String(rule?.value ?? "").trim(), 200).trim(), channel = cleanText(String(rule?.channel ?? "").trim(), 40).trim();
+    if (!Object.hasOwn(RULE_FIELDS, field) || !Object.hasOwn(RULE_OPS, op)) throw new Error(`Rule ${i + 1} is not complete.`);
+    // People paste the whole address of a site. Only its host is stored with a visit.
+    const value = field === "referrer_host" ? text.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "") : text;
+    if (!value || !channel) throw new Error(`Rule ${i + 1} needs a value and a channel.`);
+    return { field, op, value, channel };
+  });
+}
+
+export async function saveRules(siteId: string, rules: RuleInput[]) {
+  await tx(async db => {
+    await db.query("delete from frondsight.channel_rules where site_id = $1", [siteId]);
+    for (const [position, rule] of rules.entries()) await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel, position) values ($1, $2, $3, $4, $5, $6)", [siteId, rule.field, rule.op, rule.value, rule.channel, position]);
+  });
+  forgetSite(siteId);
+}
+
+/** The first rule that fits a stored row, or null. `columns` says where the row keeps each field, when it has it at all. */
+function ruleSql(rules: RuleInput[], columns: Partial<Record<RuleInput["field"], string>>, params: Params): string {
+  const whens = rules.filter(rule => columns[rule.field]).map(({ field, op, value, channel }) => {
+    const have = `lower(${columns[field]})`, want = `${params.add(value.toLowerCase())}::text`;
+    return `when ${op === "is" ? `${have} = ${want}` : op === "starts" ? `starts_with(${have}, ${want})` : `position(${want} in ${have}) > 0`} then ${params.add(channel)}::text`;
+  });
+  return whens.length ? `case ${whens.join(" ")} end` : "null::text";
+}
+const ORIGIN = { utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", referrer_host: "referrer_host" };
+
+async function sort(db: Queryable, siteId: string, rules: RuleInput[]): Promise<number> {
+  // Without a rule that fits, a row goes back to what was worked out when it arrived.
+  const visits = new Params(), one = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "entry_path" }, visits)}, s.auto_channel, s.channel)`;
+  const changed = await db.query(`update frondsight.sessions s set channel = ${one} where s.site_id = ${visits.add(siteId)} and s.channel is distinct from ${one}`, visits.values);
+  await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.id = e.session_id and s.site_id = $1 and e.site_id = $1 and e.channel is distinct from s.channel", [siteId]);
+  const accounts = new Params(), two = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "landing_path" }, accounts)}, a.auto_channel, a.channel)`;
+  await db.query(`update frondsight.accounts a set channel = ${two} where a.site_id = ${accounts.add(siteId)} and a.channel is not null and a.channel is distinct from ${two}`, accounts.values);
+  const spend = new Params(), three = ruleSql(rules, { utm_source: "utm_source", utm_campaign: "utm_campaign" }, spend);
+  await db.query(`update frondsight.spend set channel = ${three} where site_id = ${spend.add(siteId)} and channel is distinct from ${three} and ${three} is not null`, spend.values);
+  return changed.rowCount ?? 0;
+}
+
+/** Sorts everything recorded so far by the current rules. Returns undefined when another process is already doing it. */
+export const applyRules = (siteId: string) => withLease(`rules:${siteId}`, async () => {
+  const site = await siteById(siteId, true);
+  return site ? tx(db => sort(db, siteId, site.channel_rules), { slow: true }) : 0;
+});
+
+const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
+/** Runs after the page has its answer. Other processes keep the old rules for up to ten seconds, so it looks a second time. */
+export async function applyRulesSoon(siteId: string) {
+  for (let i = 0; i < 60 && (await applyRules(siteId)) === undefined; i++) await wait(1_000);
+  await wait(12_000);
+  await applyRules(siteId);
+}

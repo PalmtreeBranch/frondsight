@@ -12,15 +12,20 @@ import { ago, count, date, money } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
+import { accountPath } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 
 export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = decodeURIComponent((await params).id), hide = text(query.pages) === "hide", now = Date.now();
-  const [detail, events] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide })]);
+  const [detail, events, path] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id)]);
   if (!detail) notFound();
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
-  const from = [["Channel", account.channel], ["Referrer", account.referrer_host], ["Source", account.utm_source], ["Medium", account.utm_medium], ["Campaign", account.utm_campaign], ["First page", account.landing_path]].filter((row): row is [string, string] => !!row[1]);
+  type Mark = { at: Date; title: string; detail?: string };
+  const way: Mark[] = path.steps.map(step => ({ at: step.at, title: step.channel, detail: [[step.source, step.medium, step.campaign].filter(Boolean).join(", ") || step.referrer, step.page, step.recorded && "noted at signup"].filter(Boolean).join(", ") }));
+  if (path.born) way.push({ at: path.born, title: "Signed up" });
+  if (path.firstPaid) way.push({ at: path.firstPaid, title: "First payment" });
+  way.sort((a, b) => a.at.getTime() - b.at.getTime());
   return <Page title={accountName(site, id, account.props)} back={{ href: `/${site.id}/accounts`, label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
     actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{member.role === "admin" && <AccountActions siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
@@ -38,7 +43,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>
           <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}
         {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
-        <section className={cx(ui.card, ui.stack)} aria-label="Came from"><h2 className={ui.cardTitle}>Came from</h2>{from.length ? <dl className={ui.facts}>{from.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl> : <p className={ui.hint}>Unknown. The first visit was not linked to this {site.account_noun}.</p>}</section>
+        <section className={cx(ui.card, ui.stack)} aria-label="The way here"><h2 className={ui.cardTitle}>The way here</h2>{path.steps.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
         {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><span>{humanEvent(event.name)}</span><span>{count(event.count)}</span></li>)}</ul></section>}
         {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
       </div>

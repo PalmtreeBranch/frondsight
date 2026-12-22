@@ -1,7 +1,10 @@
 import type { Site } from "../core/sites.ts";
 import { sql } from "../core/db.ts";
+import { valueLabel } from "../labels.ts";
 import { describeRule, listRules, matches } from "../alerts/rules.ts";
-import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, revenueReport, type RevenueBy } from "../query/accounts.ts";
+import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals } from "../query/accounts.ts";
+import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
+import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { getFunnel, listFunnels, runFunnel, stoppedAt } from "../query/funnels.ts";
 import { DIMENSIONS, FILTER_KEYS, readFilters } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
@@ -29,6 +32,12 @@ const said = (range: ReturnType<typeof rangeOf>) => ({ from: range.from.toISOStr
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 const uuid = (value: unknown) => { if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
+
+const modelOf = (value: unknown): Model => { if (value === undefined || value === "") return "first"; if (!isModel(value)) throw new Error(`credit must be one of ${Object.keys(MODELS).join(", ")}.`); return value; };
+const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), description: `Which visit gets the credit when several led to one signup or payment. Default first. ${Object.entries(MODELS).map(([key, { hint }]) => `${key}: ${hint}`).join(" ")}` } };
+/** Shared credit gives long fractions, which only cost an assistant tokens. */
+const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
+const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
 export const reports: Report[] = [
   {
@@ -95,17 +104,33 @@ export const reports: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]),
-    description: "One account: properties, where it came from, how far it got in each funnel, its most common events and its latest timeline.",
+    description: "One account: properties, every visit that led to its first payment, how far it got in each funnel, its most common events and its latest timeline.",
     async run(site, args) {
-      const detail = await accountDetail(site, String(args.account_id));
+      const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
-      return { ...detail, timeline: await accountTimeline(site, String(args.account_id), { limit: limitOf(args.limit, 50, 300) }) };
+      const [timeline, path] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id)]);
+      return { ...detail, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, timeline };
     },
   },
   {
-    name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: 'channel (default), utm_source, utm_campaign, referrer_host, landing_path, or an account property such as "prop:plan".' }, ...RANGE }),
-    description: "Revenue by where each account first came from, with new and paying accounts per source. Refunds are subtracted. Only the site's own currency is added up; other currencies are listed separately.",
-    async run(site, args) { const range = rangeOf(site, args); return { currency: site.currency, period: said(range), ...(await revenueReport(site, range, (args.by || "channel") as RevenueBy)) }; },
+    name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, goal: { type: "string", description: "An event name from list_events, to count next to signups and payments." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }),
+    description: "Where visitors came from, and how many signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
+    async run(site, args) {
+      const by = args.by || "channel", range = rangeOf(site, args);
+      if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
+      const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: readFilters(args.filters ?? {}) }), by === "link" ? linkNames(site.id) : {}]);
+      return tidy({ ...rest, currency: site.currency, period: said(range), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
+    },
+  },
+  {
+    name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: `One of ${Object.keys(SOURCE_BY).join(", ")}, or an account property such as "prop:plan". Default channel.` }, ...CREDIT, ...RANGE }),
+    description: "Revenue and what led to it: totals with first and later payments, revenue per source under every way to give credit, the most common paths of visits before a first payment, and how long that took. Refunds are subtracted. Only the site's own currency is added up; other currencies are listed separately. (unknown) is money from accounts without a recorded visit.",
+    async run(site, args) {
+      const by = args.by || "channel", range = rangeOf(site, args);
+      if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);
+      const [{ rows, series: _, recent, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit) }), by === "link" ? linkNames(site.id) : {}]);
+      return tidy({ ...rest, currency: site.currency, period: said(range), rows: rows.slice(0, 50).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)), latestPayments: recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel })) });
+    },
   },
   {
     name: "get_retention", title: "Retention", input: object({ entity: { type: "string", enum: ["account", "user"] }, period: { type: "string", enum: ["day", "week", "month"] }, cohorts: { type: "integer", minimum: 2, maximum: 24 }, start_event: { type: "string", description: "Cohorts start at the first time this happened. Left out: account creation, or a user's first event." }, return_event: { type: "string", description: "What counts as coming back. Left out: any event." }, mode: { type: "string", enum: ["on", "after"] } }),

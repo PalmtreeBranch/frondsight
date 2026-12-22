@@ -65,3 +65,6 @@ function finish(key: RangeKey, from: Date, to: Date, label: string): Range {
     bucket: length <= 2 * DAY + 3_600_000 ? "hour" : length <= 100 * DAY ? "day" : length <= 200 * DAY ? "week" : "month",
   };
 }
+
+/** The period before, as a range of its own. */
+export const before = (range: Range): Range => ({ ...range, from: range.previousFrom, to: range.previousTo });
