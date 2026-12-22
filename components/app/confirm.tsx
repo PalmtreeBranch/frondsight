@@ -1,0 +1,31 @@
+"use client";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import type { Result } from "@/app/actions/run";
+import { Alert } from "@/components/arc/alert/alert";
+import { Button } from "@/components/arc/button/button";
+import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
+import { useAct } from "./act";
+import { useToast } from "./providers";
+import { ui } from "./ui";
+
+interface Question { title: string; text: string; confirm: string; action: () => Promise<Result>; /** Said in a toast once it is done. */ done?: string }
+
+/** What is about to go, what that means, and two buttons. */
+export function ConfirmDialog({ title, text, confirm, action, done, open, onOpenChange, trigger, children }: Question & { open: boolean; onOpenChange: (open: boolean) => void; trigger?: ReactNode; children?: ReactNode }) {
+  const { busy, error, setError, act } = useAct(), toast = useToast(), gone = useRef(false);
+  return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}>
+    {trigger}
+    {/* The button that opened this has often left with its row, so the page itself takes the focus. */}
+    <DialogContent title={title} description={text} onCloseAutoFocus={event => { if (!gone.current) return; gone.current = false; event.preventDefault(); document.querySelector("main")?.focus({ preventScroll: true }); }}>
+      <div className={ui.form}>{children}{error && <Alert tone="danger" title={error} />}
+        <div className={ui.row}><Button variant="danger" loading={busy} onClick={() => act(action, () => { gone.current = true; onOpenChange(false); if (done) toast(done); })}>{confirm}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}
+
+/** A button that asks before it does something that cannot be taken back. */
+export function ConfirmButton({ children, variant = "ghost", size = "sm", iconOnly, label, disabled, ...question }: Question & { children: ReactNode; variant?: ComponentProps<typeof Button>["variant"]; size?: "sm" | "md"; iconOnly?: boolean; label?: string; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <ConfirmDialog {...question} open={open} onOpenChange={setOpen} trigger={<DialogTrigger asChild><Button variant={variant} size={size} iconOnly={iconOnly} aria-label={label} disabled={disabled}>{children}</Button></DialogTrigger>} />;
+}

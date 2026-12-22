@@ -5,7 +5,7 @@
 export function explainDatabaseError(error: unknown, where: string): string {
   const { message = "", code = "" } = (error instanceof Error ? error : { message: String(error) }) as Error & { code?: string };
   const text = `${code} ${message}`;
-  if (/ENOTFOUND|EAI_AGAIN/.test(text)) return `The database host was not found. Check the host name in ${where}.`;
+  if (/ENOTFOUND|EAI_AGAIN/.test(text)) return `The database host was not found. Check the host name in ${where}. Symbols in the password have to be encoded, such as %40 for @, %23 for # and %2F for /.`;
   if (/ECONNREFUSED/.test(text)) return `Nothing answers at the address in ${where}. Inside Docker, localhost is the container itself: use the name of the database service, or host.docker.internal for a database on the same machine.`;
   if (/ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|timeout expired|connection timeout|Connection terminated/i.test(text)) return `The database did not answer in time. Check the address in ${where}, and that a firewall lets this server through.`;
   if (/28P01|28000|password authentication failed|SASL|no password supplied/i.test(text) && !/no pg_hba/.test(text)) return `The user name or password in ${where} is wrong.`;

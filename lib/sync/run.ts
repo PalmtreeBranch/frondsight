@@ -23,7 +23,7 @@ export const sourceStatus = (siteId: string) => sql<StreamStatus>("select c.* fr
 export function sourceUrl(name: string): string {
   if (!/^SOURCE_[A-Z0-9_]*URL$/.test(name)) throw new Error("The variable name must look like SOURCE_DATABASE_URL: it starts with SOURCE_ and ends with URL.");
   const url = process.env[name];
-  if (!url) throw new Error(`${name} is not set on the server. Add it to the environment and restart.`);
+  if (!url) throw new Error(`${name} is not set on the server. Add it to .env and start the app again, with "docker compose up -d" if you use Docker.`);
   return url;
 }
 

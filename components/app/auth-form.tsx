@@ -5,27 +5,35 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import type { Result } from "@/app/actions/run";
+import { useAct } from "./act";
 import { AuthLayout } from "./auth-layout";
+import { useHydrated } from "./use-hydrated";
 import { ui } from "./ui";
 
 type Action = (state: Result | null, form: FormData) => Promise<Result>;
 
-export function AuthForm({ title, lead, action, submit, children }: { title: string; lead: string; action: Action; submit: string; children: ReactNode }) {
-  const [state, run, busy] = useActionState(action, null);
+export function AuthForm({ title, lead, action, submit, children, foot }: { title: string; lead: string; action: Action; submit: string; children: ReactNode; foot?: ReactNode }) {
+  // The form works before the page's own scripts have loaded. After that it is sent by hand, so a mistake empties no field.
+  const [state, run, sent] = useActionState(action, null), { busy, error, act } = useAct(), [tried, setTried] = useState(false);
+  const problem = tried ? error : state && !state.ok ? state.error : undefined;
   return <AuthLayout>
     <div><h1>{title}</h1><p className={ui.lead}>{lead}</p></div>
-    <form action={run} className={ui.form}>
-      {state && !state.ok && <Alert tone="danger" title={state.error} />}
+    <form action={run} className={ui.form} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); setTried(true); act(() => action(null, data)); }}>
+      {problem && <Alert tone="danger" title={problem} />}
       {children}
-      <Button type="submit" loading={busy}>{submit}</Button>
+      <Button type="submit" loading={busy || sent}>{submit}</Button>
     </form>
+    {foot}
   </AuthLayout>;
 }
 
-/** Held in state, because React empties a form after its action and a typo in the password should not cost the address too. */
-export function EmailField() {
-  const [email, setEmail] = useState("");
-  return <Input label="Email" name="email" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required />;
-}
+export const EmailField = () => <Input label="Email" name="email" type="email" autoComplete="username" required />;
 export const NewPassword = ({ name = "password", label = "Password" }: { name?: string; label?: string }) => <PasswordField label={label} name={name} description="At least 10 characters." autoComplete="new-password" minLength={10} required />;
 export const Password = ({ name = "password", label = "Password" }: { name?: string; label?: string }) => <PasswordField label={label} name={name} autoComplete="current-password" required />;
+
+/** A browser drops the sign-in cookie of an https install when the page itself came over http, and signing in would seem to do nothing. */
+export function HttpsNotice({ address }: { address: string }) {
+  const hydrated = useHydrated();
+  if (!hydrated || !address.startsWith("https://") || location.protocol === "https:" || location.hostname === "localhost") return null;
+  return <Alert tone="warning" title="Sign in over https">This page is open without it, so your browser will not keep you signed in. Go to <a className={ui.link} href={address}>{address}</a>.</Alert>;
+}

@@ -111,7 +111,7 @@ describe("someone who was erased", () => {
   it("can be one person, while the account stays", async () => {
     const site = await makeSite();
     await recordServerEvents(site, [{ event: "a", accountId: "org1", userId: "u1" }, { event: "a", accountId: "org1", userId: "u2" }], NOW);
-    expect(await eraseUser("s1", "u1")).toBe(1);
+    expect(await eraseUser("s1", "u1")).toEqual({ found: true, events: 1 });
     expect(await recordServerEvents(site, [{ event: "b", accountId: "org1", userId: "u1" }], NOW)).toMatchObject({ accepted: 1 });
     expect(await sql("select user_id from frondsight.events order by id")).toEqual([{ user_id: "u2" }, { user_id: null }]);
   });

@@ -315,4 +315,18 @@ create function frondsight.merge_props(old jsonb, new jsonb, locked text[]) retu
 $$;
 `,
   },
+  {
+    id: "003_signals",
+    sql: /* sql */ `
+-- What reached the server without being counted, such as a visit from a domain that is not on the list. The setup pages show it.
+create table frondsight.signals (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  kind text not null,
+  detail text not null default '',
+  last_at timestamptz not null default now(),
+  primary key (site_id, kind, detail)
+);
+alter table frondsight.alert_firings add column tried_at timestamptz;
+`,
+  },
 ];

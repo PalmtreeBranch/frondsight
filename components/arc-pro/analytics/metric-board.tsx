@@ -14,7 +14,7 @@ export interface BoardPoint { label: string; long: string; /** YYYY-MM-DD, for z
 
 function write(unit: Metric["unit"], currency: string) {
   if (unit === "percent") return { format: (v: number) => percent(v, 1), axis: (v: number) => `${Math.round(v * 100)}%` };
-  if (unit === "seconds") return { format: duration, axis: (v: number) => (v >= 60 ? `${Math.round(v / 60)}m` : `${Math.round(v)}s`) };
+  if (unit === "seconds") return { format: duration, axis: (v: number) => (v >= 3600 && v % 3600 === 0 ? `${v / 3600}h` : v >= 60 && v % 60 === 0 ? `${v / 60}m` : duration(v)) };
   if (unit === "money") return { format: (v: number) => money(v, currency), axis: short };
   return { format: count, axis: short };
 }
@@ -28,11 +28,13 @@ export function Change({ value, previous, unit, lowerIsBetter }: { value: number
 }
 
 /** Figures on top, one of them drawn below. Dragging across the chart narrows the period of the whole page. */
-export function MetricBoard({ label, metrics, totals, previousTotals, points, currency = "EUR", zoom, canCompare = true }: { label: string; metrics: BoardMetric[]; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; currency?: string; zoom: boolean; canCompare?: boolean }) {
+export function MetricBoard({ label, metrics, totals, previousTotals, points, currency = "EUR", zoom, canCompare = true, openFrom }: { label: string; metrics: BoardMetric[]; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; currency?: string; zoom: boolean; canCompare?: boolean; /** The first point whose numbers can still change. */ openFrom?: number }) {
   const uid = useId(), { search, set } = useQuery();
   const [chosen, setChosen] = useState(metrics[0].key), [compare, setCompare] = useState(false);
   const strip = useEdgeFade<HTMLDivElement>("x");
   const base = metrics.find(item => item.key === chosen) ?? metrics[0];
+  // Without anything before it, a period did not go up or down.
+  const earlier = Object.values(previousTotals).some(Boolean);
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => points.map(point => ({ label: point.label, long: point.long, value: point.values[base.key] ?? 0, previous: point.previous[base.key] ?? 0 })), [points, base.key]);
   const onKeys = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -48,18 +50,18 @@ export function MetricBoard({ label, metrics, totals, previousTotals, points, cu
       {metrics.map(item => <button key={item.key} type="button" role="tab" id={`${uid}-${item.key}`} aria-selected={item === base} aria-controls={`${uid}-chart`} tabIndex={item === base ? 0 : -1} className={styles.kpi} onClick={() => setChosen(item.key)}>
         <span className={styles.kpiLabel}>{item.label}</span>
         <span className={styles.kpiValue}>{write(item.unit, currency).format(totals[item.key] ?? 0)}</span>
-        <Change value={totals[item.key] ?? 0} previous={previousTotals[item.key] ?? 0} unit={item.unit} lowerIsBetter={item.lowerIsBetter} />
+        {!earlier ? <span className={styles.delta}>No earlier data</span> : <Change value={totals[item.key] ?? 0} previous={previousTotals[item.key] ?? 0} unit={item.unit} lowerIsBetter={item.lowerIsBetter} />}
       </button>)}
     </div></div>}
     <div className={styles.chartBody} id={`${uid}-chart`} role={metrics.length > 1 ? "tabpanel" : undefined} aria-labelledby={metrics.length > 1 ? `${uid}-${base.key}` : undefined}>
       <div className={styles.chartHead}>
-        <div className={styles.legend}><span className={styles.prevNote}>Period before <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span></div>
+        <div className={styles.legend}>{earlier && <span className={styles.prevNote}>Period before <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span>}</div>
         <div className={styles.chartTools}>
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
-          {canCompare && <Switch className={styles.compare} label="Compare" aria-label="Compare with the period before" checked={compare} onCheckedChange={setCompare} />}
+          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label="Compare with the period before" checked={compare} onCheckedChange={setCompare} />}
         </div>
       </div>
-      <MainChart points={line} metric={metric} compare={compare} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={(from, to) => { if (zoom) set({ range: "custom", from: points[from].day, to: points[to].day }); }} />
+      <MainChart points={line} metric={metric} compare={compare} openFrom={openFrom} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={(from, to) => { if (zoom) set({ range: "custom", from: points[from].day, to: points[to].day }); }} />
     </div>
   </section></div>;
 }

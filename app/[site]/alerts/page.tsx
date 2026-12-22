@@ -3,31 +3,36 @@ import Link from "next/link";
 import { Notification01Icon } from "@hugeicons/core-free-icons";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
+import { Button } from "@/components/arc/button/button";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
-import { NewRule, RuleRow } from "@/components/app/alert-rules";
+import { RuleDialog, RuleRow } from "@/components/app/alert-rules";
 import { Page, Section, Table, ui } from "@/components/app/ui";
 import { canNotify } from "@/lib/alerts/notify.ts";
-import { describeRule, listRules, matches } from "@/lib/alerts/rules.ts";
+import { countMatches, describeRule, listRules, matchText, staleSource } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
 import { plural } from "@/lib/core/sites.ts";
-import { count, dateTime } from "@/lib/format.ts";
+import { dateTime } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
 import { openPage } from "@/lib/page.ts";
 import { known } from "@/lib/query/known.ts";
 
 export const metadata: Metadata = { title: "Alerts" };
 export default async function Alerts({ params }: { params: Promise<{ site: string }> }) {
-  const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = await listRules(site.id);
-  const [names, waiting, fired] = await Promise.all([known(site.id), Promise.all(rules.map(async rule => (await matches(site.id, rule)).length)),
-    sql("select f.id, f.account_id, f.fired_at, f.delivered_at, f.last_error, r.name, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id left join frondsight.accounts a on a.site_id = r.site_id and a.id = f.account_id where r.site_id = $1 order by f.fired_at desc limit 50", [site.id])]);
-  const add = member.role === "admin" ? <NewRule siteId={site.id} known={names} noun={site.account_noun} signupEvent={site.signup_event} /> : null;
+  const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = await listRules(site.id), admin = member.role === "admin";
+  const [names, matching, stale, fired] = await Promise.all([known(site.id), Promise.all(rules.map(rule => countMatches(site.id, rule))), staleSource(site.id),
+    sql(`select f.id, f.account_id, f.fired_at, f.delivered_at, f.last_error, f.fired_at < now() - interval '1 day' as given_up, r.id as rule, r.name, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id
+      left join frondsight.accounts a on a.site_id = r.site_id and a.id = f.account_id where r.site_id = $1 order by f.fired_at desc limit 50`, [site.id])]);
+  const naming = { siteId: site.id, known: names, noun: site.account_noun, nouns };
+  const add = admin ? <RuleDialog {...naming}><Button size="sm">New alert</Button></RuleDialog> : null;
   return <Page title="Alerts" lead={`A message when ${nouns} get stuck or go quiet, while there is still time to help.`} actions={rules.length ? add : undefined}>
-    {!canNotify(site) && rules.length > 0 && <Alert tone="warning" title="Alerts have nowhere to go">Add a Slack webhook or an email address under <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>notifications</Link>. Until then they are only listed here.</Alert>}
+    {rules.length > 0 && stale && <Alert tone="warning" title="Alerts are on hold">&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {admin && <Link className={ui.link} href={`/${site.id}/settings?tab=sources`}>See what is wrong</Link>}</Alert>}
+    {!canNotify(site) && rules.length > 0 && <Alert tone="warning" title="Alerts have nowhere to go">Until there is a Slack webhook or an email address, they are only listed here. {admin && <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>Choose where they go</Link>}</Alert>}
     {!rules.length ? <EmptyState icon={<Icon icon={Notification01Icon} size={20} />} title="No alerts yet" description={`For example: tell me when a new ${site.account_noun} has not finished onboarding within two days.`} action={add} />
-      : <div className={ui.group}>{rules.map((rule, i) => <RuleRow key={rule.id} siteId={site.id} id={rule.id} name={rule.name} text={describeRule(rule, site.account_noun)} enabled={rule.enabled} editable={member.role === "admin"} waiting={waiting[i] === 1 ? `1 ${site.account_noun} matches now.` : `${count(waiting[i])} ${nouns} match now.`} />)}</div>}
+      : <div className={ui.group}>{rules.map((rule, i) => <RuleRow key={rule.id} {...naming} id={rule.id} draft={{ name: rule.name, kind: rule.kind, config: rule.config }} text={describeRule(rule, site.account_noun)} enabled={rule.enabled} editable={admin} matching={matchText(site, matching[i])} />)}</div>}
     {fired.length > 0 && <Section title="History"><Table label="Alert history" head={[{ label: "When" }, { label: site.account_noun.charAt(0).toUpperCase() + site.account_noun.slice(1) }, { label: "Alert" }, { label: "Message" }]}>
-      {fired.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.fired_at, site.timezone)}</td><td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link></td><td>{row.name}</td><td>{row.delivered_at ? <Badge tone="success">Sent</Badge> : row.last_error ? <Badge tone="danger">{row.last_error}</Badge> : <Badge>Waiting</Badge>}</td></tr>)}
+      {fired.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.fired_at, site.timezone)}</td><td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link></td><td><Link className={ui.link} href={`/${site.id}/alerts/${row.rule}`}>{row.name}</Link></td>
+        <td>{row.delivered_at ? <Badge tone="success">Sent</Badge> : row.given_up ? <Badge tone="danger">Not sent</Badge> : <Badge>Waiting</Badge>}{admin && !row.delivered_at && row.last_error && <span className={ui.cellSub}>{row.last_error}</span>}</td></tr>)}
     </Table></Section>}
   </Page>;
 }

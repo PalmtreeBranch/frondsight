@@ -1,7 +1,7 @@
 .field { display: grid; min-width: 0; }
 .label { margin-bottom: var(--space-2); color: var(--foreground); font-size: var(--text-sm); font-weight: 500; line-height: var(--leading-body); }
 /* Focus answers with the border colour alone (no rings or halos); the field itself never changes size. */
-.input { width: 100%; min-height: var(--control-height-md); padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--text-field); line-height: var(--leading-body); letter-spacing: var(--tracking-body); outline: none; transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.input { width: 100%; min-height: var(--control-height-md); padding: 0 var(--space-3); border: 1px solid var(--field-border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--text-field); line-height: var(--leading-body); letter-spacing: var(--tracking-body); outline: none; transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
 .input::placeholder { color: var(--text-muted); }
 @media (hover: hover) and (pointer: fine) { .input:hover:not(:disabled, [aria-invalid="true"]) { border-color: var(--foreground); } }
 .input:focus-visible { border-color: var(--foreground); }
@@ -22,7 +22,7 @@
 
 /* v2: softer resting border, a quieter hover, blue focus and a distinct invalid state. */
 :root .label { margin-bottom: 6px; }
-:root .input { padding-inline: var(--space-3); border-color: var(--border-strong); }
+:root .input { padding-inline: var(--space-3); border-color: var(--field-border); }
 @media (hover: hover) and (pointer: fine) { :root .input:hover:not(:disabled, [aria-invalid="true"]) { border-color: color-mix(in oklab, var(--text-muted) 70%, var(--border-strong)); } }
 :root .input:focus:not(:disabled, [aria-invalid="true"]) { border-color: var(--accent); }
 :root .input[aria-invalid="true"] { border-color: var(--danger); }

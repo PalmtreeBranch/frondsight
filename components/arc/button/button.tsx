@@ -107,6 +107,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return (
     <motion.button
       ref={setRefs}
+      // Without a type, a button inside a form submits it. Only the ones that say so should.
+      type="button"
       tabIndex={props.tabIndex ?? 0}
       className={classes}
       disabled={disabled}

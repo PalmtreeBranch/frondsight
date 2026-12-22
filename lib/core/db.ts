@@ -18,10 +18,12 @@ const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
 
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
+  const { DATABASE_URL, DATABASE_HOST, DATABASE_PASSWORD } = process.env;
+  if (!DATABASE_URL && !DATABASE_HOST) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
   const created = new pg.Pool({
-    connectionString, max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
+    // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
+    ...(DATABASE_URL ? { connectionString: DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
+    max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
     // Some connection poolers refuse this setting, and then only our own limit applies.
     ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT }),
   });
@@ -121,5 +123,8 @@ export class Params {
   readonly values: unknown[] = [];
   add(value: unknown): string { this.values.push(value); return `$${this.values.length}`; }
 }
+
+/** An id out of an address is checked first, because Postgres refuses the whole query over a wrong one. */
+export const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
 export const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;

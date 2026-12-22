@@ -8,6 +8,9 @@ export interface Step extends Condition { label?: string }
 
 const OPS: PropOp[] = ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"];
 
+/** Whether a filter says enough to be used. One that is still being written is left out of the numbers shown meanwhile. */
+export const isWritten = ({ key, op, value = "" }: PropFilter) => !!key.trim() && (op === "exists" || op === "not_exists" || (!!value.trim() && ((op !== "gt" && op !== "lt") || Number.isFinite(Number(value)))));
+
 export function parseCondition(input: unknown): Condition {
   if (!input || typeof input !== "object") throw new Error("Choose an event or a page.");
   const { event, page, filters } = input as Condition;
@@ -16,13 +19,21 @@ export function parseCondition(input: unknown): Condition {
   else if (typeof event === "string" && event.trim()) condition.event = event.trim().slice(0, 80);
   else throw new Error("Choose an event or a page.");
   if (Array.isArray(filters) && filters.length) condition.filters = filters.slice(0, 5).map(filter => {
-    if (!filter || typeof filter.key !== "string" || !filter.key.trim() || !OPS.includes(filter.op)) throw new Error("A property filter is incomplete.");
-    return { key: filter.key.trim().slice(0, 64), op: filter.op, value: filter.value === undefined ? undefined : String(filter.value).slice(0, 200) };
+    if (!filter || typeof filter.key !== "string" || !filter.key.trim() || !OPS.includes(filter.op)) throw new Error("Choose a property, or remove the empty filter.");
+    const key = filter.key.trim().slice(0, 64), value = String(filter.value ?? "").trim().slice(0, 200);
+    if (filter.op === "exists" || filter.op === "not_exists") return { key, op: filter.op };
+    if (!value) throw new Error(`Write a value for "${key}".`);
+    if ((filter.op === "gt" || filter.op === "lt") && !Number.isFinite(Number(value))) throw new Error(`"${value}" is not a number.`);
+    return { key, op: filter.op, value };
   });
   return condition;
 }
 
-export const conditionLabel = (condition: Condition) => condition.page ? `Viewed ${condition.page}` : humanEvent(condition.event ?? "");
+export function conditionLabel({ page, event }: Condition): string {
+  if (!page) return humanEvent(event ?? "");
+  if (page === "/*" || page === "*") return "Visited any page";
+  return page.endsWith("/*") ? `Viewed a page under ${page.slice(0, -2)}` : `Viewed ${page}`;
+}
 
 /** "onb_call_succeeded" reads as "Onb call succeeded"; the raw name stays available next to it. */
 export function humanEvent(name: string): string {

@@ -6,7 +6,12 @@ export const count = (value: number) => whole.format(Math.round(value));
 /** Shared credit gives parts of an account, so one decimal is shown when there is one. */
 export const part = (value: number) => (Math.abs(value - Math.round(value)) < .05 ? whole.format(Math.round(value)) : value.toFixed(1));
 export const short = (value: number) => Math.abs(value) < 10_000 ? whole.format(Math.round(value * 10) / 10) : compact.format(value);
-export const percent = (share: number, digits = 0) => `${(share * 100).toFixed(share > 0 && share < .1 && digits === 0 ? 1 : digits)}%`;
+/** Small shares get a decimal. Next to nothing is not written as nothing, and nearly all not as all. */
+export function percent(share: number, digits = 0): string {
+  if (share > 0 && share < .0005) return "<0.1%";
+  if (share < 1 && share >= .9995) return ">99.9%";
+  return `${(share * 100).toFixed(((share > 0 && share < .1) || (share >= .995 && share < 1)) && digits === 0 ? 1 : digits)}%`;
+}
 /** Whole amounts are written without decimals, and nothing is never written as minus nothing. */
 export const money = (value: number, currency: string, brief = false) => new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code", signDisplay: "negative", ...(brief ? { notation: "compact", maximumFractionDigits: 1 } : Number.isInteger(value) ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }).format(value).replace(/\u00a0/g, " ");
 
@@ -49,3 +54,11 @@ export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month
 const regions = new Intl.DisplayNames("en", { type: "region" });
 export const country = (code: string) => { try { return regions.of(code) ?? code; } catch { return code; } };
 export const flag = (code: string) => /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
+
+export function bytes(size: number): string {
+  for (const [unit, step] of [["GB", 1_073_741_824], ["MB", 1_048_576], ["kB", 1_024]] as const) if (size >= step) return `${(size / step).toFixed(size / step < 10 ? 1 : 0)} ${unit}`;
+  return `${size} bytes`;
+}
+
+/** "an account", "a venue", "a user". */
+export const an = (word: string) => `${/^(?:[aeio]|u(?!ni|se))/i.test(word) ? "an" : "a"} ${word}`;

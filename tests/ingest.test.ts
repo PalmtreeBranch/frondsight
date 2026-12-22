@@ -123,7 +123,8 @@ it("erases everything about an account", async () => {
   const site = await makeSite();
   await recordBrowserHit(site, page("https://x.se/", { aid: "org1", uid: "u1" }), from(), at("2026-12-01T10:00:00Z"));
   await recordBrowserHit(site, page("https://x.se/", { aid: "org2" }), from("4.4.4.4", UA), at("2026-12-01T10:00:00Z"));
-  expect(await eraseAccount(site.id, "org1")).toBe(1);
+  expect(await eraseAccount(site.id, "org1")).toEqual({ found: true, events: 1 });
+  expect(await eraseAccount(site.id, "org9")).toEqual({ found: false, events: 0 });
   for (const table of ["events", "sessions", "accounts"]) expect((await sql(`select count(*) as n from frondsight.${table}`))[0].n, table).toBe(1);
   expect(await sql("select * from frondsight.users")).toHaveLength(0);
 });

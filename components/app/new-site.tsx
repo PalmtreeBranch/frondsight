@@ -1,16 +1,17 @@
 "use client";
+import type { ReactNode } from "react";
 import { createSite } from "@/app/actions/site";
 import { Input } from "@/components/arc/input/input";
 import { AuthForm } from "./auth-form";
 import { useHydrated } from "./use-hydrated";
 import { ui } from "./ui";
 
-export function NewSite() {
+export function NewSite({ foot }: { foot?: ReactNode }) {
   // The browser knows the time zone, the server does not.
   const zone = useHydrated() ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
-  return <AuthForm title="Add a site" lead="A site is one product: its website, its app and its servers report to the same place." action={createSite as never} submit="Add site">
+  return <AuthForm title="Add a site" lead="A site is one product: its website, its app and its servers report to the same place." action={createSite as never} submit="Add site" foot={foot}>
     <Input label="Name" name="name" placeholder="Acme" maxLength={60} required />
-    <Input label="Domains" name="hostnames" placeholder="acme.com" description="Subdomains are included. Leave empty to accept any domain." autoCapitalize="none" />
+    <Input label="Domains" name="hostnames" placeholder="acme.com, acme.app" description="Subdomains are included. Leave it empty to accept any domain." autoCapitalize="none" />
     <div className={ui.dates}>
       <Input key={zone} label="Time zone" name="timezone" defaultValue={zone || "UTC"} required />
       <Input label="Currency" name="currency" defaultValue="EUR" maxLength={3} required />

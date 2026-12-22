@@ -1,0 +1,65 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { acceptHost } from "@/app/actions/site";
+import { Alert } from "@/components/arc/alert/alert";
+import { Button } from "@/components/arc/button/button";
+import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { CodeBlock } from "@/components/arc/code-block/code-block";
+import { CopyButton } from "@/components/arc/copy-button/copy-button";
+import { Select } from "@/components/arc/select/select";
+import { StatusDot } from "@/components/arc/status-dot/status-dot";
+import { assistantPrompt, EXTRAS, GUIDES, type Extras } from "@/lib/install.ts";
+import type { SetupState } from "@/lib/setup-steps.ts";
+import { useAct } from "./act";
+import { useToast } from "./providers";
+import { toTop } from "./to-top";
+import { cx, ui } from "./ui";
+import { usePolling } from "./use-polling";
+
+export interface InstallProps { siteId: string; origin: string; noun: string; signup: string }
+const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]*\.(local|localhost)(:|$))/;
+
+/** The code to paste, for the way the site was built. */
+export function InstallGuide({ siteId, origin, noun, signup }: InstallProps) {
+  const [key, setKey] = useState("html"), [extras, setExtras] = useState<Extras>({}), guide = GUIDES.find(item => item.key === key)!;
+  return <div className={ui.stack}>
+    {LOCAL.test(origin) ? <Alert tone="info" title="This address only works on this computer">That is fine for trying it out: switch on "Visits on localhost" below. Once FrondSight is online, set PUBLIC_URL to its address and the code here follows.</Alert>
+      : origin.startsWith("http:") && <Alert tone="warning" title="This address is not on https">Browsers do not let a site on https load anything from it. Put FrondSight behind https first.</Alert>}
+    <div className={ui.fields}><Select label="What is your site built with?" value={key} onValueChange={setKey} options={GUIDES.map(item => ({ value: item.key, label: item.label }))} description={guide.where} /></div>
+    <CodeBlock language={guide.language} filename={guide.file} code={guide.code(origin, siteId, extras)} />
+    {guide.note && <p className={ui.hint}>{guide.note}</p>}
+    <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...extras, [item.key]: on === true })} />)}</div></details>
+    <div className={cx(ui.card, ui.row, ui.between)}><div className={ui.itemText}><strong>Rather let your coding assistant do it?</strong><span className={ui.hint}>This prompt covers the script, sign-in, server events and the rules about personal data.</span></div><CopyButton label="Copy the prompt" value={assistantPrompt({ origin, siteId, noun, signup, extras })} /></div>
+  </div>;
+}
+
+/** Visits that were turned away because their domain is not on the list, with the way to let them in. */
+export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: string[]; editable: boolean }) {
+  const { busy, error, act } = useAct(), toast = useToast();
+  if (!hosts.length) return null;
+  return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0]} are not counted` : "Visits on some domains are not counted"}>
+    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? "If it is yours, let it in." : "An admin can let them in."}
+    {editable && <div className={ui.row} style={{ marginTop: 10 }}>{hosts.map(host => <Button key={host} variant="secondary" size="sm" disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>Count {host}</Button>)}</div>}
+    {error && <p>{error}</p>}
+  </Alert>;
+}
+
+/** Watches for the first visit, and says what usually keeps it away. */
+export function InstallStatus({ siteId, origin, editable = true }: { siteId: string; origin: string; editable?: boolean }) {
+  const router = useRouter(), toast = useToast(), { data } = usePolling<SetupState>(`/api/app/${siteId}/status`, 4_000), arrived = !!data?.visit;
+  // The page grows its charts now, and whoever waited at the end of the guide should see them.
+  useEffect(() => { if (!arrived) return; toast("The first visit has arrived"); toTop(document.getElementById("content")); router.refresh(); }, [arrived, router, toast]);
+  return <div className={ui.stack}>
+    <StatusDot status={arrived ? "online" : "away"} label={arrived ? "The first visit has arrived" : "Waiting for the first visit"} pulse={!arrived} announce />
+    {!!data?.refused.length && <RefusedHosts siteId={siteId} hosts={data.refused} editable={editable} />}
+    {!arrived && <details><summary className={ui.link}>Nothing arriving?</summary><ul className={ui.bullets}>
+      <li>Open your site in a new tab. A visit shows up here within seconds.</li>
+      <li>Open <a className={ui.link} href={`${origin}/f.js`} target="_blank" rel="noreferrer">{origin}/f.js</a> on the same device as your site. If no code shows up, that device cannot reach this server.</li>
+      <li>Ad blockers can stop the script. Try a private window without them.</li>
+      <li>Look in the browser console on your site. The script says there when it leaves a visit out, for example on localhost.</li>
+      <li>A content security policy has to allow {origin} in script-src and connect-src.</li>
+      <li>If you once left your own visits out, open your site with <span className={ui.code}>?frondsight=count</span> after the address.</li>
+    </ul></details>}
+  </div>;
+}

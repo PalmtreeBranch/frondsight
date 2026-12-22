@@ -2,6 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { one } from "../core/db.ts";
 import { hmac, safeEqual } from "../core/secret.ts";
+import { signInPath } from "./rules.ts";
 
 export interface Member { id: string; email: string; role: "admin" | "viewer"; session_epoch: number }
 
@@ -34,7 +35,7 @@ export async function hasMembers(): Promise<boolean> {
 
 export async function requireMember(role?: "admin"): Promise<Member> {
   const member = await currentMember();
-  if (!member) redirect((await hasMembers()) ? "/login" : "/setup");
+  if (!member) redirect((await hasMembers()) ? signInPath((await headers()).get("x-path")) : "/setup");
   if (role === "admin" && member.role !== "admin") throw new Error("Only an admin can do this.");
   return member;
 }

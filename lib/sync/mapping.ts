@@ -136,11 +136,11 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** SQL that the owner of the source database runs once. It can read the listed columns and nothing else. */
 export function grantSql(mapping: Mapping, options: { role?: string; rls?: boolean } = {}): string {
-  const role = q(options.role ?? "frondsight_reader"), needed = neededColumns(mapping);
+  const name = options.role ?? "frondsight_reader", role = q(name), needed = neededColumns(mapping);
   const schemas = [...new Set([...needed.keys()].map(key => splitTable(key).schema))];
   const lines = [
-    `-- Choose a long password. Give FrondSight this user, never your own.`,
-    `create role ${role} login password 'CHANGE_ME' connection limit 3;`,
+    `-- Choose a long password first. Give FrondSight this user, never your own. Running this again does no harm, and keeps the password.`,
+    "do $$ begin", `  if not exists (select 1 from pg_roles where rolname = '${name.replace(/'/g, "''")}') then`, `    create role ${role} login password 'CHANGE_ME' connection limit 3;`, "  end if;", "end $$;",
     `alter role ${role} set default_transaction_read_only = on;`,
     `alter role ${role} set statement_timeout = '30s';`,
     ...schemas.map(schema => `grant usage on schema ${q(schema)} to ${role};`), "",
@@ -148,7 +148,7 @@ export function grantSql(mapping: Mapping, options: { role?: string; rls?: boole
   for (const [key, columns] of needed) { const { schema, name } = splitTable(key); lines.push(`grant select (${[...columns].map(q).join(", ")}) on ${q(schema)}.${q(name)} to ${role};`); }
   if (options.rls) {
     lines.push("", "-- These tables use row level security, which would hide every row from the new user.", "-- The policies below apply to this user only, and the column grants above still limit what it can read.");
-    for (const key of needed.keys()) { const { schema, name } = splitTable(key); lines.push(`create policy frondsight_read on ${q(schema)}.${q(name)} for select to ${role} using (true);`); }
+    for (const key of needed.keys()) { const { schema, name } = splitTable(key); lines.push(`drop policy if exists frondsight_read on ${q(schema)}.${q(name)};`, `create policy frondsight_read on ${q(schema)}.${q(name)} for select to ${role} using (true);`); }
   }
   return lines.join("\n");
 }

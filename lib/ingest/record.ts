@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { sql, tx, type Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
+import { notExcluded } from "../query/filters.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
 import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { cleanId, cleanName, cleanProps, cleanTag, hostOf, looksPersonal, scrubPath, type Props } from "./privacy.ts";
+import { signal } from "./signals.ts";
 import { claimVisits, linkVisit, visitKey } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
@@ -22,7 +24,10 @@ export interface BrowserHit {
 
 export type HitResult = "ok" | "bot" | "host" | "invalid";
 
-const hostAllowed = (site: Site, host: string) => site.hostnames.length === 0 || site.hostnames.some(entry => host === entry || host.endsWith(`.${entry}`));
+/** The script is quiet on these unless its tag says data-local, so a visit from one is somebody trying it out. */
+const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]+\.(local|localhost|test))$/;
+const listed = (site: Site, host: string) => site.hostnames.length === 0 || site.hostnames.some(entry => host === entry || host.endsWith(`.${entry}`));
+const hostAllowed = (site: Site, host: string) => listed(site, host) || LOCAL.test(host);
 
 export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Headers, now = new Date()): Promise<HitResult> {
   const ua = headers.get("user-agent") || "";
@@ -30,7 +35,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const name = cleanName(hit.n);
   const hostname = hostOf(hit.u);
   if (!name || !hostname) return "invalid";
-  if (!hostAllowed(site, hostname)) return "host";
+  if (!hostAllowed(site, hostname)) { void signal(site.id, "host", hostname, now.getTime()); return "host"; }
 
   const guard = site.privacy_guard;
   const path = scrubPath(hit.u!);
@@ -257,4 +262,4 @@ export async function setAttribution(db: Queryable, site: Site, accountId: strin
 }
 
 export const eventNames = (siteId: string) => sql<{ name: string; count: number; last: Date }>(
-  "select name, count(*) as count, max(ts) as last from frondsight.events where site_id = $1 and name <> '$pageview' group by name order by count(*) desc limit 300", [siteId]);
+  `select name, count(*) as count, max(ts) as last from frondsight.events e where site_id = $1 and name <> '$pageview' and ${notExcluded("e")} group by name order by count(*) desc limit 300`, [siteId]);

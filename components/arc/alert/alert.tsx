@@ -82,9 +82,9 @@ function AlertBox({ tone = "info", title, children, className, reduce, onDismiss
     {/* The copy column follows its content height, so longer or shorter messages never snap the alert. */}
     <HeightFrame className={styles.copy} reduce={reduce} morphKey={`${title}\n${hasDetails}\n${text ?? ""}`}>
       <strong className={styles.title}><AnimatePresence mode="popLayout" initial={false}><Swap key={title} className={styles.line} {...swap}>{title}</Swap></AnimatePresence></strong>
-      <AnimatePresence mode="popLayout" initial={false}>{hasDetails && <motion.p key="details" className={styles.description} {...swap}>
+      <AnimatePresence mode="popLayout" initial={false}>{hasDetails && <motion.div key="details" className={styles.description} {...swap}>
         {text === null ? children : <AnimatePresence mode="popLayout" initial={false}><Swap key={text} className={styles.line} {...swap}>{text}</Swap></AnimatePresence>}
-      </motion.p>}</AnimatePresence>
+      </motion.div>}</AnimatePresence>
     </HeightFrame>
     {onDismiss && <Button size="sm" variant="ghost" type="button" className={styles.dismiss} aria-label={`Dismiss: ${title}`} onClick={onDismiss}><Icon icon={Cancel01Icon} /></Button>}
   </div>;

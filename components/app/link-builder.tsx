@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { deleteLink, saveLink } from "@/app/actions/growth";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -8,6 +8,8 @@ import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
 import { classify, ruleFor, type ChannelRule } from "@/lib/ingest/channel.ts";
 import { PLACES, taggedUrl, tidyTag, type Tag } from "@/lib/links.ts";
+import { useAct } from "./act";
+import { ConfirmButton } from "./confirm";
 import { useToast } from "./providers";
 import { cx, ui } from "./ui";
 
@@ -16,7 +18,7 @@ const EMPTY = { utm_campaign: "", utm_content: "", utm_term: "" };
 /** Writes an address with tags. The channel it will count as is worked out by the same code that sorts the visits. */
 export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string; home: string; rules: ChannelRule[]; editable: boolean }) {
   const [page, setPage] = useState(home), [place, setPlace] = useState(PLACES[0].value), [name, setName] = useState(""), [tags, setTags] = useState<Record<Tag, string>>({ ...EMPTY, utm_source: PLACES[0].source, utm_medium: PLACES[0].medium });
-  const [busy, start] = useTransition(), [error, setError] = useState<string>(), toast = useToast();
+  const { busy, error, act } = useAct(), toast = useToast();
   const field = (tag: Tag, label: string, description: string, placeholder: string, required = false) => <Input label={label} description={description} placeholder={placeholder} value={tags[tag]} onChange={event => setTags({ ...tags, [tag]: event.target.value })} maxLength={120} autoCapitalize="none" autoComplete="off" spellCheck={false} required={required} />;
   let address = "", problem: string | undefined;
   try { address = taggedUrl(page, tags); } catch (reason) { problem = (reason as Error).message; }
@@ -24,7 +26,7 @@ export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string;
   const channel = ruleFor(rules, said) ?? classify({ source: said.utm_source, medium: said.utm_medium, campaign: said.utm_campaign });
   return <form className={cx(ui.card, ui.form)} onSubmit={event => {
     event.preventDefault();
-    start(async () => { setError(undefined); const result = await saveLink(siteId, { name, url: page, tags }); if (!result.ok) return setError(result.error); toast("Link saved"); setName(""); setTags({ ...tags, utm_content: "" }); });
+    act(() => saveLink(siteId, { name, url: page, tags }), () => { toast("Link saved"); setName(""); setTags({ ...tags, utm_content: "" }); });
   }}>
     <div className={ui.fields}>
       <Input label="Page the link opens" value={page} onChange={event => setPage(event.target.value)} placeholder="https://example.com/pricing" autoCapitalize="none" spellCheck={false} required />
@@ -43,7 +45,6 @@ export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string;
   </form>;
 }
 
-export function LinkActions({ siteId, id, url, editable }: { siteId: string; id: string; url: string; editable: boolean }) {
-  const [busy, start] = useTransition(), toast = useToast();
-  return <span className={ui.itemActions} style={{ justifyContent: "flex-end" }}><CopyButton value={url} label="Copy link" iconOnly variant="plain" />{editable && <Button variant="ghost" size="sm" disabled={busy} onClick={() => start(async () => { const result = await deleteLink(siteId, id); toast(result.ok ? "Link removed. Its visits are kept" : result.error); })}>Remove</Button>}</span>;
+export function LinkActions({ siteId, id, name, url, editable }: { siteId: string; id: string; name: string; url: string; editable: boolean }) {
+  return <span className={ui.itemActions} style={{ justifyContent: "flex-end" }}><CopyButton value={url} label="Copy link" iconOnly variant="plain" />{editable && <ConfirmButton label={`Remove ${name}`} title={`Remove "${name}"?`} text="It leaves this list. The address keeps working, and its visits stay in your reports." confirm="Remove link" done="Link removed" action={() => deleteLink(siteId, id)}>Remove</ConfirmButton>}</span>;
 }

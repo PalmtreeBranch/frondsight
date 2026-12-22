@@ -1,10 +1,14 @@
 import { notFound } from "next/navigation";
-import { requireMember, type Member } from "./auth/session.ts";
+import { currentMember, requireMember, type Member } from "./auth/session.ts";
 import { siteById, type Site } from "./core/sites.ts";
 import { isoDate, resolveRange, type Range } from "./query/range.ts";
 
 export type Search = Promise<Record<string, string | string[] | undefined>>;
 export const text = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
+export const pageNumber = (value: string | string[] | undefined) => Math.min(100_000, Math.max(1, Math.trunc(Number(text(value))) || 1));
+
+/** The name of one item, for the tab of the browser. A title is made apart from its page, so it checks who asks on its own. */
+export const itemTitle = async (read: () => Promise<string | undefined>, otherwise: string) => ({ title: ((await currentMember()) && (await read())) || otherwise });
 
 /** Every page starts here: a signed-in member, a site that exists, and the search parameters. */
 export async function openPage(params: Promise<{ site: string }>, searchParams?: Search): Promise<{ member: Member; site: Site; query: Record<string, string | string[] | undefined>; range: Range }> {

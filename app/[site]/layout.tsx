@@ -1,3 +1,4 @@
+import { domainToUnicode } from "node:url";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app/shell";
@@ -9,5 +10,5 @@ export default async function SiteLayout({ children, params }: { children: React
   const [{ site: id }, member] = await Promise.all([params, requireMember()]);
   const sites = await listSites(), site = sites.find(item => item.id === id);
   if (!site) notFound();
-  return <AppShell siteId={id} email={member.email} role={member.role} nouns={plural(site.account_noun)} sites={sites.map(item => ({ id: item.id, name: item.name, detail: item.hostnames[0] }))}>{children}</AppShell>;
+  return <AppShell siteId={id} email={member.email} role={member.role} nouns={plural(site.account_noun)} sites={sites.map(item => ({ id: item.id, name: item.name, detail: item.hostnames[0] && domainToUnicode(item.hostnames[0]) }))}>{children}</AppShell>;
 }

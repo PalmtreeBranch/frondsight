@@ -6,6 +6,7 @@ import { Tick02Icon, ArrowDown01Icon, Search01Icon, Cancel01Icon } from "@hugeic
 import { Icon } from "../lib/icons";
 import {
   forwardRef,
+  Fragment,
   useEffect,
   useId,
   useImperativeHandle,
@@ -23,6 +24,10 @@ export interface ComboboxOption {
   disabled?: boolean;
   keywords?: string[];
   icon?: ReactNode;
+  /** Muted text on the right, such as how often it is used. */
+  detail?: string;
+  /** Options with the same group stand under one heading. Keep them next to each other. */
+  group?: string;
 }
 
 export interface ComboboxProps
@@ -35,6 +40,9 @@ export interface ComboboxProps
   description?: string;
   placeholder?: string;
   emptyMessage?: string;
+  /** Offers what was typed as a choice of its own, when nothing in the list has that value. */
+  create?: (query: string) => ComboboxOption | undefined;
+  hideLabel?: boolean;
   className?: string;
 }
 
@@ -62,10 +70,13 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     description,
     placeholder = "Search or select…",
     emptyMessage = "No matches found",
+    create,
+    hideLabel,
     id,
     className,
     disabled,
     onFocus,
+    onBlur,
     ...inputProps
   },
   forwardedRef,
@@ -100,10 +111,12 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   const filteredOptions = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     if (!normalizedQuery) return options;
-    return options.filter((option) =>
+    const found = options.filter((option) =>
       [option.label, ...(option.keywords ?? [])].some((term) => term.toLocaleLowerCase().includes(normalizedQuery)),
     );
-  }, [options, query]);
+    const typed = create?.(query.trim());
+    return typed && !options.some((option) => option.value === typed.value) ? [...found, typed] : found;
+  }, [options, query, create]);
 
   const enabledIndices = filteredOptions.reduce<number[]>((indices, option, index) => {
     if (!option.disabled) indices.push(index);
@@ -175,10 +188,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
       setActiveIndex(enabledIndices[nextPosition]!);
       return;
     }
-    if (event.key === "Enter" && open && activeIndex >= 0) {
+    // With the list open, Enter chooses. It never sends the form around it.
+    if (event.key === "Enter" && open) {
       event.preventDefault();
-      const option = filteredOptions[activeIndex];
-      if (option) choose(option);
+      const option = filteredOptions[activeIndex >= 0 ? activeIndex : query.trim() ? enabledIndices[0] ?? -1 : -1];
+      if (option) choose(option); else setOpen(false);
       return;
     }
     if (event.key === "Escape" && open) {
@@ -194,7 +208,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
 
   return (
     <div ref={rootRef} className={styles.field}>
-      <label htmlFor={controlId}>{label}</label>
+      <label htmlFor={controlId} className={hideLabel ? styles.hiddenLabel : undefined}>{label}</label>
       <div className={[styles.control, open ? styles.open : "", disabled ? styles.disabled : "", className ?? ""].filter(Boolean).join(" ")}>
         {(!query && selectedOption?.icon) || <Icon icon={Search01Icon} size={16} className={styles.searchIcon} />}
         <input
@@ -211,10 +225,15 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={open && activeOption ? `${controlId}-option-${activeOption.value}` : undefined}
+          aria-activedescendant={open && activeOption ? `${controlId}-option-${activeIndex}` : undefined}
           onFocus={(event) => {
             onFocus?.(event);
             openMenu();
+          }}
+          onBlur={(event) => {
+            onBlur?.(event);
+            setOpen(false);
+            setQuery("");
           }}
           onClick={openMenu}
           onChange={(event) => {
@@ -245,10 +264,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
             <AutoHeight reduceMotion={reduceMotion}>
             <div id={listboxId} className={styles.listbox} role="listbox" aria-label={`${label} options`}>
               {filteredOptions.length ? filteredOptions.map((option, index) => (
+                <Fragment key={option.value}>
+                {option.group && option.group !== filteredOptions[index - 1]?.group && <div className={styles.group} role="presentation">{option.group}</div>}
                 <div
-                  key={option.value}
                   ref={(element) => { optionRefs.current[option.value] = element; }}
-                  id={`${controlId}-option-${option.value}`}
+                  id={`${controlId}-option-${index}`}
                   className={styles.option}
                   data-active={index === activeIndex ? "true" : undefined}
                   data-disabled={option.disabled ? "true" : undefined}
@@ -260,8 +280,10 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   onClick={() => choose(option)}
                 >
                   <span className={styles.optionContent}>{option.icon}{option.label}</span>
+                  {option.detail && <span className={styles.detail}>{option.detail}</span>}
                   {option.value === selectedValue && <Icon icon={Tick02Icon} size={16} className={styles.check} />}
                 </div>
+                </Fragment>
               )) : <motion.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.subtle}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</motion.div>}
             </div>
             </AutoHeight>

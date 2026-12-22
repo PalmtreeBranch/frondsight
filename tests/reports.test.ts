@@ -34,8 +34,8 @@ it("finds who is stuck, who still has time, and splits by a property", async () 
   expect(result.steps.map(step => [step.count, step.dropped, step.waiting])).toEqual([[3, 0, 1], [2, 1, 0], [1, 0, 0]]);
   expect(result.small).toBe(true);
   expect(result.steps[1].medianSeconds).toBe(3600);
-  expect(result.segments).toEqual([{ value: "pro", counts: [2, 2, 1] }, { value: "Unknown", counts: [1, 0, 0] }]);
-  expect((await stoppedAt(site, funnel, range, 1, now)).map(row => [row.accountId, row.waiting])).toEqual([["b", false]]);
+  expect(result.segments).toEqual([{ value: "pro", counts: [2, 2, 1] }, { value: "(none)", counts: [1, 0, 0] }]);
+  expect((await stoppedAt(site, funnel, result.progress, 1, now)).map(row => [row.accountId, row.waiting])).toEqual([["b", false]]);
   const filtered = await runFunnel(site, { ...funnel, steps: [{ event: "signup" }, { event: "call", filters: [{ key: "n", op: "gt", value: "5" }] }] }, range, undefined, now);
   expect(filtered.completed).toBe(1);
 });
@@ -107,6 +107,10 @@ it("alerts once per stalled account, never for old ones, and waits while a sync 
   const calls: any[] = [];
   const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => { calls.push(JSON.parse(String(init!.body))); return new Response("ok", { status: calls.length === 1 ? 500 : 200 }); });
   expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 0 });
+  // It is tried again after ten minutes, not at once, and the page can say why it is late.
+  expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
+  expect(await sql("select attempts, last_error, delivered_at from frondsight.alert_firings")).toEqual([{ attempts: 1, last_error: expect.stringMatching(/500/), delivered_at: null }]);
+  await sql("update frondsight.alert_firings set tried_at = now() - interval '10 minutes'");
   expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 1 });
   expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
   expect(calls).toHaveLength(2);
@@ -142,7 +146,7 @@ it("sends one weekly summary, on Monday morning local time", async () => {
 it("answers every report on an empty site and on one with data", async () => {
   const site = await makeSite();
   const [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id");
-  const args: Record<string, object> = { get_breakdown: { by: "channel" }, run_funnel: { funnel_id: funnel.id }, get_stuck_accounts: { funnel_id: funnel.id, step: 1 }, get_account: { account_id: "a" } };
+  const args: Record<string, object> = { get_breakdown: { by: "channel" }, run_funnel: { funnel_id: funnel.id }, explain_funnel: { funnel_id: funnel.id }, get_stuck_accounts: { funnel_id: funnel.id, step: 1 }, get_account: { account_id: "a" } };
   for (const report of reports) if (report.name !== "get_account") await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
   await recordServerEvents(site, [ev("a", "signup", new Date().toISOString(), { props: { plan: "pro" } })]);
   await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from());

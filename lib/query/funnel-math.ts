@@ -1,3 +1,5 @@
+import { slotAt } from "./range.ts";
+
 /**
  * The funnel algorithm, kept free of the database so it can be tested on its own.
  *
@@ -61,6 +63,25 @@ function anyOrder(rows: FunnelRow[], from: number, to: number, steps: number, wi
     times.push(found);
   }
   return { reached: times.length, times, entered };
+}
+
+/** How many started in every slot of a chart, and how many of those finished. */
+export function trend(progress: FunnelProgress[], steps: number, slots: { at: string; start: number }[]): { at: string; entered: number; completed: number }[] {
+  const points = slots.map(({ at }) => ({ at, entered: 0, completed: 0 }));
+  for (const entry of progress) {
+    const point = points[slotAt(slots, entry.entered)];
+    if (point) { point.entered++; if (entry.reached === steps) point.completed++; }
+  }
+  return points;
+}
+
+/**
+ * How far two shares lie apart, in standard errors. `won` of `all` finished, and `wonWith` of `allWith` among those who
+ * have something in common. Above three, chance is an unlikely explanation.
+ */
+export function apart(wonWith: number, allWith: number, won: number, all: number): number {
+  const without = all - allWith, share = won / all, error = Math.sqrt(share * (1 - share) * (1 / allWith + 1 / without));
+  return allWith && without && error ? (wonWith / allWith - (won - wonWith) / without) / error : 0;
 }
 
 export function median(values: number[]): number | null {

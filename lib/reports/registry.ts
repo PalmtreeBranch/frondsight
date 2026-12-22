@@ -1,15 +1,19 @@
 import type { Site } from "../core/sites.ts";
-import { sql } from "../core/db.ts";
+import { isUuid, sql } from "../core/db.ts";
 import { valueLabel } from "../labels.ts";
-import { describeRule, listRules, matches } from "../alerts/rules.ts";
+import { publicUrl } from "../alerts/notify.ts";
+import { countMatches, describeRule, listRules, matches } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals } from "../query/accounts.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
-import { getFunnel, listFunnels, runFunnel, stoppedAt } from "../query/funnels.ts";
+import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
+import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { DIMENSIONS, FILTER_KEYS, readFilters } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
-import { resolveRange } from "../query/range.ts";
+import { known } from "../query/known.ts";
+import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
 import { retention } from "../query/retention.ts";
+import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
 import { eventNames } from "../ingest/record.ts";
 import { parseCondition } from "../query/conditions.ts";
@@ -27,10 +31,18 @@ const RANGE = {
 };
 const FILTERS = { filters: { type: "object", description: `Narrow to visits that match, for example {"channel":"Organic search"}. Keys: ${FILTER_KEYS.join(", ")}.`, additionalProperties: { type: "string" } } };
 const object = (properties: Record<string, any>, required?: string[]) => ({ type: "object" as const, properties, ...(required ? { required } : {}), additionalProperties: false as const });
-const rangeOf = (site: Site, args: Record<string, any>) => resolveRange(args, site.timezone);
+/** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
+function rangeOf(site: Site, args: Record<string, any>) {
+  const { range, from, to } = args;
+  if (range && !RANGE_OPTIONS.some(option => option.key === range)) throw new Error(`range must be one of ${RANGE_OPTIONS.map(option => option.key).join(", ")}. For other periods, give from and to.`);
+  if (!from !== !to) throw new Error("Give both from and to, as YYYY-MM-DD.");
+  const found = resolveRange(args, site.timezone);
+  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, with from first.");
+  return found;
+}
 const said = (range: ReturnType<typeof rangeOf>) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
-const uuid = (value: unknown) => { if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
+const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
 
 const modelOf = (value: unknown): Model => { if (value === undefined || value === "") return "first"; if (!isModel(value)) throw new Error(`credit must be one of ${Object.keys(MODELS).join(", ")}.`); return value; };
@@ -38,6 +50,32 @@ const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), descriptio
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
 const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
+
+const FUNNEL = {
+  funnel_id: { type: "string", description: "A saved funnel, from list_funnels. Leave it out and give steps to try a funnel that is not saved." },
+  steps: {
+    type: "array", minItems: 2, maxItems: MAX_STEPS, description: 'The steps of a funnel that is not saved, first to last. Take event names from list_events. Example: [{"page":"/pricing"},{"event":"signup_completed"}].',
+    items: { type: "object", properties: { event: { type: "string" }, page: { type: "string", description: 'A path such as "/pricing". "/blog/*" is every page under it, and "/*" is any page.' }, label: { type: "string" }, filters: { type: "array", maxItems: 5, items: { type: "object", properties: { key: { type: "string" }, op: { type: "string", enum: ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"] }, value: { type: "string" } }, required: ["key", "op"], additionalProperties: false } } }, additionalProperties: false },
+  },
+  counts: { type: "string", enum: ["account", "user", "visitor", "mixed"], description: "For steps: what is counted. mixed follows a visitor into the account they create, so use it when a page view leads to an event of an account. Default account." },
+  window_hours: { type: "integer", minimum: 1, maximum: 8760, description: "For steps: the time to finish, from the first step. Default 720, which is 30 days." },
+  ordering: { type: "string", enum: ["sequential", "any"], description: "For steps: whether the order matters. Default sequential." },
+};
+const linkTo = (site: Site, path: string) => `${publicUrl()}/${site.id}${path}`;
+
+/** A saved funnel by its id, or one written into the question. Over HTTP the steps arrive as text. */
+async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string }> {
+  if (args.funnel_id) {
+    const funnel = await getFunnel(site.id, uuid(args.funnel_id));
+    if (!funnel) throw new Error("No funnel has that id.");
+    return { ...funnel, open: linkTo(site, `/funnels/${funnel.id}`) };
+  }
+  if (!args.steps) throw new Error("Give a funnel_id, or steps.");
+  let steps = args.steps;
+  if (typeof steps === "string") try { steps = JSON.parse(steps); } catch { throw new Error("steps must be a list written as JSON."); }
+  const shape = parseShape({ entity: args.counts || "account", ordering: args.ordering, window_hours: args.window_hours || 720, steps });
+  return { name: "Not saved", ...shape, open: linkTo(site, `/funnels/new?draft=${encodeURIComponent(JSON.stringify({ name: "New funnel", ...shape }))}`) };
+}
 
 export const reports: Report[] = [
   {
@@ -53,7 +91,7 @@ export const reports: Report[] = [
     name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }, ["by"]),
     description: "Visitors split by page, event, channel, referrer, campaign, country, device, browser or system. For page and event, extra is the number of views or events.",
     async run(site, args) {
-      if (!["page", "event", ...Object.keys(DIMENSIONS)].includes(args.by)) throw new Error("Unknown breakdown.");
+      if (!["page", "event", ...Object.keys(DIMENSIONS)].includes(args.by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
       const range = rangeOf(site, args);
       return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, readFilters(args.filters ?? {}), limitOf(args.limit, 25, 200)) };
     },
@@ -68,29 +106,47 @@ export const reports: Report[] = [
     async run(site) { return (await listFunnels(site.id)).map(({ id, name, entity, ordering, window_hours, steps }) => ({ id, name, counts: entity, ordering, window_hours, steps })); },
   },
   {
-    name: "run_funnel", title: "Run a funnel", input: object({ funnel_id: { type: "string" }, by: { type: "string", description: 'Split by "channel", "country", "device" or an account property such as "prop:plan".' }, ...RANGE }, ["funnel_id"]),
-    description: "How many entered a saved funnel in the period and reached each step. dropped means the time window ended; waiting means they still have time. When small is true, quote the counts and not the percentages.",
-    async run(site, args) {
-      const funnel = await getFunnel(site.id, uuid(args.funnel_id));
-      if (!funnel) throw new Error("No funnel has that id.");
-      const range = rangeOf(site, args), { progress: _, ...result } = await runFunnel(site, funnel, range, args.by);
-      return { name: funnel.name, counts: funnel.entity, period: said(range), ...result, steps: result.steps.map(step => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart) })), units: "fromPrevious and fromStart are percentages" };
+    name: "suggest_funnels", title: "Suggested funnels", input: object({}),
+    description: "Funnels that fit this site, made from the order in which things usually happen here. Each has the counts of the last 30 days and a link that opens it as a draft to save.",
+    async run(site) {
+      const range = resolveRange({}, site.timezone), found = await suggestFunnels(site, await known(site.id));
+      return Promise.all(found.map(async ({ text, draft }) => ({ name: draft.name, why: text, counts: draft.entity, window_hours: draft.window_hours, steps: draft.steps, reached: (await runFunnel(site, draft, range)).steps.map(({ label, count }) => ({ label, count })), open: linkTo(site, `/funnels/new?draft=${encodeURIComponent(JSON.stringify(draft))}`) })));
     },
   },
   {
-    name: "get_stuck_accounts", title: "Stuck accounts", input: object({ funnel_id: { type: "string" }, step: { type: "integer", minimum: 1, description: "The last step they did, counted from 1." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE }, ["funnel_id", "step"]),
-    description: "The accounts that did one funnel step and not the next, newest first.",
+    name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...RANGE }),
+    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
     async run(site, args) {
-      const funnel = await getFunnel(site.id, uuid(args.funnel_id));
-      if (!funnel) throw new Error("No funnel has that id.");
-      const step = Number(args.step);
-      if (!(step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
-      return { funnel: funnel.name, accounts: await stoppedAt(site, funnel, rangeOf(site, args), step - 1, new Date(), limitOf(args.limit, 50, 200)) };
+      if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
+      const funnel = await funnelOf(site, args), range = rangeOf(site, args), now = new Date(), [{ progress: _, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now), runBefore(site, funnel, range, now)]);
+      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), before: past.steps[i].count })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
-    name: "get_alerts", title: "Alerts", description: "Alert rules, and the accounts that match each of them right now.", input: object({}),
-    async run(site) { return Promise.all((await listRules(site.id)).map(async rule => ({ id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })) }))); },
+    name: "explain_funnel", title: "Why a funnel loses people", input: object({ ...FUNNEL, step: { type: "integer", minimum: 1, description: "Look at those who stopped after this step, counted from 1. Left out: the step where most stopped." }, ...RANGE }),
+    description: "What those who finished a funnel have in common, compared with those who did not, and what those who stopped after a step did instead. It shows what goes together with finishing and never proves a cause, so say it that way. thin means there are too few to compare.",
+    async run(site, args) {
+      const funnel = await funnelOf(site, args), range = rangeOf(site, args), now = new Date(), { progress, steps, entered, completed } = await runFunnel(site, funnel, range, undefined, now);
+      const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
+      if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Error(`step must be between 1 and ${lost.length}.`);
+      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true), 10)]);
+      const write = (list: typeof up) => list.map(({ kind, name, value, people, finished, others, othersFinished }) => ({ [kind]: name, ...(value === undefined ? {} : { value }), people, finished, others, othersFinished }));
+      return { name: funnel.name, period: said(range), entered, completed, watchedHours: Math.ceil(hours), thin, finishMoreOften: write(up), finishLessOften: write(down), stoppedAfter: { step: step + 1, label: steps[step].label, count: lost[step], didInstead: instead.map(({ label, count }) => ({ label, count })) }, open: funnel.open };
+    },
+  },
+  {
+    name: "get_stuck_accounts", title: "Stuck accounts", input: object({ ...FUNNEL, step: { type: "integer", minimum: 1, description: "The last step they did, counted from 1." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE }, ["step"]),
+    description: "The accounts that did one funnel step and not the next, newest first. total counts all of them, and waiting those that still have time.",
+    async run(site, args) {
+      const funnel = await funnelOf(site, args), step = Number(args.step), now = new Date();
+      if (!(Number.isInteger(step) && step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
+      const { progress } = await runFunnel(site, funnel, rangeOf(site, args), undefined, now), stopped = progress.filter(entry => entry.reached === step);
+      return { funnel: funnel.name, total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
+    },
+  },
+  {
+    name: "get_alerts", title: "Alerts", description: "Alert rules, how many accounts match each of them right now, and the latest 50 of those.", input: object({}),
+    async run(site) { return Promise.all((await listRules(site.id)).map(async rule => ({ id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })) }))); },
   },
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue"] }, page: { type: "integer", minimum: 1 } }),

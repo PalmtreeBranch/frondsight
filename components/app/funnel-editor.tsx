@@ -1,52 +1,100 @@
 "use client";
-import { ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
-import { deleteFunnel, saveFunnel } from "@/app/actions/site";
+import { Delete02Icon, DragDropVerticalIcon, PencilEdit02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { Reorder, useDragControls, useReducedMotion } from "motion/react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { saveFunnel } from "@/app/actions/site";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
-import { HoldToConfirm } from "@/components/arc/hold-to-confirm/hold-to-confirm";
 import { Input } from "@/components/arc/input/input";
 import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
-import { conditionLabel, type Step } from "@/lib/query/conditions.ts";
-import type { Entity, Funnel } from "@/lib/query/funnels.ts";
-import { ConditionFields, KnownPages, type Known } from "./condition-fields";
-import { ui } from "./ui";
+import { count, duration, percent } from "@/lib/format.ts";
+import { conditionLabel, isWritten, type Step } from "@/lib/query/conditions.ts";
+import type { Followed } from "@/lib/query/funnel-insights.ts";
+import type { Entity, FunnelDraft, FunnelResult } from "@/lib/query/funnels.ts";
+import type { Known } from "@/lib/query/known.ts";
+import { WINDOWS } from "@/lib/query/windows.ts";
+import { useAct } from "./act";
+import { ConditionFields } from "./condition-fields";
+import { LinkButton } from "./link-button";
+import { cx, ui } from "./ui";
 
-export type FunnelDraft = Pick<Funnel, "name" | "entity" | "ordering" | "window_hours" | "steps">;
-const WINDOWS = [[1, "1 hour"], [24, "1 day"], [72, "3 days"], [168, "7 days"], [336, "14 days"], [720, "30 days"], [2160, "90 days"], [8760, "1 year"]] as const;
+interface Item { key: number; step: Step }
+type Preview = Pick<FunnelResult, "steps" | "entered" | "completed" | "small" | "truncated"> & { next: Followed[] };
+const filled = ({ step }: Item) => !!(step.page || step.event);
 
-export function FunnelEditor({ siteId, id, draft, known, noun, nouns }: { siteId: string; id: string | null; draft: FunnelDraft; known: Known; noun: string; nouns: string }) {
-  const router = useRouter(), [busy, start] = useTransition(), [error, setError] = useState<string>(), next = useRef(draft.steps.length);
-  const [form, setForm] = useState(draft), [steps, setSteps] = useState(() => draft.steps.map((step, key) => ({ key, step })));
-  const update = (index: number, step: Step) => setSteps(steps.map((item, i) => (i === index ? { ...item, step } : item)));
-  const move = (index: number, by: number) => { const list = [...steps]; const [item] = list.splice(index, 1); list.splice(index + by, 0, item); setSteps(list); };
-  const save = () => start(async () => { setError(undefined); const result = await saveFunnel(siteId, id, { ...form, steps: steps.map(item => item.step) }); if (result && !result.ok) setError(result.error); });
+/** The numbers of the funnel as it stands, asked for again a moment after the last change. */
+function usePreview(siteId: string, body: string | null) {
+  const [state, setState] = useState<{ of?: string; result?: Preview; error?: string }>({}), search = useSearchParams(), period = ["range", "from", "to"].map(key => search.get(key) ?? "").join(" "), of = `${period} ${body}`;
+  useEffect(() => {
+    if (!body) return;
+    const [range, from, to] = period.split(" "), stop = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/app/${siteId}/funnel`, { method: "POST", signal: stop.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ ...JSON.parse(body), range: { range, from, to } }) }), answer = await response.json();
+        setState(before => (response.ok ? { of, result: answer } : { ...before, of, error: answer.error }));
+      } catch { if (!stop.signal.aborted) setState(before => ({ ...before, of, error: "The numbers could not be read. They come back with your next change." })); }
+    }, 350);
+    return () => { clearTimeout(timer); stop.abort(); };
+  }, [siteId, body, period, of]);
+  return { ...state, fresh: state.of === of };
+}
+
+function StepCard({ item, index, total, first, live, siteId, known, onChange, onRemove, onMove, focus }: { item: Item; index: number; total: number; first?: FunnelResult["steps"][number]; live?: FunnelResult["steps"][number]; siteId: string; known: Known; onChange: (step: Step) => void; onRemove: () => void; onMove: (by: number) => void; focus: boolean }) {
+  const { step } = item, drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), box = useRef<HTMLDivElement>(null), n = index + 1;
+  useEffect(() => { if (focus) box.current?.querySelector("input")?.focus(); }, [focus]);
+  const keys = (event: KeyboardEvent) => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (by && index + by >= 0 && index + by < total) { event.preventDefault(); onMove(by); } };
+  return <Reorder.Item as="li" value={item} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined} className={ui.builderStep}>
+    {index > 0 && live && <p className={ui.goOn}>{live.count ? <>{percent(live.fromPrevious)} went on{live.medianSeconds !== null && <span className={ui.muted}>, usually after {duration(live.medianSeconds)}</span>}</> : "Nobody went on"}</p>}
+    <div className={ui.builderCard}>
+      <Button variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move step ${n}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)} onKeyDown={keys}><Icon icon={DragDropVerticalIcon} /><span>{n}</span></Button>
+      <div ref={box} className={ui.builderFields}>
+        <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label })} />
+        {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={conditionLabel(step)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
+      </div>
+      <div className={ui.builderCount} aria-hidden={!live}>{live && <><b>{count(live.count)}</b><span className={ui.track}><i style={{ width: `${first?.count ? (live.count / first.count) * 100 : 0}%` }} /></span></>}</div>
+      <div className={ui.row} style={{ gap: 0, flexWrap: "nowrap" }}>
+        <Button variant="ghost" size="sm" iconOnly aria-label={naming ? `Use the usual name for step ${n}` : `Rename step ${n}`} aria-pressed={naming} onClick={() => { if (naming) onChange({ ...step, label: undefined }); setNaming(!naming); }}><Icon icon={PencilEdit02Icon} /></Button>
+        <Button variant="ghost" size="sm" iconOnly aria-label={`Remove step ${n}`} disabled={total <= 2} onClick={onRemove}><Icon icon={Delete02Icon} /></Button>
+      </div>
+    </div>
+  </Reorder.Item>;
+}
+
+export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: { siteId: string; id: string | null; draft: FunnelDraft; known: Known; noun: string; nouns: string; period: string }) {
+  const next = useRef(draft.steps.length), { busy, error, act } = useAct(), [form, setForm] = useState(draft), [items, setItems] = useState<Item[]>(() => draft.steps.map((step, key) => ({ key, step }))), [added, setAdded] = useState(-1), [moved, setMoved] = useState("");
+  const ready = items.filter(filled), body = useMemo(() => { const steps = items.filter(filled).map(({ step }) => ({ ...step, filters: step.filters?.filter(isWritten) })); return steps.length ? JSON.stringify({ entity: form.entity, ordering: form.ordering, window_hours: form.window_hours, steps }) : null; }, [form.entity, form.ordering, form.window_hours, items]);
+  const { result, error: unread, fresh } = usePreview(siteId, body), live = (item: Item) => { const at = ready.indexOf(item); return at >= 0 && result?.steps.length === ready.length ? result.steps[at] : undefined; };
+  const people = form.entity === "account" ? nouns : form.entity === "user" ? "users" : "visitors";
+  const add = (step: Step = { event: "" }) => {
+    const empty = items.findIndex(item => !filled(item));
+    if (step.event === "" || empty < 0) { const key = next.current++; setItems([...items, { key, step }]); if (step.event === "") setAdded(key); }
+    else setItems(items.map((item, i) => (i === empty ? { ...item, step } : item)));
+  };
+  const move = (index: number, by: number) => { const list = [...items], [item] = list.splice(index, 1); list.splice(index + by, 0, item); setItems(list); setMoved(`Step ${index + 1} is now step ${index + by + 1} of ${items.length}.`); };
   const windows = WINDOWS.some(([hours]) => hours === form.window_hours) ? WINDOWS : [...WINDOWS, [form.window_hours, `${form.window_hours} hours`] as const];
-  return <form className={ui.form} onSubmit={event => { event.preventDefault(); save(); }}>
-    <KnownPages pages={known.pages} />
-    <div className={ui.fields}>
+  return <form className={ui.form} style={{ gap: 24 }} onSubmit={event => { event.preventDefault(); act(() => saveFunnel(siteId, id, { ...form, steps: items.map(item => item.step) })); }}>
+    <div className={ui.thirds}>
       <div className={ui.wide}><Input label="Name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Signup to first value" maxLength={80} required /></div>
-      <Select label="Count" value={form.entity} onValueChange={entity => setForm({ ...form, entity: entity as Entity })} options={[{ value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }, { value: "user", label: "Users" }, { value: "visitor", label: "Website visitors" }, { value: "mixed", label: `Visitors, then ${nouns}` }]} description={form.entity === "mixed" ? `Follows a visitor into the ${noun} they create.` : form.entity === "visitor" ? "Without consent to a lasting id, a visitor is counted per day." : undefined} />
+      <Select label="Count" value={form.entity} onValueChange={entity => setForm({ ...form, entity: entity as Entity })} options={[{ value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }, { value: "user", label: "Users" }, { value: "visitor", label: "Website visitors" }, { value: "mixed", label: `Visitors who become ${nouns}` }]} description={form.entity === "mixed" ? `Follows a visitor into the ${noun} they create.` : form.entity === "visitor" ? "Without consent to a lasting id, a visitor is counted per day." : undefined} />
       <Select label="Time to finish" value={String(form.window_hours)} onValueChange={hours => setForm({ ...form, window_hours: Number(hours) })} options={windows.map(([hours, label]) => ({ value: String(hours), label }))} description="Counted from the first step." />
       <Select label="Order" value={form.ordering} onValueChange={ordering => setForm({ ...form, ordering: ordering as "sequential" })} options={[{ value: "sequential", label: "Steps in this order" }, { value: "any", label: "Steps in any order" }]} />
     </div>
-    <h2 className={ui.cardTitle}>Steps</h2>
-    <ol className={ui.steps}>{steps.map(({ key, step }, index) => <li key={key} className={ui.step}>
-      <div className={ui.stepHead}><strong>{index + 1}. {step.label || conditionLabel(step) || "New step"}</strong><div className={ui.row} style={{ gap: 2 }}>
-        <Button variant="ghost" size="sm" iconOnly aria-label={`Move step ${index + 1} up`} disabled={!index} onClick={() => move(index, -1)}><Icon icon={ArrowUp01Icon} /></Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label={`Move step ${index + 1} down`} disabled={index === steps.length - 1} onClick={() => move(index, 1)}><Icon icon={ArrowDown01Icon} /></Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label={`Remove step ${index + 1}`} disabled={steps.length <= 2} onClick={() => setSteps(steps.filter(item => item.key !== key))}><Icon icon={Delete02Icon} /></Button>
-      </div></div>
-      <ConditionFields label="Happens when" value={step} known={known} onChange={value => update(index, { ...value, label: step.label })} />
-      <Input label="Shown as" value={step.label ?? ""} placeholder={conditionLabel(step)} maxLength={60} onChange={event => update(index, { ...step, label: event.target.value })} />
-    </li>)}</ol>
-    {steps.length < 12 && <div><Button variant="secondary" size="sm" onClick={() => setSteps([...steps, { key: next.current++, step: { event: "" } }])}><Icon icon={PlusSignIcon} />Add a step</Button></div>}
+    <section className={ui.stack} aria-label="Steps">
+      <div><h2 className={ui.cardTitle}>Steps</h2>
+        <p className={cx(ui.hint, body !== null && !fresh && ui.pending)} role="status">{!body ? "Choose what people do first. The numbers appear as you go." : unread && fresh ? unread : !result ? "Counting…" : !result.entered ? `No ${people} took the first step. ${period}.` : ready.length < 2 ? `${count(result.entered)} ${people} took the first step. ${period}.` : `${count(result.completed)} of ${count(result.entered)} ${people} finished${result.small ? "" : `, ${percent(result.completed / result.entered)}`}. ${period}.`}{result?.truncated && " Only the first million events were read."}</p></div>
+      <Reorder.Group as="ol" axis="y" values={items} onReorder={setItems} className={cx(ui.builder, !fresh && ui.pending)}>
+        {items.map((item, index) => <StepCard key={item.key} item={item} index={index} total={items.length} first={result?.steps[0]} live={live(item)} siteId={siteId} known={known} focus={item.key === added} onMove={by => move(index, by)} onRemove={() => setItems(items.filter(other => other.key !== item.key))}
+          onChange={step => setItems(items.map(other => (other.key === item.key ? { ...other, step } : other)))} />)}
+      </Reorder.Group>
+      <span className={ui.unseen} role="status">{moved}</span>
+      {items.length < 12 && <div className={ui.stack} style={{ gap: 10 }}>
+        <div><Button variant="secondary" size="sm" onClick={() => add()}><Icon icon={PlusSignIcon} />Add a step</Button></div>
+        {!!result?.next.length && ready.length === result.steps.length && <div className={ui.row} role="group" aria-label="What usually comes next"><span className={ui.hint}>Usually next:</span>{result.next.map(item => <button key={item.label} type="button" className={ui.chip} style={{ paddingRight: 12 }} onClick={() => add(item.step)}><span>{item.label}</span><i>{percent(item.share)}</i></button>)}</div>}
+      </div>}
+    </section>
     {error && <Alert tone="danger" title={error} />}
-    <div className={ui.formActions}>
-      <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><Button variant="ghost" onClick={() => router.back()}>Cancel</Button></div>
-      {id && <HoldToConfirm label="Hold to delete" confirmedLabel="Deleted" tone="danger" onConfirm={() => start(async () => { const result = await deleteFunnel(siteId, id); if (result && !result.ok) setError(result.error); })} />}
-    </div>
+    <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><LinkButton variant="secondary" href={`/${siteId}/funnels${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>
   </form>;
 }

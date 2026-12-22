@@ -54,11 +54,19 @@ check("takes signed Stripe events and refuses the rest", async () => {
   assert.equal((await post(`/api/stripe/${site}`, body, sign(secret))).status, 200); assert.equal((await post(`/api/stripe/${site}`, body, sign(secret))).status, 200);
   const paid = (await events()).filter(row => row.revenue !== null); assert.equal(paid.length, 1); assert.equal(Number(paid[0].revenue), 49); assert.equal(paid[0].account_id, "org_1"); assert(!JSON.stringify(paid).includes("jo@"));
 });
+check("takes what your ads cost", async () => {
+  const day = new Date().toISOString().slice(0, 10), row = { date: day, channel: "Paid search", source: "google", campaign: "spring", amount: 120.5, currency: "EUR" };
+  assert.equal((await post("/api/v1/spend", { rows: [row] })).status, 401);
+  for (let times = 0; times < 2; times++) assert.equal((await post("/api/v1/spend", { rows: [row] }, auth(write))).status, 200);
+  assert.equal(Number((await sql("select sum(amount) from frondsight.spend where site_id = $1", [site]))[0].sum), 120.5);
+});
 check("answers Claude over MCP", async () => {
   const client = new Client({ name: "smoke", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/api/mcp`), { requestInit: { headers: auth(read) } }));
   const { tools } = await client.listTools(); assert(tools.length >= 6);
-  for (const tool of tools.filter(item => !item.inputSchema.required?.length)) { const answer = await client.callTool({ name: tool.name, arguments: {} }); assert(!answer.isError, `${tool.name}: ${JSON.stringify(answer.content)}`); }
+  // These take a saved funnel or the steps of a new one, and a new site has nothing saved.
+  const steps = [{ event: "signup_completed" }, { event: "number_connected" }], given: Record<string, Record<string, unknown>> = { run_funnel: { steps }, explain_funnel: { steps } };
+  for (const tool of tools.filter(item => !item.inputSchema.required?.length)) { const answer = await client.callTool({ name: tool.name, arguments: given[tool.name] ?? {} }); assert(!answer.isError, `${tool.name}: ${JSON.stringify(answer.content)}`); }
   assert((await client.callTool({ name: tools[0].name, arguments: { from: "nonsense", to: "'; drop" } })) !== undefined);
   await client.close();
 });

@@ -69,9 +69,20 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (let i = looks; i > 0; i--) visit(start - i * gap - between(1, 9) * 3_600_000, i === looks ? from : i === 1 ? came : pick(returns), pages, 1 + Math.floor(random() * 4), who);
     const end = visit(start - 9 * 60_000, looks ? (chance(.5) ? { channel: "Direct" } : came) : from, [["/", 3], ["/pricing", 5], ["/signup", 2]], 4, who);
     event(end, "signup_completed", "server", { user, account, props: { plan } });
+    // A connected calendar goes together with getting live, and whoever stops reads about keeping their number.
+    const calendar = chance(.42), more = calendar ? .14 : -.12, direct: Source = { channel: "Direct" };
     let at = end + between(2, 40) * 60_000, live = false, last = end;
-    const step = (name: string, p: number, hours: [number, number], props?: object) => { if (!chance(Math.min(.98, p + good))) return false; at += between(...hours) * 3_600_000; event(at, name, "server", { user, account, props }); last = at; return true; };
-    if (step("website_imported", .9, [.02, .4], { pages: Math.round(between(4, 60)) }) && step("test_call_made", .78, [.05, 30]) && step("number_connected", .66, [1, 90], { provider: pick<string>([["Existing number", 6], ["New number", 4]]) })) live = step("first_real_call", .86, [2, 60]);
+    const look = (hours: [number, number], path: [string, number][], length: number) => { const seen = visit(at + between(...hours) * 3_600_000, direct, path, length, who); if (seen < now.getTime()) last = Math.max(last, seen); };
+    const step = (name: string, p: number, hours: [number, number], props?: object) => { if (!chance(Math.min(.98, p + good))) return false; at += between(...hours) * 3_600_000; event(at, name, "server", { user, account, props }); if (at < now.getTime()) last = Math.max(last, at); return true; };
+    look([.01, .02], [["/app/setup", 6], ["/app/settings", 2], ["/help/first-steps", 2]], 3);
+    if (step("website_imported", .9, [.02, .4], { pages: Math.round(between(4, 60)) })) {
+      if (calendar) event(at + between(.05, .4) * 3_600_000, "calendar_connected", "server", { user, account, props: { calendar: pick<string>([["Google", 6], ["Outlook", 4]]) } });
+      if (step("test_call_made", .78 + more / 2, [.5, 30])) {
+        if (chance(.2)) event(at + between(.1, 9) * 3_600_000, "teammate_invited", "server", { user, account });
+        if (step("number_connected", .66 + more, [1, 90], { provider: pick<string>([["Existing number", 6], ["New number", 4]]) })) live = step("first_real_call", .86, [2, 60]);
+        else look([1, 40], [["/help/keep-your-number", 7], ["/app/setup", 3], ["/help/contact", 3]], 4);
+      } else look([1, 30], [["/help/test-calls", 5], ["/app/setup", 4], ["/pricing", 2]], 3);
+    }
     if (live) {
       const loyal = random(), lifetime = loyal < .24 ? between(9, 45) * day : 400 * day, pace = between(.5, 3.4);
       for (let t = at + day * .3; t < now.getTime() && t < at + lifetime; t += between(.2, 1.8) * day / pace * 2) {
@@ -88,7 +99,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
 
   await tx(async db => {
     await db.query("delete from frondsight.sites where id = $1", [id]);
-    await db.query("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_label_prop) values ($1, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan')", [id]);
+    await db.query("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id]);
     const many = async (table: string, columns: string, types: string[], rows: unknown[][]) => {
       for (let i = 0; i < rows.length; i += 5000) { const part = rows.slice(i, i + 5000); await db.query(`insert into frondsight.${table} (${columns}) select * from unnest(${types.map((type, c) => `$${c + 1}::${type}[]`).join(", ")})`, types.map((_, c) => part.map(row => row[c]))); }
     };

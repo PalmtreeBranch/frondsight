@@ -14,6 +14,9 @@
   --border: oklch(91% .003 150);
   --border-subtle: oklch(94.5% .003 150);
   --border-strong: oklch(83% .004 150);
+  /* The edge of anything you can fill in. Three times the contrast of its ground, so a field is found without looking for it. */
+  --field-border: oklch(64% .006 150);
+  --field-hover: var(--text-muted);
   --accent: oklch(46% .125 148);
   --accent-strong: oklch(38% .105 148);
   --accent-subtle: oklch(46% .125 148 / .1);
@@ -45,6 +48,7 @@
   --border: oklch(28% .008 150);
   --border-subtle: oklch(24% .008 150);
   --border-strong: oklch(37% .01 150);
+  --field-border: oklch(52% .01 150);
   --accent: oklch(76% .19 147);
   --accent-strong: oklch(86% .14 147);
   --accent-subtle: oklch(76% .19 147 / .16);

@@ -1,4 +1,5 @@
 "use server";
+import { domainToASCII } from "node:url";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
@@ -9,7 +10,7 @@ import { one, sql } from "@/lib/core/db.ts";
 import { encrypt, hashPassword, randomToken, verifyPassword } from "@/lib/core/secret.ts";
 import { forgetSite, siteById } from "@/lib/core/sites.ts";
 import { notify, validSlackWebhook } from "@/lib/alerts/notify.ts";
-import { matches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
+import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
 import { weeklyMessage } from "@/lib/alerts/weekly.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
@@ -24,8 +25,9 @@ const word = (value: unknown, max: number) => String(value ?? "").trim().slice(0
 
 function hostnames(value: unknown): string[] {
   const hosts = String(value ?? "").split(/[\s,]+/).filter(Boolean).map(host => host.replace(/^https?:\/\//i, "").replace(/[/:].*$/, "").replace(/^www\./i, "").toLowerCase());
-  for (const host of hosts) if (!/^[a-z0-9.-]+$/.test(host)) throw new Error(`"${host}" is not a domain.`);
-  return [...new Set(hosts)].slice(0, 20);
+  // Browsers write å, ä and ö in a domain as xn--, so that is how it is kept and compared.
+  const kept = hosts.map(host => { const plain = domainToASCII(host); if (!/^[a-z0-9.-]+$/.test(plain)) throw new Error(`"${host}" is not a domain.`); return plain; });
+  return [...new Set(kept)].slice(0, 20);
 }
 function timezone(value: unknown): string {
   const zone = word(value, 60) || "UTC";
@@ -48,7 +50,7 @@ export async function createSite(_: unknown, form: FormData) {
     await sql("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_noun) values ($1, $2, $3, $4, $5, $6)",
       [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account"]);
   });
-  if (result.ok) redirect(`/${id}/settings?tab=install`);
+  if (result.ok) redirect(`/${id}`);
   return result;
 }
 
@@ -58,10 +60,22 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   if (link && (!/^https?:\/\//.test(link) || !link.includes("{id}"))) throw new Error("The account link must start with https:// and contain {id}.");
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
-  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10 where id = $1",
-    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on"]);
+  const months = Math.trunc(Number(form.get("retention_months")));
+  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11 where id = $1",
+    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null]);
   forgetSite(id); refresh();
 });
+
+/** Lets a domain in that already sends visits. Everything on its subdomains counts too. */
+export const acceptHost = async (id: string, host: string) => run(async () => {
+  await admin(); await siteOf(id);
+  const [name] = hostnames(host);
+  if (!name) throw new Error("Choose a domain.");
+  await sql("update frondsight.sites set hostnames = array_append(hostnames, $2) where id = $1 and not ($2 = any(hostnames)) and cardinality(hostnames) between 1 and 19", [id, name]);
+  await sql("delete from frondsight.signals where site_id = $1 and kind = 'host' and detail = $2", [id, host]);
+  forgetSite(id); refresh();
+});
+export const hideSetup = async (id: string, hidden: boolean) => run(async () => { await admin(); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [id, hidden]); forgetSite(id); refresh(); });
 
 export async function deleteSite(id: string, typed: string) {
   const result = await run(async () => {
@@ -113,12 +127,16 @@ export async function eraseAccount(siteId: string, accountId: string) {
 
 export const previewRule = async (siteId: string, input: unknown) => run(async () => {
   await requireMember();
-  return { count: (await matches(siteId, parseRule(input) as Rule)).length };
+  return { count: await countMatches(siteId, parseRule(input) as Rule) };
 });
-export const saveRule = async (siteId: string, input: unknown) => run(async () => {
+export const saveRule = async (siteId: string, input: unknown, id?: string) => run(async () => {
   await admin(); await siteOf(siteId);
-  const rule = parseRule(input);
-  await sql("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, $2, $3, $4)", [siteId, rule.name, rule.kind, JSON.stringify(rule.config)]);
+  const rule = parseRule(input), values = [siteId, rule.name, rule.kind, JSON.stringify(rule.config)];
+  // A changed alert starts afresh, so it does not send a pile of messages about accounts that match its new form already.
+  const row = id
+    ? await one("update frondsight.alert_rules set name = $2, kind = $3, config = $4, created_at = case when kind = $3 and config = $4::jsonb then created_at else now() end where site_id = $1 and id = $5 returning id", [...values, id])
+    : await one("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, $2, $3, $4) returning id", values);
+  if (!row) throw new Error("This alert no longer exists.");
   refresh();
 });
 export const toggleRule = async (siteId: string, id: string, enabled: boolean) => run(async () => {
@@ -179,6 +197,7 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
   const secret = word(form.get("secret"), 200);
   if (secret && !secret.startsWith("whsec_")) throw new Error("The signing secret starts with whsec_. Copy it from the webhook in Stripe.");
   await sql("update frondsight.sites set stripe_secret_enc = $2 where id = $1", [siteId, secret ? encrypt(secret) : null]);
+  if (!secret) await sql("delete from frondsight.signals where site_id = $1 and kind like 'stripe%'", [siteId]);
   forgetSite(siteId); refresh();
 });
 
@@ -203,6 +222,20 @@ export const removeMember = async (id: string) => run(async () => {
   const me = await admin();
   if (me.id === id) throw new Error("You cannot remove yourself.");
   await sql("delete from frondsight.members where id = $1", [id]); refresh();
+});
+/** A new password for somebody who lost theirs. Their devices are signed out. */
+export const resetPassword = async (id: string) => run(async () => {
+  const me = await admin();
+  if (me.id === id) throw new Error("Change your own password below.");
+  const password = randomToken(12), member = await one<{ email: string }>("update frondsight.members set password_hash = $2, session_epoch = session_epoch + 1 where id = $1 returning email", [id, await hashPassword(password)]);
+  if (!member) throw new Error("This person no longer has access.");
+  return { email: member.email, password };
+});
+export const setRole = async (id: string, role: "admin" | "viewer") => run(async () => {
+  const me = await admin();
+  // Nobody changes their own role, so there is always an admin left.
+  if (me.id === id) throw new Error("Another admin has to change your role.");
+  await sql("update frondsight.members set role = $2 where id = $1", [id, role === "admin" ? "admin" : "viewer"]); refresh();
 });
 export const changePassword = async (form: FormData) => run(async () => {
   const me = await requireMember();

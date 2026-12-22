@@ -150,6 +150,7 @@
 .svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .area { fill: color-mix(in oklab, var(--series-1) 12%, transparent); stroke: none; }
 .line { fill: none; stroke: var(--series-1); stroke-width: 1.75px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.line[data-open] { stroke-dasharray: 1.5 4; stroke-linecap: round; }
 .previous { fill: none; stroke: var(--text-muted); stroke-width: 1.5px; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .selection { position: absolute; top: 0; bottom: 0; border-right: 1px solid color-mix(in oklab, var(--series-1) 50%, transparent); border-left: 1px solid color-mix(in oklab, var(--series-1) 50%, transparent); background: color-mix(in oklab, var(--series-1) 10%, transparent); pointer-events: none; }
 .crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); pointer-events: none; transform: translateX(-.5px); }

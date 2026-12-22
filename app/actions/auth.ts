@@ -5,7 +5,7 @@ import { hashPassword, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
 import { endSession, hasMembers, startSession } from "@/lib/auth/session.ts";
 import { allowSetup, allowSignIn } from "@/lib/auth/throttle.ts";
 import { run, type Result } from "./run.ts";
-import { checkEmail, checkPassword } from "@/lib/auth/rules.ts";
+import { checkEmail, checkPassword, ownPath } from "@/lib/auth/rules.ts";
 
 const DECOY = hashPassword("no account uses this password");
 
@@ -20,7 +20,7 @@ export async function signIn(_: Result | null, form: FormData): Promise<Result> 
     if (!member || !right) throw new Error("The email or password is wrong.");
     await startSession({ id: member.id, session_epoch: member.session_epoch });
   });
-  if (result.ok) redirect("/");
+  if (result.ok) redirect(ownPath(form.get("next")) ?? "/");
   return result;
 }
 
@@ -38,7 +38,7 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
     });
     await startSession(member);
   });
-  if (result.ok) redirect("/new");
+  if (result.ok) redirect("/");
   return result;
 }
 

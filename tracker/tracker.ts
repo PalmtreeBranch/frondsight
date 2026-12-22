@@ -4,7 +4,8 @@
  *
  * On the script tag: data-site is required. data-track="outbound downloads forms" counts those by themselves, data-payments
  * marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to you, and
- * data-local counts visits on localhost.
+ * data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out, ?frondsight=count
+ * brings it back.
  */
 type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
 
@@ -23,11 +24,15 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
 
   let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", visit = "";
 
-  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || (!on("local") && /^(localhost|127\.|\[::1\]|.*\.local$)/.test(location.hostname)) || location.protocol === "file:";
+  const local = !on("local") && /^(localhost$|127\.|\[::1\]|.*\.(local|localhost|test)$)/.test(location.hostname);
+  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || local || location.protocol === "file:";
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""));
 
   // How this page was reached: the host that linked here, and the campaign in the address. It counts until the visitor moves on.
-  const query = new URLSearchParams(location.search);
+  const query = new URLSearchParams(location.search), own = query.get("frondsight");
+  if (own === "ignore") store(s => s.setItem("frondsight_ignore", "1")); else if (own === "count") store(s => s.removeItem("frondsight_ignore"));
+  if (local) console.info('[frondsight] Visits on this address are not counted. Add data-local="true" to the script tag to try it here.');
+  else if (own) console.info(`[frondsight] Visits from this browser are ${muted() ? "left out" : "counted"}.`);
   const tag = (...keys: string[]) => { for (const key of keys) { const value = query.get(key); if (value) return value.slice(0, 120); } return undefined; };
   let from: string | undefined;
   try { from = document.referrer ? new URL(document.referrer).origin : undefined; } catch { /* not a URL */ }

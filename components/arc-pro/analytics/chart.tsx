@@ -68,19 +68,24 @@ export function useEdgeFade<T extends HTMLElement>(axis: "y" | "x" = "y") {
 
 /* ------------------------------------------------------------------ Chart helpers */
 
-function niceScale(min: number, max: number, floorAtZero: boolean) {
-  const lo = floorAtZero ? 0 : Math.max(0, min - (max - min) * .8);
-  const span = max - lo || 1;
-  const raw = span / 3;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) ?? raw;
-  const start = Math.floor(lo / step) * step;
-  return { min: start, max: start + step * 3, ticks: [0, 1, 2, 3].map(i => start + step * i) };
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_400, 28_800, 86_400];
+
+/** Round numbers for the axis: whole ones for counts, clock ones for time, and never more than 100% for a share. */
+export function niceScale(min: number, max: number, unit: Metric["unit"]) {
+  const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / 3;
+  const mag = Math.max(unit === "count" ? 1 : 0, 10 ** Math.floor(Math.log10(raw)));
+  const step = (unit === "seconds" ? TIME_STEPS : (unit === "count" && mag === 1 ? [1, 2, 3, 4, 5, 10] : [1, 2, 2.5, 5, 10]).map(m => m * mag)).find(s => s >= raw * .9999) ?? raw;
+  const ticks = [Math.floor(lo / step + 1e-9) * step];
+  while (ticks.length < 4 || ticks[ticks.length - 1] < max - step * 1e-6) ticks.push(ticks[0] + step * ticks.length);
+  if (unit === "percent" && max <= 1 && ticks[ticks.length - 1] > 1.0001) return { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] };
+  return { min: ticks[0], max: ticks[ticks.length - 1], ticks };
 }
 
 /** Monotone cubic path: smooth without overshooting past the real data points. */
-export function smoothPath(pts: [number, number][]) {
-  if (pts.length < 3) return pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1)).join(" ");
+export const smoothPath = (pts: [number, number][]) => smoothParts(pts).join(" ");
+/** The same path with one part per point, so it can be cut where the numbers are not final yet. */
+function smoothParts(pts: [number, number][]): string[] {
+  if (pts.length < 3) return pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
   const n = pts.length;
   const slope = pts.slice(1).map(([x, y], i) => (y - pts[i][1]) / (x - pts[i][0]));
   const tangent = pts.map((_, i) => {
@@ -89,12 +94,12 @@ export function smoothPath(pts: [number, number][]) {
     const a = slope[i - 1], b = slope[i];
     return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
   });
-  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  const parts = [`M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`];
   for (let i = 0; i < n - 1; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = (x1 - x0) / 3;
-    d += ` C${(x0 + h).toFixed(1)} ${(y0 + tangent[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)} ${(y1 - tangent[i + 1] * h).toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    parts.push(`C${(x0 + h).toFixed(1)} ${(y0 + tangent[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)} ${(y1 - tangent[i + 1] * h).toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`);
   }
-  return d;
+  return parts;
 }
 
 export interface ChartPoint { label: string; long: string; value: number; previous: number }
@@ -104,9 +109,10 @@ const H = 240;
 
 /**
  * The main chart: an area for the current period and a dashed line for the previous one. Hover or arrow keys inspect a
- * day; dragging across the plot (or Shift with the arrows, then Enter) selects days to zoom into.
+ * day; dragging across the plot (or Shift with the arrows, then Enter) selects days to zoom into. The line is dotted from
+ * the point `openFrom`, where the numbers can still change.
  */
-export function MainChart({ points, metric, compare, viewKey, onZoom }: { points: ChartPoint[]; metric: Metric; compare: boolean; viewKey: string; onZoom: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }: { points: ChartPoint[]; metric: Metric; compare: boolean; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -128,13 +134,13 @@ export function MainChart({ points, metric, compare, viewKey, onZoom }: { points
 
   const chart = useMemo(() => {
     const values = points.flatMap(p => (compare ? [p.value, p.previous] : [p.value]));
-    const scale = niceScale(Math.min(...values), Math.max(...values), metric.unit !== "percent" && Math.min(...values) >= 0);
+    const scale = niceScale(Math.min(...values), Math.max(...values), metric.unit);
     const x = (i: number) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * W);
     const y = (v: number) => H - ((v - scale.min) / (scale.max - scale.min || 1)) * H;
-    const line = (key: "value" | "previous") => smoothPath(points.map((p, i) => [x(i), y(p[key])]));
-    const current = line("value");
-    return { scale, x, y, current, previous: line("previous"), area: current + ` L${W} ${H} L0 ${H} Z` };
-  }, [points, compare, metric.unit]);
+    const line = (key: "value" | "previous") => smoothParts(points.map((p, i) => [x(i), y(p[key])])), parts = line("value"), cut = Math.max(0, (openFrom ?? points.length) - 1);
+    const open = parts.length > cut + 1 ? [`M${x(cut).toFixed(1)} ${y(points[cut].value).toFixed(1)}`, ...parts.slice(cut + 1)].join(" ") : "";
+    return { scale, x, y, current: parts.slice(0, cut + 1).join(" "), open, previous: line("previous").join(" "), area: `${parts.join(" ")} L${W} ${H} L0 ${H} Z` };
+  }, [points, compare, metric.unit, openFrom]);
 
   const indexAt = useCallback((clientX: number) => {
     const box = plotRef.current!.getBoundingClientRect();
@@ -200,21 +206,23 @@ export function MainChart({ points, metric, compare, viewKey, onZoom }: { points
           <motion.path className={styles.area} initial={false} animate={{ d: chart.area }} transition={rescale} />
           <motion.path className={styles.previous} initial={false} animate={{ d: chart.previous, opacity: compare ? 1 : 0 }} transition={rescale} />
           <motion.path className={styles.line} initial={false} animate={{ d: chart.current }} transition={rescale} />
+          {chart.open && <motion.path className={styles.line} data-open="" initial={false} animate={{ d: chart.open }} transition={rescale} />}
         </motion.svg>
       </AnimatePresence>
       {drag && drag.from !== drag.to && <span className={styles.selection} style={{ left: `${left(Math.min(drag.from, drag.to))}%`, width: `${left(Math.max(drag.from, drag.to)) - left(Math.min(drag.from, drag.to))}%` }} aria-hidden="true" />}
+      {points.length === 1 && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
       {focus && <>
         <span className={styles.crosshair} style={{ left: `${left(active!)}%` }} aria-hidden="true" />
         {compare && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.previous) / H) * 100}%` }} aria-hidden="true" />}
         <span className={styles.dot} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />
         <div className={styles.tooltip} data-side={left(active!) > 55 ? "left" : "right"} style={{ left: `${left(active!)}%` }}>
-          <span className={styles.tooltipDate}>{focus.long}</span>
+          <span className={styles.tooltipDate}>{focus.long}{active! >= (openFrom ?? points.length) && ", not over yet"}</span>
           <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{metric.format(focus.value)}</b></span>
           {compare && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />Previous<b>{metric.format(focus.previous)}</b></span>}
           {compare && focus.previous > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the previous period</span>}
         </div>
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}: ${metric.format(focus.value)}${compare ? `, previous ${metric.format(focus.previous)}` : ""}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${active! >= (openFrom ?? points.length) ? ", not over yet" : ""}: ${metric.format(focus.value)}${compare ? `, previous ${metric.format(focus.previous)}` : ""}` : ""}</span>
     </div>
     <div className={styles.xAxis} aria-hidden="true">
       {points.map((p, i) => {

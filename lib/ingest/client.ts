@@ -53,6 +53,7 @@ export function countryFromHeaders(headers: Headers): string | null {
 const plainIp = (text: string | null | undefined) => { const ip = text?.trim().replace(/^\[([^\]]+)\](?::\d+)?$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1") ?? ""; return isIP(ip) ? ip : null; };
 
 const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd]|fe80)/i;
+export const isPrivate = (ip: string) => PRIVATE.test(ip.replace(/^::ffff:(?=\d)/i, ""));
 let warned = false;
 
 /**

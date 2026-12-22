@@ -12,6 +12,10 @@ export function proxy(request: NextRequest) {
   ].join("; ");
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
+  // The page that was asked for, so signing in can lead back to it.
+  const search = new URLSearchParams(request.nextUrl.search);
+  search.delete("_rsc");
+  headers.set("x-path", request.nextUrl.pathname + (search.size ? `?${search}` : ""));
   headers.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", policy);

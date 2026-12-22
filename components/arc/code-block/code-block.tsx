@@ -155,7 +155,7 @@ export function CodeBlock({ code, filename, language = "tsx", maxLines }: CodeBl
           <FileName name={filename ?? "Source code"} reduced={reduced} />
           <span className={styles.language}>{displayLanguage}</span>
         </div>
-        <CopyButton value={code} label="Copy code" iconOnly />
+        <CopyButton value={code} label={filename ? `Copy ${filename}` : "Copy code"} iconOnly />
       </header>
       <motion.div className={styles.viewport} style={{ height }}>
         <pre ref={preRef} id={preId} className={styles.pre} tabIndex={0} aria-label="Selectable source code">

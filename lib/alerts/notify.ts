@@ -48,8 +48,14 @@ export async function notify(site: Site, message: Message): Promise<{ sent: stri
       sent.push("email");
     } catch (error) { failed.push(`Email: ${error instanceof Error ? error.message : "failed"}`); }
   }
-  if (!sent.length) throw new Error(failed.length ? failed.join("; ") : "No Slack webhook or email address is set up.");
+  if (!sent.length) throw new Error(failed.length ? failed.join("; ") : nowhere(site));
   return { sent };
 }
 
+/** Why a message has nowhere to go. */
+export function nowhere(site: Site): string {
+  if (site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)) return "The saved Slack webhook cannot be read any more, because APP_SECRET is not the one it was saved with. Paste the webhook again.";
+  if (site.alert_emails.length) return "Email needs SMTP_URL and MAIL_FROM on the server.";
+  return "No Slack webhook or email address is set up.";
+}
 export const canNotify = (site: Site) => Boolean(decrypt(site.slack_webhook_enc) || (site.alert_emails.length && emailReady()));

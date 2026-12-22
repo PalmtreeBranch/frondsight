@@ -3,16 +3,18 @@ import Link from "next/link";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, RangePicker } from "@/components/app/controls";
-import { FirstEvent } from "@/components/app/first-event";
+import { SetupList } from "@/components/app/setup-list";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
-import { one } from "@/lib/core/db.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money, pointLabels } from "@/lib/format.ts";
 import { openPage, rangeProps, type Search } from "@/lib/page.ts";
 import { productTotals } from "@/lib/query/accounts.ts";
 import { readFilters } from "@/lib/query/filters.ts";
 import { breakdown, webOverview, type SeriesPoint } from "@/lib/query/web.ts";
+import { isRunning } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { setupState } from "@/lib/setup.ts";
+import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -23,27 +25,27 @@ const METRICS: BoardMetric[] = [
 const values = (point?: SeriesPoint) => Object.fromEntries(METRICS.map(({ key }) => [key, Number(point?.[key as "visitors"] ?? 0)]));
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, query, range } = await openPage(params, searchParams), filters = readFilters(query);
-  const any = (await one("select exists (select 1 from frondsight.events where site_id = $1) as events, exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1) as accounts", [site.id]))!;
-  if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}><FirstEvent siteId={site.id} origin={await requestOrigin()} /></Page>;
+  const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
+  const [any, origin] = await Promise.all([setupState(site), requestOrigin()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
+  if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
   const [web, product, before, ...lists] = await Promise.all([
     webOverview(site, range, filters), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo),
     ...(["channel", "page", "country", "device", "event"] as const).map(key => breakdown(site, range, key, filters, 6)),
   ]);
   const points: BoardPoint[] = web.series.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: values(web.previousSeries[i]) }));
-  const nouns = plural(site.account_noun);
   return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+    {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
-    {any.accounts && !Object.keys(filters).length && <Stats>
+    {any.account && !Object.keys(filters).length && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta value={product.active} previous={before.active} />} />
       <Stat label={`New ${nouns}`} value={count(product.created)} delta={<Delta value={product.created} previous={before.created} />} />
       <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta value={product.paying} previous={before.paying} />} />
       <Stat label="Revenue" value={money(product.revenue, site.currency)} delta={<Delta value={product.revenue} previous={before.revenue} format={value => money(value, site.currency)} />} />
     </Stats>}
-    {any.visits ? <>
+    {any.visit ? <>
       <Section title="Website">
-        <MetricBoard label="Website" metrics={METRICS} totals={values(web.totals as unknown as SeriesPoint)} previousTotals={values(web.previous as unknown as SeriesPoint)} points={points} zoom={range.bucket === "day" && points.length > 3} />
+        <MetricBoard label="Website" metrics={METRICS} totals={values(web.totals as unknown as SeriesPoint)} previousTotals={values(web.previous as unknown as SeriesPoint)} points={points} zoom={range.bucket === "day" && points.length > 3} openFrom={isRunning(range) ? points.length - 1 : undefined} />
       </Section>
       <BreakdownGrid>
         <BreakdownCard siteId={site.id} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referrer" }, { key: "utm_campaign", label: "Campaign" }]} />

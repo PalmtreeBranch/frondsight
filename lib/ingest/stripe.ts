@@ -6,6 +6,7 @@ import { goneAmong } from "./erase.ts";
 import { touchAccount } from "./identity.ts";
 import { cleanId, type Props } from "./privacy.ts";
 import { insertEvent } from "./record.ts";
+import { signal } from "./signals.ts";
 import { linkVisit, visitKey, visitOf } from "./visit.ts";
 
 const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"]);
@@ -36,9 +37,12 @@ const REASONS: Record<string, string> = { subscription_create: "new", subscripti
  * Paid invoices, one-time checkouts and refunds become revenue. Nothing else from the event is kept: no card, no customer
  * name, no email. A subscription's first payment arrives as an invoice, so its checkout is only used to learn who paid.
  */
-export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored"> {
+export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test"> {
   const object = event?.data?.object, type = event?.type, eventId = idOf(event);
   if (!object || typeof object !== "object" || typeof type !== "string" || !eventId) return "ignored";
+  // Payments made with Stripe's test cards are not revenue. Settings says that they arrived.
+  if (event.livemode === false) { await signal(site.id, "stripe_test", type); return "test"; }
+  void signal(site.id, "stripe_live", type);
   const customer = type.startsWith("customer.") && !type.startsWith("customer.subscription") ? idOf(object) : idOf(object.customer);
   const given = accountIn(object), visit = visitKey(given), named = visit ? null : cleanId(given, site.privacy_guard).id, objectId = idOf(object) ?? eventId, payment = idOf(object.payment_intent);
   const sent = typeof event.created === "number" && event.created > 946_684_800 && event.created < 1e11 ? event.created : Date.now() / 1000;

@@ -1,6 +1,7 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
+import { dropOldSignals } from "../ingest/signals.ts";
 import { syncSource } from "../sync/run.ts";
 import { sql, tx } from "./db.ts";
 import { numberEnv } from "./env.ts";
@@ -33,8 +34,15 @@ export async function dropOldData(site: Pick<Site, "id" | "retention_months">, n
 }
 
 async function round(): Promise<TickReport> {
+  const report = await work();
+  (globalThis as unknown as { __frondsightRound?: Date }).__frondsightRound = new Date();
+  return report;
+}
+
+async function work(): Promise<TickReport> {
   const report: TickReport = { sites: [] };
   await dropOldSalts();
+  await dropOldSignals();
   for (const site of await listSites()) {
     const entry: TickReport["sites"][number] = { id: site.id, synced: 0, errors: [], fired: 0, delivered: 0, weekly: false };
     report.sites.push(entry);
@@ -53,7 +61,9 @@ async function round(): Promise<TickReport> {
   return report;
 }
 
-const holder = globalThis as unknown as { __frondsightTimer?: NodeJS.Timeout };
+const holder = globalThis as unknown as { __frondsightTimer?: NodeJS.Timeout; __frondsightRound?: Date };
+/** When this process last finished a round. Kept outside the module, because pages and the timer are loaded separately. */
+export const lastRound = () => holder.__frondsightRound;
 
 export function startScheduler() {
   if (holder.__frondsightTimer || process.env.SCHEDULER === "off") return;

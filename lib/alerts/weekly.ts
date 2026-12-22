@@ -5,7 +5,8 @@ import { moneyReport, UNKNOWN } from "../query/attribution.ts";
 import { listFunnels, runFunnel } from "../query/funnels.ts";
 import { isoDate, localDate, resolveRange } from "../query/range.ts";
 import { webOverview } from "../query/web.ts";
-import { listRules, matches } from "./rules.ts";
+import { money } from "../format.ts";
+import { countMatches, listRules } from "./rules.ts";
 import { canNotify, notify, publicUrl, type Message } from "./notify.ts";
 
 const number = new Intl.NumberFormat("en-GB");
@@ -16,7 +17,6 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
   const today = localDate(now, site.timezone), sinceMonday = (today.weekday + 6) % 7;
   const date = (back: number) => isoDate(new Date(now.getTime() - back * 86_400_000), site.timezone);
   const range = resolveRange({ from: date(sinceMonday + 7), to: date(sinceMonday + 1) }, site.timezone, now);
-  const money = new Intl.NumberFormat("en-GB", { style: "currency", currency: site.currency, maximumFractionDigits: 0 });
   const nouns = plural(site.account_noun), counted = (n: number, word: string) => `${number.format(n)} ${word} ${n === 1 ? site.account_noun : nouns}`;
   const [web, product, before, revenue, funnels, rules] = await Promise.all([
     webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), moneyReport(site, range), listFunnels(site.id), listRules(site.id),
@@ -28,7 +28,7 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
   ];
   if (product.revenue || before.revenue) {
     const top = revenue.rows.find(row => row.value !== UNKNOWN && row.revenue > 0);
-    lines.push({ text: `${money.format(product.revenue)} in revenue, ${money.format(before.revenue)} the week before${top ? `. Most came from ${top.value} (${money.format(top.revenue)})` : ""}` });
+    lines.push({ text: `${money(product.revenue, site.currency)} in revenue, ${money(before.revenue, site.currency)} the week before${top ? `. Most came from ${top.value} (${money(top.revenue, site.currency)})` : ""}` });
   }
   for (const funnel of funnels.slice(0, 3)) {
     const result = await runFunnel(site, funnel, range, undefined, now);
@@ -38,8 +38,8 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
     lines.push({ text: `${funnel.name}: ${result.completed} of ${result.entered} finished${lost ? `. ${lost} have not reached "${worst.next!.label}"` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/funnels/${funnel.id}` : undefined });
   }
   for (const rule of rules.filter(rule => rule.enabled).slice(0, 5)) {
-    const stuck = await matches(site.id, rule);
-    if (stuck.length) lines.push({ text: `${rule.name}: ${stuck.length} ${stuck.length === 1 ? site.account_noun : nouns} right now` });
+    const stuck = await countMatches(site.id, rule);
+    if (stuck) lines.push({ text: `${rule.name}: ${number.format(stuck)} ${stuck === 1 ? site.account_noun : nouns} right now`, url: publicUrl() ? `${publicUrl()}/${site.id}/alerts/${rule.id}` : undefined });
   }
   return { subject: `${site.name}, week of ${isoDate(range.from, site.timezone)}`, intro: "What happened last week, Monday to Sunday.", lines, link: publicUrl() ? { label: "Open the overview", url: `${publicUrl()}/${site.id}` } : undefined };
 }

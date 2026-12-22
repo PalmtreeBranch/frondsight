@@ -10,7 +10,8 @@ import { cx, ui } from "./ui";
 import { usePolling } from "./use-polling";
 
 export function LiveView({ siteId, timezone, labelProp }: { siteId: string; timezone: string; labelProp: string | null }) {
-  const { data, failed } = usePolling<LiveSnapshot>(`/api/app/${siteId}/live`, 5_000);
+  const { data, failed, signedOut } = usePolling<LiveSnapshot>(`/api/app/${siteId}/live`, 5_000);
+  if (signedOut) return <Alert tone="info" title="You are signed out"><Link className={ui.link} href={`/login?next=/${siteId}/live`}>Sign in again</Link> to go on watching.</Alert>;
   if (!data) return failed ? <Alert tone="danger" title="The live view could not be read">It tries again every five seconds.</Alert> : <div className={ui.card}><Skeleton label="Loading the live view" lines={6} /></div>;
   const most = Math.max(...data.minutes, 1);
   const lists = [

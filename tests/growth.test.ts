@@ -59,7 +59,7 @@ describe("ad spend", () => {
 
   it("checks a row from the API", () => {
     expect(parseSpend({ date: "2026-12-01", source: "google", amount: 12.345 }, sek)).toEqual({ from: "2026-12-01", to: "2026-12-01", channel: "Paid search", source: "google", campaign: null, amount: 12.35 });
-    for (const [row, message] of [[null, /object/], [{ amount: 5 }, /dates/], [{ date: "2026-12-01", amount: "x", source: "google" }, /number/], [{ date: "2026-12-01", amount: 5 }, /channel/], [{ date: "2026-12-01", amount: 5, source: "google", currency: "EUR" }, /SEK/], [{ from: "2026-12-05", to: "2026-12-01", amount: 5, source: "google" }, /before it begins/], [{ date: "2026-12-01", amount: Infinity, source: "google" }, /number/]] as const) expect(() => parseSpend(row, sek)).toThrow(message);
+    for (const [row, message] of [[null, /object/], [{ amount: 5 }, /Give the day/], [{ date: "2026-12-01", amount: "x", source: "google" }, /number/], [{ date: "2026-12-01", amount: 5 }, /channel/], [{ date: "2026-12-01", amount: 5, source: "google", currency: "EUR" }, /SEK/], [{ from: "2026-12-05", to: "2026-12-01", amount: 5, source: "google" }, /before it begins/], [{ date: "2026-12-01", amount: Infinity, source: "google" }, /number/]] as const) expect(() => parseSpend(row, sek)).toThrow(message);
   });
 });
 

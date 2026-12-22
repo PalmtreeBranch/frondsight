@@ -118,8 +118,8 @@ const keyOf = (row: Spend) => (row.id ? `api:${row.id}` : createHash("sha256").u
 /** One row from the API or a form. Throws with a message that says what to change. */
 export function parseSpend(input: any, site: SpendSite): Spend {
   if (!input || typeof input !== "object") throw new Error("A row must be an object.");
-  const from = readDay(String(input.from ?? input.date ?? "")), to = input.to ? readDay(String(input.to)) : from, amount = typeof input.amount === "number" ? input.amount : readAmount(String(input.amount ?? ""));
-  if (!from || !to) throw new Error("Give from and to as dates, such as 2026-12-31.");
+  const from = readDay(String(input.from ?? input.date ?? input.day ?? "")), to = input.to ? readDay(String(input.to)) : from, amount = typeof input.amount === "number" ? input.amount : readAmount(String(input.amount ?? ""));
+  if (!from || !to) throw new Error("Give the day as date, such as 2026-12-31, or a longer period as from and to.");
   if (amount === null || !Number.isFinite(amount) || amount < 0) throw new Error("Give the amount as a number.");
   if (input.currency && String(input.currency).toUpperCase() !== site.currency) throw new Error(`This site counts in ${site.currency}. Change the amount to ${site.currency} first.`);
   const source = cleanTag(input.source), campaign = cleanTag(input.campaign), channel = cleanTag(input.channel) ?? channelOf(site, source, campaign);

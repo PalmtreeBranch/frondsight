@@ -12,7 +12,9 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://frondsight:${POSTGRES_PASSWORD:-frondsight}@db:5432/frondsight}
+      # The database below. A DATABASE_URL in .env is used instead.
+      DATABASE_HOST: db
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-frondsight}
       DATA_DIR: /data
       HOSTNAME: 0.0.0.0
       PORT: 3000
@@ -21,6 +23,8 @@ services:
       - "${BIND:-127.0.0.1}:${PORT:-3000}:3000"
     volumes:
       - app:/data
+    # Reaches a database that runs on this machine outside Docker, as host.docker.internal.
+    extra_hosts: ["host.docker.internal:host-gateway"]
 
   db:
     image: postgres:17-alpine

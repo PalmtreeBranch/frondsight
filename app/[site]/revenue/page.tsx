@@ -18,6 +18,7 @@ import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
+import { isRunning } from "@/lib/query/range.ts";
 
 export const metadata: Metadata = { title: "Revenue" };
 const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
@@ -33,7 +34,7 @@ export default async function Revenue({ params, searchParams }: { params: Promis
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
   const head: Head[] = [{ label: options.find(option => option.value === by)!.label }, { label: "Revenue", num: true }, { label: "Share", num: true }, { label: `New paying ${nouns}`, num: true }, ...(spent ? [{ label: "Ad spend", num: true }, { label: "Cost per new paying", num: true }, { label: "Return", num: true }] : [])];
   return <Page title="Revenue" lead={`Payments minus refunds, and the visits that led to them.`} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
-    <MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} zoom={range.bucket === "day" && points.length > 3} canCompare={false} />
+    <MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} zoom={range.bucket === "day" && points.length > 3} canCompare={false} openFrom={isRunning(range) ? points.length - 1 : undefined} />
     <Stats>
       <Stat label={`New paying ${nouns}`} value={count(totals.customers)} delta={<Delta value={totals.customers} previous={previous.customers} />} />
       <Stat label={`Paying ${nouns}`} value={count(totals.payers)} delta={<Delta value={totals.payers} previous={previous.payers} />} />

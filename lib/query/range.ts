@@ -68,3 +68,22 @@ function finish(key: RangeKey, from: Date, to: Date, label: string): Range {
 
 /** The period before, as a range of its own. */
 export const before = (range: Range): Range => ({ ...range, from: range.previousFrom, to: range.previousTo });
+
+/** Whether the period goes on right now, so the last bar or point of its chart is not over yet. */
+export const isRunning = (range: Pick<Range, "to">) => Date.now() - range.to.getTime() < 60_000;
+
+/** Where every bar or point of a chart begins: the moment, and the same in local time as YYYY-MM-DDTHH:MM. */
+export function slotsOf({ from, to, bucket }: Pick<Range, "from" | "to" | "bucket">, timeZone: string): { at: string; start: number }[] {
+  const first = parts(from, timeZone), monday = (localDate(from, timeZone).weekday + 6) % 7, hour = Math.floor(from.getTime() / 1000) * 1000 - (first.minute * 60 + first.second) * 1000;
+  const start = (i: number) => bucket === "hour" ? hour + i * 3_600_000 : localMidnight(first.year, bucket === "month" ? first.month + i : first.month, bucket === "month" ? 1 : bucket === "week" ? first.day - monday + i * 7 : first.day + i, timeZone).getTime();
+  const slots: { at: string; start: number }[] = [], two = (n: number) => String(n).padStart(2, "0");
+  for (let i = 0; i < 1_000 && start(i) < to.getTime(); i++) { const p = parts(new Date(start(i)), timeZone); slots.push({ at: `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`, start: start(i) }); }
+  return slots;
+}
+
+/** The slot a moment falls in, or -1 when it lies before the first one. */
+export function slotAt(slots: { start: number }[], at: number): number {
+  let low = 0, high = slots.length;
+  while (low < high) { const middle = (low + high) >> 1; if (slots[middle].start <= at) low = middle + 1; else high = middle; }
+  return low - 1;
+}
