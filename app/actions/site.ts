@@ -6,6 +6,7 @@ import { refresh } from "next/cache";
 import { requireMember, startSession } from "@/lib/auth/session.ts";
 import { checkEmail, checkPassword } from "@/lib/auth/rules.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
+import { setPassword } from "@/lib/auth/password.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { encrypt, hashPassword, randomToken, verifyPassword } from "@/lib/core/secret.ts";
 import { forgetSite, siteById } from "@/lib/core/sites.ts";
@@ -231,11 +232,11 @@ export const removeMember = async (id: string) => run(async () => {
   if (me.id === id) throw new Error("You cannot remove yourself.");
   await sql("delete from frondsight.members where id = $1", [id]); refresh();
 });
-/** A new password for somebody who lost theirs. Their devices are signed out. */
+/** A new password for somebody who lost theirs. Their devices are signed out, and their apps disconnected. */
 export const resetPassword = async (id: string) => run(async () => {
   const me = await admin();
   if (me.id === id) throw new Error("Change your own password below.");
-  const password = randomToken(12), member = await one<{ email: string }>("update frondsight.members set password_hash = $2, session_epoch = session_epoch + 1 where id = $1 returning email", [id, await hashPassword(password)]);
+  const password = randomToken(12), member = await setPassword(id, password);
   if (!member) throw new Error("This person no longer has access.");
   return { email: member.email, password };
 });
@@ -251,6 +252,5 @@ export const changePassword = async (form: FormData) => run(async () => {
   if (String(form.get("current") ?? "").length > 200) throw new Error("The current password is wrong.");
   const row = await one("select password_hash from frondsight.members where id = $1", [me.id]);
   if (!(await verifyPassword(String(form.get("current") ?? ""), row!.password_hash))) throw new Error("The current password is wrong.");
-  const next = await one("update frondsight.members set password_hash = $2, session_epoch = session_epoch + 1 where id = $1 returning id, session_epoch", [me.id, await hashPassword(checkPassword(form.get("next")))]);
-  await startSession(next as { id: string; session_epoch: number });
+  await startSession((await setPassword(me.id, checkPassword(form.get("next"))))!);
 });

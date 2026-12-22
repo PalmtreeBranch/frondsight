@@ -13,7 +13,7 @@ export function checkPassword(value: unknown): string {
 /** A path on this install, or nothing. It keeps a crafted sign-in link from sending people to another site. */
 export function ownPath(value: unknown): string | undefined {
   const path = String(value ?? "");
-  if (!path.startsWith("/") || path.length > 2_000) return undefined;
+  if (!path.startsWith("/") || path.length > 4_000) return undefined;
   try { const url = new URL(path, "http://own.invalid"); return url.origin === "http://own.invalid" ? url.pathname + url.search : undefined; } catch { return undefined; }
 }
 export const signInPath = (from: string | null | undefined) => { const path = ownPath(from); return path && path !== "/" ? `/login?next=${encodeURIComponent(path)}` : "/login"; };

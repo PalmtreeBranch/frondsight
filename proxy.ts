@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { publicUrl } from "./lib/core/env.ts";
 
 /**
  * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
@@ -20,8 +21,8 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
-  if (process.env.PUBLIC_URL?.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  if (publicUrl().startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|_next/static/|_next/image/|sdk/|f\\.js$|icon\\.svg$|favicon\\.ico$).*)"] };
+export const config = { matcher: ["/((?!api/|\\.well-known/|_next/static/|_next/image/|sdk/|f\\.js$|icon\\.svg$|favicon\\.ico$).*)"] };

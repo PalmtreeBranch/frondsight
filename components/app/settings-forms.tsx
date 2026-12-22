@@ -83,7 +83,7 @@ export function Keys({ siteId, keys, kind, origin, editable }: { siteId: string;
       {editable && <ConfirmButton label={`Revoke ${key.name}`} title={`Revoke ${key.name}?`} text={kind === "read" ? "Whatever uses this key can no longer read the reports." : "Whatever uses this key can no longer send events."} confirm="Revoke key" done="Key revoked" action={() => deleteKey(siteId, key.id)}>Revoke</ConfirmButton>}</div>)}</div>}
     {made && <div className={ui.stack}><Alert tone="success" title="Copy the key now">It is not shown again.</Alert><CodeBlock language="bash" filename={kind === "read" ? "Connect Claude Code" : ".env"} code={kind === "read" ? `claude mcp add --transport http frondsight ${origin}/api/mcp --header "Authorization: Bearer ${made}"` : `FRONDSIGHT_URL=${origin}\nFRONDSIGHT_WRITE_KEY=${made}`} /></div>}
     {editable && <form className={ui.row} style={{ alignItems: "end" }} onSubmit={event => { event.preventDefault(); act(() => createKey(siteId, name, kind), result => { setMade(result.key); setName(""); }); }}>
-      <div className={ui.grow}><Input label="Name of the new key" value={name} onChange={event => setName(event.target.value)} placeholder={kind === "read" ? "Claude" : "Production server"} maxLength={60} required /></div><Button type="submit" loading={busy}>Create key</Button></form>}
+      <div className={ui.grow}><Input label="Name of the new key" value={name} onChange={event => setName(event.target.value)} placeholder={kind === "read" ? "Monthly report" : "Production server"} maxLength={60} required /></div><Button type="submit" loading={busy}>Create key</Button></form>}
     {error && <Alert tone="danger" title={error} />}
   </div>;
 }
@@ -100,7 +100,7 @@ export function Team({ members, me, editable, origin }: { members: Person[]; me:
       ]} />}</div>)}</div>
     {asking && (asking.what === "remove"
       ? <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${asking.person.email}?`} text="They are signed out and can no longer see any site here." confirm="Remove access" done="Access removed" action={() => removeMember(asking.person.id)} />
-      : <ConfirmDialog open={open} onOpenChange={setOpen} title={`New password for ${asking.person.email}?`} text="Their old password stops working, and they are signed out everywhere." confirm="Make a new password" action={async () => { const result = await resetPassword(asking.person.id); if (result.ok) setMade({ email: result.email, password: result.password }); return result; }} />)}
+      : <ConfirmDialog open={open} onOpenChange={setOpen} title={`New password for ${asking.person.email}?`} text="Their old password stops working, they are signed out everywhere, and the apps they connected have to connect again." confirm="Make a new password" action={async () => { const result = await resetPassword(asking.person.id); if (result.ok) setMade({ email: result.email, password: result.password }); return result; }} />)}
     {made && <div className={ui.stack}><Alert tone="success" title="Send this to them safely">The password is not shown again. They can change it after signing in.</Alert><CodeBlock language="text" filename="Sign-in" code={`${origin}\nEmail: ${made.email}\nPassword: ${made.password}`} /></div>}
     {editable && <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); data.set("role", role); act(() => addMember(data), result => { setMade({ email: result.email, password: result.password }); form.reset(); }); }}>
       <div className={ui.fields}><Input label="Email" name="email" type="email" autoComplete="off" required /><Select label="Role" value={role} onValueChange={chooseRole} options={[{ value: "viewer", label: "Viewer, can read reports" }, { value: "admin", label: "Admin, can change everything" }]} /></div>
@@ -109,5 +109,5 @@ export function Team({ members, me, editable, origin }: { members: Person[]; me:
 }
 
 export const PasswordForm = () => <SaveForm action={changePassword} done="Password changed" submit="Change password" variant="secondary" reset>
-  <div className={ui.fields}><PasswordField label="Current password" name="current" autoComplete="current-password" required /><PasswordField label="New password" name="next" autoComplete="new-password" minLength={10} description="At least 10 characters. Your other devices are signed out." required /></div>
+  <div className={ui.fields}><PasswordField label="Current password" name="current" autoComplete="current-password" required /><PasswordField label="New password" name="next" autoComplete="new-password" minLength={10} description="At least 10 characters. Your other devices are signed out, and the apps you connected have to connect again." required /></div>
 </SaveForm>;

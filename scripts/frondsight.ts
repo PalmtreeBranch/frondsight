@@ -1,5 +1,6 @@
-import { one, pool, ready, sql } from "../lib/core/db.ts";
-import { hashPassword, randomToken } from "../lib/core/secret.ts";
+import { setPassword } from "../lib/auth/password.ts";
+import { one, pool, ready } from "../lib/core/db.ts";
+import { randomToken } from "../lib/core/secret.ts";
 import { demo } from "./demo.ts";
 
 const [command, value] = process.argv.slice(2);
@@ -13,9 +14,9 @@ try {
   else if (command === "demo") { await ready(); const made = await demo(); console.log(`Added the site "Demo" with ${made.accounts} accounts and ${made.visits} visits.`); }
   else if (command === "password" && value) {
     await ready();
-    const password = randomToken(12), email = value.trim().toLowerCase();
-    if (!(await one("select 1 from frondsight.members where email = $1", [email]))) throw new Error(`Nobody signs in as ${email}.`);
-    await sql("update frondsight.members set password_hash = $2, session_epoch = session_epoch + 1 where email = $1", [email, await hashPassword(password)]);
+    const password = randomToken(12), email = value.trim().toLowerCase(), member = await one<{ id: string }>("select id from frondsight.members where email = $1", [email]);
+    if (!member) throw new Error(`Nobody signs in as ${email}.`);
+    await setPassword(member.id, password);
     console.log(`New password for ${email}: ${password}`);
   } else { console.log(HELP); process.exitCode = command ? 1 : 0; }
 } catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }

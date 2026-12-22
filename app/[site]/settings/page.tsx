@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
+import { ConnectedApps, type AppRow } from "@/components/app/connected-apps";
 import { QueryTabs } from "@/components/app/controls";
 import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/install-guide";
 import { DeleteSite, DeliveryForm, Keys, PasswordForm, SiteForm, StripeForm, Team, type KeyRow } from "@/components/app/settings-forms";
@@ -12,7 +13,9 @@ import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/sour
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { emailReady } from "@/lib/alerts/notify.ts";
 import { listKeys } from "@/lib/auth/keys.ts";
-import { serverChecks } from "@/lib/checks.ts";
+import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
+import type { Member } from "@/lib/auth/session.ts";
+import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { decrypt } from "@/lib/core/secret.ts";
 import { plural } from "@/lib/core/sites.ts";
@@ -45,12 +48,33 @@ export default async function Settings({ params, searchParams }: { params: Promi
         <li>Put your own {site.account_noun} id in the metadata as <span className={ui.code}>account_id</span>, on the customer, the subscription or the checkout. That is how a payment finds its {site.account_noun}. A payment without it still counts as revenue, but nobody knows which visit led to it.</li>
         <li>Paste the signing secret of that endpoint below.</li>
       </ol><StripeForm siteId={site.id} saved={!!site.stripe_secret_enc} /></Section>}
-    {tab === "claude" && <Section title="Ask from Claude" hint="Claude can read every report here through MCP, so you can ask why a funnel drops instead of clicking through it. A read key can never change or send data."><Keys siteId={site.id} keys={keys.filter(key => key.kind === "read")} kind="read" origin={origin} editable={editable} />
-      <p className={ui.hint}>Other MCP clients use the same address, {origin}/api/mcp, with the key as a bearer token.</p></Section>}
+    {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={emailReady()} /></Section>}
     {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team me={member.id} editable={editable} origin={origin} members={await sql("select id, email, role from frondsight.members order by created_at")} /></Section><Section title="Your password"><PasswordForm /></Section></>}
     {tab === "server" && <Section title="This server" hint="What usually goes wrong when FrondSight is put online, looked up just now."><div className={ui.group}>{(await serverChecks(await headers())).map(check => <div key={check.name} className={ui.item}><div className={ui.itemText}><strong>{check.name}</strong><span className={ui.hint}>{check.text}</span></div>{check.state === "good" ? <Badge tone="success">Good</Badge> : check.state === "look" ? <Badge tone="warning">Look at this</Badge> : <Badge>Not set up</Badge>}</div>)}</div></Section>}
   </Page>;
+}
+
+async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Member; keys: KeyRow[]; now: number }) {
+  const editable = member.role === "admin", address = mcpAddress(origin), apps = (await listApps(siteId)).filter(app => editable || app.member_id === member.id);
+  const rows = apps.map((app): AppRow => {
+    const { host, local } = receiver(app.redirect_uri), title = local ? app.name || "An app on a computer" : host;
+    return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
+  });
+  return <>
+    <Section title="Ask from Claude" hint="Claude can read every report here, so you can ask why a funnel drops instead of clicking through it. It can never change or send anything.">
+      {!isPublic(origin) && <Alert tone="info" title="claude.ai cannot reach this address">It needs one that is on the internet and starts with https. Claude Code on this computer can use it as it is.</Alert>}
+      <ol className={cx(ui.card, ui.stack)} style={{ paddingLeft: 40 }}>
+        <li>Copy this address:<CodeBlock language="text" filename="Address" code={address} /></li>
+        <li>In Claude, open <a className={ui.link} href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Connectors</a>, choose Add, then Add custom connector, and paste it. On a Team or Enterprise plan an owner does this for everybody, in the settings of the organization.</li>
+        <li>Press Connect. You come back here and choose which sites Claude may read.</li>
+      </ol>
+      <p className={ui.hint}>In Claude Code, run this, then type <span className={ui.code}>/mcp</span> to sign in. Other MCP apps take the same address.</p>
+      <CodeBlock language="bash" filename="Claude Code" code={`claude mcp add --transport http frondsight ${address}`} />
+    </Section>
+    <Section title="Connected apps" hint={editable ? "Everyone here can connect apps of their own. You see all of them." : "The apps that you connected."}>{rows.length ? <ConnectedApps apps={rows} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
+    <Section title="Read keys" hint="For scripts, and for apps that cannot sign in. A key opens the reports of this site, and nothing else."><Keys siteId={siteId} keys={keys} kind="read" origin={origin} editable={editable} /></Section>
+  </>;
 }
 
 /** Whether Stripe has been heard from. A test payment that is left out on purpose should not look like a broken connection. */

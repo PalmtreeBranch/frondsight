@@ -1,5 +1,6 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
+import { dropOldApps } from "../auth/oauth.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
 import { dropOldSignals } from "../ingest/signals.ts";
 import { syncSource } from "../sync/run.ts";
@@ -43,6 +44,7 @@ async function work(): Promise<TickReport> {
   const report: TickReport = { sites: [] };
   await dropOldSalts();
   await dropOldSignals();
+  await dropOldApps();
   for (const site of await listSites()) {
     const entry: TickReport["sites"][number] = { id: site.id, synced: 0, errors: [], fired: 0, delivered: 0, weekly: false };
     report.sites.push(entry);

@@ -1,7 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
+import { publicUrl } from "../core/env.ts";
 import { valueLabel } from "../labels.ts";
-import { publicUrl } from "../alerts/notify.ts";
 import { countMatches, describeRule, listRules, matches } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";

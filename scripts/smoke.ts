@@ -60,6 +60,18 @@ check("takes what your ads cost", async () => {
   for (let times = 0; times < 2; times++) assert.equal((await post("/api/v1/spend", { rows: [row] }, auth(write))).status, 200);
   assert.equal(Number((await sql("select sum(amount) from frondsight.spend where site_id = $1", [site]))[0].sum), 120.5);
 });
+check("shows an app where to sign in", async () => {
+  const refused = await post("/api/mcp", { jsonrpc: "2.0", id: 1, method: "ping" }), told = /resource_metadata="([^"]+)"/.exec(refused.headers.get("www-authenticate") ?? "")?.[1];
+  assert.equal(refused.status, 401); assert(told, "no word about where to sign in"); assert.equal(new URL(told).pathname, "/.well-known/oauth-protected-resource/api/mcp");
+  // The address it names may be the public one, which need not be reachable from here.
+  const resource = await (await fetch(base + new URL(told).pathname)).json(), server = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
+  assert.equal(resource.authorization_servers[0], server.issuer); assert.equal(resource.resource, `${server.issuer}/api/mcp`); assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
+  const made = await post("/api/oauth/register", { client_name: "smoke", redirect_uris: ["http://localhost:1/callback"] }), { client_id } = await made.json(); assert.equal(made.status, 201);
+  const ask = new URLSearchParams({ client_id, redirect_uri: "http://localhost:1/callback", response_type: "code", code_challenge: "a".repeat(43), code_challenge_method: "S256" });
+  const page = await fetch(`${base}/oauth/authorize?${ask}`, { redirect: "manual" }); assert([302, 303, 307].includes(page.status), "asked somebody who is not signed in"); assert.match(page.headers.get("location") ?? "", /login|setup/);
+  await sql("delete from frondsight.oauth_clients where id = $1", [client_id]);
+  assert.equal((await post("/api/oauth/register", { redirect_uris: ["javascript:alert(1)"] })).status, 400);
+});
 check("answers Claude over MCP", async () => {
   const client = new Client({ name: "smoke", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/api/mcp`), { requestInit: { headers: auth(read) } }));

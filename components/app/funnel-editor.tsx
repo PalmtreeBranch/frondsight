@@ -95,6 +95,6 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
       </div>}
     </section>
     {error && <Alert tone="danger" title={error} />}
-    <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><LinkButton variant="secondary" href={`/${siteId}/funnels${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>
+    <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><LinkButton variant="secondary" size="md" href={`/${siteId}/funnels${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>
   </form>;
 }

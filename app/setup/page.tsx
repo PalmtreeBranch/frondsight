@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { setUp } from "@/app/actions/auth";
 import { AuthForm, EmailField, HttpsNotice, NewPassword } from "@/components/app/auth-form";
 import { Input } from "@/components/arc/input/input";
-import { publicUrl } from "@/lib/alerts/notify.ts";
 import { hasMembers } from "@/lib/auth/session.ts";
+import { publicUrl } from "@/lib/core/env.ts";
 
 export const metadata = { title: "Set up" };
 export const dynamic = "force-dynamic";

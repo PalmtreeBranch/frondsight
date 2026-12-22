@@ -2,7 +2,6 @@ import nodemailer from "nodemailer";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 
-export const publicUrl = () => (process.env.PUBLIC_URL || "").replace(/\/$/, "");
 export const emailReady = () => Boolean(process.env.SMTP_URL && process.env.MAIL_FROM);
 
 /** Only Slack's own webhook host is accepted, so this setting cannot be used to make the server call other addresses. */

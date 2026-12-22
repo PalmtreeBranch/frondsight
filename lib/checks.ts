@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
-import { emailReady, publicUrl } from "./alerts/notify.ts";
+import { emailReady } from "./alerts/notify.ts";
 import { databaseIsOpen, one } from "./core/db.ts";
+import { publicUrl } from "./core/env.ts";
 import { ago, bytes } from "./format.ts";
 import { lastRound } from "./core/scheduler.ts";
 import { clientIp, isPrivate } from "./ingest/client.ts";
@@ -10,6 +11,11 @@ import { VERSION } from "./version.ts";
 export interface Check { name: string; state: "good" | "look" | "off"; text: string }
 
 const isLocal = (host: string) => /^(localhost|127\.|\[::1\])/.test(host) || /\.(local|localhost)(:\d+)?$/.test(host);
+/** Whether a service on the internet can come here at all: https on the usual port, under a name or address that is not a private one. */
+export function isPublic(origin: string): boolean {
+  const { protocol, host, hostname, port } = new URL(origin), name = hostname.replace(/^\[|\]$/g, "");
+  return protocol === "https:" && !port && !isLocal(host) && (isIP(name) ? !isPrivate(name) : name.includes("."));
+}
 
 /** The mistakes that people make when they put this online, each looked up instead of asked. */
 export async function serverChecks(headers: Headers, now = new Date()): Promise<Check[]> {

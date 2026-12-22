@@ -30,6 +30,7 @@ export const limits = {
   events: new Limiter(1_200, 2_400, 1_000), identify: new Limiter(1_200, 2_400, 1_000), erase: new Limiter(60, 60, 1_000), reports: new Limiter(120, 120, 1_000), spend: new Limiter(60, 60, 1_000),
   stripe: new Limiter(600, 1_200, 1_000), badKey: new Limiter(60, 120),
   signInAddress: new Limiter(10, 20), signInEmail: new Limiter(30, 60), setup: new Limiter(10, 20), password: new Limiter(5, 10), preview: new Limiter(120, 120),
+  register: new Limiter(10, 30), registerAll: new Limiter(60, 300, 1), token: new Limiter(60, 120),
 };
 
 const warned = new Map<string, number>();

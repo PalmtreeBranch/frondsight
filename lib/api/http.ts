@@ -19,6 +19,16 @@ export async function readBody(request: Request, limit: number): Promise<string 
 }
 
 export const json = (body: unknown, status = 200, headers: HeadersInit = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
+export const callerOf = (request: Request) => addressGroup(clientIp(request.headers));
 export const parse = (text: string): any => { try { return JSON.parse(text); } catch { return undefined; } };
 /** Wrong keys are slowed down per address. The keys are far too long to guess, but every try costs a look in the database. */
-export const noKey = (kind: string, request?: Request) => request && !limits.badKey.allow(addressGroup(clientIp(request.headers))) ? json({ error: "Too many tries with a wrong key." }, 429, { "retry-after": "60" }) : json({ error: `Send a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.` }, 401, { "www-authenticate": "Bearer" });
+export function noKey(kind: string, request: Request, signIn?: string): Response {
+  if (request.headers.has("authorization") && !limits.badKey.allow(callerOf(request))) return json({ error: "Too many tries with a wrong key." }, 429, { "retry-after": "60" });
+  return json({ error: `${signIn ? "Sign in, or send" : "Send"} a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.` }, 401, { "www-authenticate": signIn ?? "Bearer" });
+}
+
+const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after" };
+/** Lets a page on any site call this address. That is safe only where no cookie is read, so a caller has nothing but what it sends itself. */
+export function open(response: Response): Response { for (const [name, value] of Object.entries(OPEN)) response.headers.set(name, value); return response; }
+/** What a browser asks before such a call. */
+export const preflight = () => new Response(null, { status: 204, headers: { ...OPEN, "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, last-event-id", "access-control-max-age": "86400" } });

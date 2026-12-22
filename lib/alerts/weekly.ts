@@ -1,4 +1,5 @@
 import { sql } from "../core/db.ts";
+import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { productTotals } from "../query/accounts.ts";
 import { moneyReport, UNKNOWN } from "../query/attribution.ts";
@@ -7,7 +8,7 @@ import { isoDate, localDate, resolveRange } from "../query/range.ts";
 import { webOverview } from "../query/web.ts";
 import { money } from "../format.ts";
 import { countMatches, listRules } from "./rules.ts";
-import { canNotify, notify, publicUrl, type Message } from "./notify.ts";
+import { canNotify, notify, type Message } from "./notify.ts";
 
 const number = new Intl.NumberFormat("en-GB");
 const change = (now: number, before: number) => (before === now ? "the same as the week before" : `${number.format(before)} the week before`);

@@ -338,4 +338,18 @@ alter table frondsight.accounts add column made_by uuid;
 alter table frondsight.sources add column version integer not null default 1;
 `,
   },
+  {
+    id: "005_app_sign_in",
+    sql: /* sql */ `
+-- No site means every site. Each renewal of the tokens is a turn, and "used" says whether the pair of this turn has been seen.
+alter table frondsight.oauth_grants alter column site_id drop not null;
+alter table frondsight.oauth_grants add column turn integer not null default 0;
+alter table frondsight.oauth_grants add column turned_at timestamptz;
+alter table frondsight.oauth_grants add column used boolean not null default false;
+alter table frondsight.oauth_clients add column used_at timestamptz;
+create index oauth_grants_old on frondsight.oauth_grants (old_refresh_hash);
+create index oauth_grants_client on frondsight.oauth_grants (client_id, member_id);
+create index oauth_grants_member on frondsight.oauth_grants (member_id);
+`,
+  },
 ];

@@ -2,9 +2,9 @@ import { redirect } from "next/navigation";
 import { signIn } from "@/app/actions/auth";
 import { AuthForm, EmailField, HttpsNotice, Password } from "@/components/app/auth-form";
 import { ui } from "@/components/app/ui";
-import { publicUrl } from "@/lib/alerts/notify.ts";
 import { ownPath } from "@/lib/auth/rules.ts";
 import { currentMember, hasMembers } from "@/lib/auth/session.ts";
+import { publicUrl } from "@/lib/core/env.ts";
 import { text, type Search } from "@/lib/page.ts";
 
 export const metadata = { title: "Sign in" };
