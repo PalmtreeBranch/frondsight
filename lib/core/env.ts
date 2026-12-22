@@ -1,6 +1,18 @@
 const told = new Set<string>();
 const tell = (name: string, text: string) => { if (told.has(name)) return; told.add(name); console.warn(`[frondsight] ${name} ${text}`); };
 
+/** What HOSTED says, or nothing for a word that is neither yes nor no. */
+export function hostedSays(): boolean | undefined {
+  const word = (process.env.HOSTED ?? "").trim().toLowerCase();
+  return ["on", "true", "yes", "1"].includes(word) ? true : ["", "off", "false", "no", "0"].includes(word) ? false : undefined;
+}
+/**
+ * Whether this install serves many customers, each in a workspace of their own. Asked anew every time, so tests can switch it.
+ * A word that nobody understands counts as yes, and `checkStart` stops over it: a typing mistake must never turn many
+ * customers into one team. It works on the server only. In a browser it is always false.
+ */
+export const hosted = () => hostedSays() !== false;
+
 /** Where people reach this install, or "". A scheme that was left out, a slash at the end and capitals are all put right. */
 export function publicUrl(): string {
   const text = process.env.PUBLIC_URL?.trim();

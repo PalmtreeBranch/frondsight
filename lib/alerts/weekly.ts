@@ -8,7 +8,8 @@ import { isoDate, localDate, resolveRange } from "../query/range.ts";
 import { webOverview } from "../query/web.ts";
 import { money } from "../format.ts";
 import { countMatches, listRules } from "./rules.ts";
-import { canNotify, notify, type Message } from "./notify.ts";
+import type { Message } from "../mail.ts";
+import { canNotify, notify } from "./notify.ts";
 
 const number = new Intl.NumberFormat("en-GB");
 const change = (now: number, before: number) => (before === now ? "the same as the week before" : `${number.format(before)} the week before`);

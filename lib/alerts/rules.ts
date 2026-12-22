@@ -3,7 +3,8 @@ import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { accountName } from "../names.ts";
 import { conditionLabel, conditionSql, parseCondition, type Condition } from "../query/conditions.ts";
-import { canNotify, notify, type Message } from "./notify.ts";
+import type { Message } from "../mail.ts";
+import { canNotify, notify } from "./notify.ts";
 
 export interface StuckConfig { after: Condition | "created"; until: Condition; hours: number }
 export interface QuietConfig { event: Condition | "any"; days: number }

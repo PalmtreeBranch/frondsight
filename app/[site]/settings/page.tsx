@@ -11,7 +11,6 @@ import { DeleteSite, DeliveryForm, Keys, PasswordForm, SiteForm, StripeForm, Tea
 import { NoDatabase, SourceBuilder } from "@/components/app/source-builder";
 import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/source-card";
 import { cx, Page, Section, ui } from "@/components/app/ui";
-import { emailReady } from "@/lib/alerts/notify.ts";
 import { listKeys } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
 import type { Member } from "@/lib/auth/session.ts";
@@ -20,6 +19,7 @@ import { one, sql } from "@/lib/core/db.ts";
 import { decrypt } from "@/lib/core/secret.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime } from "@/lib/format.ts";
+import { mailReady } from "@/lib/mail.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
@@ -50,7 +50,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
         <li>Put your own {site.account_noun} id in the metadata as <span className={ui.code}>account_id</span>, on the customer, the subscription or the checkout. That is how a payment finds its {site.account_noun}. A payment without it still counts as revenue, but nobody knows which visit led to it.</li>
       </ol><p className={ui.hint}>Payments from a form of your own, without a checkout or an invoice, are left out. Send those from your server.</p><StripeForm siteId={site.id} saved={!!site.stripe_secret_enc} /></Section>}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
-    {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={emailReady()} /></Section>}
+    {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={mailReady()} /></Section>}
     {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team me={member.id} editable={editable} origin={origin} members={await sql("select id, email, role from frondsight.members order by created_at")} /></Section><Section title="Your password"><PasswordForm /></Section></>}
     {tab === "server" && <Section title="This server" hint="What usually goes wrong when FrondSight is put online, looked up just now."><div className={ui.group}>{(await serverChecks(await headers())).map(check => <div key={check.name} className={ui.item}><div className={ui.itemText}><strong>{check.name}</strong><span className={ui.hint}>{check.text}</span></div>{check.state === "good" ? <Badge tone="success">Good</Badge> : check.state === "look" ? <Badge tone="warning">Look at this</Badge> : <Badge>Not set up</Badge>}</div>)}</div></Section>}
   </Page>;

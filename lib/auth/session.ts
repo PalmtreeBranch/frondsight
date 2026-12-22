@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { SESSION_DAYS } from "../billing/plans.ts";
 import { one } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { hmac, safeEqual } from "../core/secret.ts";
@@ -7,12 +8,12 @@ import { signInPath } from "./rules.ts";
 
 export interface Member { id: string; email: string; role: "admin" | "viewer"; session_epoch: number }
 
-const COOKIE = "frondsight_session", DAYS = 30;
+const COOKIE = "frondsight_session";
 
 export async function startSession(member: Pick<Member, "id" | "session_epoch">) {
-  const body = Buffer.from(JSON.stringify({ m: member.id, e: member.session_epoch, x: Date.now() + DAYS * 86_400_000 })).toString("base64url");
+  const body = Buffer.from(JSON.stringify({ m: member.id, e: member.session_epoch, x: Date.now() + SESSION_DAYS * 86_400_000 })).toString("base64url");
   const secure = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim() === "https" || publicUrl().startsWith("https://");
-  (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: DAYS * 86_400 });
+  (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: SESSION_DAYS * 86_400 });
 }
 
 export const endSession = async () => { (await cookies()).delete(COOKIE); };
