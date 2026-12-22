@@ -1,4 +1,5 @@
 import pg from "pg";
+import { connect, travelsOpen, waysTo } from "./connect.ts";
 import { numberEnv } from "./env.ts";
 import { migrations } from "./migrations.ts";
 
@@ -11,7 +12,7 @@ const types = {
   },
 } as pg.CustomTypesConfig;
 
-const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean };
+const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean; __frondsightAddress?: string };
 
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
@@ -22,7 +23,7 @@ export function pool(): pg.Pool {
   if (!DATABASE_URL && !DATABASE_HOST) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
   const created = new pg.Pool({
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
-    ...(DATABASE_URL ? { connectionString: DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
+    ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
     max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
     // Some connection poolers refuse these settings, and then only our own limit applies. Compiling a query costs more
     // than it saves here: with two million events, a funnel over a year takes a third of the time without it.
@@ -42,7 +43,16 @@ export function ready(): Promise<void> {
   return holder.__frondsightReady;
 }
 
+/** Whether FrondSight's own data crosses the internet unencrypted on its way to the database. */
+export const databaseIsOpen = () => !!process.env.DATABASE_URL && travelsOpen(holder.__frondsightAddress ?? process.env.DATABASE_URL);
+
 async function start() {
+  const { DATABASE_URL } = process.env;
+  if (DATABASE_URL && !holder.__frondsightAddress && !holder.__frondsightPool && waysTo(DATABASE_URL).length > 1) {
+    const { client, address } = await connect(DATABASE_URL, { connectionTimeoutMillis: 10_000 });
+    holder.__frondsightAddress = address;
+    await client.end().catch(() => {});
+  }
   try { await migrate(); }
   catch (error) {
     if (holder.__frondsightPooler || !/unsupported startup parameter/i.test(error instanceof Error ? error.message : "")) throw error;

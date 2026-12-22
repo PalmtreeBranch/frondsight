@@ -329,4 +329,13 @@ create table frondsight.signals (
 alter table frondsight.alert_firings add column tried_at timestamptz;
 `,
   },
+  {
+    id: "004_made_by",
+    sql: /* sql */ `
+-- The one database that ever spoke of this account, so what a database brought can be taken back.
+alter table frondsight.accounts add column made_by uuid;
+-- Goes up when the mapping changes, so a read that began before it stops.
+alter table frondsight.sources add column version integer not null default 1;
+`,
+  },
 ];

@@ -44,10 +44,10 @@ it("warns about row level security instead of reading nothing, and works once th
   const after = await checkSource("SOURCE_TEST_URL", mapping);
   expect(after.problems).toEqual([]);
   // The restricted user cannot read a column that was not listed.
-  const { openSource } = await import("../lib/sync/run.ts"), client = await openSource("SOURCE_TEST_URL");
-  await expect(client.query("select name from shop.orgs")).rejects.toThrow(/permission denied/);
-  await expect(client.query("delete from shop.orgs")).rejects.toThrow();
-  await client.end();
+  const { openSource } = await import("../lib/sync/run.ts"), reader = await openSource("SOURCE_TEST_URL");
+  await expect(reader.read("select name from shop.orgs")).rejects.toThrow(/permission denied/);
+  await expect(reader.read("delete from shop.orgs")).rejects.toThrow();
+  await reader.end();
 });
 
 it("refuses a cursor that is not a time before the first sync does", async () => {

@@ -6,20 +6,22 @@ import { Badge } from "@/components/arc/badge/badge";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { QueryTabs } from "@/components/app/controls";
 import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/install-guide";
-import { DeleteSite, DeliveryForm, Keys, PasswordForm, SiteForm, SourceForm, SourceState, StripeForm, Team, type KeyRow, type SourceRow } from "@/components/app/settings-forms";
+import { DeleteSite, DeliveryForm, Keys, PasswordForm, SiteForm, StripeForm, Team, type KeyRow } from "@/components/app/settings-forms";
+import { NoDatabase, SourceBuilder } from "@/components/app/source-builder";
+import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/source-card";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { emailReady } from "@/lib/alerts/notify.ts";
 import { listKeys } from "@/lib/auth/keys.ts";
 import { serverChecks } from "@/lib/checks.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { decrypt } from "@/lib/core/secret.ts";
+import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
 import { known } from "@/lib/query/known.ts";
-import { EXAMPLE_MAPPING } from "@/lib/sync/example.ts";
-import { listSources, sourceStatus } from "@/lib/sync/run.ts";
+import { listSources, sourceNames, sourceStatus } from "@/lib/sync/run.ts";
 
 export const metadata: Metadata = { title: "Settings" };
 const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Stripe" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
@@ -34,7 +36,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "site" && <><SiteForm key={site.id} events={(await known(site.id)).events} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months }} />
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>Removes all of its data for good.</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
-    {tab === "database" && <Database siteId={site.id} timezone={site.timezone} now={now} />}
+    {tab === "database" && <Database siteId={site.id} timezone={site.timezone} noun={site.account_noun} now={now} />}
     {tab === "stripe" && <Section title="Stripe" hint="Paid invoices, one-time payments and refunds become revenue from the moment you connect. Customer names, emails and cards are never stored.">
       {await stripeState(site.id, site.stripe_secret_enc, now)}
       <ol className={cx(ui.card, ui.stack)} style={{ paddingLeft: 40 }}>
@@ -75,13 +77,16 @@ async function Install({ siteId, origin, signup, noun, keys, editable }: { siteI
   </>;
 }
 
-async function Database({ siteId, timezone, now }: { siteId: string; timezone: string; now: number }) {
-  const [sources, streams] = await Promise.all([listSources(siteId), sourceStatus(siteId)]);
-  const variables = Object.keys(process.env).filter(name => /^SOURCE_[A-Z0-9_]*URL$/.test(name)).sort();
-  const rows = sources.map((source): SourceRow => ({ id: source.id, name: source.name, url_env: source.url_env, mapping: JSON.stringify(source.mapping, null, 2), enabled: source.enabled, reading: source.enabled && !source.last_ok_at && !source.last_error, error: source.last_error, warnings: source.warnings, state: source.last_ok_at ? `Last read ${ago(source.last_ok_at, now).toLowerCase()}, ${dateTime(source.last_ok_at, timezone)}` : source.last_error || !source.enabled ? "Not read yet" : "Reading for the first time", streams: streams.filter(row => row.source_id === source.id).map(row => ({ stream: row.stream, rows: row.rows_synced })) }));
+async function Database({ siteId, timezone, noun, now }: { siteId: string; timezone: string; noun: string; now: number }) {
+  const [sources, streams] = await Promise.all([listSources(siteId), sourceStatus(siteId)]), variables = sourceNames(), words = { noun, nouns: plural(noun), timezone };
+  const rows = sources.map((source): SourceRow => {
+    const started = source.last_started_at?.getTime() ?? 0, read = source.last_ok_at?.getTime() ?? 0, reading = source.enabled && !source.last_error && (!read || (started > read && now - started < 30 * 60_000));
+    return { id: source.id, name: source.name, url_env: source.url_env, mapping: source.mapping, enabled: source.enabled, reading, error: source.last_error, warnings: source.warnings, rows: Object.fromEntries(streams.filter(row => row.source_id === source.id).map(row => [row.stream, row.rows_synced])),
+      state: reading ? (read ? "Reading now" : "Reading for the first time") : read ? `Last read ${ago(source.last_ok_at, now).toLowerCase()}, ${dateTime(source.last_ok_at!, timezone)}` : "Not read yet" };
+  });
+  const unused = variables.filter(name => !sources.some(source => source.url_env === name));
   return <Section title="Read from your own Postgres" hint="What already happened in your product becomes history here, without changing your code. The connection only reads.">
-    {!variables.length && <p className={ui.card}>First put the connection string on the server, in a variable that starts with <span className={ui.code}>SOURCE_</span> and ends with <span className={ui.code}>URL</span>, such as <span className={ui.code}>SOURCE_DATABASE_URL</span>, in the <span className={ui.code}>.env</span> file, and start the app again with <span className={ui.code}>docker compose up -d</span>. Then map your tables below.</p>}
-    {rows.map(source => <div key={source.id} className={ui.stack}><SourceState siteId={siteId} source={source} editable /><details><summary className={ui.link}>Edit the mapping</summary><div style={{ paddingTop: 12 }}><SourceForm siteId={siteId} source={source} example={EXAMPLE_MAPPING} variables={variables} /></div></details></div>)}
-    {!rows.length && <SourceForm siteId={siteId} example={EXAMPLE_MAPPING} variables={variables} />}
+    {rows.map(source => <SourceCard key={source.id} {...words} siteId={siteId} source={source} variables={variables} />)}
+    {rows.length === 0 ? (variables.length ? <SourceBuilder {...words} siteId={siteId} variables={variables} /> : <NoDatabase />) : unused.length > 0 && <AnotherSource key={rows.length} {...words} siteId={siteId} variables={unused} />}
   </Section>;
 }

@@ -1,10 +1,8 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { addMember, changePassword, createKey, deleteKey, deleteSite, deleteSource, removeMember, resetPassword, saveDelivery, saveSite, saveSource, saveStripe, sendTest, setRole, syncNow, testSource, toggleSource } from "@/app/actions/site";
+import { useRef, useState, type ReactNode } from "react";
+import { addMember, changePassword, createKey, deleteKey, deleteSite, removeMember, resetPassword, saveDelivery, saveSite, saveStripe, sendTest, setRole } from "@/app/actions/site";
 import type { Result } from "@/app/actions/run";
 import { Alert } from "@/components/arc/alert/alert";
-import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
@@ -13,9 +11,6 @@ import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
-import { Textarea } from "@/components/arc/textarea/textarea";
-import type { SourceCheck } from "@/lib/sync/run.ts";
-import { count } from "@/lib/format.ts";
 import { useAct } from "./act";
 import { ConfirmButton, ConfirmDialog } from "./confirm";
 import { useToast } from "./providers";
@@ -90,38 +85,6 @@ export function Keys({ siteId, keys, kind, origin, editable }: { siteId: string;
     {editable && <form className={ui.row} style={{ alignItems: "end" }} onSubmit={event => { event.preventDefault(); act(() => createKey(siteId, name, kind), result => { setMade(result.key); setName(""); }); }}>
       <div className={ui.grow}><Input label="Name of the new key" value={name} onChange={event => setName(event.target.value)} placeholder={kind === "read" ? "Claude" : "Production server"} maxLength={60} required /></div><Button type="submit" loading={busy}>Create key</Button></form>}
     {error && <Alert tone="danger" title={error} />}
-  </div>;
-}
-
-type Check = { check: SourceCheck; grants: string; tables: { table: string; columns: string[] }[] };
-export interface SourceRow { id: string; name: string; url_env: string; mapping: string; enabled: boolean; state: string; reading: boolean; error: string | null; warnings: string[]; streams: { stream: string; rows: number }[] }
-export function SourceForm({ siteId, source, example, variables }: { siteId: string; source?: SourceRow; example: string; variables: string[] }) {
-  const [values, setValues] = useState({ name: source?.name ?? "Production database", url_env: source?.url_env ?? variables[0] ?? "SOURCE_DATABASE_URL", mapping: source?.mapping ?? example });
-  const { busy, error, act } = useAct(), [result, setResult] = useState<Check>(), toast = useToast();
-  const set = (change: Partial<typeof values>) => { setValues({ ...values, ...change }); setResult(undefined); };
-  return <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); act(() => saveSource(siteId, source?.id ?? null, values), () => toast("Database saved", "Reading it now, and every few minutes from here on.")); }}>
-    <div className={ui.fields}><Input label="Name" value={values.name} onChange={event => set({ name: event.target.value })} maxLength={60} required /><Input label="Variable that holds the address" value={values.url_env} onChange={event => set({ url_env: event.target.value })} description="The connection string stays on the server, never here." autoCapitalize="none" required /></div>
-    <Textarea label="Mapping" value={values.mapping} onChange={event => set({ mapping: event.target.value })} rows={18} spellCheck={false} description="Which tables and columns to read, as JSON. Only the columns named here ever leave your database." style={{ fontFamily: "var(--font-code)", fontSize: 13 }} required />
-    {error && <Alert tone="danger" title={error} />}
-    {result && <div className={ui.stack}>
-      {result.check.ok ? <Alert tone="success" title="Everything in the mapping can be read">{result.check.counts.map(row => `${row.stream}: ${count(row.rows)} rows`).join(", ")}</Alert> : <Alert tone="danger" title="The mapping does not work yet"><ul className={ui.list}>{result.check.problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
-      {result.check.warnings.length > 0 && <Alert tone="warning" title="Worth a look"><ul className={ui.list}>{result.check.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></Alert>}
-      <p className={ui.hint}>Run this in your database to make a role that can read these columns and nothing else:</p><CodeBlock language="sql" filename="frondsight_reader.sql" maxLines={12} code={result.grants} />
-    </div>}
-    <div className={cx(ui.row, ui.between)}><div className={ui.row}><Button type="submit" loading={busy}>{source ? "Save changes" : "Connect database"}</Button><Button variant="secondary" disabled={busy} onClick={() => { setResult(undefined); act(() => testSource(siteId, values), setResult); }}>Check mapping</Button></div>
-      {source && <ConfirmButton size="md" disabled={busy} title={`Disconnect ${source.name}?`} text="Nothing new is read from it. What has been read stays in your reports. The mapping is removed." confirm="Disconnect" done="Database disconnected" action={() => deleteSource(siteId, source.id)}>Disconnect</ConfirmButton>}</div>
-  </form>;
-}
-
-export function SourceState({ siteId, source, editable }: { siteId: string; source: SourceRow; editable: boolean }) {
-  const { busy, act } = useAct(), toast = useToast(), router = useRouter();
-  // The first read of a large database takes minutes, so the row counts move while it runs.
-  useEffect(() => { if (!source.reading) return; const timer = setInterval(() => router.refresh(), 2000); return () => clearInterval(timer); }, [source.reading, router]);
-  return <div className={ui.stack}><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{source.name}</strong><span className={ui.hint}>{source.state}{source.streams.length > 0 && `. ${source.streams.map(row => `${row.stream}: ${count(row.rows)} rows`).join(", ")}`}</span></div>
-    <div className={ui.itemActions}>{source.error ? <Badge tone="danger">Failing</Badge> : source.enabled ? <Badge tone="success">On</Badge> : <Badge>Paused</Badge>}
-      {editable && <><Button variant="ghost" size="sm" disabled={busy} onClick={() => act(() => toggleSource(siteId, source.id, !source.enabled), () => toast(source.enabled ? "Paused" : "Reading again"), toast)}>{source.enabled ? "Pause" : "Resume"}</Button><Button variant="secondary" size="sm" loading={busy} onClick={() => act(() => syncNow(siteId, source.id), result => toast(result.skipped ? "A sync is already running" : result.rows === 1 ? "Read 1 row" : `Read ${count(result.rows)} rows`), reason => { toast("The sync failed", reason); router.refresh(); })}>Sync now</Button></>}</div></div></div>
-    {source.error && <Alert tone="danger" title="The last sync failed">{source.error}</Alert>}
-    {source.warnings.length > 0 && <Alert tone="warning" title="Worth a look"><ul className={ui.list}>{source.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></Alert>}
   </div>;
 }
 

@@ -10,6 +10,8 @@ export function explainDatabaseError(error: unknown, where: string): string {
   if (/ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|timeout expired|connection timeout|Connection terminated/i.test(text)) return `The database did not answer in time. Check the address in ${where}, and that a firewall lets this server through.`;
   if (/28P01|28000|password authentication failed|SASL|no password supplied/i.test(text) && !/no pg_hba/.test(text)) return `The user name or password in ${where} is wrong.`;
   if (/3D000/.test(text)) return `The database named in ${where} does not exist.`;
+  if (/ALTNAME|does not match certificate/i.test(text)) return `The database's certificate belongs to another host name than the one in ${where}. Use the name your provider gives you, not an IP address.`;
+  if (/ENOENT.*\.(?:crt|pem|cer|ca)/i.test(text)) return `The certificate file named in ${where} was not found on the server.`;
   if (/self.signed|unable to (get|verify)|SELF_SIGNED|CERT_|certificate/i.test(text)) return `The database's certificate is not signed by an authority this server knows. Download the certificate from your provider and add ?sslrootcert=/path/to/it to ${where}, or add ?sslmode=no-verify to encrypt without checking it.`;
   if (/does not support SSL/i.test(text)) return `The database does not use encryption. Remove sslmode from ${where}, and only do that on a private network.`;
   if (/no pg_hba|SSL connection is required|SSL\/TLS required|no encryption|require.*ssl/i.test(text)) return `The database asks for an encrypted connection. Add ?sslmode=require to ${where}.`;

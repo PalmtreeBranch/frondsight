@@ -105,6 +105,9 @@ function privateKey(key: string, value: unknown): boolean {
   return named && (typeof value !== "number" || (DIGITS.has(last) && Math.abs(value) >= 100_000));
 }
 
+/** Whether a column or a property with this name would hold something about a person, such as text under "email". */
+export const namesPerson = (key: string) => privateKey(key, "");
+
 export type Props = Record<string, string | number | boolean>;
 
 /** Flat, short, bounded. With the guard on, keys that name personal data and values that look like it are left out. */

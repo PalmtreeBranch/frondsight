@@ -89,9 +89,22 @@
 .checklist > li[data-done] .checkMark { border-color: var(--control-on); background: var(--control-on); color: var(--control-glyph); }
 .checkBody { padding: 4px 0 22px 40px; }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; padding-top: 8px; }
-.bullets { display: grid; gap: 8px; padding: 10px 0 0 20px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.bullets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0 0 20px; color: var(--text-secondary); overflow-wrap: anywhere; }
 summary.link { width: fit-content; cursor: pointer; }
 details[open] > .link { margin-bottom: 8px; }
+
+/* What is read from a database: every line can be switched off, or opened and changed */
+.lines { display: grid; list-style: none; padding: 0; }
+.line + .line { border-top: 1px solid var(--border-subtle); }
+.lineHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0 10px; }
+.lineHead > button { flex: none; margin-top: 4px; }
+.lineBody { display: grid; gap: 18px; padding: 4px 0 24px 45px; }
+.more > summary { margin-top: 4px; font-size: var(--text-sm); }
+.reads { display: block; }
+.section:has(form) > .another { display: none; }
+.seen { scroll-margin-top: 16px; }
+.reads[open] { padding-inline: 0; padding-bottom: 0; }
+.reads[open] > summary { padding-inline: 18px; }
 
 /* Filter chips and pickers */
 .chip { display: inline-flex; max-width: 320px; min-height: 32px; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 6px 0 12px; background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--text-sm); cursor: pointer; }
@@ -227,7 +240,7 @@ details[open] > .link { margin-bottom: 8px; }
   .card:not(.flush) { padding: 16px; }
   .picks { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .item { flex-wrap: wrap; }
-  .checkBody { padding-left: 0; }
+  .checkBody, .lineBody { padding-left: 0; }
   .filterRow, .rule { grid-template-columns: minmax(0, 1fr); }
   .builderCard { grid-template-columns: auto minmax(0, 1fr) auto; }
   .builderFields { grid-column: 1 / -1; grid-row: 2; padding-left: 6px; }

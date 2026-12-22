@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { emailReady, publicUrl } from "./alerts/notify.ts";
-import { one } from "./core/db.ts";
+import { databaseIsOpen, one } from "./core/db.ts";
 import { ago, bytes } from "./format.ts";
 import { lastRound } from "./core/scheduler.ts";
 import { clientIp, isPrivate } from "./ingest/client.ts";
@@ -32,7 +32,8 @@ export async function serverChecks(headers: Headers, now = new Date()): Promise<
   checks.push(emailReady() ? { name: "Email", state: "good", text: "Set up through SMTP_URL. Send yourself the weekly summary under Notifications to try it." } : { name: "Email", state: "off", text: "Set SMTP_URL and MAIL_FROM to send alerts by email. Slack works without it." });
 
   const room = await one<{ version: string; mine: number }>("select current_setting('server_version') as version, (select coalesce(sum(pg_total_relation_size(c.oid)), 0) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'frondsight' and c.relkind = 'r') as mine");
-  checks.push({ name: "Database", state: "good", text: `Postgres ${room!.version.split(" ")[0]}. FrondSight takes up ${bytes(room!.mine)}.` });
+  const size = `Postgres ${room!.version.split(" ")[0]}. FrondSight takes up ${bytes(room!.mine)}.`;
+  checks.push(databaseIsOpen() ? { name: "Database", state: "look", text: `${size} The connection to it is not encrypted, and the database does not offer it. Turn on SSL there, or put both on a private network.` } : { name: "Database", state: "good", text: size });
   checks.push({ name: "Version", state: "good", text: `FrondSight ${VERSION}, Node ${process.versions.node}.` });
   return checks;
 }

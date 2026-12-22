@@ -38,22 +38,25 @@ export interface AccountTouch {
   props?: Props; createdAt?: Date | null;
   /** Your server and your database are believed over a browser, where anyone can write anything. */
   trusted: boolean;
+  /** Which connected database says so. An account that only ever came from one can leave with it. */
+  database?: string;
 }
 
 export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch) {
   await db.query(
-    `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at)
-     values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7)
+    `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at, made_by)
+     values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7, $8)
      on conflict (site_id, id) do update set
        props = frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end),
        trusted_keys = case when a.trusted_keys @> excluded.trusted_keys or cardinality(a.trusted_keys) >= 100 then a.trusted_keys else array(select distinct unnest(a.trusted_keys || excluded.trusted_keys)) end,
        created_at = coalesce(excluded.created_at, a.created_at),
        first_seen_at = least(a.first_seen_at, excluded.first_seen_at),
-       last_seen_at = greatest(a.last_seen_at, excluded.last_seen_at)
-     where frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
+       last_seen_at = greatest(a.last_seen_at, excluded.last_seen_at),
+       made_by = case when a.made_by = excluded.made_by then a.made_by end
+     where (a.made_by is not null and a.made_by is distinct from excluded.made_by) or frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
        or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)
        or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute'`,
-    [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null]);
+    [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null]);
 }
 
 export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in. It cannot move someone to another one. */ trusted: boolean }
@@ -81,8 +84,8 @@ export class Touches {
     if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
   }
   /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
-  async save(db: Queryable, siteId: string) {
-    for (const [id, { first, last }] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, first, last, trusted: true });
+  async save(db: Queryable, siteId: string, database?: string) {
+    for (const [id, { first, last }] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, first, last, trusted: true, database });
     for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
   }
 }

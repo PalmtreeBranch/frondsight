@@ -15,8 +15,10 @@ import { weeklyMessage } from "@/lib/alerts/weekly.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
-import { grantSql, neededColumns, parseMapping } from "@/lib/sync/mapping.ts";
-import { checkSource, sourceUrl, syncSource } from "@/lib/sync/run.ts";
+import { sentNames } from "@/lib/query/known.ts";
+import { changeSource, removeSource } from "@/lib/sync/change.ts";
+import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
+import { checkSource, exploreSource, listSources, readerLogin, sourceUrl, syncSoon, syncSource } from "@/lib/sync/run.ts";
 import { run } from "./run.ts";
 
 const admin = () => requireMember("admin");
@@ -158,39 +160,45 @@ export const sendTest = async (siteId: string) => run(async () => { await admin(
 
 /* Data */
 
+/** The names of tables and columns, and what the suggestions have to know about this site. */
+export const lookAtSource = async (siteId: string, id: string | null, urlEnv: string) => run(async () => {
+  await admin(); const site = await siteOf(siteId), env = word(urlEnv, 80);
+  const [found, sent, sources] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId)]);
+  // A second database can bring the same event as the first.
+  const others = sources.filter(source => source.id !== id).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));
+  return { ...found, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!site.stripe_secret_enc } };
+});
 export const testSource = async (siteId: string, input: { url_env: string; mapping: string }) => run(async () => {
-  await admin(); await siteOf(siteId);
-  const mapping = readMapping(input.mapping);
-  let check;
-  try { check = await checkSource(word(input.url_env, 80), mapping); } catch (error) { check = { ok: false, problems: [error instanceof Error ? error.message : "It did not connect."], warnings: [], counts: [], rls: false }; }
-  return { check, grants: grantSql(mapping, { rls: check.rls }), tables: [...neededColumns(mapping)].map(([table, columns]) => ({ table, columns: [...columns] })) };
+  await admin(); const site = await siteOf(siteId);
+  const mapping = readMapping(input.mapping), env = word(input.url_env, 80), check = await checkSource(env, mapping, site);
+  return { check, grants: grantSql(mapping, { rls: check.rls, role: check.user && !check.mighty ? check.user : undefined }), login: readerLogin(env) };
 });
 function readMapping(text: string) {
   let data: unknown;
   try { data = JSON.parse(text); } catch (error) { throw new Error(`The mapping is not valid JSON: ${(error as Error).message}`); }
   return parseMapping(data);
 }
-export const saveSource = async (siteId: string, id: string | null, input: { name: string; url_env: string; mapping: string }) => run(async () => {
+/** `forget` also removes the events of lines that are no longer read. */
+export const saveSource = async (siteId: string, id: string | null, input: { name: string; url_env: string; mapping: string; forget?: boolean }) => run(async () => {
   await admin(); await siteOf(siteId);
   const mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database", env = word(input.url_env, 80);
   sourceUrl(env);
-  const row = id
-    ? await one("update frondsight.sources set name = $2, url_env = $3, mapping = $4, last_error = null where site_id = $1 and id = $5 returning id", [siteId, name, env, JSON.stringify(mapping), id])
-    : await one("insert into frondsight.sources (site_id, name, url_env, mapping) values ($1, $2, $3, $4) returning id", [siteId, name, env, JSON.stringify(mapping)]);
+  if (id) await changeSource(siteId, id, { name, url_env: env, mapping }, input.forget === true);
+  const source = id ?? (await one<{ id: string }>("insert into frondsight.sources (site_id, name, url_env, mapping) values ($1, $2, $3, $4) returning id", [siteId, name, env, JSON.stringify(mapping)]))!.id;
   // The first read can take minutes, so it runs after the answer. The page shows how far it got.
-  if (row) after(() => syncSource(row.id).catch(error => console.error("[frondsight] first sync failed:", error.message)));
+  after(() => syncSoon(source).catch(error => console.error("[frondsight] first sync failed:", error.message)));
   refresh();
-  return { id: row?.id as string };
+  return { id: source };
 });
 export const syncNow = async (siteId: string, id: string) => run(async () => {
   await admin();
   if (!(await one("select 1 from frondsight.sources where site_id = $1 and id = $2", [siteId, id]))) throw new Error("This source no longer exists.");
   const result = await syncSource(id); refresh();
   if (result.error) throw new Error(result.error);
-  return { rows: result.rows, skipped: !!result.skipped };
+  return { events: result.events, skipped: !!result.skipped };
 });
 export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { await admin(); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [siteId, id, enabled]); refresh(); });
-export const deleteSource = async (siteId: string, id: string) => run(async () => { await admin(); await sql("delete from frondsight.sources where site_id = $1 and id = $2", [siteId, id]); refresh(); });
+export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { await admin(); const removed = await removeSource(siteId, id, forget === true); refresh(); return removed; });
 
 export const saveStripe = async (siteId: string, form: FormData) => run(async () => {
   await admin(); await siteOf(siteId);
