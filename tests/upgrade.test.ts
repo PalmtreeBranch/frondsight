@@ -1,0 +1,43 @@
+import pg from "pg";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { migrations } from "../lib/core/migrations.ts";
+
+/** A database of its own, filled by the first version. Everything after 005 then runs the way it does when somebody upgrades. */
+const main = process.env.TEST_DATABASE_URL!, old = new URL(main), name = `${old.pathname.slice(1)}_upgrade`, since = migrations.findIndex(item => item.id === "006_tidy_tags");
+old.pathname = `/${name}`;
+const run = async (address: string, ...texts: string[]) => { const client = new pg.Client({ connectionString: address }); await client.connect(); try { for (const text of texts) await client.query(text); } finally { await client.end(); } };
+
+beforeAll(async () => {
+  await run(main, `drop database if exists "${name}" with (force)`, `create database "${name}"`);
+  await run(old.href, "create schema frondsight; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
+    ...migrations.slice(0, since).flatMap(({ id, sql }) => [sql, `insert into frondsight.migrations (id) values ('${id}')`]),
+    "insert into frondsight.sites (id, name, timezone, currency, hostnames) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}')",
+    // What was imported had a hash of its days, channel, source and campaign as its id, and what came from the API its own.
+    `insert into frondsight.spend (site_id, first_day, last_day, channel, utm_source, utm_campaign, amount, external_id) values
+       ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Spring Sale', 60, repeat('a', 32)), ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'spring  SALE', 40, repeat('b', 32)),
+       ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Spring Sale', 5, 'api:7'), ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Åre "vår" \\ 50%', 7, repeat('c', 32))`,
+    `insert into frondsight.accounts (site_id, id, utm_source, utm_campaign) values ('s1', 'a', 'Google', 'Spring Sale'), ('s1', 'b', 'google', null), ('s1', 'c', 'google', '21837465910')`,
+    `insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, entry_path, exit_path, channel, utm_medium, utm_campaign, utm_term) select gen_random_uuid(), 's1', v, now(), now(), '/', '/', 'Paid search', 'CPC', c, ' Dog  food '
+       from (values ('1', 'Spring Sale'), ('2', '21837465910'), ('3', '120218374659100042_120218374659110042_120218374659120042'), ('4', '20261222'), ('5', null)) x (v, c)`);
+  process.env.TEST_DATABASE_URL = old.href;
+}, 60_000);
+afterAll(async () => { const { pool } = await import("../lib/core/db.ts"); await pool().end(); await run(main, `drop database "${name}" with (force)`); });
+
+it("brings the data of the first version along", async () => {
+  const { sql } = await import("./helpers.ts"), { siteById } = await import("../lib/core/sites.ts"), { listSpend, readSpend, saveSpend } = await import("../lib/spend.ts");
+  const costs = async () => Object.fromEntries((await listSpend("s1")).map(row => [row.campaign, row.amount]));
+  const visits = async () => (await sql("select utm_campaign as name, campaign_id as id, auto_campaign as auto from frondsight.sessions order by visitor_id")).map(({ name, id, auto }) => [name, id, auto]);
+  // "Spring Sale" and "spring  SALE" were two campaigns, neither of them the one on the links.
+  expect(await costs()).toEqual({ "spring-sale": 105, 'åre-"vår"-\\-50%': 7 });
+  expect(await sql("select distinct utm_medium, utm_term from frondsight.sessions")).toEqual([{ utm_medium: "cpc", utm_term: "dog-food" }]);
+  // A campaign that is known by its number keeps it, whatever it is called later. The 22nd of December is a name.
+  expect(await visits()).toEqual([["spring-sale", null, false], ["21837465910", "21837465910", true], ["120218374659100042", "120218374659100042", true], ["20261222", null, false], [null, null, false]]);
+
+  // The file from before replaces what it brought in then, and leaves what the API sent.
+  const site = (await siteById("s1", true))!, file = 'Day\tCampaign\tCost\n2026-12-02\tSpring Sale\t110\n2026-12-02\tÅre "vår" \\ 50%\t8';
+  for (let i = 0; i < 2; i++) await saveSpend("s1", readSpend(file, site, { source: "google" }).rows);
+  expect(await costs()).toEqual({ "spring-sale": 115, 'åre-"vår"-\\-50%': 8 });
+  await saveSpend("s1", readSpend("Day,Campaign,Campaign ID,Cost\n2026-12-03,Brand,21837465910,20", site, { source: "google" }).rows);
+  expect((await visits())[1]).toEqual(["brand", "21837465910", true]);
+  expect((await sql("select id, utm_source, utm_campaign from frondsight.accounts order by id")).map(row => [row.id, row.utm_source, row.utm_campaign])).toEqual([["a", "google", "spring-sale"], ["b", "google", null], ["c", "google", "brand"]]);
+});

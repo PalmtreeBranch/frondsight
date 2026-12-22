@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { json, noKey, parse, readBody } from "@/lib/api/http.ts";
 import { siteForKey } from "@/lib/auth/keys.ts";
+import { applyRulesSoon } from "@/lib/core/rules.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
 import { parseSpend, saveSpend, type Spend } from "@/lib/spend.ts";
 
@@ -17,6 +19,7 @@ export async function POST(request: Request) {
   if (!given.length) return json({ error: "There are no rows in the body." }, 400);
   const rows: Spend[] = [], errors: { index: number; error: string }[] = [];
   given.forEach((row, index) => { try { rows.push(parseSpend(row, site)); } catch (error) { errors.push({ index, error: (error as Error).message }); } });
-  const saved = rows.length ? await saveSpend(site.id, rows) : 0;
+  const { saved, sort } = await saveSpend(site.id, rows);
+  if (sort) after(() => applyRulesSoon(site.id).catch(error => console.error("[frondsight] channel rules were not applied:", error.message)));
   return json({ saved, errors: errors.slice(0, 100) }, rows.length ? 200 : 400);
 }

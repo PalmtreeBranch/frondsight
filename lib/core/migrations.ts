@@ -376,4 +376,32 @@ update frondsight.spend set utm_source = frondsight.tidy_tag(utm_source), utm_ca
 drop function frondsight.tidy_tag(text);
 `,
   },
+  {
+    id: "007_campaign_names",
+    sql: /* sql */ `
+-- An ad platform knows a campaign by a number and puts that number on its links. "title" is what the campaign is called in the ad
+-- account, once an export has said it. "name" is what it is called here.
+create table frondsight.campaigns (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  id text not null,
+  title text,
+  name text not null,
+  by_hand boolean not null default false,
+  primary key (site_id, id)
+);
+-- "auto_campaign" means that the link had only the number, so utm_campaign follows the name of the campaign.
+alter table frondsight.sessions add column campaign_id text, add column auto_campaign boolean not null default false;
+alter table frondsight.accounts add column campaign_id text;
+update frondsight.sessions set campaign_id = split_part(utm_campaign, '_', 1), utm_campaign = split_part(utm_campaign, '_', 1), auto_campaign = true
+  where utm_campaign ~ '^(?!20[0-9]{2}[01][0-9][0-3][0-9]$)[0-9]{7,20}(_[0-9]{7,20}){0,2}$';
+update frondsight.accounts set campaign_id = split_part(utm_campaign, '_', 1), utm_campaign = split_part(utm_campaign, '_', 1)
+  where utm_campaign ~ '^(?!20[0-9]{2}[01][0-9][0-3][0-9]$)[0-9]{7,20}(_[0-9]{7,20}){0,2}$';
+create index sessions_campaign on frondsight.sessions (site_id, campaign_id) where campaign_id is not null;
+-- A cost was known by a hash with its channel in it. A new channel rule changed the channel, and the same file counted twice.
+-- It is known by its days, source and campaign now, and keeps the channel it came with, so a rule can be taken back.
+alter table frondsight.spend add column auto_channel text, add column campaign_id text, add column title text;
+update frondsight.spend set auto_channel = channel, title = utm_campaign, external_id = case when external_id like 'api:%' then external_id end;
+alter table frondsight.spend alter column auto_channel set not null;
+`,
+  },
 ];

@@ -5,9 +5,10 @@ import { requireMember } from "@/lib/auth/session.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { applyRulesSoon, parseRules, saveRules, type RuleInput } from "@/lib/core/rules.ts";
 import { siteById } from "@/lib/core/sites.ts";
+import { cleanCampaignId, listCampaigns } from "@/lib/ingest/campaign.ts";
 import { cleanCampaign, cleanText } from "@/lib/ingest/privacy.ts";
 import { taggedUrl, TAGS, type Tags } from "@/lib/links.ts";
-import { deleteSpend, parseSpend, readSpend, saveSpend, type SpendDefaults, type SpendGroup } from "@/lib/spend.ts";
+import { deleteSpend, overlaps, parseSpend, readSpend, renameCampaign, saveSpend, type SpendDefaults, type SpendGroup } from "@/lib/spend.ts";
 import { run } from "./run.ts";
 
 /** Everything about where visitors come from: campaign links, ad spend and channel rules. Only an admin changes them. */
@@ -17,6 +18,9 @@ async function open(siteId: string) {
   if (!site) throw new Error("This site no longer exists.");
   return site;
 }
+
+/** A long history takes a while to sort again, so that happens after the answer. */
+const sortSoon = (siteId: string) => after(() => applyRulesSoon(siteId).catch(error => console.error("[frondsight] channel rules were not applied:", error.message)));
 
 export const saveLink = async (siteId: string, input: { name: string; url: string; tags: Tags }) => run(async () => {
   await open(siteId);
@@ -34,25 +38,38 @@ export const deleteLink = async (siteId: string, id: string) => run(async () => 
 
 /** Reads what was pasted without saving it, so mistakes show up first. */
 export const previewSpend = async (siteId: string, text: string, defaults: SpendDefaults) => run(async () => {
-  const site = await open(siteId), { rows, problems } = readSpend(String(text ?? ""), site, defaults);
-  return { problems, count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0), first: rows.slice(0, 8), from: rows.reduce((min, row) => (row.from < min ? row.from : min), "9999"), to: rows.reduce((max, row) => (row.to > max ? row.to : max), "") };
+  const site = await open(siteId), { rows, problems, notes = [], ask = null } = readSpend(String(text ?? ""), site, defaults ?? {}), doubled = await overlaps(siteId, rows);
+  if (rows.length && !rows.some(row => row.campaignId) && (await listCampaigns(siteId, new Date(Date.now() - 90 * 86_400_000))).some(({ name, source }) => !name && rows.some(row => row.source === source))) notes.push("Some ads brought only the number of their campaign, and these rows have no numbers. With the column Campaign ID, those ads get their names.");
+  return { problems, notes, ask, doubled, count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0), first: rows.slice(0, 8), from: rows.reduce((min, row) => (row.from < min ? row.from : min), "9999"), to: rows.reduce((max, row) => (row.to > max ? row.to : max), "") };
 });
 export const importSpend = async (siteId: string, text: string, defaults: SpendDefaults) => run(async () => {
-  const site = await open(siteId), { rows, problems } = readSpend(String(text ?? ""), site, defaults);
+  const site = await open(siteId), { rows, problems } = readSpend(String(text ?? ""), site, defaults ?? {});
   if (!rows.length) throw new Error(problems[0] ?? "There are no amounts to save.");
-  const saved = await saveSpend(siteId, rows); refresh();
+  const { saved, sort } = await saveSpend(siteId, rows);
+  if (sort) sortSoon(siteId);
+  refresh();
   return { saved };
 });
-export const addSpend = async (siteId: string, input: { from: string; to: string; channel: string; source: string; campaign: string; amount: string }) => run(async () => {
-  const site = await open(siteId);
-  await saveSpend(siteId, [parseSpend({ ...input, to: input.to || input.from }, site)]); refresh();
+/** When the same days are saved already in another way, that is said first, and nothing is saved until you are `sure`. */
+export const addSpend = async (siteId: string, input: { from: string; to: string; channel: string; source: string; campaign: string; amount: string }, sure = false) => run(async () => {
+  const site = await open(siteId), row = parseSpend({ ...input, to: input.to || input.from }, site), doubled = sure ? [] : await overlaps(siteId, [row]);
+  if (!doubled.length) { await saveSpend(siteId, [row]); refresh(); }
+  return { doubled };
 });
 export const removeSpend = async (siteId: string, group: Pick<SpendGroup, "channel" | "source" | "campaign">) => run(async () => { await open(siteId); await deleteSpend(siteId, group); refresh(); });
+
+export const nameCampaign = async (siteId: string, id: string, name: string) => run(async () => {
+  await open(siteId);
+  const known = cleanCampaignId(id), given = cleanCampaign(name);
+  if (!known) throw new Error("This campaign has no number.");
+  if (!given && String(name ?? "").trim()) throw new Error("This looks like an email address or a phone number. Choose another name.");
+  if ((await renameCampaign(siteId, known, given)).sort) sortSoon(siteId);
+  refresh();
+});
 
 export const saveChannelRules = async (siteId: string, input: RuleInput[]) => run(async () => {
   await open(siteId);
   await saveRules(siteId, parseRules(input));
-  // A long history takes a while to sort again, so that happens after the answer.
-  after(() => applyRulesSoon(siteId).catch(error => console.error("[frondsight] channel rules were not applied:", error.message)));
+  sortSoon(siteId);
   refresh();
 });

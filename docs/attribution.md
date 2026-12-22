@@ -16,9 +16,27 @@ Every visit lands in one of these: Direct, Organic search, Paid search, Organic 
 
 Campaign tags count more than the referring site, because they say what you sent or paid for. Sign-in and payment pages that people pass through, such as Google sign-in, Stripe or BankID, are never the source of a visit. A visit ends after 30 minutes without activity. Clicking another campaign link starts a new one, so that click gets its credit.
 
+Ads count as paid without any tags. Google, Microsoft, TikTok, LinkedIn, X, Reddit, Snapchat and Yandex put a mark of their own on the links in their ads, and FrondSight reads which mark it is. Where an ad account is set to leave the mark out, only a tag helps. Google's ads on YouTube and on other websites carry the same mark as the ones in its search, so all of them count as Paid search. Facebook, Instagram and Pinterest mark ordinary posts as well. An ad there needs a tag that says it is one.
+
 For what only you know, such as a podcast you sponsor, add a rule under **Sources → Channel rules**: when the campaign source is `podcast-x`, count it as Podcast. Rules are tried from the top, and they sort earlier visits again too.
 
 "Direct" means that the visitor's browser did not say. Links in emails, apps and PDFs often lose where they came from, so put tags on them. **Sources → Campaign links** builds such links. It keeps the ones you save, with what each of them brought.
+
+## Which campaign an ad belongs to
+
+Google puts the number of the campaign on every ad, and TikTok its name on new ones. The others stay silent until you ask. Choose the kind of ad under **Sources → Campaign links**, and you get one line to paste into the ad account:
+
+| Ads on | Where the line goes |
+| --- | --- |
+| Google | Admin, Account settings, Tracking template, Final URL suffix. Once for the whole account. The campaign is known without it. The line adds the ad and the keyword. |
+| Microsoft | Final URL suffix, for the account or a campaign. |
+| Facebook, Instagram | Tracking, URL parameters, in each ad. |
+| LinkedIn | URL tracking parameters, for the account or a campaign. |
+| TikTok | Nowhere, unless Auto-attach is switched off. Then in the address of the ad. |
+
+The platform fills in the campaign at every click. Meta keeps the name that a campaign had when the ad was first published, also when you rename it later.
+
+A campaign that is only known by its number is listed by that number. It gets the name it has in the ad account as soon as you bring in what it cost, with the column Campaign ID. You can also give it a name yourself, on the same page under Campaigns from ads. Visits and customers from before get the name too.
 
 ## Which visit gets the credit
 
@@ -39,9 +57,11 @@ A renewal is credited to the visits that won the customer, not to the visit when
 
 ## What ads cost, and what came back
 
-Add the cost under **Sources → Ad spend**. Drop in an export from Google Ads, Meta or a spreadsheet, or paste the rows. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
+Add the cost under **Sources → Ad spend**. Choose where it is from, and the page says which export to make there. Then choose the file, or paste rows from a spreadsheet. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
 
-Sources and Revenue then show the cost per new paying customer and the return, for each channel, source and campaign. A cost finds its campaign by the name, so call it the same in the ad account and in `utm_campaign`. Capitals and spaces make no difference: "Spring Sale" and `spring-sale` are one campaign.
+The same file can come in as often as you like. The same days and campaign replace what was there, so a file with the last thirty days every Monday works well. Costs that are saved for those days in another way, such as one sum for the month, are pointed out before both count.
+
+Sources and Revenue then show the cost per new paying customer and the return, for each channel, source and campaign. With the column Campaign ID in the export, a cost finds its campaign by the number, whatever it is called and however often it is renamed. Without it the name has to do, so call the campaign the same in the ad account and in `utm_campaign`. Capitals and spaces make no difference: "Spring Sale" and `spring-sale` are one campaign.
 
 ## Read the numbers right
 

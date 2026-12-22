@@ -4,6 +4,7 @@ import { SignpostIcon } from "@hugeicons/core-free-icons";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
+import { CampaignName } from "@/components/app/campaign-name";
 import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
 import { LinkActions, LinkBuilder } from "@/components/app/link-builder";
 import { LinkButton } from "@/components/app/link-button";
@@ -14,6 +15,7 @@ import { one, sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, money, part, percent } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
+import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
 import { CHANNELS } from "@/lib/ingest/channel.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { TAGS, type Tag } from "@/lib/links.ts";
@@ -93,6 +95,7 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
         {shown.map(row => { const href = into(row.value), label = valueLabel(by, row.value, linkNames); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{label}</Link> : <span className={ui.muted}>{label}</span>}</td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
+      {by === "utm_campaign" && shown.some(row => numberIn(row.value)) && <p className={ui.hint}>An ad that says only the number of its campaign is listed by that number. <Link className={ui.link} href={`${path}?view=links#campaigns`}>Give it a name</Link>, or bring in what the ads cost with the column Campaign ID.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
       {!Object.keys(filters).length && totals.visitors >= 20 && report.direct / totals.visitors > .4 && <p className={ui.hint}>{count(report.direct)} of {count(totals.visitors)} visitors came without saying from where. Links in emails, apps and documents often lose it. <Link className={ui.link} href={`${path}?view=links`}>Give those links tags</Link> to see them here.</p>}
     </Section>
@@ -101,12 +104,15 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
 
 async function Links({ site, range, editable }: { site: Site; range: Range; editable: boolean }) {
   const links = await sql<{ id: string; name: string; url: string }>("select id, name, url from frondsight.links where site_id = $1 order by created_at desc", [site.id]);
-  const report = links.length ? await sourceReport(site, range, { by: "link", model: "last_known" }) : null, of = new Map(report?.rows.map(row => [row.value, row]));
+  const [report, campaigns] = await Promise.all([links.length ? sourceReport(site, range, { by: "link", model: "last_known" }) : null, listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))]), of = new Map(report?.rows.map(row => [row.value, row]));
   return <>
     <Section title="Make a link" hint="An address with tags tells this page where a visitor came from, also when the browser does not."><LinkBuilder siteId={site.id} home={site.hostnames[0] ? `https://${site.hostnames[0]}/` : ""} rules={site.channel_rules} editable={editable} /></Section>
     <Section title="Saved links" hint={links.length ? "Credit goes to the last visit that came from somewhere." : undefined}>{links.length ? <Table label="Saved links" head={[{ label: "Link" }, { label: "Visitors", num: true }, { label: `New ${plural(site.account_noun)}`, num: true }, { label: "New paying", num: true }, { label: "Revenue", num: true }, { label: "", num: true }]}>
       {links.map(link => { const row = of.get(link.id); return <tr key={link.id}><td><span className={ui.itemText}><strong>{link.name}</strong><span className={cx(ui.hint, ui.truncate)} title={link.url}>{link.url.replace(/^https?:\/\//, "")}</span></span></td><td className={ui.num}>{count(row?.visitors ?? 0)}</td><td className={ui.num}>{part(row?.signups ?? 0)}</td><td className={ui.num}>{part(row?.customers ?? 0)}</td><td className={ui.num}>{money(row?.revenue ?? 0, site.currency)}</td><td className={ui.num}><LinkActions siteId={site.id} id={link.id} name={link.name} url={link.url} editable={editable} /></td></tr>; })}
     </Table> : <p className={ui.card}>No links saved yet. A link works without being saved. Saving it adds it to this list, with what it brought.</p>}</Section>
+    {campaigns.length > 0 && <Section id="campaigns" title="Campaigns from ads" hint="Many ads say only the number of their campaign. Costs with the column Campaign ID bring the names along, and you can give a name yourself."><Table label="Campaigns from ads" head={[{ label: "Campaign" }, { label: "In the ad account" }, { label: "Visitors in 90 days", num: true }, ...(editable ? [{ label: "", num: true }] : [])]}>
+      {campaigns.map(({ id, title, name, source, visitors, tagged }) => <tr key={id}><td>{name ?? <span className={ui.muted}>No name yet</span>}</td><td><span className={ui.itemText}>{title && <span>{title}</span>}<span className={ui.hint}>{[source, id].filter(Boolean).join(", ")}</span></span></td><td className={ui.num}>{count(visitors)}</td>{editable && <td className={ui.num}>{tagged ? <span className={ui.hint}>Named on the link</span> : <CampaignName siteId={site.id} id={id} label={`campaign ${title ?? id}`} name={name} />}</td>}</tr>)}
+    </Table></Section>}
   </>;
 }
 
@@ -115,7 +121,7 @@ async function Spend({ site, editable }: { site: Site; editable: boolean }) {
   return <>
     {editable && <Section title="Bring in what you paid" hint={`Then Sources and Revenue show what a new customer costs and what you get back. Amounts are in ${site.currency}.`} action={<SpendForm siteId={site.id} currency={site.currency} channels={channels} today={today} />}><SpendImport siteId={site.id} currency={site.currency} channels={channels} today={today} /></Section>}
     <Section title="Saved">{groups.length ? <Table label="Ad spend" head={[{ label: "Channel" }, { label: "Source" }, { label: "Campaign" }, { label: "Days" }, { label: "Amount", num: true }, { label: "", num: true }]}>
-      {groups.map(group => <tr key={JSON.stringify([group.channel, group.source, group.campaign])}><td>{group.channel}</td><td>{group.source ?? <span className={ui.muted}>None</span>}</td><td><span className={ui.truncate}>{group.campaign ?? <span className={ui.muted}>None</span>}</span></td><td className={ui.nowrap}>{group.from === group.to ? group.from : `${group.from} to ${group.to}`}</td><td className={ui.num}>{money(group.amount, site.currency)}</td><td className={ui.num}>{editable && <RemoveSpend siteId={site.id} group={{ channel: group.channel, source: group.source, campaign: group.campaign }} />}</td></tr>)}
+      {groups.map(group => <tr key={JSON.stringify([group.channel, group.source, group.campaign])}><td>{group.channel}</td><td>{group.source ?? <span className={ui.muted}>None</span>}</td><td><span className={ui.itemText}><span className={ui.truncate}>{group.campaign ?? <span className={ui.muted}>None</span>}</span>{group.title && <span className={ui.hint}>{group.title} in the ad account</span>}</span></td><td className={ui.nowrap}>{group.from === group.to ? group.from : `${group.from} to ${group.to}`}</td><td className={ui.num}>{money(group.amount, site.currency)}</td><td className={ui.num}>{editable && <RemoveSpend siteId={site.id} group={{ channel: group.channel, source: group.source, campaign: group.campaign }} />}</td></tr>)}
     </Table> : <p className={ui.card}>No ad spend yet.{editable ? "" : " Only an admin can add it."}</p>}</Section>
     {editable && <Section title="Send it every day instead" hint="With a write key from Settings, Tracking. The same day and campaign sent again replaces the amount."><CodeBlock language="bash" filename="Terminal" code={`curl ${origin}/api/v1/spend \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '{"rows":[{"date":"${today}","source":"google","campaign":"spring-launch","amount":250}]}'`} /></Section>}
   </>;

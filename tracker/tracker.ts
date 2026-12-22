@@ -36,8 +36,12 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   const tag = (...keys: string[]) => { for (const key of keys) { const value = query.get(key); if (value) return value.slice(0, 120); } return undefined; };
   let from: string | undefined;
   try { from = document.referrer ? new URL(document.referrer).origin : undefined; } catch { /* not a URL */ }
+  // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
+  const mark = [...query.keys()].filter(key => /^(gclid|[gw]braid|gad_source|msclkid|yclid|ttclid|twclid|li_fat_id|rdt_cid|sccid|fbclid|epik)$/i.test(key)).pop();
   let entry: Record<string, string | undefined> = {
-    r: from, us: tag("utm_source", "ref", "via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: ["gclid", "msclkid", "fbclid", "ttclid"].find(key => query.has(key)),
+    r: from, us: tag("utm_source", "ref", "via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
+    // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
+    ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
   };
 
   const here = () => { const route = on("hash") && /^#!?\/([^?]*)/.exec(location.hash); return route ? `${location.pathname.replace(/\/$/, "")}/${route[1]}` : location.pathname; };

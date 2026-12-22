@@ -75,7 +75,7 @@ curl https://analytics.example.com/api/v1/spend \
   -d '{"rows":[{"date":"2026-12-01","source":"google","campaign":"spring-launch","amount":250}]}'
 ```
 
-A row takes `date`, or `from` and `to` for a longer period, plus `source`, `campaign`, `channel` and `amount` in the site's currency. The same days and campaign sent again replace the amount, so you can send the last week every day. Up to 1,000 rows per call.
+A row takes `date`, or `from` and `to` for a longer period, plus `source`, `campaign`, `campaignId`, `channel` and `amount` in the site's currency. `campaignId` is the number the campaign has in the ad account, in quotes, because some are too long for a number in JSON. With it, the cost still finds its campaign after a rename, and visits that know only the number [get the name](attribution.md#which-campaign-an-ad-belongs-to). The same days and campaign sent again replace the amount, so you can send the last week every day. Up to 1,000 rows per call.
 
 ## Erase
 

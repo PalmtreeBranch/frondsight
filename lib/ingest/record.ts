@@ -3,6 +3,8 @@ import { sql, tx, type Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { notExcluded } from "../query/filters.ts";
+import { MARKS, markOf } from "../links.ts";
+import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { channelNamed, classify, passedThrough, ruleFor } from "./channel.ts";
 import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
@@ -13,12 +15,13 @@ import { signal } from "./signals.ts";
 import { claimVisits, linkVisit, visitKey } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
-const CLICK_IDS = new Set(["gclid", "msclkid", "fbclid", "ttclid"]);
 
 /** The short keys keep the beacon small. The tracker is the only thing that sends them. */
 export interface BrowserHit {
   s?: string; n?: string; u?: string; r?: string; p?: unknown; uid?: unknown; aid?: unknown; vid?: unknown; tz?: string; w?: number; k?: string;
-  us?: string; um?: string; uc?: string; ut?: string; ux?: string; ci?: string;
+  us?: string; um?: string; uc?: string; ut?: string; ux?: string;
+  /** The name of an ad platform's mark, and the campaign's number. */
+  ci?: string; ui?: string;
   /** 1 on the page where the visitor just agreed to a lasting id. */
   vn?: number;
 }
@@ -53,10 +56,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const internal = !!referrerHost && (referrerHost === hostname || (site.hostnames.length > 0 && hostAllowed(site, referrerHost)));
   const outside = referrerHost && !internal && !passedThrough(referrerHost) ? referrerHost : null;
   const given = internal ? {} as BrowserHit : hit;
-  const utm = { source: cleanCampaign(given.us), medium: cleanCampaign(given.um), campaign: cleanCampaign(given.uc), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
-  const clickId = typeof given.ci === "string" && CLICK_IDS.has(given.ci) ? given.ci : null;
-  const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: utm.campaign, clickId });
-  const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: utm.campaign, referrer_host: outside, landing_path: path }) ?? autoChannel;
+  const clickId = markOf(given.ci);
+  // The mark of an ad says who sent the visitor, also when nobody wrote a source on the link.
+  const utm = { source: cleanCampaign(given.us) ?? (clickId ? MARKS[clickId].source : null), medium: cleanCampaign(given.um), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
   const country = countryFromHeaders(headers) ?? countryFromZone(typeof hit.tz === "string" ? hit.tz : undefined);
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
 
@@ -66,6 +68,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     const userId = gone("account", sentAccount) || gone("user", sentUser) ? null : sentUser;
     const accountId = gone("account", sentAccount) ? null : sentAccount ?? (userId ? (await db.query("select account_id from frondsight.users where site_id = $1 and id = $2", [site.id, userId])).rows[0]?.account_id ?? null : null);
     if (name === "$identify" && !userId && !accountId) return;
+    const campaign = await campaignOf(db, site.id, cleanCampaign(given.uc), cleanCampaignId(given.ui));
+    const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: campaign.name, clickId });
+    const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: campaign.name, referrer_host: outside, landing_path: path }) ?? autoChannel;
 
     // Two beacons from one page can arrive together; without the lock each would open a session.
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
@@ -75,7 +80,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
       [site.id, known, now])).rows[0];
     const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
-    const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [utm.campaign, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
+    const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
     const session = otherPerson || otherCampaign ? undefined : running;
 
     if (session && session.visitor_id !== visitorId) {
@@ -94,9 +99,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (!session) {
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
-           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id)
-         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
-        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, utm.campaign, utm.content, utm.term, country, device, browser, os, autoChannel, clickId]);
+           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign)
+         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto]);
     } else {
       await db.query(
         `update frondsight.sessions set last_at = greatest(last_at, $2), pageviews = pageviews + $3, custom_events = custom_events + $4, exit_path = $5,
@@ -249,7 +254,8 @@ export interface Attribution { utm_source?: unknown; utm_medium?: unknown; utm_c
 
 /** Attribution your own signup recorded is better evidence than a cookieless visit, so it replaces one. */
 export async function setAttribution(db: Queryable, site: Site, accountId: string, input: Attribution, by: string) {
-  const source = cleanCampaign(input.utm_source), medium = cleanCampaign(input.utm_medium), campaign = cleanCampaign(input.utm_campaign), content = cleanCampaign(input.utm_content), term = cleanCampaign(input.utm_term);
+  const source = cleanCampaign(input.utm_source), medium = cleanCampaign(input.utm_medium), content = cleanCampaign(input.utm_content), term = cleanCampaign(input.utm_term);
+  const { name: campaign, id: campaignId, auto: number } = await campaignOf(db, site.id, cleanCampaign(input.utm_campaign), null);
   const given = typeof input.referrer === "string" ? hostOf(input.referrer.includes("://") ? input.referrer : `https://${input.referrer}`) : null;
   const referrer = given && !passedThrough(given) && !(site.hostnames.length > 0 && hostAllowed(site, given)) ? given : null;
   const named = channelNamed(cleanTag(input.channel), site.channel_rules), landing = typeof input.landing_path === "string" ? scrubPath(input.landing_path) : null;
@@ -258,7 +264,7 @@ export async function setAttribution(db: Queryable, site: Site, accountId: strin
   const auto = named ?? classify({ referrerHost: referrer, source, medium, campaign });
   const channel = ruleFor(site.channel_rules, { utm_source: source, utm_medium: medium, utm_campaign: campaign, referrer_host: referrer, landing_path: landing }) ?? auto;
   await db.query(
-    `update frondsight.accounts set channel = $3, auto_channel = $4, referrer_host = $5, utm_source = $6, utm_medium = $7, utm_campaign = $8, utm_content = $9, utm_term = $10, landing_path = $11, attributed_by = $12
-     where site_id = $1 and id = $2 and (channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by) is distinct from ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-    [site.id, accountId, channel, auto, referrer, source, medium, campaign, content, term, landing, by]);
+    `update frondsight.accounts set channel = $3, auto_channel = $4, referrer_host = $5, utm_source = $6, utm_medium = $7, utm_campaign = $8, utm_content = $9, utm_term = $10, landing_path = $11, attributed_by = $12, campaign_id = $13
+     where site_id = $1 and id = $2 and (channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by, campaign_id) is distinct from ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [site.id, accountId, channel, auto, referrer, source, medium, campaign, content, term, landing, by, number ? campaignId : null]);
 }

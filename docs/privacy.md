@@ -2,7 +2,7 @@
 
 FrondSight works with ids instead of people.
 
-**Stored about a visit:** the page path, the host of the referring site, campaign tags, country, device type, browser and operating system, and a visitor id that lasts one day.
+**Stored about a visit:** the page path, the host of the referring site, campaign tags, which ad platform marked the link, country, device type, browser and operating system, and a visitor id that lasts one day.
 
 **Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording.
 

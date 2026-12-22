@@ -64,7 +64,9 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 
 ## Campaign tags
 
-FrondSight reads `utm_source` (or `ref` or `via`), `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on. It also notes when an ad click from Google, Microsoft, Meta or TikTok brought them, but not the click's id. **Sources → Campaign links** builds links with the right tags. [How visits are sorted](attribution.md#channels).
+FrondSight reads `utm_source` (or `ref` or `via`), `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on, and the campaign's number from `utm_id` or Google's `gad_campaignid`. **Sources → Campaign links** builds links with the right tags.
+
+Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_source` from Google, `msclkid` from Microsoft, `ttclid` from TikTok, `li_fat_id` from LinkedIn, `twclid` from X, `rdt_cid` from Reddit, `ScCid` from Snapchat, `yclid` from Yandex, `fbclid` from Facebook and Instagram, and `epik` from Pinterest. The script sends which mark it was. What stands after it is the id of one single click, and that never leaves the browser. [How visits are sorted](attribution.md#channels).
 
 ## Returning visitors
 

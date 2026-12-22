@@ -36,6 +36,15 @@ describe("the script on a website", () => {
     expect(JSON.stringify(page.sent)).not.toMatch(/secret|abc123|anna|3f2b8c1e/);
     expect(page.storage.size).toBe(0);
   });
+  it("names the mark of an ad, never its value, and the number of the campaign", () => {
+    const sent = (query: string) => { const [{ ci, ui, uc }] = open(`https://shop.example/?${query}`).sent; return [ci, ui, uc]; };
+    expect(sent("gad_source=1&gad_campaignid=21837465910&gbraid=0AAAA")).toEqual(["gbraid", "21837465910", undefined]);
+    expect(sent("gclid=abc&gad_campaignid=21837465910&utm_id=777&utm_campaign=spring")).toEqual(["gclid", "777", "spring"]);
+    expect(sent("ScCid=8f1")).toEqual(["ScCid", undefined, undefined]);
+    // A link copied from an ad and posted on Facebook. Who added a mark last sent the visitor.
+    expect(sent("gclid=abc&gad_campaignid=21837465910&fbclid=xyz")).toEqual(["fbclid", undefined, undefined]);
+    expect(sent("gad_campaignid=21837465910&constructor=1")).toEqual([undefined, undefined, undefined]);
+  });
   it("sends a plain request that outlives the page, without cookies, and a beacon only from old browsers", () => {
     expect(open("https://shop.example/").requests).toMatchObject([{ address: "https://stats.example.com/api/e", method: "POST", keepalive: true, mode: "no-cors", credentials: "omit" }]);
     expect(open("https://shop.example/", { old: true }).requests).toEqual([{ address: "https://stats.example.com/api/e", beacon: true }]);

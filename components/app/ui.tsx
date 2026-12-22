@@ -19,8 +19,8 @@ export function Page({ title, lead, back, actions, narrow, children }: { title: 
   </div>;
 }
 
-export function Section({ title, hint, action, children }: { title: string; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
-  return <section className={styles.section} aria-label={title}>
+export function Section({ id, title, hint, action, children }: { id?: string; title: string; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return <section id={id} className={styles.section} aria-label={title}>
     <div className={styles.sectionHead}><div><h2>{title}</h2>{hint && <p className={styles.hint}>{hint}</p>}</div>{action}</div>
     {children}
   </section>;

@@ -74,6 +74,8 @@
 .item + .item { border-top: 1px solid var(--border-subtle); }
 .itemText { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .itemText strong { font-weight: 500; }
+/* A table scrolls sideways on a phone, so a name in it does not have to break into syllables. */
+.table .itemText { min-width: 172px; }
 .itemActions { display: flex; flex: none; align-items: center; gap: 8px; }
 
 /* Choices above a report */

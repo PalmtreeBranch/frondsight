@@ -102,7 +102,7 @@ describe("where the money came from", () => {
 
   it("puts visitors, signups, customers, money and what it cost on one line", async () => {
     const site = await story();
-    await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, amount) values ('s1', '2026-12-01', '2026-12-31', 'Paid social', 310), ('s1', '2026-11-01', '2026-11-30', 'Paid social', 999)");
+    await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, amount) values ('s1', '2026-12-01', '2026-12-31', 'Paid social', 'Paid social', 310), ('s1', '2026-11-01', '2026-11-30', 'Paid social', 'Paid social', 999)");
     const report = await sourceReport(site, range, { model: "last", goal: "paid" });
     expect(report.totals).toMatchObject({ visitors: 1, signups: 2, goals: 3, customers: 3, revenue: 260 });
     expect(report.ads).toEqual({ spent: 220, earned: 180 });

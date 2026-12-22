@@ -18,7 +18,7 @@ npm run demo    # a site with six months of made-up data
 npm run dev
 ```
 
-The tests use a database of their own called `frondsight_test`, and empty it:
+The tests use a database of their own called `frondsight_test`, and empty it. The test for upgrades also makes `frondsight_test_upgrade` and removes it when it is done.
 
 ```bash
 docker exec frondsight-dev createdb -U postgres frondsight_test

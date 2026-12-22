@@ -6,6 +6,7 @@ import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
+import { AD_PLATFORMS } from "@/lib/ads.ts";
 import { classify, ruleFor, type ChannelRule } from "@/lib/ingest/channel.ts";
 import { PLACES, taggedUrl, tidyTag, type Tag } from "@/lib/links.ts";
 import { useAct } from "./act";
@@ -18,7 +19,7 @@ const EMPTY = { utm_campaign: "", utm_content: "", utm_term: "" };
 /** Writes an address with tags. The channel it will count as is worked out by the same code that sorts the visits. */
 export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string; home: string; rules: ChannelRule[]; editable: boolean }) {
   const [page, setPage] = useState(home), [place, setPlace] = useState(PLACES[0].value), [name, setName] = useState(""), [tags, setTags] = useState<Record<Tag, string>>({ ...EMPTY, utm_source: PLACES[0].source, utm_medium: PLACES[0].medium });
-  const { busy, error, act } = useAct(), toast = useToast();
+  const { busy, error, act } = useAct(), toast = useToast(), ads = AD_PLATFORMS.find(platform => platform.place === place);
   const field = (tag: Tag, label: string, description: string, placeholder: string, required = false) => <Input label={label} description={description} placeholder={placeholder} value={tags[tag]} onChange={event => setTags({ ...tags, [tag]: event.target.value })} maxLength={120} autoCapitalize="none" autoComplete="off" spellCheck={false} required={required} />;
   let address = "", problem: string | undefined;
   try { address = taggedUrl(page, tags); } catch (reason) { problem = (reason as Error).message; }
@@ -31,6 +32,13 @@ export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string;
     <div className={ui.fields}>
       <Input label="Page the link opens" value={page} onChange={event => setPage(event.target.value)} placeholder="https://example.com/pricing" autoCapitalize="none" spellCheck={false} required />
       <Select label="Where will you put it?" value={place} options={PLACES.map(({ value, label }) => ({ value, label }))} onValueChange={next => { const chosen = PLACES.find(item => item.value === next)!; setPlace(next); setTags({ ...tags, utm_source: chosen.source, utm_medium: chosen.medium }); }} />
+    </div>
+    {ads && <div className={ui.stack} style={{ gap: 8 }}>
+      <p>{ads.label} can do this for you. <span className={ui.hint}>{ads.where}</span></p>
+      <div className={ui.address}><span>{ads.line}</span><CopyButton value={ads.line} label="Copy" variant="plain" /></div>
+      <p className={ui.hint}>Or tag a single link here:</p>
+    </div>}
+    <div className={ui.fields}>
       {field("utm_source", "Source", "Who sends the visitor.", place === "partner" ? "acme" : "newsletter", true)}
       {field("utm_medium", "Medium", "What kind of link it is.", "email")}
       {field("utm_campaign", "Campaign", "What it is a part of. Use the same name everywhere.", "spring-launch")}

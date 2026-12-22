@@ -37,6 +37,12 @@ function ruleSql(rules: RuleInput[], columns: Partial<Record<RuleInput["field"],
 }
 const ORIGIN = { utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", referrer_host: "referrer_host" };
 
+/** A cost goes where the visits of its campaign go. Without a rule that fits, it goes back to the channel it came with. */
+export async function sortSpend(db: Queryable, siteId: string, rules: RuleInput[]) {
+  const params = new Params(), channel = `coalesce(${ruleSql(rules, { utm_source: "utm_source", utm_campaign: "utm_campaign" }, params)}, auto_channel)`;
+  await db.query(`update frondsight.spend set channel = ${channel} where site_id = ${params.add(siteId)} and channel is distinct from ${channel}`, params.values);
+}
+
 async function sort(db: Queryable, siteId: string, rules: RuleInput[]): Promise<number> {
   // Without a rule that fits, a row goes back to what was worked out when it arrived.
   const visits = new Params(), one = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "entry_path" }, visits)}, s.auto_channel, s.channel)`;
@@ -44,8 +50,7 @@ async function sort(db: Queryable, siteId: string, rules: RuleInput[]): Promise<
   await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.id = e.session_id and s.site_id = $1 and e.site_id = $1 and e.channel is distinct from s.channel", [siteId]);
   const accounts = new Params(), two = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "landing_path" }, accounts)}, a.auto_channel, a.channel)`;
   await db.query(`update frondsight.accounts a set channel = ${two} where a.site_id = ${accounts.add(siteId)} and a.channel is not null and a.channel is distinct from ${two}`, accounts.values);
-  const spend = new Params(), three = ruleSql(rules, { utm_source: "utm_source", utm_campaign: "utm_campaign" }, spend);
-  await db.query(`update frondsight.spend set channel = ${three} where site_id = ${spend.add(siteId)} and channel is distinct from ${three} and ${three} is not null`, spend.values);
+  await sortSpend(db, siteId, rules);
   return changed.rowCount ?? 0;
 }
 

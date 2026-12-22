@@ -102,7 +102,7 @@ export const markCreated = (db: Queryable, siteId: string, accountId: string, at
 export async function attributeAccounts(db: Queryable, siteId: string, accountId?: string) {
   await db.query(
     `update frondsight.accounts a set channel = s.channel, auto_channel = coalesce(s.auto_channel, s.channel), referrer_host = s.referrer_host, utm_source = s.utm_source, utm_medium = s.utm_medium,
-       utm_campaign = s.utm_campaign, utm_content = s.utm_content, utm_term = s.utm_term, landing_path = s.entry_path, attributed_by = 'visit'
+       utm_campaign = s.utm_campaign, campaign_id = case when s.auto_campaign then s.campaign_id end, utm_content = s.utm_content, utm_term = s.utm_term, landing_path = s.entry_path, attributed_by = 'visit'
      from (
        select distinct on (s.account_id) s.* from frondsight.sessions s join frondsight.accounts x on x.site_id = s.site_id and x.id = s.account_id
        where s.site_id = $1 and x.channel is null and x.created_at is not null and ($2::text is null or x.id = $2)

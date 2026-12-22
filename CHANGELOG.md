@@ -10,6 +10,9 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Revenue is traced to the visits before it, in six ways that stand next to each other. The usual way to a first payment, how long it takes and how many visits.
 - A builder for campaign links, ad spend from a file, by hand or over the API, and your own channel rules.
 - Visits can be tied to a signup on your server or to a Stripe payment, without a sign-in in the browser.
+- Ads are recognised by the mark their platform puts on the link. That also works on iPhones, where Google leaves out the mark that was looked for before. Such clicks counted as free search, and ads on TikTok, LinkedIn, X, Reddit and Snapchat as unpaid visits.
+- An ad that names its campaign only by a number gets the name from the ad account, along with the costs, or from you. A line to paste into Google Ads, Microsoft Advertising, Meta, LinkedIn and TikTok makes every ad say where it belongs.
+- Links tagged with `paid_search`, `cpa`, `banner` or a site such as `facebook.com` landed in the wrong channel. New visits are sorted right, and earlier ones keep the channel they were given.
 - Campaign tags are written in one way: lower case, with a dash for a space. Names stored before are changed too.
 
 **Funnels**

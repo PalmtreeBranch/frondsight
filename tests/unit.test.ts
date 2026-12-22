@@ -56,7 +56,19 @@ describe("channels", () => {
     [{}, "Direct"], [{ referrerHost: "google.se" }, "Organic search"], [{ referrerHost: "gemini.google.com" }, "AI assistants"], [{ referrerHost: "chatgpt.com" }, "AI assistants"], [{ source: "chatgpt.com" }, "AI assistants"],
     [{ clickId: "gclid", referrerHost: "google.com" }, "Paid search"], [{ clickId: "fbclid", referrerHost: "l.facebook.com" }, "Organic social"], [{ source: "facebook", medium: "cpc" }, "Paid social"], [{ source: "google", medium: "cpc" }, "Paid search"],
     [{ medium: "email", source: "loops" }, "Email"], [{ referrerHost: "blog.example.se" }, "Referral"], [{ source: "podcast" }, "Other campaign"], [{ referrerHost: "mail.google.com" }, "Email"], [{ referrerHost: "notgoogle.com" }, "Referral"],
+    // Google leaves gclid out on iPhones, and an app says no referrer.
+    [{ clickId: "gbraid", referrerHost: "google.com" }, "Paid search"], [{ clickId: "wbraid" }, "Paid search"], [{ clickId: "gad_source", source: "google" }, "Paid search"], [{ clickId: "msclkid", referrerHost: "bing.com" }, "Paid search"],
+    [{ clickId: "ttclid", referrerHost: "tiktok.com" }, "Paid social"], [{ clickId: "li_fat_id", source: "linkedin", medium: "social" }, "Paid social"], [{ clickId: "fbclid", source: "facebook", medium: "paid" }, "Paid social"], [{ clickId: "epik" }, "Organic social"],
+    // Written as part of the name.
+    [{ source: "facebook_ads" }, "Paid social"], [{ source: "googleads", medium: "x" }, "Paid search"], [{ source: "adwords" }, "Paid search"], [{ source: "podcast-x", medium: "paid" }, "Other campaign"], [{ source: "leads", medium: "email" }, "Email"], [{ source: "downloads" }, "Other campaign"],
+    // A source is a name or a site.
+    [{ source: "facebook.com" }, "Organic social"], [{ source: "l.facebook.com", medium: "cpc" }, "Paid social"], [{ source: "google.com" }, "Organic search"], [{ source: "chatgpt" }, "AI assistants"], [{ source: "perplexity" }, "AI assistants"], [{ source: "google", medium: "organic" }, "Organic search"],
   ])("%o is %s", (touch, channel) => { expect(classify(touch)).toBe(channel); });
+  it("knows every way people write that something was paid for", () => {
+    for (const medium of ["cpc", "paid_search", "paid-search", "ppc", "cpa", "google_cpc", "banner", "display", "remarketing", "ads"]) expect(classify({ source: "google", medium }), medium).toBe("Paid search");
+    for (const medium of ["paid", "paid_media", "paid-social", "sponsored", "cpm"]) expect(classify({ source: "meta", medium }), medium).toBe("Paid social");
+    for (const medium of ["email", "story", "mcp", "audio", "roads", "cp"]) expect(classify({ source: "acme", medium }), medium).not.toMatch(/Paid/);
+  });
 });
 
 describe("client", () => {

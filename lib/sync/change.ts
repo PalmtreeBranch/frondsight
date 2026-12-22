@@ -18,7 +18,7 @@ async function takeBack(db: Queryable, siteId: string, id: string, before: Mappi
   const given = new Set(others.flatMap(givenKeys)), keys = props.filter(key => !given.has(key));
   if (keys.length) await db.query("update frondsight.accounts set props = props - $2::text[], trusted_keys = array(select k from unnest(trusted_keys) k where k <> all($2::text[])) where site_id = $1 and props ?| $2::text[]", [siteId, keys]);
   if (leavesOut(before) && !still(leavesOut)) await db.query("update frondsight.accounts set excluded = false, excluded_by = null where site_id = $1 and excluded_by = 'sync'", [siteId]);
-  if (tellsWhere(before) && !still(tellsWhere)) await db.query("update frondsight.accounts set channel = null, auto_channel = null, referrer_host = null, utm_source = null, utm_medium = null, utm_campaign = null, utm_content = null, utm_term = null, landing_path = null, attributed_by = null where site_id = $1 and attributed_by = 'sync'", [siteId]);
+  if (tellsWhere(before) && !still(tellsWhere)) await db.query("update frondsight.accounts set channel = null, auto_channel = null, referrer_host = null, utm_source = null, utm_medium = null, utm_campaign = null, campaign_id = null, utm_content = null, utm_term = null, landing_path = null, attributed_by = null where site_id = $1 and attributed_by = 'sync'", [siteId]);
 }
 
 /** Takes events back, and the people who are known from nothing else. */
