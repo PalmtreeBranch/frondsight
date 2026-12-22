@@ -42,7 +42,8 @@ export async function notify(site: Site, message: Message): Promise<{ sent: stri
   }
   if (site.alert_emails.length && emailReady()) {
     try {
-      const transport = nodemailer.createTransport(process.env.SMTP_URL);
+      // The library waits minutes for a mail server that does not answer. The other work of the round should not.
+      const transport = nodemailer.createTransport({ url: process.env.SMTP_URL, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
       await transport.sendMail({ from: process.env.MAIL_FROM, to: site.alert_emails, ...renderEmail(message) });
       sent.push("email");
     } catch (error) { failed.push(`Email: ${error instanceof Error ? error.message : "failed"}`); }

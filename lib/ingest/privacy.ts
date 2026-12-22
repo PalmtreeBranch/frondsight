@@ -1,97 +1,150 @@
 /**
  * Everything that decides what may be stored. The tracking script scrubs URLs before they leave the page, and the server
  * scrubs them again, because the server is the one that has to be right.
+ *
+ * Strangers choose what arrives here, so every text is cut before it is searched and every search has an upper bound.
  */
 
-const EMAIL = /[^\s@/?&=]+(?:@|%40)[^\s@/?&=]+\.[a-z]{2,}/i;
-const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
-const SECRETISH_KEY = /^(e?-?mail|phone|mobile|tel|name|first_?name|last_?name|full_?name|address|password|token|secret|ssn|personnummer|ip|message|transcript|content)$/i;
+/** Text is searched a little past the point where it is cut, so an address that crosses the cut is still seen. */
+const MARGIN = 320;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
-/** Digits written the way people write phone or identity numbers. ISO dates, prices and plain counts pass. */
-export function looksLikePhone(value: string): boolean {
-  const text = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}([T ]|$)/.test(text)) return false;
-  if (!/^\+?[\d\s().-]+$/.test(text)) return false;
-  const digits = text.replace(/\D/g, "");
-  if (digits.length < 8 || digits.length > 15) return false;
-  return text.startsWith("+") || text.startsWith("0") || /[\s().-]/.test(text);
+/** Postgres refuses NUL and half characters, and marks that change the reading direction can make a text lie about itself. */
+export function cleanText(value: string, max: number): string {
+  const cut = value.slice(0, max), last = cut.charCodeAt(cut.length - 1);
+  return (last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut).replace(CONTROL, "").toWellFormed();
 }
 
-/** A number written inside a longer text, such as "call 070-123 45 67". */
-const embedsPhone = (value: string) => (value.match(/(?:\+\d|\b0)[\d\s()-]{6,}\d/g) ?? []).some(part => part.replace(/\D/g, "").length >= 8);
+const EMAIL = /[^\s@/?&=]{1,64}(?:@|%40)[^\s@/?&=]{1,255}\.[a-z]{2,}/i;
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const DAY = String.raw`(?:(?:19|20)\d\d[-. ](?:0?[1-9]|1[0-2])[-. ](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-. ](?:0?[1-9]|[12]\d|3[01])[-. ](?:19|20)\d\d)`;
+/** A date, a stretch of dates, or a year and a number such as 2026-0042. */
+const DATES = new RegExp(String.raw`^(?:${DAY}(?:\s?-\s?${DAY})?|(?:19|20)\d\d-\d{4})$`);
+const DOTTED = /^(?:\d{3}\.\d{3}\.\d{4}|0\d(?:\.\d\d){4})$/;
+const ADDRESS = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+const IDENTITY = /^(?:\d\d)?\d\d(?:0\d|1[0-2])[0-9]\d[-+]\d{4}$/;
+const EMBEDDED = /(?<![\w-])(?:\+\d|0{1,2}[1-9])[\d\s()-]{5,30}\d(?![\w-])/g;
 
-export const looksPersonal = (value: string) => EMAIL.test(value) || looksLikePhone(value) || embedsPhone(value);
+/**
+ * Digits written the way people write phone or identity numbers. Dates, versions, prices and plain counts pass.
+ * For an id the rule is looser, because a refused id loses the event: a dash alone may be your own way to number things.
+ */
+export function looksLikePhone(value: string, id = false): boolean {
+  const text = value.trim();
+  if (text.length > 40 || !/^\+?[\d\s().-]+$/.test(text)) return false;
+  const digits = text.replace(/\D/g, "").length;
+  if (digits < 8 || digits > 15 || DATES.test(text)) return false;
+  if (/^(?:\+\d|0{1,2}[1-9])/.test(text) && !(text.includes(".") && /^[\d.]+$/.test(text))) return true;
+  if (text.includes(".") && /^[\d.]+$/.test(text)) return DOTTED.test(text) || ADDRESS.test(text);
+  return id ? /[\s()]/.test(text) || IDENTITY.test(text) : /[\s().-]/.test(text) && !/^0-/.test(text) && !/^000/.test(text);
+}
+
+const hasEmail = (text: string) => (text.includes("@") || text.includes("%40")) && EMAIL.test(text);
+/** A number written inside a longer text, such as "call 070-123 45 67". */
+const embedsPhone = (text: string) => (text.replace(UUIDS, " ").match(EMBEDDED) ?? []).some(part => { const digits = part.replace(/\D/g, "").length; return digits >= 8 && digits <= 15 && !DATES.test(part.trim()); });
+
+/** Reads at most the first 2,000 characters. Callers that keep more than that do not exist. */
+export function looksPersonal(value: string, id = false): boolean {
+  const text = value.slice(0, 2_000);
+  return !UUID.test(text) && (hasEmail(text) || looksLikePhone(text, id) || embedsPhone(text));
+}
 
 /** An opaque path segment is one that names a single thing or grants access to it, never a page. */
 function isOpaque(segment: string): boolean {
   if (UUID.test(segment)) return true;
-  if (/^\d{4,}$/.test(segment)) return true;
+  if (/^\d{4,}$/.test(segment)) return !/^(?:19|20)\d\d$/.test(segment);
   if (/^[0-9a-f]{16,}$/i.test(segment)) return true;
   if (/^(ey[A-Za-z0-9_-]+\.)/.test(segment)) return true;
   if (/^[a-z]{2,6}_[A-Za-z0-9]{8,}$/.test(segment) && /\d/.test(segment)) return true;
   // Long and mixed: tokens look like this, slugs such as "how-to-choose-a-receptionist" do not.
   if (segment.length >= 16 && /\d/.test(segment) && /[A-Z]/.test(segment) && /[a-z]/.test(segment)) return true;
-  if (segment.length >= 20 && !/[-_.]/.test(segment)) return true;
+  // One long word is a token when it has digits or capitals inside. "internationalization" is a page.
+  if (segment.length >= 20 && !/[-_.]/.test(segment)) return segment.length >= 40 || /\d/.test(segment) || /[A-Z]/.test(segment.slice(1));
   return false;
 }
 
 /** Keeps the shape of a path and drops ids, tokens, query and hash. */
 export function scrubPath(input: string): string {
-  let path = input;
-  try { path = new URL(input, "http://x").pathname; } catch { path = input.split(/[?#]/)[0]; }
+  // Cut at a slash, so half an id at the end can never pass for a page.
+  const given = input.length > 2_000 ? input.slice(0, Math.max(1, input.lastIndexOf("/", 2_000))).slice(0, 2_000) : input;
+  let path = given;
+  try { path = new URL(given, "http://x").pathname; } catch { path = given.split(/[?#]/)[0]; }
   const segments = path.split("/").map(raw => {
     if (!raw) return "";
     let segment = raw;
     try { segment = decodeURIComponent(raw); } catch { /* keep the raw segment */ }
-    if (looksPersonal(segment)) return ":redacted";
     if (isOpaque(segment)) return ":id";
-    return segment.slice(0, 80);
+    if (looksPersonal(segment)) return ":redacted";
+    return cleanText(segment, 80);
   });
   const cleaned = segments.join("/").replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
-  return (cleaned.startsWith("/") ? cleaned : `/${cleaned}`).slice(0, 300);
+  return cleanText(cleaned.startsWith("/") ? cleaned : `/${cleaned}`, 300);
 }
 
-export function hostOf(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try { return new URL(url).hostname.toLowerCase().replace(/^www\./, "") || null; } catch { return null; }
+export function hostOf(url: unknown): string | null {
+  if (typeof url !== "string" || !url || url.length > 4_000) return null;
+  try { const host = new URL(url).hostname.toLowerCase().replace(/^www\./, ""); return host && host.length <= 253 ? host : null; } catch { return null; }
+}
+
+const words = (list: string) => new Set(list.split(" "));
+/** A key ends with what its value is: guest_name, contactEmail, "Phone number". The lists hold English and Swedish. */
+const PRIVATE = words("email mail epost phone telephone telefon mobile mobil cell tel fax address adress password passwd pwd token secret ssn personnummer personnr passport ip dob birthday birthdate message transcript content body note notes comment comments jwt cookie authorization iban firstname lastname fullname middlename surname forename nickname username förnamn efternamn namn phonenumber mobilenumber emailaddress ipaddress postaladdress streetaddress apikey accesstoken");
+/** These only make "name" personal when they come before it. A plan, a step or a feature has a name too. */
+const NAMED = words("guest customer client user first last full middle given family contact owner company organization organisation org account caller lead person member staff employee author sender recipient patient student parent child driver host buyer seller billing shipping nick legal business display real maiden");
+const NUMBERED = words("phone mobile mobil cell tel telephone telefon fax personal identity passport card bank iban security social ssn id");
+const KEYED = words("api secret private access auth encryption signing");
+const DIGITS = words("phone telephone telefon mobile mobil cell tel fax ssn personnummer personnr passport dob birthday birthdate phonenumber mobilenumber number nr no");
+
+function privateKey(key: string, value: unknown): boolean {
+  if (typeof value === "boolean" || /^utm_/i.test(key)) return false;
+  const parts = key.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean);
+  const last = parts.at(-1) ?? "", before = parts.at(-2) ?? "";
+  const named = PRIVATE.has(last) || (last === "name" && (!before || NAMED.has(before))) || (["number", "nr", "no", "num"].includes(last) && NUMBERED.has(before)) || (last === "key" && KEYED.has(before)) || (last === "mail" && before === "e") || (last === "post" && before === "e");
+  // "messages: 14" and "tokens: 1200" are counts. Only a long number under a phone or identity key says who someone is.
+  return named && (typeof value !== "number" || (DIGITS.has(last) && Math.abs(value) >= 100_000));
 }
 
 export type Props = Record<string, string | number | boolean>;
 
 /** Flat, short, bounded. With the guard on, keys that name personal data and values that look like it are left out. */
 export function cleanProps(input: unknown, guard = true): { props: Props; dropped: string[] } {
-  const props: Props = {}, dropped: string[] = [];
-  if (!input || typeof input !== "object" || Array.isArray(input)) return { props, dropped };
-  let kept = 0;
-  for (const [rawKey, value] of Object.entries(input)) {
-    const key = rawKey.trim().slice(0, 64);
+  const props: Props = {}, dropped = new Set<string>();
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { props, dropped: [] };
+  let kept = 0, seen = 0;
+  for (const rawKey in input) {
+    if (++seen > 200) break;
+    const value = (input as Record<string, unknown>)[rawKey], key = cleanText(rawKey.slice(0, 200).trim(), 64);
     if (!key || value === null || value === undefined) continue;
-    if (kept >= 30 || !["string", "number", "boolean"].includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) { dropped.push(key); continue; }
-    if (guard && (SECRETISH_KEY.test(key) || (typeof value === "string" && looksPersonal(value)))) { dropped.push(key); continue; }
-    props[key] = typeof value === "string" ? value.slice(0, 200) : (value as number | boolean);
+    const text = typeof value === "string" ? value.slice(0, 200 + MARGIN) : null;
+    if (kept >= 30 || !["string", "number", "boolean"].includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) { dropped.add(key); continue; }
+    if (guard && (privateKey(key, value) || looksPersonal(rawKey.slice(0, 200)) || (text !== null && looksPersonal(text)))) { dropped.add(looksPersonal(key) ? "(a personal key)" : key); continue; }
+    // "__proto__" would set the prototype instead of a property.
+    Object.defineProperty(props, key, { value: text === null ? value : cleanText(text, 200), enumerable: true, writable: true, configurable: true });
     kept++;
   }
-  return { props, dropped };
+  return { props, dropped: [...dropped] };
 }
 
 /** Ids are opaque strings from your own system. An email address or a phone number is not an acceptable id. */
 export function cleanId(value: unknown, guard = true): { id: string | null; rejected: boolean } {
   if (value === null || value === undefined || value === "") return { id: null, rejected: false };
   if (typeof value !== "string" && typeof value !== "number") return { id: null, rejected: true };
-  const id = String(value).trim();
-  if (!id || id.length > 128 || (guard && looksPersonal(id))) return { id: null, rejected: true };
+  const raw = String(value).slice(0, 200).trim(), id = cleanText(raw, 200);
+  if (!raw) return { id: null, rejected: false };
+  if (!id || id.length > 128 || (guard && looksPersonal(id, true))) return { id: null, rejected: true };
   return { id, rejected: false };
 }
 
 export function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const name = value.trim().slice(0, 80);
-  return name && !looksPersonal(name) ? name : null;
+  const text = value.slice(0, 80 + MARGIN), name = cleanText(text.trim(), 80).replace(/\s+/g, " ").trim();
+  return name && !looksPersonal(text) ? name : null;
 }
 
 /** Campaign tags are free text that people type by hand, so an address in one is dropped too. */
 export function cleanTag(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const tag = value.trim().slice(0, 120);
-  return tag && !looksPersonal(tag) ? tag : null;
+  const text = value.slice(0, 120 + MARGIN), tag = cleanText(text.trim(), 120).trim();
+  return tag && !looksPersonal(text) ? tag : null;
 }

@@ -1,57 +1,66 @@
 /**
  * The tracking script. No cookies and nothing stored on the device, unless the page calls frondsight("consent", true).
  * URLs are scrubbed here before they are sent, and once more on the server.
+ *
+ * On the script tag: data-site is required. data-track="outbound downloads forms" counts those by themselves, data-payments
+ * marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to you, and
+ * data-local counts visits on localhost.
  */
-type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean };
+type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
 
 (() => {
   const w = window as Window & { frondsight?: Api };
   const script = document.currentScript as HTMLScriptElement | null;
   if (!script || w.frondsight?.loaded) return;
-  const site = script.dataset.site;
+  const data = script.dataset, site = data.site;
   if (!site) { console.warn("[frondsight] data-site is missing on the script tag."); return; }
-  const endpoint = script.dataset.api || new URL("/api/e", script.src).href;
-  const manual = script.dataset.auto === "false";
+  const endpoint = data.api || new URL("/api/e", script.src).href;
   const nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const store = (fn: (s: Storage) => string | null | void) => { try { return fn(localStorage) || undefined; } catch { return undefined; } };
+  const on = (key: string) => key in data && data[key] !== "false";
+  const wants = (what: string) => (data.track || "").split(/[\s,]+/).includes(what);
   const KEY = "frondsight_id";
 
-  let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), lastPath = "", referrer = document.referrer;
+  let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", visit = "";
 
-  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || (!script.dataset.local && /^(localhost|127\.|\[::1\]|.*\.local$)/.test(location.hostname)) || location.protocol === "file:";
+  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || (!on("local") && /^(localhost|127\.|\[::1\]|.*\.local$)/.test(location.hostname)) || location.protocol === "file:";
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""));
 
+  // How this page was reached: the host that linked here, and the campaign in the address. It counts until the visitor moves on.
+  const query = new URLSearchParams(location.search);
+  const tag = (...keys: string[]) => { for (const key of keys) { const value = query.get(key); if (value) return value.slice(0, 120); } return undefined; };
+  let from: string | undefined;
+  try { from = document.referrer ? new URL(document.referrer).origin : undefined; } catch { /* not a URL */ }
+  let entry: Record<string, string | undefined> = {
+    r: from, us: tag("utm_source", "ref", "via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: ["gclid", "msclkid", "fbclid", "ttclid"].find(key => query.has(key)),
+  };
+
+  const here = () => { const route = on("hash") && /^#!?\/([^?]*)/.exec(location.hash); return route ? `${location.pathname.replace(/\/$/, "")}/${route[1]}` : location.pathname; };
   /** Ids, tokens and addresses never leave the page, and neither does the query string. */
-  const path = () => location.pathname.split("/").map(part => {
+  const scrub = (path: string) => path.split("/").map(part => {
     let text = part;
     try { text = decodeURIComponent(part); } catch { /* keep as is */ }
     return /@/.test(text) ? ":redacted" : /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i.test(text) || /^\d{4,}$/.test(text) || /^[0-9a-f]{16,}$/i.test(text) || (text.length >= 20 && !/[-_.]/.test(text)) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
-  const send = (name: string, props?: object) => {
+  const send = (name: string, props?: object, key = id()) => {
     if (muted()) return;
-    const query = new URLSearchParams(location.search), tag = (key: string) => query.get(key)?.slice(0, 120) || undefined;
-    let from: string | undefined;
-    // Only the host of the referring page is of use, so only the host is sent.
-    try { from = referrer ? new URL(referrer).origin : undefined; } catch { /* not a URL */ }
     let zone: string | undefined;
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* old browser */ }
-    const body = JSON.stringify({
-      s: site, n: name, u: location.origin + path(), r: from, p: props, uid, aid, vid, tz: zone, w: innerWidth, k: id(),
-      us: tag("utm_source") || tag("ref"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"),
-      ci: ["gclid", "msclkid", "fbclid", "ttclid"].find(key => query.has(key)),
-    });
+    const body = JSON.stringify({ s: site, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, tz: zone, w: innerWidth, k: key, ...entry });
     // text/plain keeps this a simple request, so the browser sends no preflight.
     if (!nav.sendBeacon?.(endpoint, new Blob([body], { type: "text/plain" }))) fetch(endpoint, { method: "POST", body, keepalive: true, mode: "no-cors" }).catch(() => {});
   };
 
-  const page = () => {
-    const now = path();
-    if (now === lastPath) return;
-    lastPath = now;
-    send("$pageview");
-    // Inside a single page app the document's referrer never changes, so it only counts for the first view.
-    referrer = "";
+  const page = (again = false) => {
+    const now = here();
+    if (now === last && !again) return;
+    if (last) entry = {};
+    last = now;
+    const key = id();
+    // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
+    api.visit = visit = `fs_visit_${key}`;
+    send("$pageview", undefined, key);
   };
 
   const run = (command: string, ...args: any[]) => {
@@ -62,10 +71,14 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
       uid = u === undefined ? undefined : String(u); aid = a === undefined ? undefined : String(a);
       if (changed && (uid || aid)) send("$identify", next.accountProps);
     } else if (command === "reset") { uid = aid = undefined; if (vid) { vid = undefined; store(s => s.removeItem(KEY)); } }
-    else if (command === "page") { lastPath = ""; page(); }
+    else if (command === "page") page(true);
     else if (command === "consent") {
-      if (args[0] && !nav.globalPrivacyControl) { vid = vid || id(); store(s => s.setItem(KEY, vid!)); }
-      else { vid = undefined; store(s => s.removeItem(KEY)); }
+      if (args[0] && !nav.globalPrivacyControl) {
+        if (vid) return;
+        vid = id(); justAgreed = 1; store(s => s.setItem(KEY, vid!));
+        // Moves the visit that is already going on to the new id.
+        if (last) send("$ping");
+      } else { vid = justAgreed = undefined; store(s => s.removeItem(KEY)); }
     }
   };
 
@@ -74,23 +87,39 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   w.frondsight = api;
   for (const args of queued) run(...(Array.from(args) as [string]));
 
-  if (!manual) {
+  if (data.auto !== "false") {
+    const later = () => setTimeout(() => page(), 0);
     for (const method of ["pushState", "replaceState"] as const) {
       const original = history[method];
-      history[method] = function (...args: any) { const result = original.apply(this, args); setTimeout(page, 0); return result; };
+      history[method] = function (...args: any) { const result = original.apply(this, args); later(); return result; };
     }
-    addEventListener("popstate", () => setTimeout(page, 0));
-    if ((document as any).prerendering) document.addEventListener("prerenderingchange", page, { once: true }); else page();
+    addEventListener("popstate", later);
+    // Back to a page that the browser kept as it was: no script runs again, but it is a new view.
+    addEventListener("pageshow", event => { if (event.persisted) page(true); });
+    if ((document as any).prerendering) document.addEventListener("prerenderingchange", () => page(), { once: true }); else page();
   }
 
-  document.addEventListener("click", event => {
-    const target = (event.target as Element | null)?.closest?.("[data-frondsight-event]") as HTMLElement | null;
-    if (!target) return;
-    const props: Record<string, string> = {};
-    for (const [key, value] of Object.entries(target.dataset)) if (key.startsWith("frondsightProp") && value) { const name = key.slice(14); props[name.charAt(0).toLowerCase() + name.slice(1)] = value; }
-    send(target.dataset.frondsightEvent!, props);
-  }, true);
+  const clicked = (event: MouseEvent) => {
+    if (event.button > 1) return;
+    const target = event.target as Element | null, marked = target?.closest?.("[data-frondsight-event]") as HTMLElement | null, link = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (marked && event.type === "click") {
+      const props: Record<string, string> = {};
+      for (const [key, value] of Object.entries(marked.dataset)) if (key.startsWith("frondsightProp") && value) { const name = key.slice(14); props[name.charAt(0).toLowerCase() + name.slice(1)] = value; }
+      send(marked.dataset.frondsightEvent!, props);
+    }
+    if (!link || !/^https?:$/.test(link.protocol)) return;
+    if (on("payments") && (link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
+      const url = new URL(link.href);
+      if (!url.searchParams.has("client_reference_id") || url.searchParams.get("client_reference_id")!.startsWith("fs_visit_")) { url.searchParams.set("client_reference_id", aid || visit); link.href = url.href; }
+    }
+    const file = /[^/]*\.(pdf|zip|docx?|xlsx?|pptx?|csv|dmg|exe|msi|pkg|apk|mp3|mp4|mov|txt|rar|7z|gz|epub|ics)$/i.exec(link.pathname);
+    if (file && wants("downloads")) send("file_downloaded", { file: scrub(file[0]), type: file[1].toLowerCase() });
+    else if (link.hostname !== location.hostname && wants("outbound")) send("outbound_link_clicked", { to: link.hostname });
+  };
+  document.addEventListener("click", clicked, true);
+  document.addEventListener("auxclick", clicked, true);
+  if (wants("forms")) document.addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);
 
   // One small beacon when the page is hidden, so the time on the last page is known.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && lastPath) send("$ping"); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && last) send("$ping"); });
 })();

@@ -3,15 +3,33 @@ import { sendWeeklyIfDue } from "../alerts/weekly.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
 import { syncSource } from "../sync/run.ts";
 import { sql, tx } from "./db.ts";
-import { listSites } from "./sites.ts";
+import { numberEnv } from "./env.ts";
+import { withLease } from "./lease.ts";
+import { listSites, type Site } from "./sites.ts";
 
-export interface TickReport { sites: { id: string; synced: number; errors: string[]; fired: number; delivered: number; skipped?: string; weekly: boolean }[] }
+export interface TickReport { /** Another process is doing this round. */ busy?: boolean; sites: { id: string; synced: number; errors: string[]; fired: number; delivered: number; skipped?: string; weekly: boolean }[] }
 
 let running: Promise<TickReport> | undefined;
 
-/** One round of background work: sync, link, alert, summarise. Safe to call from a timer, from cron, or from both. */
+/** One round of background work: sync, link, alert, summarise. Safe to call from a timer, from cron, and from two containers at once. */
 export function tick(): Promise<TickReport> {
-  return (running ??= round().finally(() => { running = undefined; }));
+  return (running ??= withLease("tick", round).then(report => report ?? { busy: true, sites: [] }).finally(() => { running = undefined; }));
+}
+
+/** Deletes visits and events that are older than the site keeps them. Payments stay, and so do the accounts. */
+export async function dropOldData(site: Pick<Site, "id" | "retention_months">, now = new Date()): Promise<number> {
+  if (!site.retention_months) return 0;
+  const before = new Date(now); before.setUTCMonth(before.getUTCMonth() - site.retention_months);
+  let dropped = 0;
+  for (const [table, time, extra] of [["events", "ts", "and revenue is null"], ["sessions", "started_at", ""]] as const) {
+    for (;;) {
+      // In small steps, so new events never wait for a long delete.
+      const rows = await sql(`with old as (select id from frondsight.${table} where site_id = $1 and ${time} < $2 ${extra} limit 5000), gone as (delete from frondsight.${table} t using old where t.id = old.id returning 1) select count(*) as n from gone`, [site.id, before]);
+      dropped += rows[0].n;
+      if (rows[0].n < 5000) break;
+    }
+  }
+  return dropped;
 }
 
 async function round(): Promise<TickReport> {
@@ -29,6 +47,7 @@ async function round(): Promise<TickReport> {
       await tx(db => attributeAccounts(db, site.id));
       Object.assign(entry, await evaluateAlerts(site));
       entry.weekly = await sendWeeklyIfDue(site);
+      await dropOldData(site);
     } catch (error) { entry.errors.push(error instanceof Error ? error.message : String(error)); }
   }
   return report;
@@ -38,7 +57,7 @@ const holder = globalThis as unknown as { __frondsightTimer?: NodeJS.Timeout };
 
 export function startScheduler() {
   if (holder.__frondsightTimer || process.env.SCHEDULER === "off") return;
-  const minutes = Math.max(1, Number(process.env.SYNC_EVERY_MINUTES || 5));
+  const minutes = numberEnv("SYNC_EVERY_MINUTES", 5, 1, 1440);
   const run = () => tick().then(report => { for (const site of report.sites) for (const error of site.errors) console.error(`[frondsight] ${site.id}: ${error}`); }).catch(error => console.error("[frondsight] background work failed:", error.message));
   holder.__frondsightTimer = setInterval(run, minutes * 60_000);
   holder.__frondsightTimer.unref();

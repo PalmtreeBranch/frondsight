@@ -6,47 +6,63 @@
  *   analytics.track("onboarding_completed", { accountId: org.id, userId: user.id, props: { plan: "pro" } });
  *   await analytics.flush(); // before a serverless function returns
  */
-export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, onError = error => console.warn("[frondsight]", error.message), fetch: send = globalThis.fetch }) {
-  const base = String(url || "").replace(/\/$/, "");
+export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, maxWaiting = 10_000, onError = error => console.warn("[frondsight]", error.message), fetch: send = globalThis.fetch }) {
+  const base = String(url || "").replace(/\/+$/, "");
   const enabled = Boolean(base && key);
-  let queue = [], timer, sending = Promise.resolve();
+  const running = new Set();
+  let queue = [], waiting = 0, full = false, timer, sending = Promise.resolve();
+  // Analytics must never take your app down, so a failure is reported and swallowed, also when the report itself fails.
+  const report = error => { try { onError(error instanceof Error ? error : new Error(String(error))); } catch { /* nothing more to do */ } };
 
   async function post(path, body, attempt = 0) {
     try {
-      const response = await send(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
-      if (response.status >= 500 || response.status === 429) throw Object.assign(new Error(`FrondSight answered ${response.status}`), { retry: true });
+      const response = await send(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(10_000) });
+      if (response.status >= 500 || response.status === 429) throw Object.assign(new Error(`FrondSight answered ${response.status}`), { retry: true, after: Number(response.headers.get("retry-after")) || 0 });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || `FrondSight answered ${response.status}`);
-      for (const error of result.errors || []) onError(new Error(error.message));
+      for (const error of result.errors || []) report(new Error(error.message));
       return result;
     } catch (error) {
       if (attempt < 2 && (error.retry || error.name === "TypeError" || error.name === "TimeoutError")) {
-        await new Promise(resolve => setTimeout(resolve, 300 * 4 ** attempt));
+        await new Promise(resolve => setTimeout(resolve, Math.min(10_000, Math.max((error.after || 0) * 1000, 300 * 4 ** attempt))));
         return post(path, body, attempt + 1);
       }
-      // Analytics must never take your app down, so a failure is reported and swallowed.
-      onError(error);
+      report(error);
     }
   }
+  const watch = promise => { running.add(promise); void promise.finally(() => running.delete(promise)); return promise; };
 
+  /** Sends everything that waits, and resolves when all of it has been answered, identify() included. */
   function flush() {
     clearTimeout(timer); timer = undefined;
     const events = queue; queue = [];
-    for (let i = 0; i < events.length; i += 100) { const batch = events.slice(i, i + 100); sending = sending.then(() => post("/api/v1/events", { events: batch })); }
-    return sending;
+    for (let i = 0; i < events.length; i += 100) {
+      const batch = events.slice(i, i + 100);
+      sending = sending.then(() => post("/api/v1/events", `{"events":[${batch.join(",")}]}`)).then(() => { waiting -= batch.length; if (!waiting) full = false; });
+      watch(sending);
+    }
+    return Promise.all([...running]).then(() => undefined);
   }
 
   return {
     /** options: accountId, userId, props, revenue, currency, timestamp, id. Pass your own id to make a retry safe. */
     track(event, options = {}) {
       if (!enabled) return;
-      const timestamp = options.timestamp instanceof Date ? options.timestamp.toISOString() : options.timestamp || new Date().toISOString();
-      queue.push({ id: globalThis.crypto.randomUUID(), ...options, event, timestamp });
+      if (waiting >= maxWaiting) { if (!full) report(new Error(`${maxWaiting} events are waiting to be sent. New ones are dropped until FrondSight answers.`)); full = true; return; }
+      try {
+        const timestamp = options.timestamp instanceof Date ? options.timestamp.toISOString() : options.timestamp || new Date().toISOString();
+        // Written down now, so what you change in the object afterwards does not change the event.
+        queue.push(JSON.stringify({ ...options, id: options.id ?? globalThis.crypto.randomUUID(), event, timestamp }));
+        waiting++;
+      } catch (error) { return report(error); }
       if (queue.length >= flushAt) void flush();
       else if (!timer) { timer = setTimeout(flush, flushAfterMs); timer.unref?.(); }
     },
     /** options: accountId, userId, accountProps, userProps, accountCreatedAt, attribution */
-    identify(options) { return enabled ? post("/api/v1/identify", options) : Promise.resolve(); },
+    identify(options) {
+      if (!enabled) return Promise.resolve();
+      try { return watch(post("/api/v1/identify", JSON.stringify(options))); } catch (error) { report(error); return Promise.resolve(); }
+    },
     flush,
   };
 }

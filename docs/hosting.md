@@ -16,7 +16,29 @@ SETUP_CODE=something-only-you-know
 docker compose --profile https up -d
 ```
 
-Caddy gets the certificate and renews it. If you already run a proxy, leave the profile out and send traffic to port 3000. The proxy has to pass on `X-Forwarded-For` and `X-Forwarded-Proto`.
+Caddy gets the certificate and renews it.
+
+## Behind a proxy you already run
+
+Leave the profile out and send traffic to port 3000. The proxy has to pass on the `Host` header, `X-Forwarded-For` and `X-Forwarded-Proto`. Caddy does that by itself. For nginx:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+FrondSight tells visitors apart by their address. A proxy on the same machine or network is recognised, and anything a visitor writes into `X-Forwarded-For` themselves is ignored. Two cases need a setting in `.env`:
+
+| What stands in front | Set |
+| --- | --- |
+| A service such as Cloudflare, with nothing between it and FrondSight | `CLIENT_IP_HEADER=cf-connecting-ip`, and let only that service reach the server |
+| Two proxies, such as Cloudflare and then nginx | `TRUSTED_PROXY_HOPS=2` |
+
+## Without a domain
 
 The port is only open to the machine itself. Without a domain, reach it through SSH:
 

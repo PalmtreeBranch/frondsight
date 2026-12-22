@@ -206,4 +206,113 @@ create table frondsight.stripe_customers (
 );
 `,
   },
+  {
+    id: "002_attribution",
+    sql: /* sql */ `
+-- What was erased must stay gone, also when your database or Stripe sends it again. Only a hash of the id is kept.
+create table frondsight.erased (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  kind text not null check (kind in ('account', 'user', 'customer')),
+  hash text not null,
+  erased_at timestamptz not null default now(),
+  primary key (site_id, hash)
+);
+
+-- One process at a time does the background work.
+create table frondsight.leases (name text primary key, holder text not null, until timestamptz not null);
+
+-- The channel worked out from the visit, before your own rules, so a rule can be changed and undone for old visits too.
+alter table frondsight.sessions add column auto_channel text, add column click_id text;
+update frondsight.sessions set auto_channel = channel;
+alter table frondsight.accounts add column auto_channel text, add column utm_content text, add column utm_term text,
+  -- Properties set by your server or database. A browser cannot change them.
+  add column trusted_keys text[] not null default '{}';
+update frondsight.accounts set auto_channel = channel;
+
+alter table frondsight.sites add column retention_months integer check (retention_months between 1 and 120), add column setup_hidden boolean not null default false;
+
+create table frondsight.channel_rules (
+  id uuid primary key default gen_random_uuid(),
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  field text not null check (field in ('utm_source', 'utm_medium', 'utm_campaign', 'referrer_host', 'landing_path')),
+  op text not null check (op in ('is', 'contains', 'starts')),
+  value text not null,
+  channel text not null,
+  position integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index channel_rules_site on frondsight.channel_rules (site_id, position);
+
+create table frondsight.links (
+  id uuid primary key default gen_random_uuid(),
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  name text not null,
+  url text not null,
+  utm_source text not null,
+  utm_medium text,
+  utm_campaign text,
+  utm_content text,
+  utm_term text,
+  created_at timestamptz not null default now()
+);
+create index links_site on frondsight.links (site_id, created_at desc);
+
+-- What was paid for ads, in the site's currency. A row can cover one day or a longer stretch.
+create table frondsight.spend (
+  id uuid primary key default gen_random_uuid(),
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  first_day date not null,
+  last_day date not null,
+  channel text not null,
+  utm_source text,
+  utm_campaign text,
+  amount numeric(14, 2) not null check (amount >= 0),
+  external_id text,
+  created_at timestamptz not null default now(),
+  check (last_day >= first_day)
+);
+create index spend_days on frondsight.spend (site_id, first_day, last_day);
+create unique index spend_external on frondsight.spend (site_id, external_id) where external_id is not null;
+
+create index sessions_source on frondsight.sessions (site_id, utm_source, started_at) where utm_source is not null;
+create index sessions_user on frondsight.sessions (site_id, user_id, started_at) where user_id is not null;
+create index events_stripe_customer on frondsight.events (site_id, (props ->> 'customer')) where source = 'stripe';
+create index events_stripe_payment on frondsight.events (site_id, (props ->> 'payment')) where source = 'stripe';
+
+-- Sign-in for assistants such as Claude. Codes and tokens are stored as hashes.
+create table frondsight.oauth_clients (
+  id text primary key,
+  name text not null,
+  redirect_uris text[] not null,
+  created_at timestamptz not null default now()
+);
+create table frondsight.oauth_grants (
+  id uuid primary key default gen_random_uuid(),
+  client_id text not null references frondsight.oauth_clients(id) on delete cascade,
+  member_id uuid not null references frondsight.members(id) on delete cascade,
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  code_hash text unique,
+  code_expires_at timestamptz,
+  code_challenge text,
+  redirect_uri text,
+  access_hash text unique,
+  access_expires_at timestamptz,
+  refresh_hash text unique,
+  refresh_expires_at timestamptz,
+  old_refresh_hash text,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+create index oauth_grants_site on frondsight.oauth_grants (site_id, created_at desc);
+
+-- Adds properties to the ones already there, leaves locked ones alone, and stops at a hundred.
+create function frondsight.merge_props(old jsonb, new jsonb, locked text[]) returns jsonb language sql immutable set search_path = pg_catalog as $$
+  select case
+    when old @> (new - locked) then old
+    when (select count(*) from jsonb_object_keys(old || (new - locked))) <= 100 then old || (new - locked)
+    else old || coalesce((select jsonb_object_agg(key, value) from jsonb_each(new - locked) where old ? key), '{}')
+  end
+$$;
+`,
+  },
 ];

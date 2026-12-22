@@ -32,48 +32,77 @@ export async function visitorIds(siteId: string, ip: string, ua: string, at: num
 }
 
 export interface AccountTouch {
-  id: string; ts: Date; props?: Props; createdAt?: Date | null; seen?: boolean;
+  id: string;
+  /** When it was active. Left out when something is only being described, such as a plan that changed. */
+  first?: Date; last?: Date;
+  props?: Props; createdAt?: Date | null;
+  /** Your server and your database are believed over a browser, where anyone can write anything. */
+  trusted: boolean;
 }
 
 export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch) {
-  const seen = touch.seen === false ? null : touch.ts;
   await db.query(
-    `insert into frondsight.accounts as a (site_id, id, props, created_at, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $5)
+    `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at)
+     values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7)
      on conflict (site_id, id) do update set
-       props = a.props || excluded.props,
+       props = frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end),
+       trusted_keys = case when a.trusted_keys @> excluded.trusted_keys or cardinality(a.trusted_keys) >= 100 then a.trusted_keys else array(select distinct unnest(a.trusted_keys || excluded.trusted_keys)) end,
        created_at = coalesce(excluded.created_at, a.created_at),
        first_seen_at = least(a.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(a.last_seen_at, excluded.last_seen_at)
-     where excluded.props <> '{}' or excluded.created_at is not null or a.last_seen_at is null
-       or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute'`,
-    [siteId, touch.id, touch.props ?? {}, touch.createdAt ?? null, seen]);
+     where frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
+       or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)
+       or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute'`,
+    [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null]);
 }
 
-export async function touchUser(db: Queryable, siteId: string, id: string, accountId: string | null, ts: Date, props: Props = {}) {
+export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in. It cannot move someone to another one. */ trusted: boolean }
+
+export async function touchUser(db: Queryable, siteId: string, touch: UserTouch) {
   await db.query(
-    `insert into frondsight.users as u (site_id, id, account_id, props, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $5)
+    `insert into frondsight.users as u (site_id, id, account_id, props, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $6)
      on conflict (site_id, id) do update set
-       account_id = coalesce(excluded.account_id, u.account_id),
-       props = u.props || excluded.props,
+       account_id = case when $7::boolean then coalesce(excluded.account_id, u.account_id) else coalesce(u.account_id, excluded.account_id) end,
+       props = frondsight.merge_props(u.props, excluded.props, '{}'),
        first_seen_at = least(u.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(u.last_seen_at, excluded.last_seen_at)
-     where excluded.props <> '{}' or excluded.account_id is distinct from u.account_id
+     where not u.props @> excluded.props or (excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
        or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'`,
-    [siteId, id, accountId, props, ts]);
+    [siteId, touch.id, touch.accountId, touch.props ?? {}, touch.first, touch.last ?? touch.first, touch.trusted]);
 }
 
+/** What happened in one batch, gathered per account and per person so that each row is written once. */
+export class Touches {
+  private readonly accounts = new Map<string, { first: Date; last: Date }>();
+  private readonly users = new Map<string, { first: Date; last: Date; accountId: string | null }>();
+  add(accountId: string | null, userId: string | null, at: Date) {
+    const wider = (seen: { first: Date; last: Date } | undefined) => ({ first: seen && seen.first < at ? seen.first : at, last: seen && seen.last > at ? seen.last : at });
+    if (accountId) this.accounts.set(accountId, wider(this.accounts.get(accountId)));
+    if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
+  }
+  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
+  async save(db: Queryable, siteId: string) {
+    for (const [id, { first, last }] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, first, last, trusted: true });
+    for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
+  }
+}
+const byId = (a: [string, unknown], b: [string, unknown]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+export const markCreated = (db: Queryable, siteId: string, accountId: string, at: Date) =>
+  db.query("update frondsight.accounts set created_at = least(created_at, $3) where site_id = $1 and id = $2 and created_at is distinct from least(created_at, $3)", [siteId, accountId, at]);
+
 /**
- * First-touch attribution. An account takes its channel from the first visit linked to it, and only when that visit falls
- * within a day of the account being created. Without that rule, an old customer who signs in would look like a new "Direct" one.
+ * First-touch attribution. An account takes its channel from the first visit linked to it, and only from a visit before it
+ * was created or within a day after. Without that rule, an old customer who signs in would look like a new "Direct" one.
  */
 export async function attributeAccounts(db: Queryable, siteId: string, accountId?: string) {
   await db.query(
-    `update frondsight.accounts a set channel = s.channel, referrer_host = s.referrer_host, utm_source = s.utm_source, utm_medium = s.utm_medium,
-       utm_campaign = s.utm_campaign, landing_path = s.entry_path, attributed_by = 'visit'
+    `update frondsight.accounts a set channel = s.channel, auto_channel = coalesce(s.auto_channel, s.channel), referrer_host = s.referrer_host, utm_source = s.utm_source, utm_medium = s.utm_medium,
+       utm_campaign = s.utm_campaign, utm_content = s.utm_content, utm_term = s.utm_term, landing_path = s.entry_path, attributed_by = 'visit'
      from (
        select distinct on (s.account_id) s.* from frondsight.sessions s join frondsight.accounts x on x.site_id = s.site_id and x.id = s.account_id
        where s.site_id = $1 and x.channel is null and x.created_at is not null and ($2::text is null or x.id = $2)
-         and s.started_at between x.created_at - interval '1 day' and x.created_at + interval '1 day'
+         and s.started_at <= x.created_at + interval '1 day'
        order by s.account_id, s.started_at
      ) s
      where a.site_id = $1 and a.id = s.account_id and a.channel is null`, [siteId, accountId ?? null]);

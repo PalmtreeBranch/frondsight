@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import "@fontsource-variable/familjen-grotesk";
 import "@fontsource-variable/geist-mono";
@@ -14,9 +15,10 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, colo
 // Sets the theme before the first paint, so a dark page never flashes white.
 const theme = `try{var t=localStorage.getItem("frondsight-theme");document.documentElement.dataset.theme=t==="dark"||t==="light"?t:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}`;
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return <html lang="en" data-accent="palm" suppressHydrationWarning>
-    <head><script dangerouslySetInnerHTML={{ __html: theme }} /></head>
+    <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: theme }} /></head>
     <body><Providers>{children}</Providers></body>
   </html>;
 }

@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/**
+ * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
+ * this is the second lock on the door should one of them ever reach the page as markup.
+ */
+export function proxy(request: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const policy = [
+    "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join("; ");
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("content-security-policy", policy);
+  // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
+  if (process.env.PUBLIC_URL?.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  return response;
+}
+
+export const config = { matcher: ["/((?!api/|_next/static/|_next/image/|sdk/|f\\.js$|icon\\.svg$|favicon\\.ico$).*)"] };

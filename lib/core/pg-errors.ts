@@ -1,0 +1,19 @@
+/**
+ * Database errors in words that say what to do. The address is never repeated, because it holds a password and a host name.
+ * `where` names the setting to change, such as DATABASE_URL.
+ */
+export function explainDatabaseError(error: unknown, where: string): string {
+  const { message = "", code = "" } = (error instanceof Error ? error : { message: String(error) }) as Error & { code?: string };
+  const text = `${code} ${message}`;
+  if (/ENOTFOUND|EAI_AGAIN/.test(text)) return `The database host was not found. Check the host name in ${where}.`;
+  if (/ECONNREFUSED/.test(text)) return `Nothing answers at the address in ${where}. Inside Docker, localhost is the container itself: use the name of the database service, or host.docker.internal for a database on the same machine.`;
+  if (/ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|timeout expired|connection timeout|Connection terminated/i.test(text)) return `The database did not answer in time. Check the address in ${where}, and that a firewall lets this server through.`;
+  if (/28P01|28000|password authentication failed|SASL|no password supplied/i.test(text) && !/no pg_hba/.test(text)) return `The user name or password in ${where} is wrong.`;
+  if (/3D000/.test(text)) return `The database named in ${where} does not exist.`;
+  if (/self.signed|unable to (get|verify)|SELF_SIGNED|CERT_|certificate/i.test(text)) return `The database's certificate is not signed by an authority this server knows. Download the certificate from your provider and add ?sslrootcert=/path/to/it to ${where}, or add ?sslmode=no-verify to encrypt without checking it.`;
+  if (/does not support SSL/i.test(text)) return `The database does not use encryption. Remove sslmode from ${where}, and only do that on a private network.`;
+  if (/no pg_hba|SSL connection is required|SSL\/TLS required|no encryption|require.*ssl/i.test(text)) return `The database asks for an encrypted connection. Add ?sslmode=require to ${where}.`;
+  if (/53300|too many (clients|connections)|remaining connection slots/i.test(text)) return "The database has no free connections right now.";
+  if (/57014|statement timeout|Query read timeout/i.test(text)) return "A query took too long. An index on the cursor column usually helps.";
+  return message.replace(/postgres(ql)?:\/\/\S+/g, "the database address").slice(0, 400) || "The connection failed.";
+}

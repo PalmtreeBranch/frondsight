@@ -1,4 +1,5 @@
 import pg from "pg";
+import { numberEnv } from "./env.ts";
 import { migrations } from "./migrations.ts";
 
 /** int8 and numeric come back as numbers here: every value we store is far below 2^53. */
@@ -10,13 +11,20 @@ const types = {
   },
 } as pg.CustomTypesConfig;
 
-const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void> };
+const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean };
+
+/** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
+const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
 
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
-  const created = new pg.Pool({ connectionString, max: Number(process.env.DATABASE_POOL_SIZE || 10), types, query_timeout: 60_000, idleTimeoutMillis: 30_000 });
+  const created = new pg.Pool({
+    connectionString, max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
+    // Some connection poolers refuse this setting, and then only our own limit applies.
+    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT }),
+  });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
   holder.__frondsightPool = created;
   return created;
@@ -27,32 +35,58 @@ export interface Queryable { query(text: string, values?: unknown[]): Promise<{ 
 
 /** Migrations run once per process, before the first query. */
 export function ready(): Promise<void> {
-  holder.__frondsightReady ??= migrate().catch(error => { holder.__frondsightReady = undefined; throw error; });
+  holder.__frondsightReady ??= start().catch(error => { holder.__frondsightReady = undefined; throw error; });
   return holder.__frondsightReady;
 }
 
+async function start() {
+  try { await migrate(); }
+  catch (error) {
+    if (holder.__frondsightPooler || !/unsupported startup parameter/i.test(error instanceof Error ? error.message : "")) throw error;
+    const refused = holder.__frondsightPool;
+    holder.__frondsightPooler = true; holder.__frondsightPool = undefined;
+    await refused?.end().catch(() => {});
+    await migrate();
+  }
+}
+
+/** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */
+const plain = (values: unknown[]) => values.map(value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "") : value));
+
 export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
   await ready();
-  return (await pool().query(text, values)).rows as T[];
+  return (await pool().query(text, plain(values))).rows as T[];
 }
 
 export async function one<T = Row>(text: string, values: unknown[] = []): Promise<T | undefined> {
   return (await sql<T>(text, values))[0];
 }
 
-export async function tx<T>(run: (client: Queryable) => Promise<T>): Promise<T> {
+const RETRY = new Set(["40P01", "40001"]);
+
+/**
+ * Runs `run` in a transaction. When two transactions wait for each other, Postgres stops one of them, and that one is simply
+ * run again, so `run` must not keep anything from an earlier try. `slow` is for work on a whole table.
+ */
+export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> {
   await ready();
-  const client = await pool().connect();
-  try {
-    await client.query("begin");
-    const result = await run(client);
-    await client.query("commit");
-    return result;
-  } catch (error) {
-    await client.query("rollback").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
+  for (let attempt = 0; ; attempt++) {
+    const client = await pool().connect();
+    let broken: Error | undefined;
+    try {
+      await client.query("begin");
+      if (options.slow) await client.query(`set local statement_timeout = ${SLOW_LIMIT}`);
+      const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig) });
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch((failed: Error) => { broken = failed; });
+      if (attempt >= 3 || !RETRY.has((error as { code?: string })?.code ?? "")) throw error;
+    } finally {
+      // A connection that could not roll back is closed instead of being handed to the next request.
+      client.release(broken);
+    }
+    await new Promise(resolve => setTimeout(resolve, 20 * 2 ** attempt * (1 + Math.random())));
   }
 }
 
@@ -60,6 +94,7 @@ export async function migrate(): Promise<void> {
   const client = await pool().connect();
   try {
     await client.query("begin");
+    await client.query(`set local statement_timeout = ${SLOW_LIMIT}`);
     // Two containers starting together must not both create the schema.
     await client.query("select pg_advisory_xact_lock(718203991)");
     // A restricted role may own the schema without the right to create one, so look first.
@@ -69,7 +104,7 @@ export async function migrate(): Promise<void> {
     const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id));
     for (const migration of migrations) {
       if (done.has(migration.id)) continue;
-      await client.query(migration.sql);
+      await client.query({ text: migration.sql, query_timeout: SLOW_LIMIT } as pg.QueryConfig);
       await client.query("insert into frondsight.migrations (id) values ($1)", [migration.id]);
     }
     await client.query("commit");

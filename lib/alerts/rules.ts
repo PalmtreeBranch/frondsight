@@ -76,12 +76,11 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
   let fired = 0, delivered = 0;
   for (const rule of rules) {
     // Accounts that were already stalled when the rule was made are listed in the interface and never sent.
-    const due = (await matches(site.id, rule)).filter(match => match.due >= rule.created_at);
-    for (const match of due) {
-      const dedupe = rule.kind === "stuck" ? "once" : match.since.toISOString();
-      const rows = await sql("insert into frondsight.alert_firings (rule_id, site_id, account_id, dedupe, since) values ($1, $2, $3, $4, $5) on conflict do nothing returning id", [rule.id, site.id, match.account_id, dedupe, match.since]);
-      fired += rows.length;
-    }
+    const due = (await matches(site.id, rule, 2_000)).filter(match => match.due >= rule.created_at);
+    if (due.length) fired += (await sql(
+      `insert into frondsight.alert_firings (rule_id, site_id, account_id, dedupe, since)
+       select $1, $2, t.account_id, t.dedupe, t.since from unnest($3::text[], $4::text[], $5::timestamptz[]) as t (account_id, dedupe, since) on conflict do nothing returning id`,
+      [rule.id, site.id, due.map(match => match.account_id), due.map(match => (rule.kind === "stuck" ? "once" : match.since.toISOString())), due.map(match => match.since)])).length;
     delivered += await deliver(site, rule);
   }
   return { fired, delivered };

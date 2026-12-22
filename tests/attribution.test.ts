@@ -1,0 +1,122 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
+import { accountPath, moneyReport, sourceReport, UNKNOWN } from "../lib/query/attribution.ts";
+import { collapse, credit, median, MODELS, type Model } from "../lib/query/attribution-math.ts";
+import { resolveRange } from "../lib/query/range.ts";
+
+beforeEach(reset);
+afterAll(stop);
+const DAY = 86_400_000, names = Object.keys(MODELS) as Model[];
+const steps = (...list: [day: number, direct?: boolean][]) => list.map(([day, direct = false]) => ({ at: day * DAY, direct }));
+
+describe("sharing one payment between visits", () => {
+  it("gives away exactly the whole of it, whatever the path looks like", () => {
+    let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let round = 0; round < 400; round++) {
+      const path = Array.from({ length: 1 + Math.floor(random() * 40) }, () => ({ at: random() * 900 * DAY, direct: random() < .4 })).sort((a, b) => a.at - b.at);
+      for (const name of names) {
+        const shares = credit(path, name);
+        expect(shares).toHaveLength(path.length);
+        expect(shares.every(share => share >= 0 && share <= 1)).toBe(true);
+        expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 10);
+      }
+    }
+    for (const name of names) expect(credit([], name)).toEqual([]);
+  });
+  it("follows each model to the letter", () => {
+    const path = steps([0], [7], [14, true]);
+    expect(credit(path, "first")).toEqual([1, 0, 0]);
+    expect(credit(path, "last")).toEqual([0, 0, 1]);
+    expect(credit(path, "last_known")).toEqual([0, 1, 0]);
+    expect(credit(steps([0, true], [1, true]), "last_known")).toEqual([0, 1]);
+    expect(credit(path, "linear").map(share => share.toFixed(3))).toEqual(["0.333", "0.333", "0.333"]);
+    expect(credit(steps([0], [1], [2], [3]), "position").map(share => share.toFixed(2))).toEqual(["0.40", "0.10", "0.10", "0.40"]);
+    expect(credit(steps([0], [1]), "position")).toEqual([.5, .5]);
+    // A week old counts half, two weeks old a quarter: 1 + 2 + 4 = 7 parts.
+    expect(credit(path, "decay").map(share => Math.round(share * 7))).toEqual([1, 2, 4]);
+  });
+  it("shortens a path and finds the middle", () => {
+    expect(collapse(["Email", "Email", "Direct", "Email"])).toEqual(["Email", "Direct", "Email"]);
+    expect([median([]), median([3]), median([1, 9, 2]), median([1, 2, 3, 10])]).toEqual([null, 3, 2, 2.5]);
+  });
+});
+
+describe("where the money came from", () => {
+  const vid = "abcdefabcdefabcdef", visit = (site: any, day: string, extra = {}) => recordBrowserHit(site, { n: "$pageview", u: "https://x.se/", vid, ...extra }, from(), at(`2026-12-${day}T10:00:00Z`));
+  const NOW = at("2026-12-22T12:00:00Z");
+
+  async function story() {
+    const site = await makeSite();
+    await visit(site, "01", { r: "https://www.google.com" });
+    await visit(site, "03", { us: "newsletter", um: "email", uc: "december" });
+    await visit(site, "05", { aid: "org1", uid: "u1" });
+    await recordServerEvents(site, [{ event: "signup_completed", accountId: "org1", timestamp: "2026-12-05T10:05:00Z" }], NOW);
+    await visit(site, "06", { aid: "org1", uid: "u1" });
+    await visit(site, "08", { aid: "org1", uid: "u1", us: "linkedin", um: "cpc" });
+    await recordServerEvents(site, [
+      { event: "paid", accountId: "org1", revenue: 100, timestamp: "2026-12-10T10:00:00Z" }, { event: "paid", accountId: "org1", revenue: 100, timestamp: "2026-12-20T10:00:00Z" }, { event: "refund", accountId: "org1", revenue: -20, timestamp: "2026-12-21T10:00:00Z" },
+      { event: "paid", accountId: "org2", revenue: 50, timestamp: "2026-12-12T10:00:00Z" }, { event: "paid", accountId: "org3", revenue: 30, timestamp: "2026-12-12T10:00:00Z" },
+      { event: "paid", accountId: "demo", revenue: 9999, timestamp: "2026-12-12T10:00:00Z" }, { event: "paid", accountId: "org2", revenue: 7, currency: "EUR", timestamp: "2026-12-12T10:00:00Z" },
+    ], NOW);
+    // Signed up through a form that noted where they came from.
+    await recordIdentify(site, { accountId: "org2", accountCreatedAt: "2026-12-11T10:00:00Z", attribution: { utm_medium: "affiliate", utm_source: "acme" } }, NOW);
+    await sql("update frondsight.accounts set excluded = true where id = 'demo'");
+    return site;
+  }
+  const range = resolveRange({ from: "2026-12-01", to: "2026-12-22" }, "Europe/Stockholm", NOW);
+
+  it("shares every payment over the visits before the first one", async () => {
+    const site = await story(), of = async (model: Model) => Object.fromEntries((await moneyReport(site, range, { model })).rows.map(row => [row.value, Math.round(row.revenue * 100) / 100]));
+    // Organic search, Email, Direct before signup, Paid social. The direct visit on the 6th is someone using the product.
+    expect(await of("first")).toMatchObject({ "Organic search": 180, Partner: 50, [UNKNOWN]: 30 });
+    expect(await of("last")).toMatchObject({ "Paid social": 180, Partner: 50, [UNKNOWN]: 30 });
+    expect(await of("linear")).toMatchObject({ "Organic search": 45, Email: 45, Direct: 45, "Paid social": 45 });
+    expect(await of("position")).toMatchObject({ "Organic search": 72, Email: 18, Direct: 18, "Paid social": 72 });
+    const report = await moneyReport(site, range, { model: "first" });
+    expect(report.totals).toEqual({ revenue: 260, fresh: 180, repeat: 100, refunds: -20, unknown: 30, payers: 3, customers: 3 });
+    for (const name of names) expect(report.rows.reduce((sum, row) => sum + row.models[name], 0), name).toBeCloseTo(260, 6);
+    expect(report.paths[0]).toMatchObject({ steps: ["Organic search", "Email", "Direct", "Paid social"], customers: 1, revenue: 180, days: 9 });
+    expect(report.timing).toMatchObject({ visits: 2.5, byVisits: [{ customers: 1 }, { customers: 0 }, { customers: 0 }, { customers: 1 }, { customers: 0 }] });
+    expect(report.series.reduce((sum, slot) => sum + Object.values(slot.parts).reduce((a, b) => a + b, 0), 0)).toBeCloseTo(260, 6);
+    expect((await moneyReport(site, range, { by: "utm_campaign", model: "linear" })).rows.find(row => row.value === "december")!.revenue).toBe(45);
+  });
+
+  it("counts a renewal for the visits that won the customer, also when they are older than the period", async () => {
+    const site = await story(), late = resolveRange({ from: "2026-12-15", to: "2026-12-22" }, "Europe/Stockholm", NOW), report = await moneyReport(site, late);
+    expect(report.totals).toMatchObject({ revenue: 80, fresh: 0, repeat: 100, refunds: -20, customers: 0, payers: 1 });
+    expect(report.rows.filter(row => row.revenue).map(row => [row.value, row.revenue])).toEqual([["Organic search", 80]]);
+  });
+
+  it("puts visitors, signups, customers, money and what it cost on one line", async () => {
+    const site = await story();
+    await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, amount) values ('s1', '2026-12-01', '2026-12-31', 'Paid social', 310), ('s1', '2026-11-01', '2026-11-30', 'Paid social', 999)");
+    const report = await sourceReport(site, range, { model: "last", goal: "paid" });
+    expect(report.totals).toMatchObject({ visitors: 1, signups: 2, goals: 3, customers: 3, revenue: 260, cost: 220 });
+    expect(report.rows.find(row => row.value === "Paid social")).toEqual({ value: "Paid social", visitors: 1, signups: 0, goals: 1, customers: 1, revenue: 180, cost: 220 });
+    // At signup the last visit was the direct one.
+    expect(report.rows.find(row => row.value === "Direct")).toMatchObject({ signups: 1 });
+    expect(report.rows.at(-1)).toMatchObject({ value: UNKNOWN, revenue: 30, customers: 1 });
+    expect((await sourceReport(site, range, { by: "entry" })).rows.map(row => row.value)).toContain("/");
+  });
+
+  it("shows the way of one account, with the shares that add up", async () => {
+    const site = await story(), path = await accountPath(site, "org1");
+    expect(path.steps.map(step => step.channel)).toEqual(["Organic search", "Email", "Direct", "Paid social"]);
+    for (const name of names) expect(path.steps.reduce((sum, step) => sum + step.shares[name], 0)).toBeCloseTo(1, 10);
+    expect(path.firstPaid?.toISOString()).toBe("2026-12-10T10:00:00.000Z");
+    expect(await accountPath(site, "org2")).toMatchObject({ steps: [{ channel: "Partner", recorded: true }] });
+    expect((await accountPath(site, "org3")).steps).toEqual([]);
+  });
+
+  it("follows people and strangers too, not only accounts", async () => {
+    const site = await makeSite();
+    await visit(site, "10", { us: "podcast", uid: "u7" });
+    await recordServerEvents(site, [{ event: "bought", userId: "u7", revenue: 40, timestamp: "2026-12-11T10:00:00Z" }], NOW);
+    await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/", r: "https://www.bing.com" }, from("9.9.9.9"), at("2026-12-12T10:00:00Z"));
+    await recordBrowserHit(site, { n: "newsletter_joined", u: "https://x.se/" }, from("9.9.9.9"), at("2026-12-12T10:01:00Z"));
+    const report = await sourceReport(site, range, { goal: "newsletter_joined" });
+    expect(report.rows.find(row => row.value === "Other campaign")).toMatchObject({ revenue: 40, customers: 1 });
+    expect(report.rows.find(row => row.value === "Organic search")).toMatchObject({ goals: 1, visitors: 1 });
+  });
+});

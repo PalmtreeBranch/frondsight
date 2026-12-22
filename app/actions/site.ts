@@ -11,7 +11,8 @@ import { forgetSite, siteById } from "@/lib/core/sites.ts";
 import { notify, validSlackWebhook } from "@/lib/alerts/notify.ts";
 import { matches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
 import { weeklyMessage } from "@/lib/alerts/weekly.ts";
-import { eraseAccount as erase } from "@/lib/ingest/record.ts";
+import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
+import { limits } from "@/lib/ingest/ratelimit.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { grantSql, neededColumns, parseMapping } from "@/lib/sync/mapping.ts";
 import { checkSource, sourceUrl, syncSource } from "@/lib/sync/run.ts";
@@ -204,7 +205,10 @@ export const removeMember = async (id: string) => run(async () => {
   await sql("delete from frondsight.members where id = $1", [id]); refresh();
 });
 export const changePassword = async (form: FormData) => run(async () => {
-  const me = await requireMember(), row = await one("select password_hash from frondsight.members where id = $1", [me.id]);
+  const me = await requireMember();
+  if (!limits.password.allow(me.id)) throw new Error("Too many tries. Wait a minute and try again.");
+  if (String(form.get("current") ?? "").length > 200) throw new Error("The current password is wrong.");
+  const row = await one("select password_hash from frondsight.members where id = $1", [me.id]);
   if (!(await verifyPassword(String(form.get("current") ?? ""), row!.password_hash))) throw new Error("The current password is wrong.");
   const next = await one("update frondsight.members set password_hash = $2, session_epoch = session_epoch + 1 where id = $1 returning id, session_epoch", [me.id, await hashPassword(checkPassword(form.get("next")))]);
   await startSession(next as { id: string; session_epoch: number });

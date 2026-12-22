@@ -43,7 +43,8 @@ export function decrypt(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
     const raw = Buffer.from(value, "base64");
-    const decipher = createDecipheriv("aes-256-gcm", appSecret(), raw.subarray(0, 12));
+    // The full tag length is demanded, so a shortened tag cannot be guessed.
+    const decipher = createDecipheriv("aes-256-gcm", appSecret(), raw.subarray(0, 12), { authTagLength: 16 });
     decipher.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
   } catch { return null; }
@@ -59,6 +60,7 @@ export async function hashPassword(password: string): Promise<string> {
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [scheme, salt, hash] = stored.split("$");
-  if (scheme !== "scrypt" || !salt || !hash) return false;
-  return timingSafeEqual(await derive(password, Buffer.from(salt, "base64")), Buffer.from(hash, "base64"));
+  const expected = Buffer.from(hash ?? "", "base64");
+  if (scheme !== "scrypt" || !salt || expected.length !== 32) return false;
+  return timingSafeEqual(await derive(password, Buffer.from(salt, "base64")), expected);
 }

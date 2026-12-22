@@ -8,7 +8,7 @@ const { siteById, forgetSite } = await import("../lib/core/sites.ts");
 
 export async function reset() {
   await ready();
-  await sql("truncate frondsight.sites, frondsight.members, frondsight.daily_salts cascade");
+  await sql("truncate frondsight.sites, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients cascade");
 }
 export async function makeSite(id = "s1", extra: Record<string, unknown> = {}) {
   const keys = Object.keys(extra);

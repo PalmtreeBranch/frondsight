@@ -1,9 +1,12 @@
 import pg from "pg";
 import { one, sql, tx, quoteIdent as q } from "../core/db.ts";
+import { withLease } from "../core/lease.ts";
+import { explainDatabaseError } from "../core/pg-errors.ts";
 import { siteById, type Site } from "../core/sites.ts";
-import { attributeAccounts, touchAccount, touchUser } from "../ingest/identity.ts";
-import { cleanId, cleanName, cleanProps } from "../ingest/privacy.ts";
-import { setAttribution } from "../ingest/record.ts";
+import { goneAmong } from "../ingest/erase.ts";
+import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest/identity.ts";
+import { cleanId, cleanName, cleanProps, type Props } from "../ingest/privacy.ts";
+import { dedupeId, readTime, setAttribution } from "../ingest/record.ts";
 import { parseMapping, splitTable, type AccountStream, type EventStream, type Mapping, type Where } from "./mapping.ts";
 
 export interface Source { id: string; site_id: string; name: string; url_env: string; mapping: Mapping; enabled: boolean; last_started_at: Date | null; last_ok_at: Date | null; last_error: string | null; warnings: string[]; created_at: Date }
@@ -23,6 +26,9 @@ export function sourceUrl(name: string): string {
   if (!url) throw new Error(`${name} is not set on the server. Add it to the environment and restart.`);
   return url;
 }
+
+/** The names of the source databases this server knows, so nobody has to remember how they were spelled. */
+export const sourceNames = () => Object.keys(process.env).filter(name => /^SOURCE_[A-Z0-9_]*URL$/.test(name) && process.env[name]).sort();
 
 export async function openSource(name: string): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: sourceUrl(name), connectionTimeoutMillis: 10_000, query_timeout: 60_000, application_name: "frondsight", types: { getTypeParser: (() => (value: string) => value) as any } });
@@ -70,6 +76,11 @@ export async function checkSource(urlEnv: string, mapping: Mapping): Promise<Sou
       const wrong = dates.filter(([, column]) => column && !/^(timestamp|date)/.test(types.get(column) ?? ""));
       for (const [setting, column, hint] of wrong) result.problems.push(`${stream.name}: ${setting} points at ${column}, which is ${types.get(column!)}. It has to be a date or timestamp column.${hint}`);
       if (wrong.length) continue;
+      for (const [key, column] of Object.entries(stream.props ?? {})) if (NOT_PLAIN.test(types.get(column) ?? "")) result.warnings.push(`${stream.name}: ${column} is ${types.get(column)}, which can hold anything, so "${key}" is left out. Point it at a column with one value.`);
+      if (stream.cursor) {
+        const [size] = (await client.query("select c.reltuples::bigint::text as rows, exists (select 1 from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0] where i.indrelid = c.oid and a.attname = $2)::text as indexed from pg_class c where c.oid = $1::oid", [found, stream.cursor])).rows;
+        if (Number(size?.rows) > 100_000 && size.indexed === "false") result.warnings.push(`${stream.name}: ${stream.table} has about ${Number(size.rows).toLocaleString("en-US")} rows and no index on ${stream.cursor}, so every sync reads all of them. This helps: create index concurrently on ${relation} (${q(stream.cursor)});`);
+      }
       const hidden = (await client.query("select row_security_active($1::oid)::text as active", [found])).rows[0].active === "true";
       const params: unknown[] = [], where = (stream.where ?? []).map(item => condition(item, params));
       const rows = Number((await client.query(`select count(*)::text as n from (select 1 from ${relation} ${where.length ? `where ${where.join(" and ")}` : ""} limit 1000000) t`, params)).rows[0].n);
@@ -82,16 +93,10 @@ export async function checkSource(urlEnv: string, mapping: Mapping): Promise<Sou
       }
     }
     result.ok = result.problems.length === 0;
-  } catch (error) { result.problems.push(readable(error)); }
+  } catch (error) { result.problems.push(explainDatabaseError(error, urlEnv)); }
   finally { await client?.end().catch(() => {}); }
   return result;
 }
-
-const readable = (error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  // Connection errors can quote the address, and the address holds a password.
-  return message.replace(/postgres(ql)?:\/\/\S+/g, "the database address").slice(0, 400) || "The connection failed.";
-};
 
 function columnsOf(stream: AccountStream | EventStream): string[] {
   const list = [stream.id, stream.cursor, ...(stream.where ?? []).map(item => item.column), ...Object.values(stream.props ?? {}), "account" in stream ? stream.account : undefined];
@@ -101,18 +106,23 @@ function columnsOf(stream: AccountStream | EventStream): string[] {
 }
 
 const iso = (column: string) => `to_char(${column}::timestamptz at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+/** Whole documents and binary data are never copied: nobody can say what is inside them. */
+const NOT_PLAIN = /^(json|jsonb|xml|bytea|hstore|tsvector)$|\[\]$/;
 
-async function* pages(client: pg.Client, stream: AccountStream | EventStream, select: string[], extra: unknown[], from: { ts: string | null; id: string | null }) {
+async function* pages(client: pg.Client, stream: AccountStream | EventStream, types: Map<string, string>, select: string[], extra: unknown[], since: string | null) {
   const { schema, name } = splitTable(stream.table);
-  let ts = from.ts, id: string | null = null, first = true;
+  let ts = since, id: string | null = null, first = true;
+  // Compared in the column's own type, so an index on it can be used.
+  const own = /^timestamp with time zone/.test(types.get(stream.cursor ?? "") ?? "") ? "timestamptz" : /^date/.test(types.get(stream.cursor ?? "") ?? "") ? "date" : "timestamp";
   for (;;) {
     const params = [...extra], where = (stream.where ?? []).map(item => condition(item, params));
-    // The cursor stays text the whole way: a JavaScript date would cut microseconds and lose rows.
-    const cursor = stream.cursor ? `${q(stream.cursor)}::timestamptz` : null;
+    const cursor = stream.cursor ? q(stream.cursor) : null;
     if (cursor) {
-      where.push(`${q(stream.cursor!)} is not null`);
-      if (ts && first) { params.push(ts); where.push(`${cursor} >= $${params.length}::timestamptz - interval '${LOOKBACK}'`); }
-      else if (ts) { params.push(ts, id); where.push(`(${cursor}, ${q(stream.id)}::text) > ($${params.length - 1}::timestamptz, $${params.length})`); }
+      // "infinity" is a date to Postgres. As a cursor it would skip everything that comes after.
+      where.push(`${cursor} is not null and isfinite(${cursor})`);
+      // The cursor stays text the whole way: a JavaScript date would cut microseconds and lose rows.
+      if (ts && first) { params.push(ts); where.push(`${cursor} >= ($${params.length}::timestamptz - interval '${LOOKBACK}')::${own}`); }
+      else if (ts) { params.push(ts, id); where.push(`(${cursor}, ${q(stream.id)}::text) > ($${params.length - 1}::timestamptz::${own}, $${params.length})`); }
     } else if (id !== null) { params.push(id); where.push(`${q(stream.id)}::text > $${params.length}`); }
     const rows: Record<string, any>[] = (await client.query(`select ${q(stream.id)}::text as __id, ${cursor ? iso(cursor) : "null"} as __cursor${select.length ? `, ${select.join(", ")}` : ""}
       from ${q(schema)}.${q(name)} ${where.length ? `where ${where.join(" and ")}` : ""} order by ${cursor ? `${cursor}, ` : ""}${q(stream.id)}::text limit ${PAGE}`, params)).rows;
@@ -136,110 +146,144 @@ async function columnTypes(client: pg.Client, table: string): Promise<Map<string
   return new Map(rows.map(row => [row.attname, row.type]));
 }
 
+/** The columns that become properties, and a function that reads and cleans them from one row. */
+function propsOf(site: Site, stream: AccountStream | EventStream, types: Map<string, string>, warnings: Set<string>) {
+  const wanted = Object.entries(stream.props ?? {}).filter(([key, column]) => { const plain = !NOT_PLAIN.test(types.get(column) ?? ""); if (!plain) warnings.add(`${stream.name}: "${key}" points at ${types.get(column)}, which can hold anything, so it was left out.`); return plain; });
+  return {
+    select: wanted.map(([, column], i) => `${q(column)}::text as p${i}`),
+    read(row: Record<string, any>): Props {
+      const { props, dropped } = cleanProps(Object.fromEntries(wanted.map(([key, column], i) => [key, typed(row[`p${i}`], types.get(column) ?? "text")])), site.privacy_guard);
+      dropped.forEach(key => warnings.add(`${stream.name}: "${key}" held personal data in at least one row and was left out there.`));
+      return props;
+    },
+  };
+}
+
 export interface SyncResult { rows: number; warnings: string[]; error?: string; skipped?: boolean }
 
-export async function syncSource(sourceId: string): Promise<SyncResult> {
-  // A run that never finished (a restart) stops blocking after ten minutes.
-  const claimed = await one<Source>(`update frondsight.sources set last_started_at = now() where id = $1 and (last_started_at is null or last_started_at < now() - interval '10 minutes' or last_started_at <= greatest(last_ok_at, 'epoch') or last_error is not null) returning *`, [sourceId]);
-  if (!claimed) return { rows: 0, warnings: [], skipped: true };
+export const syncSource = async (sourceId: string): Promise<SyncResult> => (await withLease(`sync:${sourceId}`, () => run(sourceId))) ?? { rows: 0, warnings: [], skipped: true };
+
+async function run(sourceId: string): Promise<SyncResult> {
+  const source = await one<Source>("update frondsight.sources set last_started_at = now() where id = $1 returning *", [sourceId]);
+  if (!source) return { rows: 0, warnings: [], skipped: true };
   const warnings = new Set<string>();
   let total = 0, client: pg.Client | undefined;
   try {
-    const site = await siteById(claimed.site_id, true);
+    const site = await siteById(source.site_id, true);
     if (!site) throw new Error("The site no longer exists.");
-    await sql("update frondsight.sources set last_error = null where id = $1", [sourceId]);
-    const mapping = parseMapping(claimed.mapping);
-    client = await openSource(claimed.url_env);
+    const mapping = parseMapping(source.mapping);
+    client = await openSource(source.url_env);
     await client.query("set default_transaction_read_only = on");
-    for (const stream of mapping.accounts ?? []) total += await syncAccounts(client, site, claimed, stream, warnings);
-    for (const stream of mapping.events ?? []) total += await syncEvents(client, site, claimed, stream, warnings);
+    for (const stream of mapping.accounts ?? []) total += await syncAccounts(client, site, source, stream, warnings);
+    for (const stream of mapping.events ?? []) total += await syncEvents(client, site, source, stream, warnings);
     await tx(db => attributeAccounts(db, site.id));
     await sql("update frondsight.sources set last_ok_at = now(), last_error = null, warnings = $2 where id = $1", [sourceId, JSON.stringify([...warnings])]);
     return { rows: total, warnings: [...warnings] };
   } catch (error) {
-    const message = readable(error);
+    const message = explainDatabaseError(error, source.url_env);
     await sql("update frondsight.sources set last_error = $2, warnings = $3 where id = $1", [sourceId, message, JSON.stringify([...warnings])]);
     return { rows: total, warnings: [...warnings], error: message };
   } finally { await client?.end().catch(() => {}); }
 }
 
-const cursorOf = async (source: Source, stream: string) => {
-  const row = await one("select cursor_ts, cursor_id from frondsight.source_cursors where source_id = $1 and stream = $2", [source.id, stream]);
-  return { ts: (row?.cursor_ts as string) ?? null, id: (row?.cursor_id as string) ?? null };
-};
+const cursorOf = async (source: Source, stream: string) => (await one<{ cursor_ts: string | null }>("select cursor_ts from frondsight.source_cursors where source_id = $1 and stream = $2", [source.id, stream]))?.cursor_ts ?? null;
 
-const SAVE_CURSOR = `insert into frondsight.source_cursors as c (source_id, stream, cursor_ts, cursor_id, rows_synced) values ($1, $2, $3, $4, $5)
-  on conflict (source_id, stream) do update set cursor_ts = excluded.cursor_ts, cursor_id = excluded.cursor_id, rows_synced = c.rows_synced + excluded.rows_synced, updated_at = now()`;
+const SAVE_CURSOR = `insert into frondsight.source_cursors as c (source_id, stream, cursor_ts, rows_synced) values ($1, $2, $3, $4)
+  on conflict (source_id, stream) do update set cursor_ts = excluded.cursor_ts, cursor_id = null, rows_synced = c.rows_synced + excluded.rows_synced, updated_at = now()`;
 
 async function syncAccounts(client: pg.Client, site: Site, source: Source, stream: AccountStream, warnings: Set<string>): Promise<number> {
-  const types = await columnTypes(client, stream.table);
-  const props = Object.entries(stream.props ?? {}), attribution = Object.entries(stream.attribution ?? {});
-  const excludeParams: unknown[] = [];
+  const types = await columnTypes(client, stream.table), props = propsOf(site, stream, types, warnings);
+  const attribution = Object.entries(stream.attribution ?? {}), excludeParams: unknown[] = [];
   const exclude = stream.exclude_when?.length ? `(${stream.exclude_when.map(item => condition(item, excludeParams)).join(" and ")})` : null;
-  const select = [`${q(stream.account)}::text as a`, ...(stream.created_at ? [`${iso(q(stream.created_at))} as c`] : []), ...props.map(([, column], i) => `${q(column)}::text as p${i}`), ...attribution.map(([, column], i) => `${q(column)}::text as t${i}`), ...(exclude ? [`coalesce(${exclude}, false)::text as x`] : [])];
-  let changed = 0;
-  for await (const rows of pages(client, stream, select, excludeParams, await cursorOf(source, stream.name))) {
+  const select = [`${q(stream.account)}::text as a`, ...(stream.created_at ? [`${iso(q(stream.created_at))} as c`] : []), ...props.select, ...attribution.map(([, column], i) => `${q(column)}::text as t${i}`), ...(exclude ? [`coalesce(${exclude}, false)::text as x`] : [])];
+  let read = 0;
+  for await (const rows of pages(client, stream, types, select, excludeParams, await cursorOf(source, stream.name))) {
+    const now = new Date(), ready: { id: string; row: Record<string, any>; props: Props; createdAt: Date | null }[] = [];
+    for (const row of rows) {
+      const { id, rejected } = cleanId(row.a, site.privacy_guard);
+      if (rejected) warnings.add(`${stream.name}: some account ids look like personal data and were skipped.`);
+      if (!id) continue;
+      const created = row.c ? readTime(row.c, now) : null;
+      if (typeof created === "string") warnings.add(`${stream.name}: a creation date that ${created.split(".")[0]} was left out.`);
+      ready.push({ id, row, props: props.read(row), createdAt: created instanceof Date ? created : null });
+    }
+    ready.sort((a, b) => (a.id < b.id ? -1 : 1));
     await tx(async db => {
-      for (const row of rows) {
-        const { id, rejected } = cleanId(row.a, site.privacy_guard);
-        if (rejected) warnings.add(`${stream.name}: some account ids look like personal data and were skipped.`);
-        if (!id) continue;
-        const cleaned = cleanProps(Object.fromEntries(props.map(([key, column], i) => [key, typed(row[`p${i}`], types.get(column) ?? "text")])), site.privacy_guard);
-        cleaned.dropped.forEach(key => warnings.add(`${stream.name}: "${key}" held personal data in at least one row and was left out there.`));
-        await touchAccount(db, site.id, { id, ts: new Date(), props: cleaned.props, createdAt: row.c ? new Date(row.c) : null, seen: false });
+      const gone = await goneAmong(db, site.id, { account: ready.map(item => item.id) });
+      for (const { id, row, props, createdAt } of ready) {
+        if (gone("account", id)) continue;
+        await touchAccount(db, site.id, { id, props, createdAt, trusted: true });
         if (exclude) await db.query("update frondsight.accounts set excluded = $3, excluded_by = 'sync' where site_id = $1 and id = $2 and excluded <> $3 and excluded_by is distinct from 'manual'", [site.id, id, row.x === "true"]);
-        if (attribution.length) await setAttribution(db, site.id, id, Object.fromEntries(attribution.map(([key], i) => [key, row[`t${i}`] ?? undefined])), "sync");
+        if (attribution.length) await setAttribution(db, site, id, Object.fromEntries(attribution.map(([key], i) => [key, row[`t${i}`] ?? undefined])), "sync");
       }
-      const last = rows[rows.length - 1];
-      await db.query(SAVE_CURSOR, [source.id, stream.name, last.__cursor, last.__id, stream.cursor ? rows.length : 0]);
+      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, stream.cursor ? rows.length : 0]);
     });
-    changed += rows.length;
+    read += rows.length;
   }
-  return changed;
+  return read;
 }
 
+interface Copied { ts: string; at: Date; name: string; account: string | null; user: string | null; props: string; revenue: number | null; currency: string | null; key: string }
+
 async function syncEvents(client: pg.Client, site: Site, source: Source, stream: EventStream, warnings: Set<string>): Promise<number> {
-  const types = await columnTypes(client, stream.table);
-  const props = Object.entries(stream.props ?? {}), dynamic = typeof stream.event === "object" ? stream.event : null;
-  const currencyColumn = typeof stream.revenue?.currency === "object" ? stream.revenue.currency.column : null;
+  const types = await columnTypes(client, stream.table), props = propsOf(site, stream, types, warnings);
+  const dynamic = typeof stream.event === "object" ? stream.event : null, revenue = stream.revenue;
+  const currencyColumn = typeof revenue?.currency === "object" ? revenue.currency.column : null;
   const select = [`${iso(q(stream.time))} as ts`, ...(stream.account ? [`${q(stream.account)}::text as a`] : []), ...(stream.user ? [`${q(stream.user)}::text as u`] : []), ...(dynamic ? [`${q(dynamic.column)}::text as e`] : []),
-    ...props.map(([, column], i) => `${q(column)}::text as p${i}`), ...(stream.revenue ? [`${q(stream.revenue.amount)}::text as r`] : []), ...(currencyColumn ? [`${q(currencyColumn)}::text as cur`] : [])];
+    ...props.select, ...(revenue ? [`${q(revenue.amount)}::text as r`] : []), ...(currencyColumn ? [`${q(currencyColumn)}::text as cur`] : [])];
+
+  const read = (row: Record<string, any>, now: Date): Copied | null => {
+    if (!row.ts) return null;
+    const at = readTime(row.ts, now);
+    if (typeof at === "string") { warnings.add(`${stream.name}: rows whose time ${at.split(".")[0]} were skipped.${at.includes("future") ? " Point time at the column that says when it happened, such as created_at." : ""}`); return null; }
+    const account = cleanId(row.a, site.privacy_guard), user = cleanId(row.u, site.privacy_guard);
+    if (account.rejected || user.rejected) warnings.add(`${stream.name}: some ids look like personal data and were skipped.`);
+    const name = cleanName(dynamic ? `${dynamic.prefix ?? ""}${row.e ?? ""}` : stream.event);
+    if (!name || name.startsWith("$") || (!account.id && !user.id)) return null;
+    let amount: number | null = null, currency: string | null = null;
+    if (revenue && row.r !== null && row.r !== undefined) {
+      amount = Number(row.r) / (revenue.divide_by ?? 1);
+      currency = String(currencyColumn ? row.cur ?? site.currency : revenue.currency).trim().toUpperCase();
+      if (!Number.isFinite(amount) || Math.abs(amount) >= 1e12) { warnings.add(`${stream.name}: an amount that is not a usable number was left out.`); amount = currency = null; }
+      else if (!/^[A-Z]{3}$/.test(currency)) { warnings.add(`${stream.name}: an amount was left out because its currency is not a three letter code.`); amount = currency = null; }
+    }
+    return { ts: row.ts, at, name, account: account.id, user: user.id, props: JSON.stringify(props.read(row)), revenue: amount, currency, key: `y:${source.id}:${stream.name}:${dedupeId(String(row.__id))}` };
+  };
+
   let added = 0;
-  for await (const rows of pages(client, stream, select, [], await cursorOf(source, stream.name))) {
-    let fresh = 0;
-    await tx(async db => {
-      const latest = new Map<string, { first: Date; last: Date; user: string | null }>();
-      for (const row of rows) {
-        if (!row.ts) continue;
-        const account = cleanId(row.a, site.privacy_guard), user = cleanId(row.u, site.privacy_guard);
-        if (account.rejected || user.rejected) warnings.add(`${stream.name}: some ids look like personal data and were skipped.`);
-        const name = cleanName(dynamic ? `${dynamic.prefix ?? ""}${row.e ?? ""}` : stream.event);
-        if (!name || (!account.id && !user.id)) continue;
-        if (new Date(row.ts) > new Date()) { warnings.add(`${stream.name}: rows with a time in the future were skipped.`); continue; }
-        const cleaned = cleanProps(Object.fromEntries(props.map(([key, column], i) => [key, typed(row[`p${i}`], types.get(column) ?? "text")])), site.privacy_guard);
-        cleaned.dropped.forEach(key => warnings.add(`${stream.name}: "${key}" held personal data in at least one row and was left out there.`));
-        const amount = stream.revenue && row.r !== null && row.r !== undefined ? Number(row.r) / (stream.revenue.divide_by ?? 1) : null;
-        const currency = stream.revenue ? String(currencyColumn ? row.cur ?? site.currency : stream.revenue.currency).toUpperCase() : null;
-        const ts = new Date(row.ts);
-        // A changed row updates its event, so a status or an amount that is filled in later is not lost.
-        const result = await db.query(
-          `insert into frondsight.events (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key) values ($1,$2,$3,'sync',$4,$5,$6,$7,$8,$9)
-           on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = excluded.account_id, user_id = excluded.user_id
-           returning (xmax = 0) as added`,
-          [site.id, row.ts, name, user.id, account.id, cleaned.props, amount !== null && Number.isFinite(amount) ? amount : null, amount !== null ? currency : null, `y:${source.id}:${stream.name}:${row.__id}`]);
-        if (result.rows[0]?.added) fresh++;
-        if (account.id) {
-          const seen = latest.get(account.id);
-          latest.set(account.id, { first: seen && seen.first < ts ? seen.first : ts, last: seen && seen.last > ts ? seen.last : ts, user: null });
-          if (name === site.signup_event) await db.query("update frondsight.accounts set created_at = least(created_at, $3) where site_id = $1 and id = $2", [site.id, account.id, ts]);
-        }
-        if (user.id) await touchUser(db, site.id, user.id, account.id, ts);
+  for await (const rows of pages(client, stream, types, select, [], await cursorOf(source, stream.name))) {
+    const now = new Date(), unique = new Map<string, Copied>();
+    for (const row of rows) { const event = read(row, now); if (event) unique.set(event.key, event); }
+    added += await tx(async db => {
+      const events = [...unique.values()], gone = await goneAmong(db, site.id, { account: events.map(event => event.account), user: events.map(event => event.user) });
+      const lonely = events.filter(event => !event.account && event.user).map(event => event.user);
+      const accountOf = new Map(lonely.length ? (await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, lonely])).rows.map(row => [row.id, row.account_id]) : []);
+      const touches = new Touches(), created = new Map<string, Date>(), kept: Copied[] = [];
+      for (const event of events) {
+        const user = gone("user", event.user) ? null : event.user, account = event.account ?? accountOf.get(user) ?? null;
+        if (gone("account", event.account) || (!user && !account)) continue;
+        kept.push({ ...event, user, account });
+        touches.add(account, user, event.at);
+        if (account && event.name === site.signup_event) { const known = created.get(account); created.set(account, known && known < event.at ? known : event.at); }
       }
-      for (const [id, { first, last }] of latest) { await touchAccount(db, site.id, { id, ts: first }); await touchAccount(db, site.id, { id, ts: last }); }
-      const last = rows[rows.length - 1];
-      await db.query(SAVE_CURSOR, [source.id, stream.name, last.__cursor, last.__id, fresh]);
+      let fresh = 0;
+      if (kept.length) {
+        const column = (key: keyof Copied) => kept.map(event => event[key]);
+        // A changed row updates its event, so a status or an amount that is filled in later is not lost.
+        fresh = (await db.query(
+          `insert into frondsight.events as e (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key)
+           select $1, t.ts, t.name, 'sync', t.user_id, t.account_id, t.props::jsonb, t.revenue, t.currency, t.key
+           from unnest($2::timestamptz[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::text[], $9::text[]) as t (ts, name, user_id, account_id, props, revenue, currency, key)
+           on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = excluded.account_id, user_id = excluded.user_id
+           where (e.ts, e.name, e.props, e.revenue, e.currency, e.account_id, e.user_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.account_id, excluded.user_id)
+           returning (xmax = 0) as added`,
+          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), column("revenue"), column("currency"), column("key")])).rows.filter(row => row.added).length;
+      }
+      await touches.save(db, site.id);
+      for (const [account, at] of created) await markCreated(db, site.id, account, at);
+      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, fresh]);
+      return fresh;
     });
-    added += fresh;
   }
   return added;
 }

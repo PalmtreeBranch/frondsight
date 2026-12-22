@@ -3,6 +3,9 @@ import { admin, makeSite, reset, sql, stop } from "./helpers.ts";
 import { checkSource, syncSource } from "../lib/sync/run.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 
+/** A role belongs to the whole server, so the tests use one of their own. */
+const ROLE = "frondsight_test_reader";
+
 const mapping = parseMapping({
   accounts: [
     { name: "orgs", table: "shop.orgs", id: "id", cursor: "updated_at", account: "id", created_at: "created_at", props: { seats: "seats", trial: "trial" }, exclude_when: [{ column: "kind", op: "eq", value: "demo" }] },
@@ -22,22 +25,22 @@ beforeAll(async () => {
     create table shop.milestones (id uuid primary key default gen_random_uuid(), org_id text, name text, note text, occurred_at timestamptz, observed_at timestamptz);
     create table shop.invoices (id int primary key, org_id text, method text, ore int, paid_at timestamptz, updated_at timestamptz);
     alter table shop.milestones enable row level security;`);
-  await admin("do $$ begin if exists (select 1 from pg_roles where rolname = 'frondsight_reader') then execute 'drop owned by frondsight_reader'; execute 'drop role frondsight_reader'; end if; end $$");
-  const url = new URL(process.env.TEST_DATABASE_URL!); url.username = "frondsight_reader"; url.password = "secret";
+  await admin("do $$ begin if exists (select 1 from pg_roles where rolname = 'frondsight_test_reader') then execute 'drop owned by frondsight_test_reader'; execute 'drop role frondsight_test_reader'; end if; end $$");
+  const url = new URL(process.env.TEST_DATABASE_URL!); url.username = "frondsight_test_reader"; url.password = "secret";
   process.env.SOURCE_TEST_URL = url.href;
 });
 beforeEach(async () => { await reset(); await admin("truncate shop.orgs, shop.attribution, shop.milestones, shop.invoices"); });
-afterAll(async () => { await admin("drop owned by frondsight_reader; drop role frondsight_reader; drop schema shop cascade"); await stop(); });
+afterAll(async () => { await admin("drop owned by frondsight_test_reader; drop role frondsight_test_reader; drop schema shop cascade"); await stop(); });
 
 const setup = async () => { await makeSite(); return (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Shop', 'SOURCE_TEST_URL', $1) returning id", [JSON.stringify(mapping)]))[0].id as string; };
 
 it("warns about row level security instead of reading nothing, and works once the generated SQL has run", async () => {
-  await admin(grantSql(mapping).replace("CHANGE_ME", "secret"));
+  await admin(grantSql(mapping, { role: ROLE }).replace("CHANGE_ME", "secret"));
   await admin("insert into shop.milestones (org_id, name, occurred_at, observed_at) values ('o1', 'signup_completed', now(), now())");
   const before = await checkSource("SOURCE_TEST_URL", mapping);
   expect(before.ok).toBe(false);
   expect(before.problems.join()).toMatch(/row level security on shop\.milestones hides every row/);
-  await admin(grantSql(mapping, { rls: true }).split("\n").filter(line => line.startsWith("create policy") && line.includes("milestones")).join("\n"));
+  await admin(grantSql(mapping, { role: ROLE, rls: true }).split("\n").filter(line => line.startsWith("create policy") && line.includes("milestones")).join("\n"));
   const after = await checkSource("SOURCE_TEST_URL", mapping);
   expect(after.problems).toEqual([]);
   // The restricted user cannot read a column that was not listed.
@@ -88,7 +91,7 @@ it("respects an account you excluded by hand, and reports a broken source withou
   await syncSource(id);
   expect((await sql("select excluded, props from frondsight.accounts where id = 'o1'"))[0]).toEqual({ excluded: true, props: { seats: 9 } });
   const good = process.env.SOURCE_TEST_URL!;
-  process.env.SOURCE_TEST_URL = good.replace("frondsight_reader:secret", "nobody_here:hunter2");
+  process.env.SOURCE_TEST_URL = good.replace("frondsight_test_reader:secret", "nobody_here:hunter2");
   const broken = await syncSource(id);
   process.env.SOURCE_TEST_URL = good;
   expect(broken.error).toBeTruthy();

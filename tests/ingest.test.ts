@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { at, from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
-import { eraseAccount, recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
+import { eraseAccount } from "../lib/ingest/erase.ts";
+import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
 import { recordStripe } from "../lib/ingest/stripe.ts";
 

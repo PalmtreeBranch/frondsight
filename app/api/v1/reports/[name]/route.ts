@@ -1,13 +1,13 @@
 import { json, noKey } from "@/lib/api/http.ts";
 import { siteForKey } from "@/lib/auth/keys.ts";
-import { allow } from "@/lib/ingest/ratelimit.ts";
+import { limits } from "@/lib/ingest/ratelimit.ts";
 import { publicMessage } from "@/lib/reports/mcp.ts";
 import { reportByName, reports } from "@/lib/reports/registry.ts";
 
 export async function GET(request: Request, { params }: { params: Promise<{ name: string }> }) {
   const site = await siteForKey(request.headers, "read");
-  if (!site) return noKey("read");
-  if (!allow(`r:${site.id}`, 120)) return json({ error: "Too many requests." }, 429, { "retry-after": "10" });
+  if (!site) return noKey("read", request);
+  if (!limits.reports.allow(site.id)) return json({ error: "Too many requests." }, 429, { "retry-after": "10" });
   const report = reportByName((await params).name);
   if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description }) => ({ name, description })) }, 404);
   const args: Record<string, any> = {}, filters: Record<string, string> = {};
