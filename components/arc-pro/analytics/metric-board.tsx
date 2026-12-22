@@ -28,7 +28,7 @@ export function Change({ value, previous, unit, lowerIsBetter }: { value: number
 }
 
 /** Figures on top, one of them drawn below. Dragging across the chart narrows the period of the whole page. */
-export function MetricBoard({ label, metrics, totals, previousTotals, points, currency = "EUR", zoom, canCompare = true, openFrom }: { label: string; metrics: BoardMetric[]; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; currency?: string; zoom: boolean; canCompare?: boolean; /** The first point whose numbers can still change. */ openFrom?: number }) {
+export function MetricBoard({ label, metrics, totals, previousTotals, points, currency = "EUR", zoom, canCompare = true, before = "Period before", nothing = "No earlier data", openFrom }: { label: string; metrics: BoardMetric[]; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; currency?: string; zoom: boolean; canCompare?: boolean; /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. */ nothing?: string; /** The first point whose numbers can still change. */ openFrom?: number }) {
   const uid = useId(), { search, set } = useQuery();
   const [chosen, setChosen] = useState(metrics[0].key), [compare, setCompare] = useState(false);
   const strip = useEdgeFade<HTMLDivElement>("x");
@@ -50,12 +50,12 @@ export function MetricBoard({ label, metrics, totals, previousTotals, points, cu
       {metrics.map(item => <button key={item.key} type="button" role="tab" id={`${uid}-${item.key}`} aria-selected={item === base} aria-controls={`${uid}-chart`} tabIndex={item === base ? 0 : -1} className={styles.kpi} onClick={() => setChosen(item.key)}>
         <span className={styles.kpiLabel}>{item.label}</span>
         <span className={styles.kpiValue}>{write(item.unit, currency).format(totals[item.key] ?? 0)}</span>
-        {!earlier ? <span className={styles.delta}>No earlier data</span> : <Change value={totals[item.key] ?? 0} previous={previousTotals[item.key] ?? 0} unit={item.unit} lowerIsBetter={item.lowerIsBetter} />}
+        {!earlier ? <span className={styles.delta}>{nothing}</span> : <Change value={totals[item.key] ?? 0} previous={previousTotals[item.key] ?? 0} unit={item.unit} lowerIsBetter={item.lowerIsBetter} />}
       </button>)}
     </div></div>}
     <div className={styles.chartBody} id={`${uid}-chart`} role={metrics.length > 1 ? "tabpanel" : undefined} aria-labelledby={metrics.length > 1 ? `${uid}-${base.key}` : undefined}>
       <div className={styles.chartHead}>
-        <div className={styles.legend}>{earlier && <span className={styles.prevNote}>Period before <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span>}</div>
+        <div className={styles.legend}>{earlier && <span className={styles.prevNote}>{before} <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span>}</div>
         <div className={styles.chartTools}>
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label="Compare with the period before" checked={compare} onCheckedChange={setCompare} />}

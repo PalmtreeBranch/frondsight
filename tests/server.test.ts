@@ -98,7 +98,7 @@ describe("this server", () => {
 
 describe("setting up", () => {
   it("ticks off what has been done", async () => {
-    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, funnel: false, alert: false, refused: [] };
+    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, recurring: false, funnel: false, alert: false, refused: [] };
     expect(await setupState(site)).toEqual(none);
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://other.example/" }, from());
     await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: ["other.example"] }));

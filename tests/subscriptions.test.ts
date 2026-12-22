@@ -133,6 +133,9 @@ describe("what a subscription was worth over time", () => {
   it("knows an end that was announced, and forgets it when they change their mind", () => {
     const leaving = timeline(timeline([], sub(), day("2026-04-01")), sub({ canceledAt: day("2026-04-10"), endsAt: day("2026-05-01") }), day("2026-04-10"));
     expect(written(leaving)).toEqual(["2026-03-01 300 Basic start", "2026-05-01 0 Basic planned"]);
+    // Another plan does not change what it was called before.
+    const moved = timeline(timeline([], sub(), day("2026-03-02")), sub({ monthly: 600, plan: "Pro" }), day("2026-05-02"));
+    expect(written(moved)).toEqual(["2026-03-01 300 Basic start", "2026-05-02 600 Pro seen"]);
     expect(toldBy(sub({ canceledAt: day("2026-04-10"), endsAt: day("2026-05-01") }), leaving, day("2026-04-11")).map(event => event.name)).toEqual(["subscription_canceled", "subscription_started"]);
     expect(written(timeline(leaving, sub(), day("2026-04-20")))).toEqual(["2026-03-01 300 Basic start"]);
   });

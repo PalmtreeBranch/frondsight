@@ -5,6 +5,7 @@ import { productTotals } from "../query/accounts.ts";
 import { moneyReport, UNKNOWN } from "../query/attribution.ts";
 import { listFunnels, runFunnel } from "../query/funnels.ts";
 import { isoDate, localDate, resolveRange } from "../query/range.ts";
+import { hasSubscriptions, recurringTotals } from "../query/recurring.ts";
 import { webOverview } from "../query/web.ts";
 import { money } from "../format.ts";
 import { countMatches, listRules } from "./rules.ts";
@@ -19,8 +20,8 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
   const date = (back: number) => isoDate(new Date(now.getTime() - back * 86_400_000), site.timezone);
   const range = resolveRange({ from: date(sinceMonday + 7), to: date(sinceMonday + 1) }, site.timezone, now);
   const nouns = plural(site.account_noun), counted = (n: number, word: string) => `${number.format(n)} ${word} ${n === 1 ? site.account_noun : nouns}`;
-  const [web, product, before, revenue, funnels, rules] = await Promise.all([
-    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), moneyReport(site, range), listFunnels(site.id), listRules(site.id),
+  const [web, product, before, revenue, funnels, rules, recurring] = await Promise.all([
+    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), moneyReport(site, range), listFunnels(site.id), listRules(site.id), hasSubscriptions(site.id).then(has => (has ? recurringTotals(site, range) : null)),
   ]);
   const lines: Message["lines"] = [
     { text: `${counted(product.created, "new")}, ${change(product.created, before.created)}` },
@@ -30,6 +31,11 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
   if (product.revenue || before.revenue) {
     const top = revenue.rows.find(row => row.value !== UNKNOWN && row.revenue > 0);
     lines.push({ text: `${money(product.revenue, site.currency)} in revenue, ${money(before.revenue, site.currency)} the week before${top ? `. Most came from ${top.value} (${money(top.revenue, site.currency)})` : ""}` });
+  }
+  if (recurring) {
+    const { opening, closing, moves } = recurring.totals, write = (value: number) => money(Math.round(value), site.currency), more = Math.round(closing) - Math.round(opening);
+    const said = [[moves.new.payers, "new"], [moves.returned.payers, "came back"], [moves.upgraded.payers, "upgraded"], [moves.downgraded.payers, "downgraded"], [moves.lost.payers, "left"]].filter(([payers]) => payers).map(([payers, word]) => `${number.format(payers as number)} ${word}`);
+    lines.push({ text: `${write(closing)} in recurring revenue a month, ${more ? `${write(Math.abs(more))} ${more > 0 ? "more" : "less"} than a week earlier` : "the same as a week earlier"}${said.length ? `. ${new Intl.ListFormat("en-GB").format(said)}` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/revenue?view=recurring` : undefined });
   }
   for (const funnel of funnels.slice(0, 3)) {
     const result = await runFunnel(site, funnel, range, undefined, now);

@@ -59,6 +59,8 @@ export async function createSite(_: unknown, form: FormData) {
   return result;
 }
 
+const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
+
 export const saveSite = async (id: string, form: FormData) => run(async () => {
   await admin(); await siteOf(id);
   const link = word(form.get("account_link_template"), 300);
@@ -66,8 +68,15 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
   const months = Math.trunc(Number(form.get("retention_months")));
-  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11 where id = $1",
-    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null]);
+  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12 where id = $1",
+    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null, shortDays(form.get("short_days"))]);
+  forgetSite(id); refresh();
+});
+
+/** Subscriptions that ended within so many days are a mistake or a test, and not a customer who left. */
+export const leaveOutShort = async (id: string, days: number) => run(async () => {
+  await admin(); await siteOf(id);
+  await sql("update frondsight.sites set short_days = $2 where id = $1", [id, shortDays(days)]);
   forgetSite(id); refresh();
 });
 

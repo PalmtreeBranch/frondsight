@@ -14,11 +14,13 @@ import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
+import { accountSubscriptions } from "@/lib/query/recurring.ts";
 
 export const metadata: Metadata = { title: "Account" };
+const STATUS = { trial: "Trial", active: "Active", late: "Payment is late", paused: "Paused", ended: "Ended" } as const;
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
-  const [detail, events, path] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id)]);
+  const [detail, events, path, subscriptions] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id)]), day = (at: Date) => date(at, site.timezone);
   if (!detail) notFound();
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
   type Mark = { at: Date; title: string; detail?: string };
@@ -35,10 +37,13 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
     </Stats>
     <div className={ui.split}>
       <Timeline key={hide ? "events" : "all"} siteId={site.id} accountId={id} timezone={site.timezone} first={JSON.parse(JSON.stringify(events))} />
-      <div className={ui.stack}>
+      <div className={cx(ui.stack, ui.aside)}>
         <section className={cx(ui.card, ui.stack)} aria-label="Activity"><h2 className={ui.cardTitle}>Events per day</h2>
           <div className={cx(ui.bars, ui.barsTall)} role="img" aria-label={`Events per day over ${days.length} days, at most ${most}`}>{days.map(day => <i key={day.date} title={`${date(`${day.date}T12:00:00Z`, "UTC")}: ${day.events}`} style={{ height: `${(day.events / most) * 100}%` }} />)}</div></section>
-        {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gap: 6 }}>
+        {subscriptions.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Subscriptions"><h2 className={ui.cardTitle}>Subscriptions</h2><ul className={ui.list}>{subscriptions.map(own => <li key={own.id}>
+          <span className={ui.itemText}><span>{own.plan ?? "No plan"}</span><span className={ui.cellSub}>{own.status === "ended" ? `${day(own.started)} to ${own.ended ? day(own.ended) : "unknown"}` : [STATUS[own.status], own.status === "trial" ? own.trialEnds && `until ${day(own.trialEnds)}` : own.ends ? `ends ${day(own.ends)}` : `since ${day(own.started)}`].filter(Boolean).join(", ")}</span></span>
+          <span className={own.status === "ended" ? ui.muted : undefined}>{own.status === "ended" ? "Ended" : `${money(Math.round(own.monthly), own.currency)} a month`}</span></li>)}</ul></section>}
+        {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <span><Link className={ui.rowLink} href={`/${site.id}/funnels/${funnel.id}`}>{funnel.name}</Link> <span className={ui.muted}>{funnel.reached} of {funnel.steps.length}</span></span>
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>
           <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}

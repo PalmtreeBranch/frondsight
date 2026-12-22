@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { gatherStatistics, tx } from "../lib/core/db.ts";
+import { toldBy, type Fact, type Subscription } from "../lib/ingest/subscriptions.ts";
 
 /** A made-up product with six months of history, so every report has something to show. Nothing in it is real. */
 export async function demo(now = new Date()): Promise<{ id: string; accounts: number; visits: number }> {
@@ -30,7 +31,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
   const pages: [string, number][] = [["/", 40], ["/pricing", 22], ["/features/calls", 14], ["/customers", 9], ["/blog/missed-calls", 9], ["/blog/opening-hours", 6]];
   const appPages: [string, number][] = [["/app/inbox", 34], ["/app/calls", 26], ["/app/bookings", 18], ["/app/settings", 9], ["/app/reports", 13]];
 
-  const sessions: unknown[][] = [], events: unknown[][] = [], accounts: unknown[][] = [], users: unknown[][] = [];
+  const sessions: unknown[][] = [], events: unknown[][] = [], accounts: unknown[][] = [], users: unknown[][] = [], subscriptions: unknown[][] = [], changes: unknown[][] = [];
   const event = (ts: number, name: string, source: string, rest: { visitor?: string; session?: string; user?: string; account?: string; path?: string; channel?: string; country?: string; device?: string; props?: object; revenue?: number } = {}) => {
     if (ts > now.getTime()) return;
     events.push([id, new Date(ts), name, source, rest.visitor ?? null, rest.session ?? null, rest.user ?? null, rest.account ?? null, rest.path ?? null, rest.channel ?? null, rest.country ?? null, rest.device ?? null, JSON.stringify(rest.props ?? {}), rest.revenue ?? null, rest.revenue === undefined ? null : "EUR"]);
@@ -63,16 +64,25 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
   for (let i = 0; i < 9; i++) visit(now.getTime() - between(.5, 4) * 60_000, pick(sources), pages, 1);
   for (let i = 0; i < 40; i++) visit(now.getTime() - between(5, 30) * 60_000, pick(sources), pages, 1 + Math.floor(random() * 3));
 
-  const plans = { starter: 49, pro: 129, business: 349 }, total = 260;
+  /** One subscription with everything that happened to it, and the events that tell about it. */
+  const subscribe = (sub: Omit<Subscription, "source" | "currency">, facts: Fact[]) => {
+    const past = facts.filter(fact => fact.at <= now || fact.how === "planned");
+    subscriptions.push([id, sub.id, "stripe", sub.accountId, sub.customerId ?? null, sub.plan, sub.status, "EUR", sub.monthly, sub.startedAt, sub.trialEndsAt ?? null, sub.canceledAt ?? null, sub.endsAt ?? null, sub.endedAt ?? null, JSON.stringify(sub.props ?? {})]);
+    for (const fact of past) changes.push([id, sub.id, fact.at, fact.monthly, fact.plan, fact.how]);
+    for (const told of toldBy({ ...sub, source: "stripe", currency: "EUR" }, past, now)) event(told.at.getTime(), told.name, "stripe", { account: sub.accountId!, props: told.props });
+  };
+
+  const plans = { Starter: 49, Pro: 129, Business: 349 }, total = 260;
   for (let n = 0; n < total; n++) {
     const account = uuid(), user = uuid(), from = pick(sources), country = pick(countries), start = now.getTime() - (between(0, 1) ** 1.35) * 172 * day - 2 * 3_600_000;
     const good = ({ Referral: .14, Email: .16, Podcast: .2, "AI assistants": .08, "Paid search": -.1, "Paid social": -.2 } as Record<string, number>)[from.channel] ?? 0;
-    const plan = pick<keyof typeof plans>([["starter", 52], ["pro", 36], ["business", 12]]), device = pick<string>([["Desktop", 8], ["Mobile", 2]]), who = { visitor: `demo-${uuid()}`, user, account, country, device };
+    const chosen = pick<keyof typeof plans>([["Starter", 52], ["Pro", 36], ["Business", 12]]), device = pick<string>([["Desktop", 8], ["Mobile", 2]]), who = { visitor: `demo-${uuid()}`, user, account, country, device };
     // Most people look around more than once before they sign up.
     const looks = pick<number>([[0, 34], [1, 26], [2, 18], [3, 12], [5, 7], [8, 3]]), gap = between(.4, 9) * day, came = pick(returns);
     for (let i = looks; i > 0; i--) visit(start - i * gap - between(1, 9) * 3_600_000, i === looks ? from : i === 1 ? came : pick(returns), pages, 1 + Math.floor(random() * 4), who);
     const end = visit(start - 9 * 60_000, looks ? (chance(.5) ? { channel: "Direct" } : came) : from, [["/", 3], ["/pricing", 5], ["/signup", 2]], 4, who);
-    event(end, "signup_completed", "server", { user, account, props: { plan } });
+    event(end, "signup_completed", "server", { user, account, props: { plan: chosen } });
+    let plan = chosen;
     // A connected calendar goes together with getting live, and whoever stops reads about keeping their number.
     const calendar = chance(.42), more = calendar ? .14 : -.12, direct: Source = { channel: "Direct" };
     let at = end + between(2, 40) * 60_000, live = false, last = end;
@@ -88,16 +98,37 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
       } else look([1, 30], [["/help/test-calls", 5], ["/app/setup", 4], ["/pricing", 2]], 3);
     }
     if (live) {
-      const loyal = random(), lifetime = loyal < .24 ? between(9, 45) * day : 400 * day, pace = between(.5, 3.4);
+      const loyal = random(), lifetime = loyal < .08 ? between(5, 13) * day : loyal < .46 ? between(32, 120) * day : 400 * day, pace = between(.5, 3.4);
       for (let t = at + day * .3; t < now.getTime() && t < at + lifetime; t += between(.2, 1.8) * day / pace * 2) {
         const calls = 1 + Math.floor(random() * 4);
         for (let c = 0; c < calls; c++) { const moment = t + c * between(4, 50) * 60_000; event(moment, "call_answered", "sync", { account, props: { minutes: Math.round(between(1, 7)), outcome: pick<string>([["Booked", 4], ["Answered", 5], ["Passed on", 1]]) } }); if (chance(.4)) event(moment + 60_000, "booking_created", "sync", { account }); last = Math.min(now.getTime(), moment); }
         if (chance(.4)) visit(t + 3 * 3_600_000, { channel: "Direct" }, appPages, 2 + Math.floor(random() * 4), who);
         if (chance(.05)) event(t + 4 * 3_600_000, "report_exported", "browser", { user, account, props: { format: "pdf" } });
       }
-      if (chance(.74 + good)) for (let t = at + 14 * day; t < now.getTime() && t < at + lifetime; t += 30 * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan], props: { plan } });
+      // Two weeks for free from the day it goes live. After that every month, or ten months at once for a whole year.
+      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => (yearly ? Math.round(plans[plan] * 10 / 12 * 10_000) / 10_000 : plans[plan]);
+      const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan] * (yearly ? 10 : 1), props: { plan, interval, customer: customerId } }); };
+      const trialEnds = at + 14 * day, stays = chance(.8 + good), over = Math.min(stays ? at + lifetime : trialEnds, lifetime < 14 * day ? trialEnds : Infinity), began = { id: `sub_demo${n}`, accountId: account, customerId, startedAt: new Date(at), trialEndsAt: new Date(trialEnds), props: { interval } };
+      const facts: Fact[] = [{ at: began.startedAt, monthly: 0, plan, how: "start" }], tell = (when: number, monthly: number) => facts.push({ at: new Date(when), monthly, plan, how: "seen" });
+      if (over > trialEnds) {
+        tell(trialEnds, worth());
+        const names = Object.keys(plans) as (keyof typeof plans)[], next = trialEnds + between(25, 110) * day, other = names[names.indexOf(plan) + (chance(.8) ? 1 : -1)];
+        if (!yearly && other && next < Math.min(over, now.getTime()) && chance(.4)) { charge(trialEnds, next); plan = other; tell(next, worth()); charge(next, over); }
+        else charge(trialEnds, over);
+        if (over < now.getTime()) tell(over, 0);
+      }
+      if (over < now.getTime()) {
+        subscribe({ ...began, plan, status: "ended", monthly: worth(), canceledAt: new Date(over - between(1, 9) * day), endedAt: new Date(over) }, facts);
+        // Some who left come back, with a new subscription.
+        const back = over + between(16, 60) * day;
+        if (over > trialEnds && back < now.getTime() && chance(.3)) { charge(back, Infinity); subscribe({ id: `sub_demo${n}b`, accountId: account, customerId, plan, status: "active", monthly: worth(), startedAt: new Date(back), props: { interval } }, [{ at: new Date(back), monthly: worth(), plan, how: "start" }]); }
+      } else {
+        const paying = trialEnds < now.getTime(), leaves = paying && chance(.04) ? now.getTime() + between(3, 25) * day : null;
+        if (leaves) facts.push({ at: new Date(leaves), monthly: 0, plan, how: "planned" });
+        subscribe({ ...began, plan, status: !paying ? "trial" : !leaves && chance(.03) ? "late" : "active", monthly: worth(), canceledAt: leaves ? new Date(now.getTime() - between(1, 6) * day) : null, endsAt: leaves ? new Date(leaves) : null }, facts);
+      }
     }
-    accounts.push([id, account, JSON.stringify({ plan, country, team_size: pick<string>([["1", 5], ["2-5", 4], ["6-20", 2]]) }), new Date(end), new Date(start), new Date(Math.min(last, now.getTime())), n === 0, n === 0 ? "manual" : null, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, "/", "visit", from.unnamed ? from.number : null]);
+    accounts.push([id, account, JSON.stringify({ plan, country, team_size: pick<string>([["1", 5], ["2-5", 4], ["6-20", 2]]), sold_by: pick<string>([["Website", 6], ["Sales", 3], ["Partner", 2]]) }), new Date(end), new Date(start), new Date(Math.min(last, now.getTime())), n === 0, n === 0 ? "manual" : null, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, "/", "visit", from.unnamed ? from.number : null]);
     users.push([id, user, account, new Date(start), new Date(Math.min(last, now.getTime()))]);
   }
 
@@ -112,6 +143,8 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     await many("users", "site_id, id, account_id, first_seen_at, last_seen_at", ["text", "text", "text", "timestamptz", "timestamptz"], users);
     events.sort((a, b) => Number(a[1]) - Number(b[1]));
     await many("events", "site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, channel, country, device, props, revenue, currency", ["text", "timestamptz", "text", "text", "text", "uuid", "text", "text", "text", "text", "text", "text", "jsonb", "numeric", "text"], events);
+    await many("subscriptions", "site_id, id, source, account_id, customer_id, plan, status, currency, monthly, started_at, trial_ends_at, canceled_at, ends_at, ended_at, props", [...Array(8).fill("text"), "numeric", ...Array(5).fill("timestamptz"), "jsonb"], subscriptions);
+    await many("subscription_changes", "site_id, subscription_id, at, monthly, plan, how", ["text", "text", "timestamptz", "numeric", "text", "text"], changes);
     const spend: unknown[][] = [];
     for (let back = 180; back >= 0; back--) for (const [channel, source, campaign, low, high, since] of [["Paid search", "google", "bookings", 6, 14, 180], ["Paid search", "google", "restaurants", 3, 7, 120], ["Paid search", "google", "brand", 1, 3, 180], ["Paid social", "instagram", "autumn-video", 5, 12, 90]] as [string, string, string, number, number, number][]) {
       const date = new Date(now.getTime() - back * day).toISOString().slice(0, 10);
@@ -130,6 +163,6 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
-  await gatherStatistics(["events", "sessions", "accounts", "users", "spend"]);
+  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes"]);
   return { id, accounts: total, visits };
 }

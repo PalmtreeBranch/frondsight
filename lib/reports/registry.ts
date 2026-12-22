@@ -14,6 +14,8 @@ import { journeys } from "../query/journeys.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
+import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
+import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
@@ -51,6 +53,12 @@ const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), descriptio
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
 const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
+
+/** What the page about recurring revenue shows, in words an assistant cannot read wrong. */
+function recurringFigures(figures: Figures) {
+  const { opening, closing, openingPayers, payers, moves, kept, grown, months } = figures, rate = lossRate(figures);
+  return { monthly: closing, monthlyAtStart: opening, paying: payers, payingAtStart: openingPayers, ...moves, ...(rate === null || months < 10 ? {} : { lostPerMonthPercent: percent(rate) }), ...(opening ? { keptPercent: percent(kept / opening), keptWithUpgradesPercent: percent(grown / opening) } : {}) };
+}
 
 const FUNNEL = {
   funnel_id: { type: "string", description: "A saved funnel, from list_funnels. Leave it out and give steps to try a funnel that is not saved." },
@@ -206,6 +214,22 @@ export const reports: Report[] = [
     },
   },
   {
+    name: "get_recurring", title: "Recurring revenue", input: object({ by: { type: "string", description: `Split by plan, by something a subscription comes with such as "sub:interval", by one of ${Object.keys(SOURCE_BY).join(", ")}, or by an account property such as "prop:seller". Default plan.` }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest changes to list. Default 20." }, ...RANGE }),
+    description: "What subscriptions bring in a month, and how that changed in a period: new customers, those who came back, upgraded, downgraded and left (moves, each with the number of customers and the change in amount a month), the same for every plan, source or property, trials that went on to pay, what is known to come (trials that end, subscriptions that end, late payments) and the latest changes. Counted per customer and day, so switching plans is not leaving. Free subscriptions and trials are worth nothing. perCustomer says what an average customer pays before leaving, and is missing while too few have left to say. The words behind sub: are listed in subscriptionDetails.",
+    async run(site, args) {
+      const by = args.by || "plan", range = rangeOf(site, args);
+      if (!isRecurringBy(by)) throw new Error(`by must be plan, one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: or sub: and the name of a property.`);
+      const [report, names, details] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200) }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id)]), { totals, left } = report, life = lifetime(totals);
+      return tidy({
+        currency: site.currency, period: said(range), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, before: recurringFigures(report.previous),
+        by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ value: by === "link" ? valueLabel(by, value, names) : value, ...recurringFigures(figures) })), subscriptionDetails: details,
+        trials: { ended: report.trials.over, wentOnToPay: report.trials.paid }, coming: { trialsThatEnd: report.coming.trial, subscriptionsThatEnd: report.coming.ends, latePayments: report.coming.late, next: report.coming.first.map(({ props: _, ...item }) => item) },
+        changes: report.changed, latestChanges: report.changes.map(({ props: _, ...item }) => item),
+        notCounted: { endedWithinDays: site.short_days || undefined, ended: left.short || undefined, free: left.free, otherCurrencies: left.currencies }, notTiedToAnAccount: left.unlinked, ...(left.soon ? { hint: `${left.soon.short} of the ${left.soon.ended} that ever ended did so within two weeks. They may be tests or mistakes. Settings, Site can leave those out.` } : {}), truncated: report.truncated, open: linkTo(site, "/revenue?view=recurring"),
+      });
+    },
+  },
+  {
     name: "get_retention", title: "Retention", input: object({ entity: { type: "string", enum: ["account", "user"] }, period: { type: "string", enum: ["day", "week", "month"] }, cohorts: { type: "integer", minimum: 2, maximum: 24 }, start_event: { type: "string", description: "Cohorts start at the first time this happened. Left out: account creation, or a user's first event." }, return_event: { type: "string", description: "What counts as coming back. Left out: any event." }, mode: { type: "string", enum: ["on", "after"] } }),
     description: "Cohorts by period, and how many came back in each later period. partial marks the period that is still running.",
     async run(site, args) {
@@ -222,8 +246,11 @@ export const reports: Report[] = [
     },
   },
   {
-    name: "get_data_status", title: "Data status", description: "Whether the synced databases are up to date. Check it when a number looks too low.", input: object({}),
-    async run(site) { return sql("select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1", [site.id]); },
+    name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
+    async run(site) {
+      return sql(`select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1
+        union all select 'Stripe', true, ok_at, error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb from frondsight.stripe_connections where site_id = $1`, [site.id]);
+    },
   },
 ];
 

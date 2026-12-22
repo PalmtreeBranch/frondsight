@@ -10,6 +10,7 @@ export const short = (value: number) => Math.abs(value) < 10_000 ? whole.format(
 export const decimal = (value: number) => new Intl.NumberFormat("en-US", Math.abs(value) >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 3 }).format(value);
 /** Small shares get a decimal. Next to nothing is not written as nothing, and nearly all not as all. */
 export function percent(share: number, digits = 0): string {
+  if (!share) return "0%";
   if (share > 0 && share < .0005) return "<0.1%";
   if (share < 1 && share >= .9995) return ">99.9%";
   return `${(share * 100).toFixed(((share > 0 && share < .1) || (share >= .995 && share < 1)) && digits === 0 ? 1 : digits)}%`;

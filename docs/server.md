@@ -73,7 +73,7 @@ Payments of which nobody knows whose they are still count as revenue. The settin
 ### What counts
 
 - Paid invoices, checkouts, payments through a form of your own, and refunds. An invoice that you marked as paid outside Stripe counts as well.
-- Payments are what came in, VAT included. What a subscription is worth a month is counted the way Stripe does it: without tax, trials and usage, and after discounts that never end.
+- Payments are what came in, VAT included. What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted the way Stripe does it: without tax, trials and usage, and after discounts that never end.
 - A dispute is not subtracted, not even a lost one.
 - Amounts, currencies, ids, plan names and dates are stored. Names, emails and card details are not.
 

@@ -34,9 +34,9 @@ export function readFilters(input: Record<string, string | string[] | undefined>
   return filters;
 }
 
-/** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
 /** Something somebody did. A renewal that Stripe collects by itself says nothing about whether the product is used. */
 export const isActivity = (alias: string) => `${alias}.source <> 'stripe' and ${alias}.name not in ('${LIFECYCLE.join("', '")}')`;
+/** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
 export const notExcluded = (alias: string) => `not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded)`;
 
 /** One test per filter, for a row of sessions called `alias`. */

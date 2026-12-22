@@ -30,11 +30,11 @@ const endOf = (sub: Subscription, at: Date) => (sub.status === "ended" ? sub.end
 export function timeline(known: Fact[], sub: Subscription, at: Date): Fact[] {
   const from = paidFrom(sub), ended = endOf(sub, at), until = ended ?? at, fact = (when: Date, monthly: number, how: Fact["how"]): Fact => ({ at: when, monthly, plan: sub.plan, how });
   let past = known.filter(item => item.at <= until).map((item): Fact => (item.how === "planned" ? { ...item, how: "seen" } : item)).sort(byTime);
-  // As long as only its dates are known, the start follows them when somebody corrects one. The amount it began with stays.
+  // As long as only its dates are known, the start follows them when somebody corrects one. The plan and the amount it began with stay.
   if (past.every(item => item.how === "start")) {
     // Nobody knows whether one that was already paused when it was first seen was ever paid for.
-    const began = past.findLast(item => item.monthly)?.monthly ?? (sub.status === "trial" || sub.status === "paused" ? null : sub.monthly);
-    past = [...(from > sub.startedAt ? [fact(sub.startedAt, 0, "start")] : []), ...(began !== null && sub.status !== "trial" ? [fact(from, began, "start")] : [])].filter(item => item.at < until || (!ended && item.at <= until));
+    const paid = past.findLast(item => item.monthly), plan = paid?.plan ?? sub.plan, began = paid?.monthly ?? (sub.status === "trial" || sub.status === "paused" ? null : sub.monthly);
+    past = [...(from > sub.startedAt ? [{ ...fact(sub.startedAt, 0, "start"), plan }] : []), ...(began !== null && sub.status !== "trial" ? [{ ...fact(from, began, "start"), plan }] : [])].filter(item => item.at < until || (!ended && item.at <= until));
   }
   const last = past.at(-1), before = last?.monthly ?? 0;
   if (ended) { if (before > 0) past.push(fact(ended, 0, "seen")); }

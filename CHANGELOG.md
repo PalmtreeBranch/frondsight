@@ -21,6 +21,12 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - A payment finds its account by any id in Stripe's metadata that FrondSight knows, and earlier payments follow when you add one later.
 - A payment or a renewal no longer counts as activity. A customer who only pays is quiet, and the alert says so.
 
+**Recurring revenue**
+
+- What subscriptions bring in a month, and what changed: new, came back, upgraded, downgraded and lost, with how many stay and what a customer is worth. By plan, by source, or by anything you know about the account.
+- What comes next: trials that end, subscriptions that will end, and late payments.
+- Sources shows what the new customers of each channel and campaign are worth a month. The weekly message, the page of an account, the downloads and Claude have it too.
+
 **Funnels**
 
 - Suggestions made from your own events, and live numbers while you edit.

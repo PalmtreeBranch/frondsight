@@ -3,7 +3,8 @@ import { currentMember, requireMember, type Member } from "./auth/session.ts";
 import { siteById, type Site } from "./core/sites.ts";
 import { isoDate, resolveRange, type Range } from "./query/range.ts";
 
-export type Search = Promise<Record<string, string | string[] | undefined>>;
+export type Query = Record<string, string | string[] | undefined>;
+export type Search = Promise<Query>;
 export const text = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 export const pageNumber = (value: string | string[] | undefined) => Math.min(100_000, Math.max(1, Math.trunc(Number(text(value))) || 1));
 
