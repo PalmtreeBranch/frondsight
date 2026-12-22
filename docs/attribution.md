@@ -65,12 +65,12 @@ Sources and Revenue then show the cost per new paying customer and the return, f
 
 ## Leads
 
-Where somebody asks for a demo or picks up the phone before they sign up, visits and payments leave out the step in between. **Leads** shows it: who asked, from which campaign, how many signed up and how many pay, how long that took, and what one lead costs in ads. [Count them on the page](tracking.md#leads), or [from your server](server.md#leads).
+Where somebody asks for a demo or picks up the phone before they sign up, visits and payments leave out the step in between. **Leads** shows it: who asked, from which campaign, how many signed up and how many pay, how long that took, and what one lead costs in ads. [Count them on the page](tracking.md#leads), [from your server](server.md#leads), or read them from [a table in your database](database.md#leads).
 
 A lead turns into a customer once it is known which account it became, and that account pays. There are three ways to know it:
 
 1. **The visit.** Whoever asks and signs up before leaving is one person, as long as the page [says who is signed in](tracking.md#say-who-is-signed-in).
-2. **Your server.** It sends the id of the request once more, with the account. That works after weeks and on another computer.
+2. **Your server.** It sends the id of the request once more, with the account. That works after weeks and on another computer. A [table with your requests](database.md#leads) does the same, if one of its columns says which account it became.
 3. **You.** Somebody who calls and signs up next week leaves nothing that connects the two. Find the call under **Latest leads**, open **Manage**, and say which account it became. A test can be removed there.
 
 How it is counted:
@@ -84,7 +84,7 @@ How it is counted:
 
 ## Recurring revenue
 
-**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs a [Stripe key](server.md#stripe). A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
+**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs a [Stripe key](server.md#stripe), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
 
 | | |
 | --- | --- |

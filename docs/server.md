@@ -106,6 +106,8 @@ The last one is for a call to a number that stands only in one ad. When the call
 
 A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works on your own computer.
 
+If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
+
 If nothing is ticked when the page opens, set eight permissions to Read by hand, and leave the rest at None.
 These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products and Subscriptions.
 

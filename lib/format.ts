@@ -3,6 +3,8 @@ const whole = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
 export const count = (value: number) => whole.format(Math.round(value));
+/** "1 lead" and "2 leads". */
+export const several = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
 /** Shared credit gives parts of an account, so one decimal is shown when there is one. */
 export const part = (value: number) => (Math.abs(value - Math.round(value)) < .05 ? whole.format(Math.round(value)) : value.toFixed(1));
 export const short = (value: number) => Math.abs(value) < 10_000 ? whole.format(Math.round(value * 10) / 10) : compact.format(value);

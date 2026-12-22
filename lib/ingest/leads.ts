@@ -60,8 +60,8 @@ export interface ToldLead {
   /** The id it goes by. Null when nobody gave it one: then it is the lead of this kind in this visit, or a new one. */
   id: string | null; source: "server" | "sync"; at: Date | null; kind: string | null; status: string | null; path: string | null; props: Props;
   userId: string | null; accountId: string | null; visit: string | null; attribution: Attribution | null;
-  /** Which connected database says so. */
-  database?: string;
+  /** Which connected database says so, and what its row said, so that one that says the same again costs nothing. */
+  database?: string; mark?: string;
 }
 
 export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date): Promise<{ added: boolean; accountId: string | null }> {
@@ -88,7 +88,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   const at = known && (!told.at || Math.abs(told.at.getTime() - known.at.getTime()) < SOON) ? known.at : told.at ?? now;
   const row = {
     id, source: told.id ? told.source : known?.source ?? told.source, at, kind, kind_key: kindKey(kind), visitor_id: known?.visitor_id ?? visit?.visitorId ?? null, session_id: known?.session_id ?? visit?.sessionId ?? null, user_id: userId, account_id: accountId,
-    path: told.path ?? known?.path ?? given?.path ?? null, status: told.status ?? known?.status ?? null, props: Object.fromEntries(Object.entries({ ...known?.props, ...told.props }).slice(0, 60)), ...Object.fromEntries(ORIGIN.map(name => [name, origin?.[name] ?? null])),
+    path: told.path ?? known?.path ?? given?.path ?? null, status: told.status ?? known?.status ?? null, props: Object.fromEntries(Object.entries({ ...known?.props, ...told.props }).slice(0, 60)), ...Object.fromEntries(ORIGIN.map(name => [name, origin?.[name] ?? null])), ...(told.mark ? { told: told.mark } : {}),
   };
   const columns = Object.keys(row), values = Object.values(row), places = values.map((_, i) => `$${i + 3}`).join(", ");
   if (known) await db.query(`update frondsight.leads set (${columns.join(", ")}) = (${places}) where site_id = $1 and id = $2`, [site.id, known.id, ...values]);
@@ -101,6 +101,19 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };
+}
+
+/** Takes back the leads that lines of a database brought, found by how their ids begin. */
+export async function dropLeads(db: Queryable, siteId: string, prefixes: string[]): Promise<number> {
+  if (!prefixes.length) return 0;
+  const { rows } = await db.query("delete from frondsight.leads where site_id = $1 and source = 'sync' and exists (select 1 from unnest($2::text[]) p where starts_with(id, p)) returning account_id", [siteId, prefixes]);
+  await db.query(`delete from frondsight.events where site_id = $1 and name = '${LEAD}' and exists (select 1 from unnest($2::text[]) p where starts_with(dedupe_key, 'l:' || p))`, [siteId, prefixes]);
+  const accounts = [...new Set(rows.flatMap(row => (row.account_id ? [row.account_id as string] : [])))];
+  if (accounts.length) {
+    await db.query(`update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
+    await attributeAccounts(db, siteId);
+  }
+  return rows.length;
 }
 
 export interface LeadInput { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; accountId?: unknown; userId?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }

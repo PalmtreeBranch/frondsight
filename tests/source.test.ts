@@ -3,8 +3,10 @@ import { admin, makeSite, reset, sql, stop } from "./helpers.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { changeSource, removeSource } from "../lib/sync/change.ts";
+import { checkSource, exploreSource } from "../lib/sync/check.ts";
+import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping, type Mapping } from "../lib/sync/mapping.ts";
-import { checkSource, exploreSource, openSource, syncSoon, syncSource } from "../lib/sync/run.ts";
+import { syncSoon, syncSource } from "../lib/sync/run.ts";
 
 /** Roles belong to the whole server, so every test file has one of its own. This one looks like it was made for something else. */
 const ROLE = "test_reporting";
@@ -60,7 +62,7 @@ it("carries an edit over to rows that were read before", async () => {
   await change(id, but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; }));
   expect((await events()).filter(event => event.name === "task_created")).toEqual([{ name: "task_created", account: "o2", user: "u2", status: "done" }]);
   // A line that is gone leaves its events, unless they are taken back as well.
-  expect(await change(id, but(next => { next.events.splice(1, 1); }))).toEqual({ events: 1, accounts: 0 });
+  expect(await change(id, but(next => { next.events.splice(1, 1); }))).toEqual({ events: 1, accounts: 0, subscriptions: 0, leads: 0 });
   expect((await events()).filter(event => event.name === "comment_added")).toHaveLength(3);
   await change(id, mapping);
   expect(await change(id, but(next => { next.events.splice(1, 1); }), true)).toMatchObject({ events: 3 });
@@ -108,13 +110,13 @@ it("ends with the new mapping, also when the old one was still being read", asyn
 it("takes back what a database brought, and leaves what is known from elsewhere", async () => {
   const id = await connect(), site = (await siteById("s1", true))!;
   expect(await recordServerEvents(site, [{ event: "report_exported", accountId: "o1", userId: "u1", timestamp: "2026-12-01T10:00:00Z" }])).toMatchObject({ accepted: 1 });
-  expect(await removeSource("s1", id, true)).toEqual({ events: 6, accounts: 1 });
+  expect(await removeSource("s1", id, true)).toEqual({ events: 6, accounts: 1, subscriptions: 0, leads: 0 });
   expect((await events()).map(event => event.name)).toEqual(["report_exported"]);
   expect(await sql("select id, props, excluded, utm_source from frondsight.accounts order by id")).toEqual([{ id: "o1", props: {}, excluded: false, utm_source: null }]);
   expect(await sql("select id from frondsight.users order by id")).toEqual([{ id: "u1" }]);
   // Without that, only the connection goes.
   const again = await connect();
-  expect(await removeSource("s1", again)).toEqual({ events: 0, accounts: 0 });
+  expect(await removeSource("s1", again)).toEqual({ events: 0, accounts: 0, subscriptions: 0, leads: 0 });
   expect(await events()).toHaveLength(7);
   expect(await sql("select count(*) as n from frondsight.sources")).toEqual([{ n: 0 }]);
 });

@@ -94,7 +94,10 @@ describe("recurring revenue", () => {
   it("looks ahead: trials that end, subscriptions that end and late payments", async () => {
     const { site, range } = await story();
     await runs("s1", "slow", "late", [70, { monthly: 40 }], [1, { status: "late" }]);
-    const { coming } = await recurringReport(site, range);
+    // Its last day has passed, and nobody has said what came of it.
+    await runs("s1", "forgotten", "t9", [40, { status: "trial", trialEndsAt: ago(26) }]);
+    const { coming, trials } = await recurringReport(site, range);
+    expect(trials).toEqual({ over: 1, paid: 0 });
     expect([coming.trial, coming.ends, coming.late]).toEqual([{ subscriptions: 1, monthly: 250 }, { subscriptions: 1, monthly: 70 }, { subscriptions: 1, monthly: 40 }]);
     expect(coming.first.map(item => [item.what, item.accountId, item.customer])).toEqual([["late", "late", null], ["trial", "fresh", null], ["ends", null, "cus_1"]]);
   });

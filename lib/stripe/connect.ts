@@ -19,7 +19,9 @@ export function notAReadingKey(key: string): string | null {
 async function forget(db: Queryable, siteId: string, all: boolean) {
   await db.query(`delete from frondsight.events where site_id = $1 and source = 'stripe'${all ? "" : " and starts_with(dedupe_key, 'st:sub_')"}`, [siteId]);
   await db.query("delete from frondsight.subscriptions where site_id = $1 and source = 'stripe'", [siteId]);
-  if (all) await db.query("delete from frondsight.stripe_customers where site_id = $1", [siteId]);
+  // Those that also stand in a database of yours count from there again, so all of its rows are looked at once more.
+  await db.query("update frondsight.source_cursors c set cursor_ts = null from frondsight.sources s where s.id = c.source_id and s.site_id = $1 and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name)", [siteId]);
+  if (all) await db.query("delete from frondsight.stripe_customers where site_id = $1 and made_by is null", [siteId]);
 }
 
 /** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. */

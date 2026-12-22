@@ -19,9 +19,11 @@ import { parseFunnel } from "@/lib/query/funnels.ts";
 import { sentNames } from "@/lib/query/known.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
-import { changeSource, removeSource } from "@/lib/sync/change.ts";
+import { addSource, changeSource, formerMapping, removeSource } from "@/lib/sync/change.ts";
+import { checkSource, exploreSource } from "@/lib/sync/check.ts";
+import { readerLogin, sourceUrl } from "@/lib/sync/connection.ts";
 import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
-import { checkSource, exploreSource, listSources, readerLogin, sourceUrl, syncSoon, syncSource } from "@/lib/sync/run.ts";
+import { listSources, syncSoon, syncSource } from "@/lib/sync/run.ts";
 import { run } from "./run.ts";
 
 const admin = () => requireMember("admin");
@@ -175,10 +177,10 @@ export const sendTest = async (siteId: string) => run(async () => { await admin(
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, urlEnv: string) => run(async () => {
   await admin(); const site = await siteOf(siteId), env = word(urlEnv, 80);
-  const [found, sent, sources, stripe] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId), one("select 1 from frondsight.stripe_connections where site_id = $1", [siteId])]);
+  const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId), one("select 1 from frondsight.stripe_connections where site_id = $1", [siteId]), id ? undefined : formerMapping(siteId, env)]);
   // A second database can bring the same event as the first.
   const others = sources.filter(source => source.id !== id).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));
-  return { ...found, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!stripe || !!site.stripe_secret_enc } };
+  return { ...found, former, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!stripe || !!site.stripe_secret_enc, stripeKey: !!stripe } };
 });
 export const testSource = async (siteId: string, input: { url_env: string; mapping: string }) => run(async () => {
   await admin(); const site = await siteOf(siteId);
@@ -195,8 +197,9 @@ export const saveSource = async (siteId: string, id: string | null, input: { nam
   await admin(); await siteOf(siteId);
   const mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database", env = word(input.url_env, 80);
   sourceUrl(env);
-  if (id) await changeSource(siteId, id, { name, url_env: env, mapping }, input.forget === true);
-  const source = id ?? (await one<{ id: string }>("insert into frondsight.sources (site_id, name, url_env, mapping) values ($1, $2, $3, $4) returning id", [siteId, name, env, JSON.stringify(mapping)]))!.id;
+  const next = { name, url_env: env, mapping }, forget = input.forget === true;
+  if (id) await changeSource(siteId, id, next, forget);
+  const source = id ?? await addSource(siteId, next, forget);
   // The first read can take minutes, so it runs after the answer. The page shows how far it got.
   after(() => syncSoon(source).catch(error => console.error("[frondsight] first sync failed:", error.message)));
   refresh();
@@ -207,7 +210,7 @@ export const syncNow = async (siteId: string, id: string) => run(async () => {
   if (!(await one("select 1 from frondsight.sources where site_id = $1 and id = $2", [siteId, id]))) throw new Error("This source no longer exists.");
   const result = await syncSource(id); refresh();
   if (result.error) throw new Error(result.error);
-  return { events: result.events, skipped: !!result.skipped };
+  return { events: result.events, subscriptions: result.subscriptions, leads: result.leads, skipped: !!result.skipped };
 });
 export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { await admin(); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [siteId, id, enabled]); refresh(); });
 export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { await admin(); const removed = await removeSource(siteId, id, forget === true); refresh(); return removed; });

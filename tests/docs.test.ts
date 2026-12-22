@@ -75,8 +75,8 @@ describe("examples", () => {
   const body = (path: string) => { const call = blocks(server, "bash").find(block => block.includes(`/api/v1/${path}`)); return JSON.parse(call!.match(/-d '([\s\S]*?)'/)![1]); };
 
   it("has a mapping that can be pasted, and a line for each of its settings", () => {
-    const text = read("docs/database.md"), [mapping] = blocks(text, "json").map(block => JSON.parse(block)), parsed = parseMapping(mapping);
-    expect([parsed.accounts!.length, parsed.events!.length]).toEqual([1, 3]);
+    const text = read("docs/database.md"), [mapping, more] = blocks(text, "json").map(block => parseMapping(JSON.parse(block)));
+    expect([mapping.accounts!.length, mapping.events!.length, more.subscriptions!.length, more.leads!.length]).toEqual([1, 3, 1, 1]);
     const explained = new Set([...text.matchAll(/^\| ((?:`[a-z_]+`(?:, )?)+) \|/gm)].flatMap(match => [...match[1].matchAll(/`([a-z_]+)`/g)].map(name => name[1])));
     const known = [...read("lib/sync/mapping.ts").matchAll(/known\(item, \[\.\.\.BASE, ([^\]]+)\]/g)].flatMap(match => JSON.parse(`[${match[1]}]`) as string[]), base = JSON.parse(read("lib/sync/mapping.ts").match(/const BASE = (\[[^\]]+\])/)![1]) as string[];
     expect([...new Set([...base, ...known])].filter(name => !explained.has(name))).toEqual([]);

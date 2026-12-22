@@ -14,7 +14,7 @@ FrondSight works with ids instead of people.
 
 **Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 200 characters. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
-**From Stripe:** amounts, currencies, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
+**From Stripe:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
 
 **From your database:** the columns you pick, and no others.
 

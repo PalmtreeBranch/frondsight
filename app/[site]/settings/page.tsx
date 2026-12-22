@@ -29,7 +29,8 @@ import { known } from "@/lib/query/known.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, stripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
-import { listSources, sourceNames, sourceStatus } from "@/lib/sync/run.ts";
+import { sourceNames } from "@/lib/sync/connection.ts";
+import { listSources, sourceStatus } from "@/lib/sync/run.ts";
 
 export const metadata: Metadata = { title: "Settings" };
 const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Stripe" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];

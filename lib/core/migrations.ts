@@ -517,4 +517,28 @@ alter table frondsight.erased drop constraint erased_kind_check;
 alter table frondsight.erased add constraint erased_kind_check check (kind in ('account', 'user', 'customer', 'lead'));
 `,
   },
+  {
+    id: "010_own_tables",
+    sql: /* sql */ `
+-- Which line of your database told of a subscription, so that it can leave with that line, and what its row said the last
+-- time, so that one that says the same again costs nothing.
+alter table frondsight.subscriptions add column line text, add column told text;
+create index subscriptions_line on frondsight.subscriptions (site_id, line) where line is not null;
+alter table frondsight.leads add column told text;
+-- When somebody last looked for rows that are gone.
+alter table frondsight.source_cursors add column checked_at timestamptz;
+-- A database can say who pays for whom, just as Stripe can. This is the one that did, when Stripe did not.
+alter table frondsight.stripe_customers add column made_by uuid;
+-- A database that was disconnected and left what it brought. Connected again, it carries on as the same one, so that
+-- nothing stands there twice.
+create table frondsight.former_sources (
+  id uuid primary key,
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  url_env text not null,
+  mapping jsonb not null,
+  left_at timestamptz not null default now()
+);
+create index former_sources_site on frondsight.former_sources (site_id, url_env);
+`,
+  },
 ];

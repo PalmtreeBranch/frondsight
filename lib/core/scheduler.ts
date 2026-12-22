@@ -63,7 +63,7 @@ async function work(): Promise<TickReport> {
     report.sites.push(entry);
     for (const { id, name } of await sql<{ id: string; name: string }>("select id, name from frondsight.sources where site_id = $1 and enabled", [site.id])) {
       const result = await syncSource(id);
-      entry.synced += result.rows;
+      entry.synced += result.events + result.subscriptions + result.leads;
       if (result.error) entry.errors.push(`${name}: ${result.error}`);
     }
     try {

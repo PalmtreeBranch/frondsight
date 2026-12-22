@@ -35,6 +35,7 @@ export function LeadSetup({ siteId, origin, noun, waiting }: { siteId: string; o
         <li><strong>In the same visit, by itself</strong><p className={ui.hint}>Whoever asks for something and signs up before leaving is one person, as long as the page <Link className={ui.link} href={`/${siteId}/settings?tab=install`}>says who is signed in</Link>.</p></li>
         <li><strong>Weeks later, or on another computer</strong><p className={ui.hint}>Let your server tell about the lead as well, with the id it has in your own database. The hidden field ties it to the visit, so it counts once. When it becomes {an(noun)}, send the same id again.</p>
           <CodeBlock language="html" filename="Your form" code={trail.form} /><CodeBlock language="js" filename="On your server" code={trail.server} /></li>
+        <li><strong>From your database, without any code</strong><p className={ui.hint}>If your form saves every request in a table of your Postgres, FrondSight can <Link className={ui.link} href={`/${siteId}/settings?tab=database`}>read them from there</Link>, with what became of each and which {noun} it is now. Save the hidden field with it, and it is tied to the visit too.</p></li>
         <li><strong>When only you know</strong><p className={ui.hint}>Somebody who calls first and signs up next week leaves no trace that connects the two. Find the call under Latest leads, open Manage, and say which {noun} it became.</p></li>
       </ol>
     </Section>

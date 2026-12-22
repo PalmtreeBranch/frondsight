@@ -12,7 +12,7 @@ import { an, count, dateTime, money, part, percent, pointLabels } from "@/lib/fo
 import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import type { Tag } from "@/lib/links.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, shortId } from "@/lib/names.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { narrow } from "@/lib/narrow.ts";
 import { requestOrigin } from "@/lib/origin.ts";
@@ -81,7 +81,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
       </Table>}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
       {totals.already > 0 && <p className={ui.hint}>{count(totals.already)} {totals.already === 1 ? "lead" : "leads"} came from {nouns} that paid already. They count as leads, and not as new customers.</p>}
-      {!paying && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Connect Stripe</Link>, or send payments from your server, to see which leads become customers.</p>}
+      {!paying && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Connect Stripe</Link>, or <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>read your subscriptions from your database</Link>, to see which leads become customers.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
       {report.truncated && <p className={ui.hint}>This period has more leads than one report can follow, so the latest 50,000 are counted.</p>}
     </Section>
@@ -89,7 +89,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
       <Table label="Latest leads" head={[{ label: "When and where" }, { label: "What" }, { label: "From" }, { label: "Status" }, { label: capital(noun) }, ...(editable ? [{ label: "", num: true }] : [])]}>
         {listed.map(lead => <tr key={lead.id}>
           <td><span className={cx(ui.itemText, ui.slim)}><span className={ui.nowrap}>{dateTime(lead.at, site.timezone)}</span>{lead.page && <span className={ui.cellSub}>{lead.page}</span>}</span></td>
-          <td><span className={ui.itemText}><span>{names[lead.kindKey] ?? lead.kind}</span>{(givenId(lead.id) || Object.keys(lead.props).length > 0) && <span className={ui.cellSub}>{[givenId(lead.id) && `id: ${givenId(lead.id)}`, ...Object.entries(lead.props).map(([key, value]) => `${key}: ${value}`)].filter(Boolean).join(", ")}</span>}</span></td>
+          <td><span className={ui.itemText}><span>{names[lead.kindKey] ?? lead.kind}</span><About id={givenId(lead.id)} props={lead.props} /></span></td>
           <td>{lead.channel ? <span className={cx(ui.itemText, ui.slim)}><span>{lead.channel}</span>{(lead.source ?? lead.campaign ?? lead.referrer) && <span className={ui.cellSub}>{[lead.source ?? lead.referrer, lead.campaign].filter(Boolean).join(", ")}</span>}</span> : <span className={ui.muted}>Unknown</span>}</td>
           <td className={ui.nowrap}>{lead.status ?? <span className={ui.muted}>None yet</span>}</td>
           <td><Who site={site} lead={lead} became={report.became.get(lead.id)} /></td>
@@ -106,4 +106,10 @@ function Who({ site, lead, became }: { site: Site; lead: { accountId: string | n
   const said = became === "already" ? "Was a customer already" : became ? (became.days < 1 ? "Customer on the same day" : `Customer after ${days(became.days)}`) : null;
   if (!lead.accountId) return <span className={ui.muted}>{said ?? "Not known yet"}</span>;
   return <span className={cx(ui.itemText, ui.slim)}><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(lead.accountId)}`}>{accountName(site, lead.accountId, lead.accountProps)}</Link>{said && <span className={ui.cellSub}>{said}</span>}</span>;
+}
+
+/** The start of the id it has in your own system, and what came along. */
+function About({ id, props }: { id: string | null | undefined; props: Record<string, unknown> }) {
+  const said = [...(id ? [`id ${shortId(id)}`] : []), ...Object.entries(props).map(([key, value]) => `${key}: ${value}`)];
+  return said.length > 0 && <span className={ui.cellSub} title={id && shortId(id) !== id ? id : undefined}>{said.join(", ")}</span>;
 }

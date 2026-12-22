@@ -9,7 +9,7 @@ import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, STATUS } from "@/lib/names.ts";
 import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
@@ -18,7 +18,6 @@ import { accountLeads } from "@/lib/query/leads.ts";
 import { accountSubscriptions } from "@/lib/query/recurring.ts";
 
 export const metadata: Metadata = { title: "Account" };
-const STATUS = { trial: "Trial", active: "Active", late: "Payment is late", paused: "Paused", ended: "Ended" } as const;
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
   const [detail, events, path, subscriptions, leads] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);

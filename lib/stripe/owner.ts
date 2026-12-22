@@ -39,17 +39,41 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
 
 /**
  * From here on, everything this customer of Stripe pays belongs to that account, and so does what came before it was known.
- * `corrected` is for when the customer itself names the account: then what went to the old one goes along.
+ * `corrected` is for when the customer itself names the account: then what went to the old one goes along. `database` is the
+ * connected one that says so, when Stripe does not.
  */
-export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, corrected = false) {
-  const before = (await db.query("select account_id from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0]?.account_id;
-  if (before !== accountId) await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id) values ($1, $2, $3) on conflict (site_id, customer_id) do update set account_id = excluded.account_id", [siteId, customer, accountId]);
+export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}) {
+  const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id;
+  if (before !== accountId || (link.made_by && !database)) await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do update set account_id = excluded.account_id, made_by = excluded.made_by", [siteId, customer, accountId, database]);
   // Payments can arrive before the event that says whose they are.
   const old = corrected && before && before !== accountId ? before : null;
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);
   await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and (account_id is null or account_id = $4)", [siteId, customer, accountId, old]);
   // Somebody bought straight from a page, and got an account under the customer's own id. Now the real one is known.
   if (before === customer) await moveAccount(db, siteId, customer, accountId);
+}
+
+/**
+ * Who pays for whom, as your database tells it: pairs of a customer in Stripe and an account. What Stripe said itself stays, and
+ * so does an account that your database still names for the same customer. Returns how many belong to somebody else.
+ */
+export async function linkCustomers(db: Queryable, siteId: string, pairs: [customer: string, account: string][], database: string, claims: (customers: string[]) => Promise<[customer: string, account: string][]>): Promise<number> {
+  if (!pairs.length) return 0;
+  const customers = [...new Set(pairs.map(([customer]) => customer))], gone = await goneAmong(db, siteId, { customer: customers }), key = (customer: string, account: string) => `${customer} ${account}`;
+  // What a database said that is no longer connected is nobody's word any more.
+  const links = new Map((await db.query("select customer_id, account_id, case when made_by is not null and not exists (select 1 from frondsight.sources s where s.id = made_by) then $3 else made_by end as made_by from frondsight.stripe_customers where site_id = $1 and customer_id = any($2)", [siteId, customers, database])).rows.map(row => [row.customer_id as string, { account: row.account_id as string, database: row.made_by as string | null }]));
+  const contested = [...new Set(pairs.flatMap(([customer, account]) => { const link = links.get(customer); return link?.database === database && link.account !== account ? [customer] : []; }))];
+  const named = new Set([...pairs, ...(contested.length ? await claims(contested) : [])].map(([customer, account]) => key(customer, account)));
+  let others = 0;
+  for (const [customer, account] of pairs) {
+    const link = links.get(customer);
+    if (gone("customer", customer) || link?.account === account) continue;
+    // The customer's own id stands in for an account until somebody knows the real one.
+    if (link && link.account !== customer && (link.database !== database || named.has(key(customer, link.account)))) { others++; continue; }
+    await linkCustomer(db, siteId, customer, account, { corrected: true, database });
+    links.set(customer, { account, database });
+  }
+  return others;
 }
 
 export interface Owner { accountId: string | null; /** The object itself says whose it is. */ named: boolean }
@@ -68,6 +92,6 @@ export async function ownerOf(db: Queryable, site: Site, object: any, customer: 
     await touchAccount(db, site.id, { id: accountId!, createdAt: at, first: at, trusted: true });
   }
   if (visit && accountId) await linkVisit(db, site.id, visit, accountId);
-  if ((sent || visit) && accountId && customer) await linkCustomer(db, site.id, customer, accountId, object?.object === "customer");
+  if ((sent || visit) && accountId && customer) await linkCustomer(db, site.id, customer, accountId, { corrected: object?.object === "customer" });
   return { accountId, named: Boolean((sent || visit) && accountId) };
 }

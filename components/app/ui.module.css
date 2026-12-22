@@ -11,6 +11,8 @@
 .section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+/* With a table of amounts on the right, which is as wide as they need. */
+.sized { grid-template-columns: minmax(0, 1fr) fit-content(460px); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .wide { grid-column: 1 / -1; }

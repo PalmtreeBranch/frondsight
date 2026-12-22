@@ -88,7 +88,8 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
     let over = 0, paid = 0;
     for (const sub of subs.values()) {
       if (sub.trial === null || sub.trial <= sub.started || mistaken.has(sub.id)) continue;
-      const began = paidFrom.get(sub.id), at = began ?? sub.ended ?? (sub.status === "trial" ? null : sub.trial);
+      // Whoever still says "trial" a day after its last day will not pay by itself any more.
+      const began = paidFrom.get(sub.id), at = began ?? sub.ended ?? (sub.status === "trial" && sub.trial > now - DAY ? null : sub.trial);
       if (at !== null && at >= start && at < end) { over++; if (began !== undefined) paid++; }
     }
     return { over, paid };
@@ -97,7 +98,7 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
   const coming: Omit<Coming, "props">[] = [], sums = { trial: { subscriptions: 0, monthly: 0 }, ends: { subscriptions: 0, monthly: 0 }, late: { subscriptions: 0, monthly: 0 } };
   let free = 0;
   for (const sub of subs.values()) {
-    const running = sub.status === "active" || sub.status === "late", what = sub.status === "trial" && sub.ends === null ? "trial" : running && sub.ends !== null && sub.ends > now ? "ends" : sub.status === "late" ? "late" : null;
+    const running = sub.status === "active" || sub.status === "late", what = sub.status === "trial" && sub.ends === null && (sub.trial === null || sub.trial > now) ? "trial" : running && sub.ends !== null && sub.ends > now ? "ends" : sub.status === "late" ? "late" : null;
     if (running && !sub.monthly) free++;
     if (!what || !sub.monthly) continue;
     const at = what === "trial" ? sub.trial : what === "ends" ? sub.ends : null;

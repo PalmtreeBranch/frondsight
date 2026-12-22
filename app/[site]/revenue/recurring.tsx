@@ -29,7 +29,7 @@ const STEADY = 10;
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
   const noun = site.account_noun, nouns = plural(noun), settings = `/${site.id}/settings`;
-  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe with a key. Then you see what comes in every month, who upgraded, and who left." action={<LinkButton href={`${settings}?tab=stripe`}>Connect Stripe</LinkButton>} />;
+  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={`${settings}?tab=stripe`}>Connect Stripe</LinkButton><LinkButton variant="secondary" href={`${settings}?tab=database`}>Read your database</LinkButton></div>} />;
   const [keys, details, links] = await Promise.all([propKeys(site.id), subscriptionKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]);
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
@@ -50,7 +50,7 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
       <Stat label="In a year, as it is now" value={write(totals.closing * 12)} />
     </Stats>
     <Section title="What came and what went" hint={`One change a day for every ${noun}. Whoever moves from one plan to another has upgraded or downgraded, and has not left.`}>
-      {!moved.length ? <p className={ui.card}>Nothing changed in this period.</p> : <div className={ui.split}>
+      {!moved.length ? <p className={ui.card}>Nothing changed in this period.</p> : <div className={cx(ui.split, ui.sized)}>
         <div className={ui.card}><FlowChart label="What came and what went" points={flows} currency={site.currency} openFrom={running} /></div>
         <Table label="Recurring revenue from the start to the end" head={[{ label: "" }, { label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true }, { label: "A month", num: true }]}>
           <tr><td>At the start</td><td className={ui.num}>{count(totals.openingPayers)}</td><td className={ui.num}>{write(totals.opening)}</td></tr>

@@ -94,7 +94,7 @@ const rounded = (amount: number) => Math.round(amount * 100) / 100;
 export function toldBy(sub: Subscription, facts: Fact[], now: Date): Told[] {
   const told: Told[] = [], tell = (key: string, name: Told["name"], at: Date, props: Props) => { if (at <= now) told.push({ key: `${sub.id}@${key}`, name, at, props: { ...(sub.customerId ? { customer: sub.customerId } : {}), ...props } }); };
   const plan = (name: string | null): Props => (name ? { plan: name } : {}), length: Props = sub.props?.interval ? { interval: sub.props.interval } : {};
-  if (sub.trialEndsAt && sub.trialEndsAt > sub.startedAt) tell("trial", "trial_started", sub.startedAt, { ...plan(sub.plan), ...length });
+  if (sub.status === "trial" || (sub.trialEndsAt && sub.trialEndsAt > sub.startedAt)) tell("trial", "trial_started", sub.startedAt, { ...plan(sub.plan), ...length });
   if (sub.canceledAt && !(sub.endedAt && sub.canceledAt > sub.endedAt)) tell("no", "subscription_canceled", sub.canceledAt, plan(sub.plan));
   let before = 0, best = 0;
   for (const { at, monthly, plan: name } of facts) {
@@ -119,6 +119,9 @@ export const factsOf = async (db: Queryable, siteId: string, id: string): Promis
 
 /** Stores what a subscription is now, and what that says about its past and its future. `at` is when it became like this. */
 export async function saveSubscription(db: Queryable, siteId: string, sub: Subscription, at: Date, now = new Date()) {
+  // Your database told of it before Stripe was connected. Stripe knows it better, except perhaps whose it is.
+  const other = sub.source === "stripe" ? (await db.query("select account_id from frondsight.subscriptions where site_id = $1 and id = $2 and source <> 'stripe'", [siteId, sub.id])).rows[0] : undefined;
+  if (other) { await dropSubscriptions(db, siteId, [sub.id]); sub = { ...sub, accountId: sub.accountId ?? other.account_id }; }
   const { rows: [stored] } = await db.query(
     `insert into frondsight.subscriptions as s (site_id, ${COLUMNS}) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
      on conflict (site_id, id) do update set account_id = coalesce(excluded.account_id, s.account_id), customer_id = excluded.customer_id, plan = excluded.plan, status = excluded.status, currency = excluded.currency, monthly = excluded.monthly,
