@@ -16,6 +16,12 @@ const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsig
 
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
+/**
+ * A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must
+ * not outlast it. Compiling a query costs more than it saves here: with two million events, a funnel over a year takes a third
+ * of the time without it.
+ */
+const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
@@ -25,8 +31,6 @@ export function pool(): pg.Pool {
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
     max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
-    // Some connection poolers refuse these settings, and then only our own limit applies. Compiling a query costs more
-    // than it saves here: with two million events, a funnel over a year takes a third of the time without it.
     ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
   });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
@@ -61,6 +65,8 @@ async function start() {
     await refused?.end().catch(() => {});
     await migrate();
   }
+  // Some poolers refuse the settings of a connection, and others drop them without a word.
+  holder.__frondsightPooler ||= (await pool().query("select current_setting('jit') as jit")).rows[0].jit !== "off";
   await gatherStatistics();
 }
 
@@ -82,6 +88,7 @@ const plain = (values: unknown[]) => values.map(value => (typeof value === "stri
 
 export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
   await ready();
+  if (holder.__frondsightPooler) return (await tx(db => db.query(text, values))).rows as T[];
   return (await pool().query(text, plain(values))).rows as T[];
 }
 
@@ -101,8 +108,7 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
     const client = await pool().connect();
     let broken: Error | undefined;
     try {
-      await client.query("begin");
-      if (options.slow) await client.query(`set local statement_timeout = ${SLOW_LIMIT}`);
+      await client.query(begin(options.slow));
       const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig) });
       await client.query("commit");
       return result;
@@ -120,8 +126,7 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
 export async function migrate(): Promise<void> {
   const client = await pool().connect();
   try {
-    await client.query("begin");
-    await client.query(`set local statement_timeout = ${SLOW_LIMIT}`);
+    await client.query(begin(true));
     // Two containers starting together must not both create the schema.
     await client.query("select pg_advisory_xact_lock(718203991)");
     // A restricted role may own the schema without the right to create one, so look first.

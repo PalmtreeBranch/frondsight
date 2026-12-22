@@ -38,7 +38,7 @@ and end the address with `?sslmode=verify-full&sslrootcert=/data/ca.crt`.
 
 ## Supabase, Neon and others with a pooler
 
-Use the direct address or the session pooler. Some poolers want the project in the user name, as in `frondsight_reader.yourproject`. If a pooler does not know the new user at all, use the direct address.
+The direct address works, and so does a pooler in session or transaction mode, which is tested with PgBouncer. FrondSight looks inside read-only transactions, so nothing it sets reaches your own app on a shared connection. Some poolers want the project in the user name, as in `frondsight_reader.yourproject`. If a pooler does not know the new user at all, use the direct address.
 
 With row level security, a user without a policy sees no rows and gets no error. The preview looks for this, and the SQL includes the policies.
 

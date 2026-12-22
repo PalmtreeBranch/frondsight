@@ -66,7 +66,7 @@ ssh -L 3000:localhost:3000 you@your-server
 
 ## With a Postgres you already have
 
-Set `DATABASE_URL` in `.env`. FrondSight makes a schema called `frondsight` and touches nothing else. Then start only the app:
+Set `DATABASE_URL` in `.env`. The address of a connection pooler works too. FrondSight makes a schema called `frondsight` and touches nothing else. Then start only the app:
 
 ```bash
 docker compose up -d --no-deps app

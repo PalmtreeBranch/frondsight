@@ -40,6 +40,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Stripe now suggests a payload format that holds no amounts. The steps name the right one, and when the other arrives, both Stripe and the settings page say so.
 - Amounts in Ugandan shillings are no longer a hundred times too high, and a partial refund counts once even when Stripe leaves out the total before it.
 - A changed setting, such as a domain that was let in or a new Stripe secret, reaches the tracking endpoint at once. It took up to ten seconds.
+- Behind a connection pooler, such as the ones of Supabase and Neon, a slow query stops at the same limit as anywhere else, and long reports are no longer slowed down by Postgres compiling them.
 - Reports stay under three seconds with two million events.
 
 **Security**
