@@ -43,11 +43,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "stripe" && <Section title="Stripe" hint="Paid invoices, one-time payments and refunds become revenue from the moment you connect. Customer names, emails and cards are never stored.">
       {await stripeState(site.id, site.stripe_secret_enc, now)}
       <ol className={cx(ui.card, ui.stack)} style={{ paddingLeft: 40 }}>
-        <li>In Stripe, open Developers, Webhooks, and add this endpoint. Stripe has to be able to reach it, so an address on your own computer does not work:<CodeBlock language="text" filename="Endpoint" code={`${origin}/api/stripe/${site.id}`} /></li>
-        <li>Choose these events:<CodeBlock language="text" filename="Events" code={"invoice.paid\ncheckout.session.completed\ncheckout.session.async_payment_succeeded\ncharge.refunded\ncustomer.created\ncustomer.updated"} /></li>
+        <li>Open <a className={ui.link} href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noreferrer">Webhooks</a> in Stripe and create an event destination for your own account.</li>
+        <li>Take <strong>Snapshot</strong> as the payload format. Stripe suggests Thin, which holds no amounts. Then choose these events:<CodeBlock language="text" filename="Events" code={"invoice.paid\ncheckout.session.completed\ncheckout.session.async_payment_succeeded\ncharge.refunded\ncustomer.created\ncustomer.updated"} /></li>
+        <li>Choose <strong>Webhook endpoint</strong> and give it this address. Stripe has to be able to reach it, so one on your own computer does not work:<CodeBlock language="text" filename="Endpoint URL" code={`${origin}/api/stripe/${site.id}`} /></li>
+        <li>Stripe now shows a signing secret. Paste it below.</li>
         <li>Put your own {site.account_noun} id in the metadata as <span className={ui.code}>account_id</span>, on the customer, the subscription or the checkout. That is how a payment finds its {site.account_noun}. A payment without it still counts as revenue, but nobody knows which visit led to it.</li>
-        <li>Paste the signing secret of that endpoint below.</li>
-      </ol><StripeForm siteId={site.id} saved={!!site.stripe_secret_enc} /></Section>}
+      </ol><p className={ui.hint}>Payments from a form of your own, without a checkout or an invoice, are left out. Send those from your server.</p><StripeForm siteId={site.id} saved={!!site.stripe_secret_enc} /></Section>}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={emailReady()} /></Section>}
     {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team me={member.id} editable={editable} origin={origin} members={await sql("select id, email, role from frondsight.members order by created_at")} /></Section><Section title="Your password"><PasswordForm /></Section></>}
@@ -81,9 +82,10 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
 async function stripeState(siteId: string, saved: string | null, now: number) {
   if (!saved) return null;
   if (!decrypt(saved)) return <Alert tone="danger" title="The saved secret cannot be read any more">APP_SECRET on the server is not the one it was saved with. Until you paste the signing secret again, payments are turned away.</Alert>;
-  const [[live], [test]] = await Promise.all([signals(siteId, "stripe_live"), signals(siteId, "stripe_test")]);
+  const [[live], [test], [thin]] = await Promise.all([signals(siteId, "stripe_live"), signals(siteId, "stripe_test"), signals(siteId, "stripe_thin")]);
+  if (thin && ![live, test].some(other => other && other.last_at > thin.last_at)) return <Alert tone="danger" title="Stripe sends a format without amounts">The endpoint in Stripe has the payload format Thin, so no payment is counted. Make a new one with Snapshot and paste its signing secret here.</Alert>;
   return <>
-    {live ? <Alert tone="success" title="Stripe is connected">Last heard from: {ago(live.last_at, now).toLowerCase()}.</Alert> : !test && <Alert tone="info" title="Nothing from Stripe in the last seven days">It speaks up when a payment comes in. You can send a test event from the endpoint in Stripe.</Alert>}
+    {live ? <Alert tone="success" title="Stripe is connected">Last heard from: {ago(live.last_at, now).toLowerCase()}.</Alert> : !test && <Alert tone="info" title="Nothing from Stripe in the last seven days">It speaks up when a payment comes in. To try it before that, set it up in a Stripe sandbox first and pay with a test card.</Alert>}
     {test && <Alert tone={live ? "info" : "success"} title={live ? "Test payments are left out" : "The connection works"}>{live ? "" : "Stripe has only sent test events so far. "}Test payments never count as revenue.</Alert>}
   </>;
 }

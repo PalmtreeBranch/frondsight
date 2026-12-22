@@ -206,7 +206,8 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
   const secret = word(form.get("secret"), 200);
   if (secret && !secret.startsWith("whsec_")) throw new Error("The signing secret starts with whsec_. Copy it from the webhook in Stripe.");
   await sql("update frondsight.sites set stripe_secret_enc = $2 where id = $1", [siteId, secret ? encrypt(secret) : null]);
-  if (!secret) await sql("delete from frondsight.signals where site_id = $1 and kind like 'stripe%'", [siteId]);
+  // What was heard so far came from the former endpoint.
+  await sql("delete from frondsight.signals where site_id = $1 and kind like 'stripe%'", [siteId]);
   forgetSite(siteId); refresh();
 });
 

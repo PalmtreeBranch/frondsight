@@ -34,6 +34,9 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Claude and other MCP programs can sign in instead of using a key, and read more reports.
 - Visits and events can be deleted after a time you choose.
 - Behind Cloudflare, visitors are told apart without a setting. The bundled Caddy answers on IPv4 only, because Docker hides who comes over IPv6 and all of them counted as one visitor.
+- Stripe now suggests a payload format that holds no amounts. The steps name the right one, and when the other arrives, both Stripe and the settings page say so.
+- Amounts in Ugandan shillings are no longer a hundred times too high, and a partial refund counts once even when Stripe leaves out the total before it.
+- A changed setting, such as a domain that was let in or a new Stripe secret, reaches the tracking endpoint at once. It took up to ten seconds.
 - Reports stay under three seconds with two million events.
 
 **Security**

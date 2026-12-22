@@ -10,7 +10,10 @@ export interface Site {
 
 const SITE = `select s.*, (select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules from frondsight.sites s`;
 
-const cache = new Map<string, { site: Site | undefined; until: number }>();
+// Pages and the API are built as two programs in one process, each with its own copy of this file. A change made on a page
+// has to reach the API at once, so what they remember is kept outside.
+const holder = globalThis as unknown as { __frondsightSites?: Map<string, { site: Site | undefined; until: number }> };
+const cache = (holder.__frondsightSites ??= new Map());
 
 /** The ingest path reads the site on every hit, so it is cached for a few seconds. */
 export async function siteById(id: string, fresh = false): Promise<Site | undefined> {

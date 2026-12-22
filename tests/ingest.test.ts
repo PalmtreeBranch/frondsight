@@ -1,5 +1,8 @@
+import { createHmac } from "node:crypto";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { at, from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
+import { POST } from "../app/api/stripe/[site]/route.ts";
+import { encrypt } from "../lib/core/secret.ts";
 import { eraseAccount } from "../lib/ingest/erase.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
@@ -117,6 +120,47 @@ it("counts Stripe payments and each refund once, and links payments that came be
   await recordStripe(site, event("e4", "charge.refunded", { id: "ch_1", customer: "cus_1", amount_refunded: 60000, currency: "sek" }, { amount_refunded: 50000 }));
   expect(await sql("select account_id, sum(revenue) as total, count(*) as n from frondsight.events group by 1")).toEqual([{ account_id: "org1", total: 899, n: 3 }]);
   expect(JSON.stringify(await sql("select * from frondsight.events"))).not.toContain("anna");
+});
+
+it("reads an invoice in the shape Stripe gives it today, and the older one", async () => {
+  const site = await makeSite(), metadata = { account_id: "org1" };
+  const invoice = (id: string, more: object) => ({ id: `evt_${id}`, object: "event", api_version: "2026-12-16.endive", type: "invoice.paid", created: 1_796_000_000, livemode: true, data: { object: { id, object: "invoice", customer: "cus_1", amount_paid: 4900, currency: "eur", billing_reason: "subscription_cycle", status_transitions: { paid_at: 1_795_990_000 }, metadata: {}, lines: { object: "list", data: [] }, ...more } } });
+  expect(await recordStripe(site, invoice("in_1", { parent: { type: "subscription_details", subscription_details: { metadata, subscription: "sub_1" } } }))).toBe("recorded");
+  expect(await recordStripe(site, invoice("in_2", { customer: "cus_2", subscription_details: { metadata: { account_id: "org2" } } }))).toBe("recorded");
+  // Later payments by the same customer need no metadata.
+  expect(await recordStripe(site, invoice("in_3", { parent: null }))).toBe("recorded");
+  expect(await sql("select account_id, revenue, currency, ts, props ->> 'reason' as reason from frondsight.events order by dedupe_key")).toEqual([
+    { account_id: "org1", revenue: 49, currency: "EUR", ts: new Date(1_795_990_000_000), reason: "renewal" }, { account_id: "org2", revenue: 49, currency: "EUR", ts: new Date(1_795_990_000_000), reason: "renewal" }, { account_id: "org1", revenue: 49, currency: "EUR", ts: new Date(1_795_990_000_000), reason: "renewal" }]);
+});
+
+it("counts partial refunds once, also when Stripe leaves out the total before", async () => {
+  const site = await makeSite();
+  const refund = (id: string, total: number, more: object = {}, data: object = {}) => recordStripe(site, { id, object: "event", type: "charge.refunded", created: 1_796_000_000, livemode: true, data: { object: { id: "ch_1", payment_intent: "pi_1", amount_refunded: total, currency: "eur", ...more }, ...data } });
+  const total = async () => (await sql("select sum(revenue) as total, count(*) as n from frondsight.events"))[0];
+  await refund("evt_1", 1000); await refund("evt_2", 2550); await refund("evt_2", 2550);
+  expect(await total()).toEqual({ total: -25.5, n: 2 });
+  // The one that says what was refunded before, and one that arrives late.
+  await refund("evt_3", 3000, {}, { previous_attributes: { amount_refunded: 2550 } }); await refund("evt_4", 1000);
+  expect(await total()).toEqual({ total: -30, n: 3 });
+  await Promise.all([refund("evt_5", 500, { id: "ch_2", payment_intent: null }), refund("evt_6", 900, { id: "ch_2", payment_intent: null })]);
+  expect((await total()).total).toBe(-39);
+});
+
+it("says so when Stripe sends the format that holds no amounts", async () => {
+  const secret = "whsec_test", site = await makeSite("s1", { stripe_secret_enc: encrypt(secret) });
+  const send = (event: object, key = secret) => {
+    const body = JSON.stringify(event), time = Math.floor(Date.now() / 1000), sign = createHmac("sha256", key).update(`${time}.${body}`).digest("hex");
+    return POST(new Request(`http://localhost/api/stripe/${site.id}`, { method: "POST", body, headers: { "stripe-signature": `t=${time},v1=${sign}` } }), { params: Promise.resolve({ site: site.id }) });
+  };
+  const thin = { id: "evt_1", object: "v2.core.event", type: "v1.invoice.paid", livemode: true, created: "2026-12-16T13:00:28.435Z", related_object: { id: "in_1", type: "invoice", url: "/v1/invoices/in_1" } };
+  const refused = await send(thin);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toContain("Snapshot");
+  expect(await sql("select kind from frondsight.signals")).toEqual([{ kind: "stripe_thin" }]);
+  expect((await send(thin, "whsec_other")).status).toBe(400);
+  const paid = await send({ id: "evt_2", object: "event", type: "invoice.paid", created: 1_796_000_000, livemode: true, data: { object: { id: "in_1", customer: "cus_1", amount_paid: 4900, currency: "eur" } } });
+  expect([paid.status, await paid.json()]).toEqual([200, { result: "recorded" }]);
+  expect(await sql("select revenue from frondsight.events")).toEqual([{ revenue: 49 }]);
 });
 
 it("erases everything about an account", async () => {

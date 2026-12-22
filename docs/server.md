@@ -56,7 +56,7 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 
 ## Stripe
 
-**Settings → Stripe** has the address to add as a webhook in Stripe and the events to select. Paste the signing secret back, and payments count from then on. Stripe has to be able to reach your FrondSight, so this does not work on localhost.
+**Settings → Stripe** has the address to add as a webhook in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Paste the signing secret back, and payments count from then on. Stripe has to be able to reach your FrondSight, so this does not work on localhost.
 
 A payment finds its account in one of two ways:
 
@@ -64,6 +64,8 @@ A payment finds its account in one of two ways:
 - **The visit.** With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Somebody who buys without an account in your product then becomes one, under their Stripe customer id.
 
 Paid invoices, one-time checkouts and refunds count, with VAT included. Test payments do not, but the settings page says when one has arrived. Amounts, currencies and ids are stored. Names, emails and card details are not.
+
+Payments from a form of your own, with a PaymentIntent and no invoice, are left out. What Stripe sends about them does not say whether they belong to an invoice, and counting both would double the money. Send [an event with `revenue`](#javascript) when one succeeds. Their refunds do arrive from Stripe.
 
 ## Ad spend
 

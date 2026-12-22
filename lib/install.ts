@@ -63,7 +63,7 @@ export const GUIDES: Guide[] = [
   },
   { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Send the order from your server, or connect Stripe.", code: html },
   { key: "webflow", label: "Webflow", file: "Head code", language: "html", where: "In the site settings under Custom code, Head code. Then publish the site.", code: html },
-  { key: "framer", label: "Framer", file: "Start of head", language: "html", where: "In the site settings under General, Custom code, at the start of the head. Then publish the site.", code: html },
+  { key: "framer", label: "Framer", file: "Start of head", language: "html", where: "In the project settings under Custom code, Add script. Put it at the start of the head, let it run once, and publish the site.", code: html },
   {
     key: "gtm", label: "Google Tag Manager", file: "Custom HTML tag", language: "html", where: "In a new Custom HTML tag that fires on Initialization, all pages.",
     note: "Tag Manager removes data attributes from script tags, so this version sets them with code. Ad blockers often stop Tag Manager itself, so the script in the page counts more.",

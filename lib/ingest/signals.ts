@@ -1,7 +1,7 @@
 import { sql } from "../core/db.ts";
 
 /** Things worth telling the person who sets this up: a visit from a domain that is not listed, or a sign of life from Stripe. */
-export type SignalKind = "host" | "stripe_live" | "stripe_test";
+export type SignalKind = "host" | "stripe_live" | "stripe_test" | "stripe_thin";
 export interface Signal { kind: SignalKind; detail: string; last_at: Date }
 
 const EVERY = 10_000, DETAILS = 20;

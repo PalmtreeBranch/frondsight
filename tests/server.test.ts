@@ -6,6 +6,7 @@ import { isPublic, serverChecks } from "../lib/checks.ts";
 import { ownPath, signInPath } from "../lib/auth/rules.ts";
 import { publicUrl } from "../lib/core/env.ts";
 import { PEER_HEADER, rememberPeers } from "../lib/core/peer.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { an } from "../lib/format.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
@@ -107,6 +108,18 @@ describe("setting up", () => {
     expect(await setupState(site)).toMatchObject({ account: true, money: false });
     await recordServerEvents(site, [{ event: "invoice_paid", accountId: "org_1", revenue: 10 }]);
     expect(await setupState(site)).toMatchObject({ account: true, money: true, funnel: false, alert: false });
+  });
+
+  it("lets the API see at once what was changed on a page, although each has its own copy of the code", async () => {
+    const site = await makeSite("s1", { hostnames: ["example.com"] });
+    vi.resetModules();
+    const api = await import("../lib/core/sites.ts");
+    expect(api.siteById).not.toBe(siteById);
+    expect((await api.siteById(site.id))!.hostnames).toEqual(["example.com"]);
+    await sql("update frondsight.sites set hostnames = '{example.com,other.example}'");
+    expect((await api.siteById(site.id))!.hostnames).toEqual(["example.com"]);
+    forgetSite(site.id);
+    expect((await api.siteById(site.id))!.hostnames).toEqual(["example.com", "other.example"]);
   });
 
   it("gives code for every kind of site that can be pasted as it is", () => {

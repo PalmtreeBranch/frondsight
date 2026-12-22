@@ -12,7 +12,8 @@ async function saltFor(day: string): Promise<string> {
   if (known) return known;
   await sql("insert into frondsight.daily_salts (day, salt) values ($1, $2) on conflict do nothing", [day, randomBytes(32).toString("hex")]);
   const salt = (await sql<{ salt: string }>("select salt from frondsight.daily_salts where day = $1", [day]))[0].salt;
-  if (salts.size > 4) salts.clear();
+  // The memory forgets as well, also in a process where dropOldSalts never runs.
+  for (const old of salts.keys()) if (old < dayKey(Date.parse(day) - DAY) || salts.size > 4) salts.delete(old);
   salts.set(day, salt);
   return salt;
 }

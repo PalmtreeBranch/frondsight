@@ -148,7 +148,7 @@ describe("stripe", () => {
     expect(verifyStripe(body, sign(t - 600), "whsec_x", now)).toBe(false);
     expect(verifyStripe(body, null, "whsec_x", now)).toBe(false);
   });
-  it("knows currencies without decimals", () => { expect(fromMinor(149900, "SEK")).toBe(1499); expect(fromMinor(500, "JPY")).toBe(500); expect(fromMinor(1500, "KWD")).toBe(1.5); });
+  it("knows currencies without decimals", () => { expect(fromMinor(149900, "SEK")).toBe(1499); expect(fromMinor(500, "JPY")).toBe(500); expect(fromMinor(1500, "KWD")).toBe(1.5); expect(fromMinor(500, "UGX")).toBe(5); expect(fromMinor(500, "ISK")).toBe(5); });
 });
 
 describe("mapping", () => {

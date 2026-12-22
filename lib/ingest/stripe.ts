@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { tx } from "../core/db.ts";
+import { tx, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { goneAmong } from "./erase.ts";
@@ -9,9 +9,11 @@ import { insertEvent } from "./record.ts";
 import { signal } from "./signals.ts";
 import { linkVisit, visitKey, visitOf } from "./visit.ts";
 
-const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"]);
+// The Ugandan shilling and the Icelandic krona have no decimals either, but Stripe writes 5 of them as 500.
+const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"]);
 const THREE_DECIMAL = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
-export const fromMinor = (amount: number, currency: string) => amount / (ZERO_DECIMAL.has(currency) ? 1 : THREE_DECIMAL.has(currency) ? 1000 : 100);
+const units = (currency: string) => (ZERO_DECIMAL.has(currency) ? 1 : THREE_DECIMAL.has(currency) ? 1000 : 100);
+export const fromMinor = (amount: number, currency: string) => amount / units(currency);
 
 export function verifyStripe(body: string, header: string | null, secret: string, now = Date.now()): boolean {
   const parts = (header || "").slice(0, 2_000).split(",").map(part => part.trim().split("="));
@@ -33,18 +35,27 @@ const cents = (value: unknown) => (typeof value === "number" && Number.isSafeInt
 /** Why an invoice was made, in words that say whether the money is new. */
 const REASONS: Record<string, string> = { subscription_create: "new", subscription_cycle: "renewal", subscription_update: "change", manual: "manual" };
 
+async function refundedBefore(db: Queryable, siteId: string, payment: string | null, currency: string): Promise<number> {
+  // Two refunds of one payment can arrive at the same moment, and the second has to see the first.
+  await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId} ${payment}`]);
+  const { rows } = await db.query("select -sum(revenue) as total from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2", [siteId, payment]);
+  return Math.round(Number(rows[0].total ?? 0) * units(currency));
+}
+
 /**
  * Paid invoices, one-time checkouts and refunds become revenue. Nothing else from the event is kept: no card, no customer
  * name, no email. A subscription's first payment arrives as an invoice, so its checkout is only used to learn who paid.
  */
-export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test"> {
+export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test" | "thin"> {
   const object = event?.data?.object, type = event?.type, eventId = idOf(event);
+  // Stripe suggests this format for new endpoints. It names what happened and holds no amount, so it cannot become revenue.
+  if (typeof event?.object === "string" && event.object.startsWith("v2.core.event")) { await signal(site.id, "stripe_thin"); return "thin"; }
   if (!object || typeof object !== "object" || typeof type !== "string" || !eventId) return "ignored";
   // Payments made with Stripe's test cards are not revenue. Settings says that they arrived.
   if (event.livemode === false) { await signal(site.id, "stripe_test", type); return "test"; }
   void signal(site.id, "stripe_live", type);
   const customer = type.startsWith("customer.") && !type.startsWith("customer.subscription") ? idOf(object) : idOf(object.customer);
-  const given = accountIn(object), visit = visitKey(given), named = visit ? null : cleanId(given, site.privacy_guard).id, objectId = idOf(object) ?? eventId, payment = idOf(object.payment_intent);
+  const given = accountIn(object), visit = visitKey(given), named = visit ? null : cleanId(given, site.privacy_guard).id, objectId = idOf(object) ?? eventId, payment = idOf(object.payment_intent) ?? (type.startsWith("charge.") ? idOf(object) : null);
   const sent = typeof event.created === "number" && event.created > 946_684_800 && event.created < 1e11 ? event.created : Date.now() / 1000;
   const time = (seconds: unknown) => new Date((typeof seconds === "number" && seconds > 946_684_800 && seconds < 1e11 ? seconds : sent) * 1000);
 
@@ -68,6 +79,7 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
     }
 
     let name: string | null = null, minor = 0, ts = time(null), dedupe = "";
+    const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : "";
     const props: Props = customer ? { customer } : {};
     if (payment) props.payment = payment;
     if (type === "invoice.paid" && cents(object.amount_paid) > 0) {
@@ -76,11 +88,12 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
     } else if ((type === "checkout.session.completed" || type === "checkout.session.async_payment_succeeded") && object.mode === "payment" && object.payment_status === "paid" && cents(object.amount_total) > 0 && !object.invoice) {
       name = "checkout_paid"; minor = cents(object.amount_total); dedupe = `st:${objectId}`;
     } else if (type === "charge.refunded") {
-      // charge.refunded carries the running total. What changed is the difference to the total before this event.
-      const refunded = cents(object.amount_refunded) - cents(event.data.previous_attributes?.amount_refunded);
+      // charge.refunded carries the running total. What changed is the difference to the total before this event, which Stripe
+      // sends along "when applicable". Without it, the refunds stored for this payment tell.
+      const before = event.data.previous_attributes?.amount_refunded;
+      const refunded = cents(object.amount_refunded) - (typeof before === "number" ? cents(before) : await refundedBefore(db, site.id, payment, currency));
       if (refunded > 0) { name = "refund"; minor = -refunded; dedupe = `st:${eventId}`; }
     }
-    const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : "";
     if (!name || !/^[A-Z]{3}$/.test(currency)) return linked || (visit && accountId) ? "linked" : "ignored";
 
     const stored = await insertEvent(db, { siteId: site.id, ts, name, source: "stripe", accountId, revenue: fromMinor(minor, currency), currency, props, dedupe });
