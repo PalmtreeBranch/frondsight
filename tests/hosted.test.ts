@@ -9,6 +9,8 @@ import { migrations } from "../lib/core/migrations.ts";
 import { startScheduler } from "../lib/core/scheduler.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { checkStart, WrongSettings } from "../lib/core/start.ts";
+import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
+import { Limiter, limitKey, limits, warnFull } from "../lib/ingest/ratelimit.ts";
 import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, supportEmail } from "../lib/operator.ts";
 
 vi.mock("../lib/core/scheduler.ts", () => ({ startScheduler: vi.fn() }));
@@ -161,6 +163,40 @@ describe("the database", () => {
   });
 });
 
+describe("limits", () => {
+  it("are the ones of the contract, each with the time it takes to get one more", () => {
+    const HOUR = 60, DAY = 1_440, table: Partial<Record<keyof typeof limits, [many: number, minutes: number, burst: number]>> = {
+      overPlan: [20, 1, 100], pages: [1_000, 1, 1_000], signupAddress: [5, 1, 10], mailTo: [10, DAY, 5], mailAll: [600, HOUR, 600], link: [20, 1, 40], workspaces: [5, DAY, 5],
+      invite: [50, DAY, 50], inviteTrial: [10, DAY, 10], connect: [10, 1, 20], checkout: [20, DAY, 10], download: [60, HOUR, 30], alertMail: [500, DAY, 500], siteHits: [6_000, 1, 12_000],
+    };
+    for (const [name, [many, minutes, burst]] of Object.entries(table)) {
+      const limiter = limits[name as keyof typeof limits], one = (minutes / many) * 60_000, taken = (now: number) => { let n = 0; while (limiter.allow("k", 1, now)) n++; return n; };
+      expect([taken(0), taken(0.9 * one), taken(1.05 * one)], name).toEqual([burst, 0, 1]);
+    }
+  });
+  it("count by workspace on a service, so fifty sites do not bring fifty times as much", () => {
+    const site = { id: "s1", workspace_id: "w1" }; expect(limitKey(site)).toBe("s1"); service(); expect(limitKey(site)).toBe("w1");
+  });
+  it("let more apps register on a service", () => {
+    const taken = () => { let n = 0; while (limits.registerAll.allow("all", 1, 0)) n++; return n; };
+    expect(taken()).toBe(300); service(); expect(taken()).toBe(1_000);
+  });
+  it("forget whoever came longest ago, and are the same ones for pages and for the API", async () => {
+    const limiter = new Limiter(1, 1); for (let i = 0; i < 20_000; i++) limiter.allow(`k${i}`, 1, 0);
+    expect(limiter.allow("k0", 1, 0)).toBe(false); limiter.allow("new", 1, 0);
+    // k0 was there a moment ago, so k1 made room.
+    expect([limiter.allow("k0", 1, 0), limiter.allow("k1", 1, 0)]).toEqual([false, true]);
+    vi.resetModules(); const other = await import("../lib/ingest/ratelimit.ts"); expect(other.Limiter).not.toBe(Limiter); expect(other.limits).toBe(limits);
+  });
+  it("say once in ten minutes that a site is full", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {}), now = Date.now();
+    warnFull("a", now); warnFull("a", now + 599_000); expect(warned).toHaveBeenCalledTimes(1); warnFull("a", now + 601_000); expect(warned).toHaveBeenCalledTimes(2);
+    // When there are too many to remember, the one that was told longest ago makes room, and not the one that came first.
+    for (let i = 0; i < 999; i++) warnFull(`b${i}`, now + 602_000); warnFull("a", now + 1_202_000); warnFull("one more", now + 1_202_000); expect(warned).toHaveBeenCalledTimes(1_003);
+    warnFull("a", now + 1_203_000); expect(warned).toHaveBeenCalledTimes(1_003);
+  });
+});
+
 describe("addresses of people", () => {
   it("are one plain address, or refused", () => {
     for (const email of ["jo@example.com", " Jo+Test@Example.co.uk ", "o'hara@example.com", "jö@exämple.se", "a@b.c"]) expect(checkEmail(email)).toBe(email.trim().toLowerCase());
@@ -168,6 +204,24 @@ describe("addresses of people", () => {
   });
   it("have one key for a mailbox, whatever stands after a plus", () => {
     expect(["Jo+a@Example.com", "jo+b+c@example.com", "jo@example.com", "joe@example.com", "+x@example.com"].map(mailKey)).toEqual(["jo@example.com", "jo@example.com", "jo@example.com", "joe@example.com", "@example.com"]);
+  });
+});
+
+describe("what a row takes up", () => {
+  const now = new Date("2026-12-22T12:00:00Z"), later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  const account = (over: object = {}) => tx(db => touchAccount(db, "s1", { id: "acme", trusted: true, first: now, last: now, ...over })), user = (over: object = {}) => tx(db => touchUser(db, "s1", { id: "u1", accountId: "acme", trusted: true, first: now, ...over }));
+  it("is all of a new one, and then what it grew by", async () => {
+    service(); await makeSite();
+    // 100 for the row, then its texts: acme, {"plan": "pro"} and {plan}.
+    expect(await account({ props: { plan: "pro" } })).toBe(125); expect(await account({ props: { plan: "pro" } })).toBe(0);
+    // It is written again, because it was active later, but takes up no more room.
+    expect(await account({ last: later(5) })).toBe(0); expect((await sql("select last_seen_at from frondsight.accounts"))[0].last_seen_at).toEqual(later(5));
+    expect(await account({ props: { note: "x".repeat(1_000) } })).toBe(1_000 + '"note": "", '.length + "note,".length); expect(await account({ props: { note: "x" } })).toBe(0);
+    expect(await user()).toBe(100 + "u1acme{}".length); expect(await user({ last: later(5) })).toBe(0); expect(await user({ props: { name: "å" } })).toBe('"name": "å"'.length + 1);
+    const touches = new Touches(); touches.add("acme", "u1", later(6)); touches.add("other", "u2", later(6)); expect(await tx(db => touches.save(db, "s1"))).toBe(100 + "other{}{}".length + 100 + "u2other{}".length);
+  });
+  it("is not asked for on an install of one's own", async () => {
+    await makeSite(); expect([await account({ props: { plan: "pro" } }), await user()]).toEqual([0, 0]); expect(await sql("select id from frondsight.accounts")).toHaveLength(1);
   });
 });
 

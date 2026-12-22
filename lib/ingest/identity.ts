@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql, type Queryable } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import type { Props } from "./privacy.ts";
 
 const DAY = 86_400_000;
@@ -43,8 +44,15 @@ export interface AccountTouch {
   database?: string;
 }
 
-export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch) {
-  await db.query(
+/** What a row takes apart from its texts: its head, its times and its places in the indexes. */
+const ROW = 100;
+const size = (row: string, columns: string[]) => `octet_length(concat(${columns.map(column => `${row}.${column}`).join(", ")}))`;
+/** By how many bytes the row grew that is being written. The question inside still sees it as it was before. A self-hosted install counts nothing, so it is not asked. */
+const grown = (table: "accounts" | "users", row: string, columns: string[]) => (hosted() ? `returning greatest(0, ${size(row, columns)} - coalesce((select ${size("before", columns)} from frondsight.${table} before where before.site_id = ${row}.site_id and before.id = ${row}.id), -${ROW})) as grown` : "");
+
+/** Gives back by how many bytes the row grew, 0 for one that is as it was. */
+export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch): Promise<number> {
+  const { rows } = await db.query(
     `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at, made_by)
      values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7, $8)
      on conflict (site_id, id) do update set
@@ -56,14 +64,16 @@ export async function touchAccount(db: Queryable, siteId: string, touch: Account
        made_by = case when a.made_by = excluded.made_by then a.made_by end
      where (a.made_by is not null and a.made_by is distinct from excluded.made_by) or frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
        or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)
-       or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute'`,
+       or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' ${grown("accounts", "a", ["id", "props", "trusted_keys"])}`,
     [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null]);
+  return rows[0]?.grown ?? 0;
 }
 
 export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in. It cannot move someone to another one. */ trusted: boolean }
 
-export async function touchUser(db: Queryable, siteId: string, touch: UserTouch) {
-  await db.query(
+/** Gives back by how many bytes the row grew, 0 for one that is as it was. */
+export async function touchUser(db: Queryable, siteId: string, touch: UserTouch): Promise<number> {
+  const { rows } = await db.query(
     `insert into frondsight.users as u (site_id, id, account_id, props, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $6)
      on conflict (site_id, id) do update set
        account_id = case when $7::boolean then coalesce(excluded.account_id, u.account_id) else coalesce(u.account_id, excluded.account_id) end,
@@ -71,8 +81,9 @@ export async function touchUser(db: Queryable, siteId: string, touch: UserTouch)
        first_seen_at = least(u.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(u.last_seen_at, excluded.last_seen_at)
      where not u.props @> excluded.props or (excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
-       or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'`,
+       or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute' ${grown("users", "u", ["id", "account_id", "props"])}`,
     [siteId, touch.id, touch.accountId, touch.props ?? {}, touch.first, touch.last ?? touch.first, touch.trusted]);
+  return rows[0]?.grown ?? 0;
 }
 
 /** What happened in one batch, gathered per account and per person so that each row is written once. */
@@ -84,10 +95,12 @@ export class Touches {
     if (accountId) this.accounts.set(accountId, wider(this.accounts.get(accountId)));
     if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
   }
-  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
-  async save(db: Queryable, siteId: string, database?: string) {
-    for (const [id, { first, last }] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, first, last, trusted: true, database });
-    for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
+  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. Gives back by how many bytes all of them grew. */
+  async save(db: Queryable, siteId: string, database?: string): Promise<number> {
+    let grown = 0;
+    for (const [id, { first, last }] of [...this.accounts].sort(byId)) grown += await touchAccount(db, siteId, { id, first, last, trusted: true, database });
+    for (const [id, touch] of [...this.users].sort(byId)) grown += await touchUser(db, siteId, { id, ...touch, trusted: true });
+    return grown;
   }
 }
 const byId = (a: [string, unknown], b: [string, unknown]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
