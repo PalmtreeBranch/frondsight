@@ -1,7 +1,7 @@
 import type { Queryable } from "../core/db.ts";
+import { insertEvent } from "./event.ts";
 import type { LIFECYCLE } from "./lifecycle.ts";
 import type { Props } from "./privacy.ts";
-import { insertEvent } from "./record.ts";
 
 export type Status = "trial" | "active" | "late" | "paused" | "ended";
 export interface Subscription {

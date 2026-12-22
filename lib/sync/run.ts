@@ -5,9 +5,10 @@ import { withLease } from "../core/lease.ts";
 import { explainDatabaseError } from "../core/pg-errors.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
+import { dedupeId, readTime } from "../ingest/event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest/identity.ts";
+import { setAttribution } from "../ingest/origin.ts";
 import { cleanId, cleanName, cleanProps, looksPersonal, namesPerson, type Props } from "../ingest/privacy.ts";
-import { dedupeId, readTime, setAttribution } from "../ingest/record.ts";
 import { readCatalog, readKinds, type Column, type Table } from "./catalog.ts";
 import { idColumns, parseMapping, READER, splitTable, type AccountStream, type EventStream, type Hop, type Mapping, type Where } from "./mapping.ts";
 

@@ -2,10 +2,13 @@
  * The tracking script. No cookies and nothing stored on the device, unless the page calls frondsight("consent", true).
  * URLs are scrubbed here before they are sent, and once more on the server.
  *
- * On the script tag: data-site is required. data-track="outbound downloads forms" counts those by themselves, data-payments
- * marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to you, and
- * data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out, ?frondsight=count
- * brings it back.
+ * On the script tag: data-site is required. data-track="leads outbound downloads forms" counts those by themselves,
+ * data-payments marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to
+ * you, and data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out,
+ * ?frondsight=count brings it back.
+ *
+ * On anything else: data-frondsight-event="name" counts a click, and data-frondsight-lead="Demo request" counts a lead, when
+ * the form is sent, the calendar inside is booked, or the link or button is clicked.
  */
 type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
 
@@ -74,8 +77,18 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     send("$pageview", undefined, key);
   };
 
+  const lead = (kind?: unknown, props?: object) => send("lead", { ...props, kind });
+  /** What an element says next to its name: data-frondsight-prop-plan="pro" becomes plan: "pro". */
+  const details = (element: HTMLElement) => {
+    const props: Record<string, string> = {}, all = element.dataset;
+    for (const key in all) if (/^frondsightProp./.test(key) && all[key]) props[key[14].toLowerCase() + key.slice(15)] = all[key]!;
+    return props;
+  };
+  const MARK = "[data-frondsight-lead]", asked = (element: HTMLElement) => lead(element.dataset.frondsightLead, details(element));
+
   const run = (command: string, ...args: any[]) => {
     if (command === "track" && typeof args[0] === "string") send(args[0], args[1]);
+    else if (command === "lead") lead(args[0], args[1]);
     else if (command === "identify") {
       const next = args[0] || {}, text = (value: unknown) => (value === undefined || value === null ? undefined : String(value)), u = text(next.userId), a = text(next.accountId);
       const changed = u !== uid || a !== aid || next.accountProps;
@@ -112,11 +125,13 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
 
   const clicked = (event: MouseEvent) => {
     if (event.button > 1) return;
-    const target = event.target as Element | null, marked = target?.closest?.("[data-frondsight-event]") as HTMLElement | null, link = target?.closest?.("a[href]") as HTMLAnchorElement | null;
-    if (marked && event.type === "click") {
-      const props: Record<string, string> = {};
-      for (const [key, value] of Object.entries(marked.dataset)) if (key.startsWith("frondsightProp") && value) { const name = key.slice(14); props[name.charAt(0).toLowerCase() + name.slice(1)] = value; }
-      send(marked.dataset.frondsightEvent!, props);
+    const target = event.target as Element | null, near = (what: string) => target?.closest?.(what) as HTMLElement | null | undefined, marked = near("[data-frondsight-event]"), link = near("a[href]") as HTMLAnchorElement | null;
+    if (event.type === "click") {
+      if (marked) send(marked.dataset.frondsightEvent!, details(marked));
+      const wish = near(MARK), way = link && /^(?:tel|sms|(mailto)):[^?]/.exec(link.href);
+      // Around a form or a calendar the mark waits until that is done. A click on the text beside it says nothing.
+      if (wish) { if (near("a,button,input") && !wish.matches("form") && !wish.querySelector("form,iframe")) asked(wish); }
+      else if (way && wants("leads")) lead(way[1] ? "Email" : "Phone");
     }
     if (!link || !/^https?:$/.test(link.protocol)) return;
     if (on("payments") && (link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
@@ -129,7 +144,26 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   };
   document.addEventListener("click", clicked, true);
   document.addEventListener("auxclick", clicked, true);
-  if (wants("forms")) document.addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);
+  document.addEventListener("submit", event => {
+    const form = event.target as HTMLFormElement, wish = form.closest(MARK) as HTMLElement | null, field = form.querySelector("[name=frondsight_visit]") as HTMLInputElement | null;
+    // With this hidden field, a form hands the name of the visit to your server, and the visit can be credited later.
+    if (field) field.value = visit;
+    if (wish) asked(wish);
+    if (wants("forms")) send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined });
+  }, true);
+
+  // Calendars and forms from other services live in a frame of their own, and tell the page when somebody is done:
+  // Calendly, Cal.com and HubSpot meetings; then HubSpot forms, Typeform and Tally.
+  const done = (kind: string, inside: (wish: HTMLElement) => unknown) => {
+    const wish = [...document.querySelectorAll<HTMLElement>(MARK)].find(inside);
+    if (wish) asked(wish); else if (wants("leads")) lead(kind);
+  };
+  addEventListener("message", event => {
+    const told = event.data || {}, text = typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded].join();
+    const said = /calendly\.event_scheduled|bookingSuccessful|,,,true$|(onFormSubmitted|form-submit|Tally\.FormSubmitted)/.exec(text);
+    if (said) done(said[1] ? "Form" : "Booking", wish => [...wish.querySelectorAll("iframe")].some(frame => frame.contentWindow === event.source));
+  });
+  addEventListener("hs-form-event:on-submission:success", () => done("Form", wish => wish.querySelector("[data-form-id]")));
 
   // One small message when the page is hidden, so the time on the last page is known.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && last) send("$ping"); });

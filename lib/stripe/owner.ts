@@ -29,7 +29,7 @@ async function knownIn(db: Queryable, siteId: string, object: any): Promise<stri
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string) {
   if (from === to) return;
   await touchAccount(db, siteId, { id: to, trusted: true });
-  for (const table of ["events", "sessions", "users", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
+  for (const table of ["events", "sessions", "users", "leads", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
   await db.query(`update frondsight.accounts a set created_at = coalesce(a.created_at, b.created_at), first_seen_at = least(a.first_seen_at, b.first_seen_at), last_seen_at = greatest(a.last_seen_at, b.last_seen_at), made_by = null
     from frondsight.accounts b where a.site_id = $1 and a.id = $3 and b.site_id = $1 and b.id = $2`, [siteId, from, to]);
   await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = $2", [siteId, from]);

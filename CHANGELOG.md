@@ -27,6 +27,13 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - What comes next: trials that end, subscriptions that will end, and late payments.
 - Sources shows what the new customers of each channel and campaign are worth a month. The weekly message, the page of an account, the downloads and Claude have it too.
 
+**Leads**
+
+- One attribute on a form, a phone number or a button counts who asks for something: `data-frondsight-lead="Demo request"`. Around a calendar or form from Calendly, Cal.com, HubSpot, Typeform or Tally it counts when a time is booked or the form is sent. A builder writes the tag and shows the first lead as it arrives.
+- A Leads page: which campaigns bring them, how many sign up and how many pay, how long that takes, and what one costs in ads.
+- A lead is followed to the customer by its visit, by a message from your server with the id of the request, or by hand for somebody who called. An account without a source takes the one of its lead.
+- Leads are on Sources, the overview, the page of an account, in the weekly message, the downloads and for Claude.
+
 **Funnels**
 
 - Suggestions made from your own events, and live numbers while you edit.

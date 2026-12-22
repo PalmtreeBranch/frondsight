@@ -98,7 +98,7 @@ describe("this server", () => {
 
 describe("setting up", () => {
   it("ticks off what has been done", async () => {
-    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, recurring: false, funnel: false, alert: false, refused: [] };
+    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, recurring: false, funnel: false, alert: false, lead: null, refused: [] };
     expect(await setupState(site)).toEqual(none);
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://other.example/" }, from());
     await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: ["other.example"] }));
@@ -107,7 +107,9 @@ describe("setting up", () => {
     await recordIdentify(site, { accountId: "org_1" });
     expect(await setupState(site)).toMatchObject({ account: true, money: false });
     await recordServerEvents(site, [{ event: "invoice_paid", accountId: "org_1", revenue: 10 }]);
-    expect(await setupState(site)).toMatchObject({ account: true, money: true, funnel: false, alert: false });
+    expect(await setupState(site)).toMatchObject({ account: true, money: true, funnel: false, alert: false, lead: null });
+    await recordBrowserHit(site, { s: "s1", n: "lead", u: "https://example.com/", p: { kind: "Phone" } }, from());
+    expect(await setupState(site)).toMatchObject({ lead: { kind: "Phone", at: expect.stringMatching(/^\d{4}-/) } });
   });
 
   it("lets the API see at once what was changed on a page, although each has its own copy of the code", async () => {
@@ -128,12 +130,12 @@ describe("setting up", () => {
       const text = code(origin, "acme-x1", extras);
       expect(text, key).toContain(`${origin}/f.js`);
       expect(text, key).toContain("acme-x1");
-      expect(/outbound downloads forms/.test(text) && /data-payments/.test(text) && /data-hash/.test(text), key).toBe(extras === all);
+      expect(/leads outbound downloads forms/.test(text) && /data-payments/.test(text) && /data-hash/.test(text), key).toBe(extras === all);
       if (language === "tsx" || language === "ts") expect(() => transformSync(text, { loader: language }), key).not.toThrow();
       else for (const [, script] of text.matchAll(/<script(?: is:inline)?>([\s\S]*?)<\/script>/g)) expect(() => new Function(script), key).not.toThrow();
     }
     const prompt = assistantPrompt({ origin, siteId: "acme-x1", noun: "organisation", signup: "signup_completed", extras: all });
-    for (const part of [`src="${origin}/f.js"`, 'data-payments="true"', "an organisation", `${origin}/sdk/frondsight.mjs`, '"signup_completed"']) expect(prompt).toContain(part);
+    for (const part of [`src="${origin}/f.js"`, 'data-payments="true"', "an organisation", `${origin}/sdk/frondsight.mjs`, '"signup_completed"', 'data-frondsight-lead="Demo request"', 'name="frondsight_visit"', "analytics.lead("]) expect(prompt).toContain(part);
   });
 
   it("chooses between a and an", () => {

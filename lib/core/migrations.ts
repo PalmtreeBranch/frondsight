@@ -475,4 +475,46 @@ create index subscription_changes_planned on frondsight.subscription_changes (si
 alter table frondsight.sites add column short_days integer not null default 0 check (short_days between 0 and 90);
 `,
   },
+  {
+    id: "009_leads",
+    sql: /* sql */ `
+-- Somebody who raised a hand: sent a form, booked a demo, tapped a phone number. A row of its own, because it changes
+-- afterwards: it gets a status, and some day perhaps an account.
+create table frondsight.leads (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  id text not null,
+  source text not null check (source in ('browser', 'server', 'sync')),
+  at timestamptz not null,
+  kind text not null,
+  -- Without case, spaces and signs, so "Demo request" on the page and "demo_request" from the server are one kind.
+  kind_key text not null,
+  visitor_id text,
+  session_id uuid,
+  user_id text,
+  account_id text,
+  path text,
+  status text,
+  props jsonb not null default '{}',
+  -- Where it came from, when no visit can say it: a phone call never had one, and old visits are deleted.
+  channel text,
+  auto_channel text,
+  referrer_host text,
+  utm_source text,
+  utm_medium text,
+  utm_campaign text,
+  utm_content text,
+  utm_term text,
+  landing_path text,
+  campaign_id text,
+  primary key (site_id, id)
+);
+create index leads_time on frondsight.leads (site_id, at);
+create index leads_account on frondsight.leads (site_id, account_id, at) where account_id is not null;
+create index leads_visitor on frondsight.leads (site_id, visitor_id) where visitor_id is not null;
+create index leads_session on frondsight.leads (session_id) where session_id is not null;
+-- A lead that was erased must not come back with the next reading of your database.
+alter table frondsight.erased drop constraint erased_kind_check;
+alter table frondsight.erased add constraint erased_kind_check check (kind in ('account', 'user', 'customer', 'lead'));
+`,
+  },
 ];

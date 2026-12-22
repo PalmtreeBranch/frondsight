@@ -6,12 +6,14 @@ import { one, sql } from "@/lib/core/db.ts";
 import { applyRulesSoon, parseRules, saveRules, type RuleInput } from "@/lib/core/rules.ts";
 import { siteById } from "@/lib/core/sites.ts";
 import { cleanCampaignId, listCampaigns } from "@/lib/ingest/campaign.ts";
+import { removeLead as dropLead, tieLead as tie } from "@/lib/ingest/leads.ts";
 import { cleanCampaign, cleanText } from "@/lib/ingest/privacy.ts";
 import { taggedUrl, TAGS, type Tags } from "@/lib/links.ts";
+import { accountName } from "@/lib/names.ts";
 import { deleteSpend, overlaps, parseSpend, readSpend, renameCampaign, saveSpend, type SpendDefaults, type SpendGroup } from "@/lib/spend.ts";
 import { run } from "./run.ts";
 
-/** Everything about where visitors come from: campaign links, ad spend and channel rules. Only an admin changes them. */
+/** Everything about where customers come from: campaign links, ad spend, channel rules and leads. Only an admin changes them. */
 async function open(siteId: string) {
   await requireMember("admin");
   const site = await siteById(siteId, true);
@@ -73,3 +75,12 @@ export const saveChannelRules = async (siteId: string, input: RuleInput[]) => ru
   sortSoon(siteId);
   refresh();
 });
+
+/** The newest accounts, to choose from when only you know which one a lead became. Any other goes by its id. */
+export const leadAccounts = async (siteId: string) => run(async () => {
+  const site = await open(siteId);
+  const rows = await sql<{ id: string; props: Record<string, unknown>; at: Date | null }>("select id, props, coalesce(created_at, first_seen_at) as at from frondsight.accounts where site_id = $1 and not excluded order by coalesce(created_at, first_seen_at) desc nulls last, id limit 500", [siteId]);
+  return { accounts: rows.map(({ id, props, at }) => ({ id, name: accountName(site, id, props), at: at?.toISOString() ?? null })) };
+});
+export const tieLead = async (siteId: string, id: string, accountId: string | null) => run(async () => { await tie(await open(siteId), String(id), accountId === null ? null : String(accountId).trim()); refresh(); });
+export const removeLead = async (siteId: string, id: string) => run(async () => { await open(siteId); await dropLead(siteId, String(id)); refresh(); });

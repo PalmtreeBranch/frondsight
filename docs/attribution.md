@@ -1,6 +1,6 @@
 # Where customers come from
 
-Two pages answer this. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
+Three pages answer this. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Leads** starts with those who [asked for something](#leads) and shows what became of them. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
 
 ## What it needs
 
@@ -62,6 +62,25 @@ Add the cost under **Sources → Ad spend**. Choose where it is from, and the pa
 The same file can come in as often as you like. The same days and campaign replace what was there, so a file with the last thirty days every Monday works well. Costs that are saved for those days in another way, such as one sum for the month, are pointed out before both count.
 
 Sources and Revenue then show the cost per new paying customer and the return, for each channel, source and campaign. With the column Campaign ID in the export, a cost finds its campaign by the number, whatever it is called and however often it is renamed. Without it the name has to do, so call the campaign the same in the ad account and in `utm_campaign`. Capitals and spaces make no difference: "Spring Sale" and `spring-sale` are one campaign.
+
+## Leads
+
+Where somebody asks for a demo or picks up the phone before they sign up, visits and payments leave out the step in between. **Leads** shows it: who asked, from which campaign, how many signed up and how many pay, how long that took, and what one lead costs in ads. [Count them on the page](tracking.md#leads), or [from your server](server.md#leads).
+
+A lead turns into a customer once it is known which account it became, and that account pays. There are three ways to know it:
+
+1. **The visit.** Whoever asks and signs up before leaving is one person, as long as the page [says who is signed in](tracking.md#say-who-is-signed-in).
+2. **Your server.** It sends the id of the request once more, with the account. That works after weeks and on another computer.
+3. **You.** Somebody who calls and signs up next week leaves nothing that connects the two. Find the call under **Latest leads**, open **Manage**, and say which account it became. A test can be removed there.
+
+How it is counted:
+
+- Every lead counts one, shared over the visits before it in the way you choose. If its visit is not known, it takes the source your server sent along, and otherwise the source of its account.
+- An account without a source takes the one of its lead. That is how a customer who called about an ad counts for that ad on the other pages too.
+- An account with several leads is one customer, and the leads share it.
+- Whoever already paid before asking counts as a lead, and not as a customer that the lead brought. The page says how many there were.
+- What became of leads is counted up to today, also for a period that has passed. A lead from March that pays in May counts in March, so the last few weeks always look worse than they will in the end.
+- A lead is also an event called `lead`, with its kind as a property. Funnels can start with it.
 
 ## Recurring revenue
 

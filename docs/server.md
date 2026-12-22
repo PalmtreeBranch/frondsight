@@ -54,6 +54,52 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 }
 ```
 
+## Leads
+
+[The attribute on the page](tracking.md#leads) says that somebody asked. Your server knows who it was, so it can follow the lead until it pays, also weeks later and on another computer.
+
+Put a hidden field in the form. The script fills it in when the form is sent:
+
+```html
+<form data-frondsight-lead="Demo request">
+  <input type="hidden" name="frondsight_visit">
+  ...
+</form>
+```
+
+Then tell about the lead twice, with the id it has in your own database:
+
+```js
+// When the form has been saved
+await analytics.lead({ id: request.id, kind: "Demo request", visit: form.frondsight_visit });
+
+// When you know which account it became
+await analytics.lead({ id: request.id, status: "won", accountId: org.id });
+```
+
+The page and your server are talking about the same lead here, and it counts once. For that, `visit` has to come along and the kind has to be the same on both sides. The same `id` always means the same lead: what you send changes, and what you leave out stays.
+
+In any other language, send one lead, or up to 100 as `{"leads":[...]}`:
+
+```bash
+curl https://analytics.example.com/api/v1/leads \
+  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \
+  -d '{"id":"call_81","kind":"Phone call","status":"new","props":{"minutes":4},"attribution":{"utm_source":"facebook","utm_medium":"paid_social","utm_campaign":"autumn-video"}}'
+```
+
+| Field | |
+| --- | --- |
+| `id` | Your own id for the request, the call or the booking. |
+| `kind` | What it is, in your own words. One of `kind`, `id` and `visit` is required. |
+| `visit` | What the hidden field held, or `frondsight.visit` from the page. |
+| `accountId`, `userId` | Whom the lead became. |
+| `status` | How far it got, in your own words, such as `called` or `won`. |
+| `props` | Details to split the report by: text, numbers, true or false. |
+| `timestamp`, `path` | When it happened, and on which page. |
+| `attribution` | Where a lead without a visit came from, with the same fields as for an account. |
+
+The last one is for a call to a number that stands only in one ad. When the caller becomes a customer, the ad gets the credit.
+
 ## Stripe
 
 **Settings → Stripe** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. `STRIPE_EVERY_MINUTES` in `.env` changes that.

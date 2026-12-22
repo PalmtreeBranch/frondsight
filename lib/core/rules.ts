@@ -48,8 +48,11 @@ async function sort(db: Queryable, siteId: string, rules: RuleInput[]): Promise<
   const visits = new Params(), one = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "entry_path" }, visits)}, s.auto_channel, s.channel)`;
   const changed = await db.query(`update frondsight.sessions s set channel = ${one} where s.site_id = ${visits.add(siteId)} and s.channel is distinct from ${one}`, visits.values);
   await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.id = e.session_id and s.site_id = $1 and e.site_id = $1 and e.channel is distinct from s.channel", [siteId]);
-  const accounts = new Params(), two = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "landing_path" }, accounts)}, a.auto_channel, a.channel)`;
-  await db.query(`update frondsight.accounts a set channel = ${two} where a.site_id = ${accounts.add(siteId)} and a.channel is not null and a.channel is distinct from ${two}`, accounts.values);
+  for (const table of ["accounts", "leads"]) {
+    const params = new Params(), two = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "landing_path" }, params)}, x.auto_channel, x.channel)`;
+    await db.query(`update frondsight.${table} x set channel = ${two} where x.site_id = ${params.add(siteId)} and x.channel is not null and x.channel is distinct from ${two}`, params.values);
+  }
+  await db.query("update frondsight.events e set channel = l.channel from frondsight.leads l where l.site_id = $1 and l.channel is not null and e.site_id = $1 and e.dedupe_key = 'l:' || l.id and e.channel is distinct from l.channel", [siteId]);
   await sortSpend(db, siteId, rules);
   return changed.rowCount ?? 0;
 }

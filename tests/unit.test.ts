@@ -7,6 +7,8 @@ import { fromMinor } from "../lib/stripe/amounts.ts";
 import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { localMidnight, resolveRange } from "../lib/query/range.ts";
+import { narrow } from "../lib/narrow.ts";
+import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 import { validSlackWebhook, renderSlack } from "../lib/alerts/notify.ts";
 import { decrypt, encrypt, hashPassword, verifyPassword } from "../lib/core/secret.ts";
@@ -151,6 +153,26 @@ describe("funnels", () => {
     expect(walk(rows, 3, 100, all)[0].reached).toBe(1);
   });
   it("keeps entities apart", () => { expect(walk([row("a", 1, 0), row("b", 2, 1), row("b", 3, 0)], 2, 100, all).map(item => [item.entity, item.reached])).toEqual([["a", 1], ["b", 1]]); });
+});
+
+describe("a click on a row", () => {
+  const link = { id: "l1", utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null };
+  it("keeps to that row, and splits it by what is worth knowing next", () => {
+    expect(narrow("channel", "Paid search", {}, [])).toEqual({ channel: "Paid search", by: "utm_source", sort: null });
+    expect(narrow("channel", "Organic search", {}, [])).toMatchObject({ by: "referrer" });
+    expect(narrow("channel", "Direct", {}, [])).toMatchObject({ by: "entry" });
+    expect(narrow("utm_source", "google", {}, [])).toMatchObject({ utm_source: "google", by: "utm_campaign" });
+    // The channel is what the page is split by when the address says nothing.
+    expect(narrow("country", "SE", { entry: "/", country: "SE" } as any, [])).toEqual({ country: "SE", by: null, sort: null });
+  });
+  it("never splits by something that has one value left", () => {
+    expect(narrow("channel", "Paid search", { utm_source: "google" } as any, [])).toMatchObject({ by: "utm_campaign" });
+    expect(narrow("utm_term", "table", { entry: "/", channel: "Paid search", country: "SE", device: "mobile" } as any, [])).toEqual({ utm_term: "table", by: "utm_term", sort: null });
+  });
+  it("opens a saved link by its tags, and goes nowhere from what is not known", () => {
+    expect(narrow("link", "l1", {}, [link])).toEqual({ utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null, by: "entry", sort: null });
+    expect(narrow("link", "gone", {}, [link])).toBeNull(); expect(narrow("channel", UNKNOWN, {}, [])).toBeNull();
+  });
 });
 
 describe("stripe", () => {

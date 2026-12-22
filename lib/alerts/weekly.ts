@@ -5,6 +5,7 @@ import { productTotals } from "../query/accounts.ts";
 import { moneyReport, UNKNOWN } from "../query/attribution.ts";
 import { listFunnels, runFunnel } from "../query/funnels.ts";
 import { isoDate, localDate, resolveRange } from "../query/range.ts";
+import { leadReport } from "../query/leads.ts";
 import { hasSubscriptions, recurringTotals } from "../query/recurring.ts";
 import { webOverview } from "../query/web.ts";
 import { money } from "../format.ts";
@@ -28,6 +29,10 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
     { text: `${counted(product.active, "active")}, ${change(product.active, before.active)}` },
     { text: `${number.format(web.totals.visitors)} ${web.totals.visitors === 1 ? "visitor" : "visitors"}, ${change(web.totals.visitors, web.previous.visitors)}` },
   ];
+  if (product.leads || before.leads) {
+    const top = (await leadReport(site, range, {}, now)).rows.find(row => row.value !== UNKNOWN && row.leads >= 1);
+    lines.push({ text: `${number.format(product.leads)} ${product.leads === 1 ? "lead" : "leads"}, ${change(product.leads, before.leads)}${top ? `. Most came from ${top.value} (${number.format(Math.round(top.leads))})` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/leads` : undefined });
+  }
   if (product.revenue || before.revenue) {
     const top = revenue.rows.find(row => row.value !== UNKNOWN && row.revenue > 0);
     lines.push({ text: `${money(product.revenue, site.currency)} in revenue, ${money(before.revenue, site.currency)} the week before${top ? `. Most came from ${top.value} (${money(top.revenue, site.currency)})` : ""}` });

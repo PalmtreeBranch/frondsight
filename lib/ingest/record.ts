@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { sql, tx, type Queryable } from "../core/db.ts";
-import { sha256 } from "../core/secret.ts";
+import { tx } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { notExcluded } from "../query/filters.ts";
 import { MARKS, markOf } from "../links.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
-import { channelNamed, classify, passedThrough, ruleFor } from "./channel.ts";
+import { classify, passedThrough, ruleFor } from "./channel.ts";
 import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
+import { dedupeId, insertEvent, readTime, type StoredEvent } from "./event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
-import { cleanCampaign, cleanId, cleanName, cleanProps, cleanTag, hostOf, looksPersonal, scrubPath, type Props } from "./privacy.ts";
+import { LEAD, saveLead, savePageLead } from "./leads.ts";
+import { hostAllowed, LOCAL, setAttribution, type Attribution } from "./origin.ts";
+import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, scrubPath } from "./privacy.ts";
 import { noteAddress } from "./shared.ts";
 import { signal } from "./signals.ts";
 import { claimVisits, linkVisit, visitKey } from "./visit.ts";
@@ -27,11 +28,6 @@ export interface BrowserHit {
 }
 
 export type HitResult = "ok" | "bot" | "host" | "invalid";
-
-/** The script is quiet on these unless its tag says data-local, so a visit from one is somebody trying it out. */
-const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]+\.(local|localhost|test))$/;
-const listed = (site: Site, host: string) => site.hostnames.length === 0 || site.hostnames.some(entry => host === entry || host.endsWith(`.${entry}`));
-const hostAllowed = (site: Site, host: string) => listed(site, host) || LOCAL.test(host);
 
 export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Headers, now = new Date()): Promise<HitResult> {
   const ua = headers.get("user-agent") || "";
@@ -86,7 +82,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (session && session.visitor_id !== visitorId) {
       // The visit moves to the new id, so it stays one visit and one visitor from here on.
       await db.query("update frondsight.sessions set visitor_id = $2 where id = $1", [session.id, visitorId]);
-      await db.query("update frondsight.events set visitor_id = $2 where session_id = $1", [session.id, visitorId]);
+      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $2 where session_id = $1`, [session.id, visitorId]);
     }
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.
@@ -109,7 +105,8 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
         [session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }
 
-    if (!isIdentify) await insertEvent(db, {
+    if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname });
+    else if (!isIdentify) await insertEvent(db, {
       siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: null, country, device, props,
       dedupe: typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : null,
     });
@@ -126,47 +123,11 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   return "ok";
 }
 
-export interface StoredEvent {
-  siteId: string; ts: Date; name: string; source: "browser" | "server" | "sync" | "stripe"; visitorId?: string | null; sessionId?: string | null;
-  userId?: string | null; accountId?: string | null; path?: string | null; hostname?: string | null; channel?: string | null; country?: string | null; device?: string | null;
-  props?: Props; revenue?: number | null; currency?: string | null; dedupe?: string | null;
-}
-
-const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = coalesce(excluded.account_id, events.account_id)
-     where (events.ts, events.name, events.props, events.revenue, events.currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, coalesce(excluded.account_id, events.account_id))`;
-
-/** Channel is copied from the session, so a breakdown never needs a join. `replace` is for a better record of the same thing. */
-export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
-  const result = await db.query(
-    `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where id = $6)),$12,$13,$14,$15,$16,$17)
-     on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"}`,
-    [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
-      event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, event.revenue ?? null, event.currency ?? null, event.dedupe ?? null]);
-  return (result.rowCount ?? 0) > 0;
-}
-
 export interface ServerEvent {
   event?: unknown; timestamp?: unknown; accountId?: unknown; userId?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown;
 }
 
 export interface ServerResult { accepted: number; duplicates: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[] }
-
-const OLDEST = Date.UTC(2000, 0, 1);
-/** Reads a time the way people send it: ISO text, or a number in seconds or in milliseconds. */
-export function readTime(value: unknown, now: Date): Date | string {
-  const number = typeof value === "number" ? value : typeof value === "string" && /^\d{10,13}(\.\d+)?$/.test(value.trim()) ? Number(value) : null;
-  if (number === null && typeof value !== "string") return "is not a date";
-  // Seconds have ten digits until the year 2286, and milliseconds have had more than eleven since 1973.
-  const at = number === null ? new Date((value as string).slice(0, 60)) : new Date(number >= 1e9 && number < 1e11 ? number * 1000 : number);
-  if (Number.isNaN(at.getTime())) return "is not a date";
-  if (at.getTime() < OLDEST) return "is before the year 2000. Send ISO 8601 text, or a number in seconds or milliseconds";
-  if (at.getTime() > now.getTime() + 10 * 60_000) return "is in the future";
-  return at;
-}
-
-/** Any id that is safe to keep. A long one, or one that names a person, is replaced by its hash and still tells doubles apart. */
-export const dedupeId = (id: string) => (id.length > 120 || /[\p{Cc}]/u.test(id) || looksPersonal(id, true) ? sha256(id) : id);
 
 export async function recordServerEvents(site: Site, events: ServerEvent[], now = new Date()): Promise<ServerResult> {
   const result: ServerResult = { accepted: 0, duplicates: 0, erased: 0, errors: [], droppedProps: [] };
@@ -213,7 +174,9 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     for (const event of checked) {
       const userId = gone("user", event.userId) ? null : event.userId ?? null, accountId = event.accountId ?? accountOf.get(userId) ?? null;
       if (gone("account", event.accountId) || (!userId && !accountId)) { erased++; continue; }
-      if (!(await insertEvent(db, { ...event, userId, accountId }))) { duplicates++; continue; }
+      const { kind, ...props } = event.props ?? {};
+      const added = event.name === LEAD && event.revenue === null ? (await saveLead(db, site, { id: event.dedupe ?? null, source: "server", at: event.ts, kind: cleanName(kind), status: null, path: event.path ?? null, props, userId, accountId, visit: event.visit, attribution: null }, now)).added : await insertEvent(db, { ...event, userId, accountId });
+      if (!added) { duplicates++; continue; }
       accepted++;
       if (event.visit && accountId) visits.push([event.visit, accountId, userId]);
       touches.add(accountId, userId, event.ts);
@@ -251,23 +214,4 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
     if (visit && account.id) await linkVisit(db, site.id, visit, account.id, userId);
   });
   return { droppedProps: [...new Set([...a.dropped, ...u.dropped])] };
-}
-
-export interface Attribution { utm_source?: unknown; utm_medium?: unknown; utm_campaign?: unknown; utm_content?: unknown; utm_term?: unknown; referrer?: unknown; landing_path?: unknown; channel?: unknown }
-
-/** Attribution your own signup recorded is better evidence than a cookieless visit, so it replaces one. */
-export async function setAttribution(db: Queryable, site: Site, accountId: string, input: Attribution, by: string) {
-  const source = cleanCampaign(input.utm_source), medium = cleanCampaign(input.utm_medium), content = cleanCampaign(input.utm_content), term = cleanCampaign(input.utm_term);
-  const { name: campaign, id: campaignId, auto: number } = await campaignOf(db, site.id, cleanCampaign(input.utm_campaign), null);
-  const given = typeof input.referrer === "string" ? hostOf(input.referrer.includes("://") ? input.referrer : `https://${input.referrer}`) : null;
-  const referrer = given && !passedThrough(given) && !(site.hostnames.length > 0 && hostAllowed(site, given)) ? given : null;
-  const named = channelNamed(cleanTag(input.channel), site.channel_rules), landing = typeof input.landing_path === "string" ? scrubPath(input.landing_path) : null;
-  // A signup record with nothing in it is not proof of a direct visit. Leave the account as unknown.
-  if (!named && !source && !medium && !campaign && !referrer) return;
-  const auto = named ?? classify({ referrerHost: referrer, source, medium, campaign });
-  const channel = ruleFor(site.channel_rules, { utm_source: source, utm_medium: medium, utm_campaign: campaign, referrer_host: referrer, landing_path: landing }) ?? auto;
-  await db.query(
-    `update frondsight.accounts set channel = $3, auto_channel = $4, referrer_host = $5, utm_source = $6, utm_medium = $7, utm_campaign = $8, utm_content = $9, utm_term = $10, landing_path = $11, attributed_by = $12, campaign_id = $13
-     where site_id = $1 and id = $2 and (channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by, campaign_id) is distinct from ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-    [site.id, accountId, channel, auto, referrer, source, medium, campaign, content, term, landing, by, number ? campaignId : null]);
 }

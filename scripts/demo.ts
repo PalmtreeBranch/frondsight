@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { gatherStatistics, tx } from "../lib/core/db.ts";
+import { kindKey } from "../lib/ingest/leads.ts";
 import { toldBy, type Fact, type Subscription } from "../lib/ingest/subscriptions.ts";
 
 /** A made-up product with six months of history, so every report has something to show. Nothing in it is real. */
@@ -31,12 +32,23 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
   const pages: [string, number][] = [["/", 40], ["/pricing", 22], ["/features/calls", 14], ["/customers", 9], ["/blog/missed-calls", 9], ["/blog/opening-hours", 6]];
   const appPages: [string, number][] = [["/app/inbox", 34], ["/app/calls", 26], ["/app/bookings", 18], ["/app/settings", 9], ["/app/reports", 13]];
 
-  const sessions: unknown[][] = [], events: unknown[][] = [], accounts: unknown[][] = [], users: unknown[][] = [], subscriptions: unknown[][] = [], changes: unknown[][] = [];
-  const event = (ts: number, name: string, source: string, rest: { visitor?: string; session?: string; user?: string; account?: string; path?: string; channel?: string; country?: string; device?: string; props?: object; revenue?: number } = {}) => {
+  const sessions: unknown[][] = [], events: unknown[][] = [], accounts: unknown[][] = [], users: unknown[][] = [], subscriptions: unknown[][] = [], changes: unknown[][] = [], leads: unknown[][] = [];
+  const event = (ts: number, name: string, source: string, rest: { visitor?: string; session?: string; user?: string; account?: string; path?: string; channel?: string; country?: string; device?: string; props?: object; revenue?: number; dedupe?: string } = {}) => {
     if (ts > now.getTime()) return;
-    events.push([id, new Date(ts), name, source, rest.visitor ?? null, rest.session ?? null, rest.user ?? null, rest.account ?? null, rest.path ?? null, rest.channel ?? null, rest.country ?? null, rest.device ?? null, JSON.stringify(rest.props ?? {}), rest.revenue ?? null, rest.revenue === undefined ? null : "EUR"]);
+    events.push([id, new Date(ts), name, source, rest.visitor ?? null, rest.session ?? null, rest.user ?? null, rest.account ?? null, rest.path ?? null, rest.channel ?? null, rest.country ?? null, rest.device ?? null, JSON.stringify(rest.props ?? {}), rest.revenue ?? null, rest.revenue === undefined ? null : "EUR", rest.dedupe ?? null]);
   };
-  const visit = (start: number, from: Source, path: [string, number][], length: number, who: { visitor?: string; user?: string; account?: string; country?: string; device?: string } = {}) => {
+  /** Somebody who raised a hand, on a page or, with a source of its own, by calling the number in an ad. */
+  const lead = (at: number, kind: string, { from, visitor, session, user, account, path, status, ...rest }: { from?: Source; visitor?: string; session?: string; user?: string; account?: string; path?: string; channel?: string; country?: string; device?: string; status?: string; props?: object }) => {
+    if (at > now.getTime()) return;
+    // A form is saved on the server too, which knows it by a number of its own. A tap on a phone number is only seen on the page.
+    const own = kind !== "Phone", key = own ? `s:${1000 + leads.length}` : `${session}:${kindKey(kind)}`;
+    leads.push([id, key, own ? "server" : "browser", new Date(at), kind, kindKey(kind), visitor ?? null, session ?? null, user ?? null, account ?? null, path ?? null, status ?? null, JSON.stringify(rest.props ?? {}), from?.channel ?? null, from ? from.auto ?? from.channel : null, from?.referrer ?? null, from?.source ?? null, from?.medium ?? null, from?.campaign ?? null, from?.content ?? null, from?.term ?? null, from?.number ?? null]);
+    event(at, "lead", own ? "server" : "browser", { ...rest, visitor, session, user, account, path, channel: rest.channel ?? from?.channel, props: { ...rest.props, kind }, dedupe: `l:${key}` });
+  };
+  const rooms = () => ({ size: pick<string>([["1 place", 6], ["2 to 5 places", 3], ["More than 5", 1]]) });
+  /** How far somebody got who never signed up. The latest ones have not heard anything yet. */
+  const reached = (at: number) => (now.getTime() - at < 4 * day ? "new" : pick<string>([["no answer", 4], ["in touch", 3], ["not for them", 3]]));
+  const visit = (start: number, from: Source, path: [string, number][], length: number, who: { visitor?: string; user?: string; account?: string; country?: string; device?: string } = {}, asks?: { kind: string; status?: string }) => {
     if (start > now.getTime()) return start;
     const visitor = who.visitor ?? `demo-${uuid()}`, session = uuid(), country = who.country ?? pick(countries), device = who.device ?? pick([["Desktop", 58], ["Mobile", 38], ["Tablet", 4]]), browser = pick(browsers);
     let at = start, first = "", last = "", views = 0;
@@ -48,6 +60,9 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     }
     if (path === pages && last === "/pricing" && chance(.24)) event(at, "signup_clicked", "browser", { visitor, session, path: last, channel: from.channel, country, device });
     else if (path === pages && views > 2 && chance(.12)) event(at, "demo_played", "browser", { visitor, session, path: last, channel: from.channel, country, device });
+    // Most of those who ask for something never sign up, and what brought them says how likely it is.
+    const kind = asks?.kind ?? (path === pages && !who.account && views > 1 && chance(({ "Paid search": .06, "Paid social": .025, Referral: .05, "AI assistants": .05 } as Record<string, number>)[from.channel] ?? .03) ? pick<string>([["Demo request", 5], ["Phone", 4], ["Contact form", 2]]) : null);
+    if (kind) lead(at + 20_000, kind, { visitor, session, user: who.user, account: who.account, path: last, channel: from.channel, country, device, status: kind === "Phone" ? undefined : asks?.status ?? reached(at), props: kind === "Demo request" ? rooms() : {} });
     at = Math.min(at, now.getTime());
     sessions.push([session, id, visitor, who.user ?? null, who.account ?? null, new Date(start), new Date(at), views, first, last, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, country, device, browser, device === "Mobile" ? pick([["iOS", 6], ["Android", 4]]) : pick([["macOS", 5], ["Windows", 5]]), from.number ?? null, from.unnamed ?? false]);
     return at;
@@ -79,7 +94,10 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     const chosen = pick<keyof typeof plans>([["Starter", 52], ["Pro", 36], ["Business", 12]]), device = pick<string>([["Desktop", 8], ["Mobile", 2]]), who = { visitor: `demo-${uuid()}`, user, account, country, device };
     // Most people look around more than once before they sign up.
     const looks = pick<number>([[0, 34], [1, 26], [2, 18], [3, 12], [5, 7], [8, 3]]), gap = between(.4, 9) * day, came = pick(returns);
-    for (let i = looks; i > 0; i--) visit(start - i * gap - between(1, 9) * 3_600_000, i === looks ? from : i === 1 ? came : pick(returns), pages, 1 + Math.floor(random() * 4), who);
+    const asks = looks && chance(.34) ? { kind: pick<string>([["Demo request", 6], ["Phone", 2], ["Contact form", 2]]), status: "won" } : undefined, asksAt = chance(.6) ? looks : 1;
+    for (let i = looks; i > 0; i--) visit(start - i * gap - between(1, 9) * 3_600_000, i === looks ? from : i === 1 ? came : pick(returns), pages, 1 + Math.floor(random() * 4), who, i === asksAt ? asks : undefined);
+    // Some see the ad, call the number in it, and only then go to the website.
+    if (from.campaign === "autumn-video" && chance(.45)) lead(start - (looks * gap + between(2, 60) * 3_600_000), "Phone call", { from, account, user, status: "won", props: { minutes: Math.round(between(2, 9)) } });
     const end = visit(start - 9 * 60_000, looks ? (chance(.5) ? { channel: "Direct" } : came) : from, [["/", 3], ["/pricing", 5], ["/signup", 2]], 4, who);
     event(end, "signup_completed", "server", { user, account, props: { plan: chosen } });
     let plan = chosen;
@@ -132,6 +150,9 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     users.push([id, user, account, new Date(start), new Date(Math.min(last, now.getTime()))]);
   }
 
+  // Calls from the ad that led to nothing, or not yet.
+  for (let i = 0; i < 46; i++) { const at = now.getTime() - between(.1, 88) * day; lead(at, "Phone call", { from: sources.find(([source]) => source.campaign === "autumn-video")![0], status: reached(at), props: { minutes: Math.round(between(1, 6)) } }); }
+
   await tx(async db => {
     await db.query("delete from frondsight.sites where id = $1", [id]);
     await db.query("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id]);
@@ -142,7 +163,8 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     await many("accounts", "site_id, id, props, created_at, first_seen_at, last_seen_at, excluded, excluded_by, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by, campaign_id", ["text", "text", "jsonb", "timestamptz", "timestamptz", "timestamptz", "boolean", ...Array(12).fill("text")], accounts);
     await many("users", "site_id, id, account_id, first_seen_at, last_seen_at", ["text", "text", "text", "timestamptz", "timestamptz"], users);
     events.sort((a, b) => Number(a[1]) - Number(b[1]));
-    await many("events", "site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, channel, country, device, props, revenue, currency", ["text", "timestamptz", "text", "text", "text", "uuid", "text", "text", "text", "text", "text", "text", "jsonb", "numeric", "text"], events);
+    await many("events", "site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, channel, country, device, props, revenue, currency, dedupe_key", ["text", "timestamptz", "text", "text", "text", "uuid", "text", "text", "text", "text", "text", "text", "jsonb", "numeric", "text", "text"], events);
+    await many("leads", "site_id, id, source, at, kind, kind_key, visitor_id, session_id, user_id, account_id, path, status, props, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, campaign_id", ["text", "text", "text", "timestamptz", "text", "text", "text", "uuid", "text", "text", "text", "text", "jsonb", ...Array(9).fill("text")], leads);
     await many("subscriptions", "site_id, id, source, account_id, customer_id, plan, status, currency, monthly, started_at, trial_ends_at, canceled_at, ends_at, ended_at, props", [...Array(8).fill("text"), "numeric", ...Array(5).fill("timestamptz"), "jsonb"], subscriptions);
     await many("subscription_changes", "site_id, subscription_id, at, monthly, plan, how", ["text", "text", "timestamptz", "numeric", "text", "text"], changes);
     const spend: unknown[][] = [];
@@ -163,6 +185,6 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
-  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes"]);
+  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads"]);
   return { id, accounts: total, visits };
 }

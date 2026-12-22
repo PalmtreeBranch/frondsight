@@ -7,6 +7,7 @@ import { SetupList } from "@/components/app/setup-list";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money, pointLabels } from "@/lib/format.ts";
+import { withQuery } from "@/lib/href.ts";
 import { openPage, rangeProps, type Search } from "@/lib/page.ts";
 import { productTotals } from "@/lib/query/accounts.ts";
 import { readFilters } from "@/lib/query/filters.ts";
@@ -38,7 +39,8 @@ export default async function Overview({ params, searchParams }: { params: Promi
   return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
-    {any.account && !Object.keys(filters).length && <Stats>
+    {(any.account || any.lead) && !Object.keys(filters).length && <Stats>
+      {any.lead && <Stat label="Leads" value={<Link className={ui.rowLink} href={withQuery(`/${site.id}/leads`, query, {})}>{count(product.leads)}</Link>} delta={<Delta value={product.leads} previous={before.leads} />} />}
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta value={product.active} previous={before.active} />} />
       <Stat label={`New ${nouns}`} value={count(product.created)} delta={<Delta value={product.created} previous={before.created} />} />
       {/* With subscriptions, paying is a state and not something that happened in the period. */}

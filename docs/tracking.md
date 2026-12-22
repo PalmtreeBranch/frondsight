@@ -36,6 +36,44 @@ analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit 
 
 For Stripe there is no code to write. With `data-payments` on the script tag, links to `buy.stripe.com` carry the visit by themselves. Give any other link to a payment page the attribute `data-frondsight-pay`. For a pricing table, set its `client-reference-id` to `frondsight.visit`.
 
+## Leads
+
+A lead is somebody who raised a hand: they sent a form, booked a demo or tapped your phone number. Put one attribute where that happens, with the name you want to read in the reports.
+
+```html
+<form data-frondsight-lead="Demo request">...</form>
+
+<a href="tel:+4681234567" data-frondsight-lead="Call">Call us</a>
+
+<div data-frondsight-lead="Demo booked">
+  <!-- the code from Calendly, Cal.com, HubSpot, Typeform or Tally -->
+</div>
+```
+
+A form counts when it is sent, a link or button when it is clicked, and a calendar when a time is booked. What somebody writes in a form never leaves your page. The same kind counts once in a visit, so a second click changes nothing. **Leads → Set up** writes the code for you and shows the first lead as soon as it arrives.
+
+Add details to tell leads apart, such as `data-frondsight-prop-size="2 to 5 places"`. The reports can be split by them.
+
+The script can also look for leads by itself. With `data-track="leads"` on the script tag, phone numbers count as Phone and email links as Email. The services below count as Booking or Form. Forms of your own still need their attribute, because a search box is a form too.
+
+| Shown on your page | Counts when |
+| --- | --- |
+| Calendly, as its widget and not as a plain frame | A time is booked. |
+| Cal.com, HubSpot meetings | A time is booked. |
+| HubSpot forms, Typeform, Tally | The form is sent. |
+
+Does a button open the calendar in a window on top of your page? Leave the attribute off that button, because it would count everybody who only looks, and use `data-track="leads"`.
+
+From your own code it is one line:
+
+```js
+frondsight("lead", "Demo request", { size: "2 to 5 places" });
+```
+
+Use it instead of the attribute when your code checks the answers itself, right after they are saved. Otherwise a form with a mistake in it counts too. It also works on a thank-you page, for any form or calendar that is not in the table.
+
+This says where leads come from. To see [which of them become customers](attribution.md#leads), also [tell about them from your server](server.md#leads).
+
 ## Events
 
 ```js
@@ -55,7 +93,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | Attribute | Does |
 | --- | --- |
 | `data-site` | The site id. Required. |
-| `data-track="outbound downloads forms"` | Counts clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
+| `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
 | `data-payments="true"` | Ties Stripe payment links to the visit. |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`. |

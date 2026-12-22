@@ -2,8 +2,9 @@ import { an } from "./format.ts";
 import { QUEUE, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
-export interface Extras { outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean }
+export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean }
 export const EXTRAS: { key: keyof Extras; label: string; description: string }[] = [
+  { key: "leads", label: "Leads", description: "Taps on phone numbers and email links, and what is booked or sent through Calendly, Cal.com, HubSpot, Typeform and Tally." },
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
   { key: "forms", label: "Sent forms", description: "That a form was sent, never what was written in it." },
@@ -14,7 +15,7 @@ export const EXTRAS: { key: keyof Extras; label: string; description: string }[]
 
 /** The attributes for the chosen extras, as pairs. */
 export function attributes(extras: Extras): [string, string][] {
-  const track = (["outbound", "downloads", "forms"] as const).filter(key => extras[key]).join(" ");
+  const track = (["leads", "outbound", "downloads", "forms"] as const).filter(key => extras[key]).join(" ");
   return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"])] as [string, string][];
 }
 const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, value]) => `${gap}${name}="${value}"`).join("");
@@ -103,6 +104,9 @@ export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key
 4. Where a new ${noun} is created on the server, send analytics.track("${signup}", { accountId, userId }).
 
 5. Find the five to ten moments in this product that show that ${an(noun)} gets value from it, such as finishing setup, the first real use, inviting someone or paying. Send one event for each from the server, after the work has been saved. Use names in snake_case and in the past tense, such as report_exported. Before a serverless function returns, call await analytics.flush().
+
+6. Find where people can ask for something, such as a contact form, a demo request, a booking calendar or a phone number. Put data-frondsight-lead="Demo request" on each form, link or button, or around an embedded calendar, with a name that says what was asked for. If the form checks its answers in code, call frondsight("lead", "Demo request") in the browser once they are saved, instead of the attribute.
+   Put <input type="hidden" name="frondsight_visit"> in each form. On the server, once the request has been saved, call analytics.lead({ id: request.id, kind: "Demo request", visit: body.frondsight_visit }), with the same name as on the page. When it becomes ${an(noun)}, send the same id again with accountId and a status such as "won".
 
 Rules: never send names, email addresses, phone numbers or anything a person has written, not in event names, properties or ids. A failed call must never break the product. Do not add other tracking.
 

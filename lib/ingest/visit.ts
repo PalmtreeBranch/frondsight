@@ -11,19 +11,18 @@ export const visitKey = (value: unknown): string | null => (typeof value === "st
  */
 export async function claimVisits(db: Queryable, siteId: string, visit: { sessionId: string; visitorId: string }, userId: string | null, accountId: string | null) {
   const lasting = visit.visitorId.startsWith("p"), owner = lasting ? visit.visitorId : visit.sessionId;
-  await db.query(
-    `update frondsight.events set user_id = coalesce(user_id, $2), account_id = coalesce(account_id, $3)
-     where site_id = $1 and ${lasting ? "visitor_id" : "session_id"} = $4 and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`, [siteId, userId, accountId, owner]);
-  await db.query(
-    `update frondsight.sessions set user_id = coalesce(user_id, $2), account_id = coalesce(account_id, $3)
-     where site_id = $1 and ${lasting ? "visitor_id" : "id"} = $4 and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`, [siteId, userId, accountId, owner]);
+  for (const [table, visitColumn] of [["events", "session_id"], ["leads", "session_id"], ["sessions", "id"]]) await db.query(
+    `update frondsight.${table} set user_id = coalesce(user_id, $2), account_id = coalesce(account_id, $3)
+     where site_id = $1 and ${lasting ? "visitor_id" : visitColumn} = $4 and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`, [siteId, userId, accountId, owner]);
 }
 
-export async function visitOf(db: Queryable, siteId: string, key: string): Promise<{ sessionId: string; visitorId: string; accountId: string | null } | null> {
-  const [view] = (await db.query(
-    "select s.id, s.visitor_id, s.account_id from frondsight.events e join frondsight.sessions s on s.id = e.session_id where e.site_id = $1 and e.dedupe_key = $2", [siteId, `b:${key}`])).rows;
-  return view ? { sessionId: view.id, visitorId: view.visitor_id, accountId: view.account_id } : null;
-}
+export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** The page that was open. */ path?: string | null }
+const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId"`;
+
+export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await db.query(
+  `select ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.id = e.session_id where e.site_id = $1 and e.dedupe_key = $2`, [siteId, `b:${key}`])).rows[0] ?? null;
+/** The same visit later on, when somebody may have been found to be behind it. */
+export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 
 /** Credits an account with the visit that led to it. The visit keeps its owner when it already has one. */
 export async function linkVisit(db: Queryable, siteId: string, key: string, accountId: string, userId: string | null = null) {

@@ -103,12 +103,13 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
   }))).filter(funnel => funnel.reached > 0);
 }
 
-export interface ProductTotals { active: number; created: number; revenue: number; paying: number }
+export interface ProductTotals { active: number; created: number; revenue: number; paying: number; leads: number }
 
 export async function productTotals(site: Site, from: Date, to: Date): Promise<ProductTotals> {
   return (await one<ProductTotals>(`
     select (select count(distinct e.account_id) from frondsight.events e join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id and not a.excluded where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and ${isActivity("e")}) as active,
       (select count(*) from frondsight.accounts a where a.site_id = $1 and not a.excluded and a.created_at >= $2 and a.created_at < $3) as created,
+      (select count(*) from frondsight.leads l left join frondsight.accounts a on a.site_id = l.site_id and a.id = l.account_id where l.site_id = $1 and l.at >= $2 and l.at < $3 and not coalesce(a.excluded, false)) as leads,
       r.revenue, r.paying
     from (select coalesce(sum(e.revenue), 0)::float8 as revenue, count(distinct e.account_id) filter (where e.revenue > 0) as paying from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
       where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue is not null and e.currency = $4 and not coalesce(a.excluded, false)) r`, [site.id, from, to, site.currency]))!;

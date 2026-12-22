@@ -9,7 +9,7 @@ export async function setupState(site: Pick<Site, "id">): Promise<SetupState> {
     select exists (select 1 from frondsight.events where site_id = $1) as events, exists (select 1 from frondsight.sessions where site_id = $1) as visit, exists (select 1 from frondsight.accounts where site_id = $1) as account,
       exists (select 1 from frondsight.sources where site_id = $1 and last_ok_at is not null) or exists (select 1 from frondsight.api_keys where site_id = $1 and kind = 'write' and last_used_at is not null) as server,
       exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) or exists (select 1 from frondsight.stripe_connections where site_id = $1) or exists (select 1 from frondsight.subscriptions where site_id = $1) as money,
-      exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring,
+      exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, (select json_build_object('at', at, 'kind', kind) from frondsight.leads where site_id = $1 order by at desc limit 1) as lead,
       exists (select 1 from frondsight.funnels where site_id = $1) as funnel, exists (select 1 from frondsight.alert_rules where site_id = $1) as alert`, [site.id]), signals(site.id, "host")]);
   return { ...state!, refused: refused.map(item => item.detail) };
 }

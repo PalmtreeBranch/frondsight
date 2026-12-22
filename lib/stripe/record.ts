@@ -3,7 +3,7 @@ import { tx, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
-import { insertEvent } from "../ingest/record.ts";
+import { insertEvent } from "../ingest/event.ts";
 import { signal } from "../ingest/signals.ts";
 import { fromMinor, toMinor } from "./amounts.ts";
 import { idOf, ownerOf } from "./owner.ts";

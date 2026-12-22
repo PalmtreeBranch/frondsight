@@ -32,4 +32,4 @@ There are two kinds:
 
 If a message does not get through, FrondSight tries again for a day. When a [connected database](database.md) has not been read for two hours, alerts wait, because the missing step may have happened without FrondSight knowing.
 
-The weekly summary goes out on Mondays from 08:00 in your site's time zone: new and active accounts, revenue and where most of it came from, your first funnels, and who is stuck right now.
+The weekly summary goes out on Mondays from 08:00 in your site's time zone: new and active accounts, visitors, leads and revenue with where most of them came from, what subscriptions bring in, your first funnels, and who is stuck right now.
