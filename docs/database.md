@@ -192,4 +192,4 @@ For a lead:
 | `visit` | The column with what the hidden field held. |
 | `path` | The column with the page it was sent from. |
 
-There is no place for SQL. If a line needs more than this, make a view and map that.
+There is no place for SQL. If a line needs more than this, make a view and map that. A view is also where rules of your own belong, such as leaving out demo accounts or counting only your share of a price. The user that reads needs a right to the view, and none to the tables behind it.

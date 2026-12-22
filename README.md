@@ -32,6 +32,8 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Leads.** One attribute on a form, a phone number or a calendar counts everybody who asks for something. You see which campaigns bring them, what one costs, and which became customers. [Leads](docs/attribution.md#leads).
 
+![Leads per channel, with how many signed up, how many pay, and what one costs in ads](docs/leads.png)
+
 **Revenue by source.** Each payment is traced to the visits before it. Six ways to give credit stand next to each other, so you see which channels introduce people and which ones close them. [Where customers come from](docs/attribution.md).
 
 ![The same revenue per channel, under six ways to give credit](docs/revenue.png)
