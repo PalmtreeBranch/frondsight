@@ -206,7 +206,9 @@ async function checkRows(read: Read, stream: AccountStream | EventStream, table:
   const huge = (table.rows ?? 0) > MOST_COUNTED, { rows, later } = huge ? { rows: table.rows!, later: 0 } : await countRows({ read }, stream), result: Checked = { count: { stream: stream.name, table: stream.table, rows } };
   if (table.guarded && rows === 0) {
     if (!table.policy) return { ...result, problem: `${stream.name}: row level security on ${stream.table} hides every row from this user. Run the policy lines from the setup SQL.` };
-    warnings.add(`${stream.name}: 0 rows, and ${stream.table} uses row level security. Check that a policy lets this user read.`);
+    // Often no row fits the conditions yet. Only a table that looks empty altogether is a reason to check the policy.
+    const [any] = await read<{ seen: string }>(`select exists (select 1 from ${relationOf(stream.table).sql})::text as seen`);
+    if (any?.seen !== "true") warnings.add(`${stream.name}: 0 rows, and ${stream.table} uses row level security. Check that a policy lets this user read.`);
   }
   if (later) warnings.add(`${stream.name}: ${FUTURE}`);
   if (!site || !rows) return result;

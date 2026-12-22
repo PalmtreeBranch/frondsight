@@ -50,6 +50,15 @@ it("warns about row level security instead of reading nothing, and works once th
   await reader.end();
 });
 
+it("blames a policy only when it hides the whole table, not when no row fits the conditions", async () => {
+  await admin("insert into shop.milestones (org_id, name, occurred_at, observed_at) values ('o1', 'signup_completed', now(), now())");
+  const canceled = parseMapping({ events: [{ name: "canceled", table: "shop.milestones", id: "id", cursor: "observed_at", event: "canceled", time: "occurred_at", account: "org_id", where: [{ column: "name", op: "eq", value: "canceled" }] }] });
+  expect(await checkSource("SOURCE_TEST_URL", canceled)).toMatchObject({ ok: true, warnings: [], counts: [{ stream: "canceled", rows: 0 }] });
+  await admin("alter policy frondsight_read on shop.milestones using (false)");
+  const hidden = await checkSource("SOURCE_TEST_URL", canceled).finally(() => admin("alter policy frondsight_read on shop.milestones using (true)"));
+  expect(hidden.warnings).toEqual([expect.stringMatching(/0 rows, and shop\.milestones uses row level security/)]);
+});
+
 it("refuses a cursor that is not a time before the first sync does", async () => {
   const wrong = parseMapping({ events: [{ name: "invoices", table: "shop.invoices", id: "id", cursor: "id", event: "invoice_paid", time: "ore", account: "org_id" }] });
   const url = process.env.SOURCE_TEST_URL; process.env.SOURCE_TEST_URL = process.env.TEST_DATABASE_URL;
