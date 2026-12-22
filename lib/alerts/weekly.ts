@@ -1,0 +1,58 @@
+import { sql } from "../core/db.ts";
+import { plural, type Site } from "../core/sites.ts";
+import { productTotals, revenueReport } from "../query/accounts.ts";
+import { listFunnels, runFunnel } from "../query/funnels.ts";
+import { isoDate, localDate, resolveRange } from "../query/range.ts";
+import { webOverview } from "../query/web.ts";
+import { listRules, matches } from "./rules.ts";
+import { canNotify, notify, publicUrl, type Message } from "./notify.ts";
+
+const number = new Intl.NumberFormat("en-GB");
+const change = (now: number, before: number) => (before === now ? "the same as the week before" : `${number.format(before)} the week before`);
+
+/** Last Monday to Sunday, in plain sentences. Counts come first, because at this size a percentage says little. */
+export async function weeklyMessage(site: Site, now = new Date()): Promise<Message> {
+  const today = localDate(now, site.timezone), sinceMonday = (today.weekday + 6) % 7;
+  const date = (back: number) => isoDate(new Date(now.getTime() - back * 86_400_000), site.timezone);
+  const range = resolveRange({ from: date(sinceMonday + 7), to: date(sinceMonday + 1) }, site.timezone, now);
+  const money = new Intl.NumberFormat("en-GB", { style: "currency", currency: site.currency, maximumFractionDigits: 0 });
+  const nouns = plural(site.account_noun), counted = (n: number, word: string) => `${number.format(n)} ${word} ${n === 1 ? site.account_noun : nouns}`;
+  const [web, product, before, revenue, funnels, rules] = await Promise.all([
+    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), revenueReport(site, range), listFunnels(site.id), listRules(site.id),
+  ]);
+  const lines: Message["lines"] = [
+    { text: `${counted(product.created, "new")}, ${change(product.created, before.created)}` },
+    { text: `${counted(product.active, "active")}, ${change(product.active, before.active)}` },
+    { text: `${number.format(web.totals.visitors)} ${web.totals.visitors === 1 ? "visitor" : "visitors"}, ${change(web.totals.visitors, web.previous.visitors)}` },
+  ];
+  if (product.revenue || before.revenue) {
+    const top = revenue.rows.find(row => row.value !== "Unknown" && row.revenue > 0);
+    lines.push({ text: `${money.format(product.revenue)} in revenue, ${money.format(before.revenue)} the week before${top ? `. Most came from ${top.value} (${money.format(top.revenue)})` : ""}` });
+  }
+  for (const funnel of funnels.slice(0, 3)) {
+    const result = await runFunnel(site, funnel, range, undefined, now);
+    if (!result.entered) continue;
+    const worst = result.steps.map((step, i) => ({ step, next: result.steps[i + 1] })).filter(item => item.next).sort((a, b) => b.step.dropped + b.step.waiting - a.step.dropped - a.step.waiting)[0];
+    const lost = worst ? worst.step.dropped + worst.step.waiting : 0;
+    lines.push({ text: `${funnel.name}: ${result.completed} of ${result.entered} finished${lost ? `. ${lost} have not reached "${worst.next!.label}"` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/funnels/${funnel.id}` : undefined });
+  }
+  for (const rule of rules.filter(rule => rule.enabled).slice(0, 5)) {
+    const stuck = await matches(site.id, rule);
+    if (stuck.length) lines.push({ text: `${rule.name}: ${stuck.length} ${stuck.length === 1 ? site.account_noun : nouns} right now` });
+  }
+  return { subject: `${site.name}, week of ${isoDate(range.from, site.timezone)}`, intro: "What happened last week, Monday to Sunday.", lines, link: publicUrl() ? { label: "Open the overview", url: `${publicUrl()}/${site.id}` } : undefined };
+}
+
+export async function sendWeeklyIfDue(site: Site, now = new Date()): Promise<boolean> {
+  const local = localDate(now, site.timezone);
+  if (!site.weekly_summary || local.weekday !== 1 || local.hour < 8 || !canNotify(site)) return false;
+  const today = isoDate(now, site.timezone);
+  // Claim the day first, so two processes cannot both send. A failed send gives the day back.
+  const claimed = await sql("update frondsight.sites set last_weekly_on = $2 where id = $1 and last_weekly_on is distinct from $2::date returning id", [site.id, today]);
+  if (!claimed.length) return false;
+  try { await notify(site, await weeklyMessage(site, now)); return true; }
+  catch (error) {
+    await sql("update frondsight.sites set last_weekly_on = $2 where id = $1", [site.id, site.last_weekly_on]);
+    throw error;
+  }
+}

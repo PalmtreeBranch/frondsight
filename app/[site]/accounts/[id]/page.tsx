@@ -1,0 +1,47 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge } from "@/components/arc/badge/badge";
+import { CopyButton } from "@/components/arc/copy-button/copy-button";
+import { AccountActions } from "@/components/app/account-actions";
+import { LinkButton } from "@/components/app/link-button";
+import { Timeline } from "@/components/app/timeline";
+import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
+import { plural } from "@/lib/core/sites.ts";
+import { ago, count, date, money } from "@/lib/format.ts";
+import { accountName } from "@/lib/names.ts";
+import { openPage, text, type Search } from "@/lib/page.ts";
+import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
+import { humanEvent } from "@/lib/query/conditions.ts";
+
+export const metadata: Metadata = { title: "Account" };
+export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
+  const { site, member, query } = await openPage(params, searchParams), id = decodeURIComponent((await params).id), hide = text(query.pages) === "hide", now = Date.now();
+  const [detail, events] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide })]);
+  if (!detail) notFound();
+  const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
+  const from = [["Channel", account.channel], ["Referrer", account.referrer_host], ["Source", account.utm_source], ["Medium", account.utm_medium], ["Campaign", account.utm_campaign], ["First page", account.landing_path]].filter((row): row is [string, string] => !!row[1]);
+  return <Page title={accountName(site, id, account.props)} back={{ href: `/${site.id}/accounts`, label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
+    lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{member.role === "admin" && <AccountActions siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    <Stats>
+      <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
+      <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Revenue" value={money(account.revenue, site.currency)} />
+    </Stats>
+    <div className={ui.split}>
+      <Timeline key={hide ? "events" : "all"} siteId={site.id} accountId={id} timezone={site.timezone} first={JSON.parse(JSON.stringify(events))} />
+      <div className={ui.stack}>
+        <section className={cx(ui.card, ui.stack)} aria-label="Activity"><h2 className={ui.cardTitle}>Events per day</h2>
+          <div className={cx(ui.bars, ui.barsTall)} role="img" aria-label={`Events per day over ${days.length} days, at most ${most}`}>{days.map(day => <i key={day.date} title={`${date(`${day.date}T12:00:00Z`, "UTC")}: ${day.events}`} style={{ height: `${(day.events / most) * 100}%` }} />)}</div></section>
+        {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gap: 6 }}>
+          <span><Link className={ui.rowLink} href={`/${site.id}/funnels/${funnel.id}`}>{funnel.name}</Link> <span className={ui.muted}>{funnel.reached} of {funnel.steps.length}</span></span>
+          <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>
+          <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}
+        {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
+        <section className={cx(ui.card, ui.stack)} aria-label="Came from"><h2 className={ui.cardTitle}>Came from</h2>{from.length ? <dl className={ui.facts}>{from.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl> : <p className={ui.hint}>Unknown. The first visit was not linked to this {site.account_noun}.</p>}</section>
+        {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><span>{humanEvent(event.name)}</span><span>{count(event.count)}</span></li>)}</ul></section>}
+        {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
+      </div>
+    </div>
+  </Page>;
+}

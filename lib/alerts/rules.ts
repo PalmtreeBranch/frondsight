@@ -1,0 +1,111 @@
+import { Params, sql } from "../core/db.ts";
+import { plural, type Site } from "../core/sites.ts";
+import { accountName } from "../names.ts";
+import { conditionLabel, conditionSql, parseCondition, type Condition } from "../query/conditions.ts";
+import { canNotify, notify, publicUrl, type Message } from "./notify.ts";
+
+export interface StuckConfig { after: Condition | "created"; until: Condition; hours: number }
+export interface QuietConfig { event: Condition | "any"; days: number }
+export type Rule = { id: string; site_id: string; name: string; enabled: boolean; created_at: Date } & ({ kind: "stuck"; config: StuckConfig } | { kind: "quiet"; config: QuietConfig });
+
+export const listRules = (siteId: string) => sql<Rule>("select * from frondsight.alert_rules where site_id = $1 order by created_at", [siteId]);
+
+export function parseRule(input: any): Pick<Rule, "name" | "kind" | "config"> {
+  const name = String(input?.name ?? "").trim().slice(0, 80);
+  if (!name) throw new Error("Give the alert a name.");
+  if (input.kind === "stuck") {
+    const hours = Math.round(Number(input.config?.hours));
+    if (!(hours >= 1 && hours <= 2160)) throw new Error("The wait must be between 1 hour and 90 days.");
+    return { name, kind: "stuck", config: { after: input.config.after === "created" ? "created" : parseCondition(input.config.after), until: parseCondition(input.config.until), hours } };
+  }
+  if (input.kind === "quiet") {
+    const days = Math.round(Number(input.config?.days));
+    if (!(days >= 1 && days <= 90)) throw new Error("The quiet time must be between 1 and 90 days.");
+    return { name, kind: "quiet", config: { event: input.config.event === "any" ? "any" : parseCondition(input.config.event), days } };
+  }
+  throw new Error("Choose a kind of alert.");
+}
+
+export const span = (hours: number) => hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : hours === 24 ? "24 hours" : hours === 1 ? "1 hour" : `${hours} hours`;
+export function describeRule(rule: Pick<Rule, "kind" | "config">, noun = "account"): string {
+  if (rule.kind === "stuck") {
+    const { after, until, hours } = rule.config as StuckConfig;
+    return `No "${conditionLabel(until)}" within ${span(hours)} of ${after === "created" ? `the ${noun} being created` : `"${conditionLabel(after)}"`}`;
+  }
+  const { event, days } = rule.config as QuietConfig;
+  return `${event === "any" ? "No activity" : `No "${conditionLabel(event)}"`} for ${days === 1 ? "1 day" : `${days} days`}`;
+}
+
+export interface Match { account_id: string; since: Date; due: Date; props: Record<string, unknown> }
+
+/** Every account that matches right now, newest first. The interface shows this list; alerts use the part that is new. */
+export async function matches(siteId: string, rule: Pick<Rule, "kind" | "config">, limit = 500): Promise<Match[]> {
+  const params = new Params(), site = params.add(siteId);
+  if (rule.kind === "stuck") {
+    const { after, until, hours } = rule.config as StuckConfig, wait = `${params.add(hours)}::int * interval '1 hour'`;
+    const started = after === "created"
+      ? `select id as account_id, created_at as since from frondsight.accounts where site_id = ${site} and created_at is not null`
+      : `select account_id, min(ts) as since from frondsight.events e where site_id = ${site} and account_id is not null and ${conditionSql(after, params)} group by 1`;
+    return sql<Match>(`
+      select s.account_id, s.since, s.since + ${wait} as due, a.props from (${started}) s join frondsight.accounts a on a.site_id = ${site} and a.id = s.account_id and not a.excluded
+      where s.since + ${wait} <= now()
+        and not exists (select 1 from frondsight.events e where e.site_id = ${site} and e.account_id = s.account_id and ${conditionSql(until, params)})
+      order by s.since desc limit ${params.add(limit)}`, params.values);
+  }
+  const { event, days } = rule.config as QuietConfig, wait = `${params.add(days)}::int * interval '1 day'`;
+  return sql<Match>(`
+    select s.account_id, s.since, s.since + ${wait} as due, a.props
+    from (select account_id, max(ts) as since from frondsight.events e where site_id = ${site} and account_id is not null and ts <= now() ${event === "any" ? "" : `and ${conditionSql(event, params)}`} group by 1) s
+    join frondsight.accounts a on a.site_id = ${site} and a.id = s.account_id and not a.excluded
+    where s.since + ${wait} <= now() order by s.since desc limit ${params.add(limit)}`, params.values);
+}
+
+export const accountUrl = (site: Pick<Site, "id">, id: string) => publicUrl() ? `${publicUrl()}/${site.id}/accounts/${encodeURIComponent(id)}` : undefined;
+
+/** A failing sync makes every account look stalled, so its site is skipped until the data is fresh again. */
+async function staleSource(siteId: string): Promise<string | null> {
+  const [row] = await sql("select name from frondsight.sources where site_id = $1 and enabled and (last_ok_at is null or last_ok_at < now() - interval '2 hours') limit 1", [siteId]);
+  return row?.name ?? null;
+}
+
+export async function evaluateAlerts(site: Site): Promise<{ fired: number; delivered: number; skipped?: string }> {
+  const rules = (await listRules(site.id)).filter(rule => rule.enabled);
+  if (!rules.length) return { fired: 0, delivered: 0 };
+  const stale = await staleSource(site.id);
+  if (stale) return { fired: 0, delivered: 0, skipped: `"${stale}" has not synced in two hours` };
+  let fired = 0, delivered = 0;
+  for (const rule of rules) {
+    // Accounts that were already stalled when the rule was made are listed in the interface and never sent.
+    const due = (await matches(site.id, rule)).filter(match => match.due >= rule.created_at);
+    for (const match of due) {
+      const dedupe = rule.kind === "stuck" ? "once" : match.since.toISOString();
+      const rows = await sql("insert into frondsight.alert_firings (rule_id, site_id, account_id, dedupe, since) values ($1, $2, $3, $4, $5) on conflict do nothing returning id", [rule.id, site.id, match.account_id, dedupe, match.since]);
+      fired += rows.length;
+    }
+    delivered += await deliver(site, rule);
+  }
+  return { fired, delivered };
+}
+
+async function deliver(site: Site, rule: Rule): Promise<number> {
+  if (!canNotify(site)) return 0;
+  const waiting = await sql(`select f.id, f.account_id, f.since, a.props from frondsight.alert_firings f left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
+    where f.rule_id = $1 and f.delivered_at is null and f.attempts < 5 order by f.since desc limit 100`, [rule.id]);
+  if (!waiting.length) return 0;
+  const ids = waiting.map(row => row.id), many = waiting.length !== 1;
+  const message: Message = {
+    subject: `${rule.name}: ${waiting.length} ${many ? plural(site.account_noun) : site.account_noun}`, intro: `${describeRule(rule, site.account_noun)}.`,
+    lines: waiting.slice(0, 20).map(row => ({ text: `${accountName(site, row.account_id, row.props)}, since ${when(row.since, site.timezone)}`, url: accountUrl(site, row.account_id) })),
+    footer: waiting.length > 20 ? `And ${waiting.length - 20} more.` : undefined, link: publicUrl() ? { label: "Open alerts", url: `${publicUrl()}/${site.id}/alerts` } : undefined,
+  };
+  try {
+    await notify(site, message);
+    await sql("update frondsight.alert_firings set delivered_at = now(), attempts = attempts + 1, last_error = null where id = any($1)", [ids]);
+    return waiting.length;
+  } catch (error) {
+    await sql("update frondsight.alert_firings set attempts = attempts + 1, last_error = $2 where id = any($1)", [ids, (error instanceof Error ? error.message : "Failed").slice(0, 300)]);
+    return 0;
+  }
+}
+
+export const when = (at: Date | string, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(at));

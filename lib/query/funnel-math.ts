@@ -1,0 +1,70 @@
+/**
+ * The funnel algorithm, kept free of the database so it can be tested on its own.
+ *
+ * Rows arrive sorted by entity, then time, then the lowest step they match. For each entity we remember, per step, the
+ * newest entry into the funnel that has reached it. A newer entry always leaves more of the window, so it can replace an
+ * older one. Steps are tried from last to first, so one event never counts for two steps in a row.
+ */
+export interface FunnelRow { entity: string; at: number; mask: number }
+export interface FunnelProgress { entity: string; reached: number; times: number[]; entered: number }
+
+type Chain = { start: number; times: number[] };
+
+export function walk(rows: FunnelRow[], steps: number, windowMs: number, range: { from: number; to: number }, ordering: "sequential" | "any" = "sequential"): FunnelProgress[] {
+  const result: FunnelProgress[] = [];
+  let index = 0;
+  while (index < rows.length) {
+    const entity = rows[index].entity;
+    let end = index;
+    while (end < rows.length && rows[end].entity === entity) end++;
+    const progress = ordering === "any" ? anyOrder(rows, index, end, steps, windowMs, range) : inOrder(rows, index, end, steps, windowMs, range);
+    if (progress) result.push({ entity, ...progress });
+    index = end;
+  }
+  return result;
+}
+
+function inOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }) {
+  const chains: (Chain | undefined)[] = new Array(steps).fill(undefined);
+  let best: Chain | undefined;
+  for (let i = from; i < to; i++) {
+    const { at, mask } = rows[i];
+    for (let step = steps - 1; step >= 0; step--) {
+      if (!(mask & (1 << step))) continue;
+      if (step === 0) {
+        if (at < range.from || at >= range.to) continue;
+        chains[0] = { start: at, times: [at] };
+      } else {
+        const before = chains[step - 1];
+        // Doing the same step again changes nothing: the first time is the one that counts.
+        if (!before || at - before.start > windowMs || chains[step]?.start === before.start) continue;
+        chains[step] = { start: before.start, times: [...before.times, at] };
+      }
+      const chain = chains[step]!;
+      // Someone who stopped and started over is measured on the latest attempt; someone who finished, on the first success.
+      if (!best || chain.times.length > best.times.length || (chain.times.length === best.times.length && best.times.length < steps && chain.start > best.start)) best = chain;
+    }
+  }
+  return best && { reached: best.times.length, times: best.times, entered: best.start };
+}
+
+/** For milestones recorded late or out of order: a step counts when it and every step before it fall within the window. */
+function anyOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }) {
+  let entered: number | undefined;
+  for (let i = from; i < to && entered === undefined; i++) if (rows[i].mask & 1 && rows[i].at >= range.from && rows[i].at < range.to) entered = rows[i].at;
+  if (entered === undefined) return undefined;
+  const times = [entered];
+  for (let step = 1; step < steps; step++) {
+    let found: number | undefined;
+    for (let i = from; i < to && found === undefined; i++) if (rows[i].mask & (1 << step) && Math.abs(rows[i].at - entered) <= windowMs) found = rows[i].at;
+    if (found === undefined) break;
+    times.push(found);
+  }
+  return { reached: times.length, times, entered };
+}
+
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b), middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}

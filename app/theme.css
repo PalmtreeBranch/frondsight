@@ -1,0 +1,61 @@
+/* FrondSight's look on top of Arc: black and paper hold the ground, green marks the branch.
+   Every value is a token, so changing this one file changes the whole app. */
+:root[data-accent="palm"] {
+  --font-display: "Familjen Grotesk Variable", "Familjen Grotesk", Arial, sans-serif;
+  --font-body: "Inter Variable", Inter, Arial, sans-serif;
+  --font-code: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+  --background: oklch(98.8% .002 150);
+  --surface: oklch(100% 0 0);
+  --surface-raised: oklch(100% 0 0);
+  --surface-muted: oklch(95.8% .003 150);
+  --foreground: oklch(15% .006 150);
+  --text-secondary: oklch(42% .008 150);
+  --text-muted: oklch(51% .008 150);
+  --border: oklch(91% .003 150);
+  --border-subtle: oklch(94.5% .003 150);
+  --border-strong: oklch(83% .004 150);
+  --accent: oklch(46% .125 148);
+  --accent-strong: oklch(38% .105 148);
+  --accent-subtle: oklch(46% .125 148 / .1);
+  --accent-foreground: oklch(98.8% .002 150);
+  --link-accent: var(--accent);
+  --control-on: oklch(46% .125 148);
+  --control-fill: oklch(46% .125 148);
+  --control-thumb-on: oklch(100% 0 0);
+  --control-glyph: oklch(100% 0 0);
+  --success: oklch(47% .075 195);
+  --v2-green: var(--success);
+  --series-1: var(--accent);
+  --series-2: oklch(52% .09 195);
+  --series-3: oklch(66% .14 78);
+  --series-4: oklch(42% .008 150);
+  /* Full green or full black fields: the sign-in page and social images. Never for controls. */
+  --brand-field: oklch(76% .19 147);
+  --brand-field-ink: oklch(15% .006 150);
+  --brand-field-branch: oklch(15% .006 150);
+}
+:root[data-theme="dark"][data-accent="palm"] {
+  --background: oklch(15% .006 150);
+  --surface: oklch(19% .007 150);
+  --surface-raised: oklch(21.5% .007 150);
+  --surface-muted: oklch(24% .008 150);
+  --foreground: oklch(96% .002 150);
+  --text-secondary: oklch(77% .006 150);
+  --text-muted: oklch(66% .008 150);
+  --border: oklch(28% .008 150);
+  --border-subtle: oklch(24% .008 150);
+  --border-strong: oklch(37% .01 150);
+  --accent: oklch(76% .19 147);
+  --accent-strong: oklch(86% .14 147);
+  --accent-subtle: oklch(76% .19 147 / .16);
+  --accent-foreground: oklch(15% .006 150);
+  --control-on: oklch(56% .15 147);
+  --control-fill: oklch(56% .15 147);
+  --success: oklch(80% .1 195);
+  --series-2: oklch(74% .1 195);
+  --series-3: oklch(80% .14 78);
+  --series-4: oklch(77% .006 150);
+  --brand-field: oklch(15% .006 150);
+  --brand-field-ink: oklch(96% .002 150);
+  --brand-field-branch: oklch(76% .19 147);
+}

@@ -1,0 +1,67 @@
+/* Arc Pro component. Licensed separately from the rest of this repository. See components/arc-pro/LICENSE.md. */
+.figure { position: relative; display: grid; min-width: 0; margin: 0; color: var(--foreground); font-family: var(--font-body); letter-spacing: var(--tracking-body); }
+
+/* Series colors (--series-1 to --series-4) come from registry/foundation.css. */
+
+.area { position: relative; display: grid; min-width: 0; outline: none; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.figure[data-vertical] .area { display: block; }
+
+/* Stage headings sit over their column; the value rolls when the view changes. */
+.header { display: grid; min-width: 0; padding-bottom: var(--space-3); }
+.stage { display: grid; min-width: 0; align-content: end; gap: 1px; padding-inline: 0 var(--space-2); transition: opacity var(--duration-fast) var(--ease-standard); }
+.area[data-active] .stage:not([data-on]), .area[data-active] .row:not([data-on]) { opacity: .5; }
+.stageLabel { overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.stageValue { color: var(--foreground); font-size: var(--text-lg); font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stageRate { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.plotRow { position: relative; display: flex; min-width: 0; }
+.plot { position: relative; flex: none; }
+.svg { display: block; overflow: visible; }
+.canvas { position: absolute; inset: 0; color: var(--foreground); pointer-events: none; }
+
+/* A soft column follows the step in focus. */
+.column { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 14px; background: var(--foreground); opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-standard); }
+.figure[data-vertical] .column { right: 0; bottom: auto; }
+.area[data-active] .column { opacity: .035; }
+
+/* One band in the total view, tinted with the first series. Split, each segment takes its series with a 2px surface gap. The step in focus pours in at full strength through a clip that glides with the column. */
+.layer { --tone: var(--series-1); fill: color-mix(in oklab, var(--tone) 24%, var(--surface)); transition: fill var(--duration-considered) var(--ease-standard); }
+.area:not([data-view="total"]) [data-index="1"] { --tone: var(--series-2); }
+.area:not([data-view="total"]) [data-index="2"] { --tone: var(--series-3); }
+.area:not([data-view="total"]) [data-index="3"] { --tone: var(--series-4); }
+.area:not([data-view="total"]) [data-index]:not([data-index="0"], [data-index="1"], [data-index="2"], [data-index="3"]) { --tone: color-mix(in oklab, var(--foreground) 45%, var(--surface)); }
+.area[data-view="split"] .layer { fill: color-mix(in oklab, var(--tone) 42%, var(--surface)); }
+.glow { opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.area[data-active] .glow { opacity: 1; }
+.glowLayer { --tone: var(--series-1); fill: var(--tone); }
+
+/* Vertical: step names and values run down the right side. */
+.side { position: relative; min-width: 0; flex: 1; margin-left: 20px; }
+.row { position: absolute; right: 0; left: 0; display: grid; align-content: center; gap: 1px; transition: opacity var(--duration-fast) var(--ease-standard); }
+
+/* Drop-off between steps, on the boundary it happens at. */
+.drops { position: relative; height: 26px; min-width: 0; }
+.figure[data-vertical] .drops { position: absolute; top: 0; right: 0; bottom: 0; height: auto; }
+.drop { position: absolute; top: 8px; display: inline-flex; align-items: center; gap: 3px; color: var(--text-muted); font-size: var(--text-xs); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; translate: -50% 0; }
+.figure[data-vertical] .drop { left: 0; translate: 0 -50%; }
+
+.tooltip { position: absolute; top: 0; left: 0; z-index: 2; display: grid; min-width: 168px; max-width: min(240px, 100%); gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--shadow-floating); opacity: 0; pointer-events: none; scale: .96; transition: opacity var(--duration-fast) var(--ease-standard), scale var(--duration-fast) var(--ease-standard); }
+.area[data-active] .tooltip { opacity: 1; scale: 1; }
+.tipTitle { margin: 0 0 2px; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--leading-body); white-space: nowrap; }
+.tipRow { display: flex; min-width: 0; align-items: center; gap: 8px; margin: 0; font-size: var(--text-sm); line-height: 1.3; }
+.tipRow { --tone: var(--series-1); }
+.tipKey { width: 10px; height: 2.5px; flex: none; border-radius: 2px; background: var(--tone); }
+.tipName { min-width: 0; flex: 1; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.tipValue { flex: none; margin-left: 8px; color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tipMeta { margin: 2px 0 0; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-body); font-variant-numeric: tabular-nums; }
+.tipMeta:empty { display: none; }
+
+.message { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--text-muted); font-size: var(--text-sm); pointer-events: none; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage, .row, .column, .layer, .glow, .tooltip { transition: none; }
+}
+
+:root .figure { --series-1: var(--accent); }
+:root .stageValue { font-size: var(--v2-text-numeric); }

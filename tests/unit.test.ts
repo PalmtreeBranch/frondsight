@@ -1,0 +1,165 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { cleanId, cleanProps, looksLikePhone, scrubPath } from "../lib/ingest/privacy.ts";
+import { classify } from "../lib/ingest/channel.ts";
+import { countryFromZone, isBot, parseUa } from "../lib/ingest/client.ts";
+import { fromMinor, verifyStripe } from "../lib/ingest/stripe.ts";
+import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
+import { localMidnight, resolveRange } from "../lib/query/range.ts";
+import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
+import { validSlackWebhook, renderSlack } from "../lib/alerts/notify.ts";
+import { decrypt, encrypt, hashPassword, verifyPassword } from "../lib/core/secret.ts";
+
+describe("privacy", () => {
+  it("removes ids, tokens, queries and addresses from paths and keeps slugs", () => {
+    expect(scrubPath("https://x.se/app/3f2b8c1e-1111-4222-8333-abcdefabcdef/calls?token=1#a")).toBe("/app/:id/calls");
+    expect(scrubPath("/invite/eyJhbGciOiJIUzI1NiJ9.abc")).toBe("/invite/:id");
+    expect(scrubPath("/b/Ab3dEf6hIj9kLmN0pQ")).toBe("/b/:id");
+    expect(scrubPath("/orders/123456/")).toBe("/orders/:id");
+    expect(scrubPath("/u/anna%40example.com")).toBe("/u/:redacted");
+    expect(scrubPath("/blogg/hur-du-valjer-en-telefonsvarare-2026")).toBe("/blogg/hur-du-valjer-en-telefonsvarare-2026");
+    expect(scrubPath("/")).toBe("/");
+    expect(scrubPath("/r/sk_live4f8a9b2c1d")).toBe("/r/:id");
+  });
+  it("tells phone numbers from dates, prices and counts", () => {
+    for (const value of ["+46701234567", "070-123 45 67", "0701234567", "19850101-1234"]) expect(looksLikePhone(value), value).toBe(true);
+    for (const value of ["2026-12-22", "2026-12-22 10:00:00", "12345", "1499.00", "3", "pro"]) expect(looksLikePhone(value), value).toBe(false);
+  });
+  it("drops personal properties and keeps the rest", () => {
+    const { props, dropped } = cleanProps({ plan: "pro", email: "a@b.se", note: "call anna@example.com", memo: "ring 070-123 45 67", when: "2026-01-01 10:00:00", seats: 3, nested: { a: 1 }, ok: true, empty: null });
+    expect(props).toEqual({ plan: "pro", seats: 3, ok: true, when: "2026-01-01 10:00:00" });
+    expect(dropped.sort()).toEqual(["email", "memo", "nested", "note"]);
+    expect(cleanId("anna@example.com").rejected).toBe(true);
+    expect(cleanId("org_123").id).toBe("org_123");
+  });
+});
+
+describe("channels", () => {
+  it.each([
+    [{}, "Direct"], [{ referrerHost: "google.se" }, "Organic search"], [{ referrerHost: "gemini.google.com" }, "AI assistants"], [{ referrerHost: "chatgpt.com" }, "AI assistants"], [{ source: "chatgpt.com" }, "AI assistants"],
+    [{ clickId: "gclid", referrerHost: "google.com" }, "Paid search"], [{ clickId: "fbclid", referrerHost: "l.facebook.com" }, "Organic social"], [{ source: "facebook", medium: "cpc" }, "Paid social"], [{ source: "google", medium: "cpc" }, "Paid search"],
+    [{ medium: "email", source: "loops" }, "Email"], [{ referrerHost: "blog.example.se" }, "Referral"], [{ source: "podcast" }, "Other campaign"], [{ referrerHost: "mail.google.com" }, "Email"], [{ referrerHost: "notgoogle.com" }, "Referral"],
+  ])("%o is %s", (touch, channel) => { expect(classify(touch)).toBe(channel); });
+});
+
+describe("client", () => {
+  it("reads device, browser and country, and spots bots", () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    expect(parseUa(iphone)).toEqual({ os: "iOS", browser: "Safari", device: "Mobile" });
+    expect(isBot("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")).toBe(true);
+    expect(isBot(iphone)).toBe(false);
+    expect(countryFromZone("Europe/Stockholm")).toBe("SE");
+    expect(countryFromZone("Asia/Tokyo")).toBe("JP");
+    expect(countryFromZone("Nowhere/None")).toBe(null);
+  });
+});
+
+describe("ranges", () => {
+  it("finds local midnight across daylight saving changes", () => {
+    expect(localMidnight(2026, 3, 29, "Europe/Stockholm").toISOString()).toBe("2026-03-28T23:00:00.000Z");
+    expect(localMidnight(2026, 3, 30, "Europe/Stockholm").toISOString()).toBe("2026-03-29T22:00:00.000Z");
+    expect(localMidnight(2026, 10, 26, "Europe/Stockholm").toISOString()).toBe("2026-10-25T23:00:00.000Z");
+  });
+  it("compares a running period with the same stretch before it", () => {
+    const range = resolveRange({ range: "7d" }, "Europe/Stockholm", new Date("2026-12-22T09:00:00Z"));
+    expect(range.from.toISOString()).toBe("2026-12-15T23:00:00.000Z");
+    expect(range.previousFrom.toISOString()).toBe("2026-12-08T23:00:00.000Z");
+    expect(range.previousTo.toISOString()).toBe("2026-12-15T09:00:00.000Z");
+  });
+  it("accepts custom dates and ignores nonsense", () => {
+    expect(resolveRange({ from: "2026-11-01", to: "2026-11-30" }, "UTC", new Date("2026-12-22T09:00:00Z")).to.toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    expect(resolveRange({ from: "2026-12-01", to: "2026-11-30" }, "UTC").key).toBe("30d");
+    expect(resolveRange({ range: "drop table" }, "UTC").key).toBe("30d");
+  });
+});
+
+/** The slow, obvious definition: try every way to pick events in order. */
+function bruteForce(rows: FunnelRow[], steps: number, windowMs: number, from: number, to: number): number {
+  let best = 0;
+  const go = (index: number, step: number, start: number) => {
+    best = Math.max(best, step);
+    if (step === steps) return;
+    for (let i = index; i < rows.length; i++) {
+      if (!(rows[i].mask & (1 << step))) continue;
+      if (step === 0 ? rows[i].at >= from && rows[i].at < to : rows[i].at - start <= windowMs) go(i + 1, step + 1, step === 0 ? rows[i].at : start);
+    }
+  };
+  go(0, 0, 0);
+  return best;
+}
+
+describe("funnels", () => {
+  const row = (entity: string, at: number, ...steps: number[]): FunnelRow => ({ entity, at, mask: steps.reduce((sum, step) => sum | (1 << step), 0) });
+  const all = { from: 0, to: 1000 };
+  it("agrees with a brute force search on random data", () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    let deep = 0;
+    for (let round = 0; round < 3000; round++) {
+      const steps = 2 + Math.floor(random() * 3), windowMs = 5 + Math.floor(random() * 40);
+      const rows = Array.from({ length: 1 + Math.floor(random() * 9) }, () => row("a", Math.floor(random() * 60), ...Array.from({ length: steps }, (_, i) => i).filter(() => random() < .4))).filter(item => item.mask);
+      rows.sort((a, b) => a.at - b.at || (a.mask & -a.mask) - (b.mask & -b.mask));
+      const from = Math.floor(random() * 10), to = 40;
+      const got = walk(rows, steps, windowMs, { from, to })[0]?.reached ?? 0, want = bruteForce(rows, steps, windowMs, from, to);
+      expect(got, JSON.stringify({ rows, steps, windowMs, from })).toBe(want);
+      if (want > 1) deep++;
+    }
+    expect(deep).toBeGreaterThan(500);
+  });
+  it("does not count one event for two steps, and accepts equal timestamps", () => {
+    expect(walk([row("a", 1, 0, 1)], 2, 100, all)[0].reached).toBe(1);
+    expect(walk([row("a", 1, 0, 1), row("a", 2, 0, 1)], 2, 100, all)[0].reached).toBe(2);
+    expect(walk([row("a", 1, 0), row("a", 1, 1)], 2, 100, all)[0].reached).toBe(2);
+  });
+  it("measures from the first success and the latest failed attempt", () => {
+    expect(walk([row("a", 1, 0), row("a", 5, 1), row("a", 50, 1)], 2, 100, all)[0].times).toEqual([1, 5]);
+    expect(walk([row("a", 1, 0), row("a", 500, 0)], 2, 100, all)[0].entered).toBe(500);
+  });
+  it("supports milestones that arrive out of order", () => {
+    const rows = [row("a", 5, 1), row("a", 10, 0), row("a", 12, 2)];
+    expect(walk(rows, 3, 100, all, "any")[0].reached).toBe(3);
+    expect(walk(rows, 3, 100, all)[0].reached).toBe(1);
+  });
+  it("keeps entities apart", () => { expect(walk([row("a", 1, 0), row("b", 2, 1), row("b", 3, 0)], 2, 100, all).map(item => [item.entity, item.reached])).toEqual([["a", 1], ["b", 1]]); });
+});
+
+describe("stripe", () => {
+  it("checks the signature and its age", () => {
+    const body = '{"id":"evt_1"}', now = 1_790_000_000_000, t = now / 1000, sign = (time: number) => `t=${time},v1=${createHmac("sha256", "whsec_x").update(`${time}.${body}`).digest("hex")}`;
+    expect(verifyStripe(body, sign(t), "whsec_x", now)).toBe(true);
+    expect(verifyStripe(body + " ", sign(t), "whsec_x", now)).toBe(false);
+    expect(verifyStripe(body, sign(t - 600), "whsec_x", now)).toBe(false);
+    expect(verifyStripe(body, null, "whsec_x", now)).toBe(false);
+  });
+  it("knows currencies without decimals", () => { expect(fromMinor(149900, "SEK")).toBe(1499); expect(fromMinor(500, "JPY")).toBe(500); expect(fromMinor(1500, "KWD")).toBe(1.5); });
+});
+
+describe("mapping", () => {
+  const good = { events: [{ name: "calls", table: "calls", id: "id", cursor: "created_at", event: "call", time: "created_at", account: "org_id" }] };
+  it("points at the exact mistake", () => {
+    expect(() => parseMapping({ events: [{ ...good.events[0], sql: "drop" }] })).toThrow(/events\[0\]\.sql: is not a known setting/);
+    expect(() => parseMapping({ events: [{ ...good.events[0], account: undefined }] })).toThrow(/needs "account"/);
+    expect(() => parseMapping({ events: [good.events[0], good.events[0]] })).toThrow(/used twice/);
+    expect(() => parseMapping({})).toThrow(/no streams/);
+  });
+  it("grants only the listed columns and quotes every name", () => {
+    const text = grantSql(parseMapping({ events: [{ ...good.events[0], table: 'public.we"ird', props: { x: "co;l" } }] }), { rls: true });
+    expect(text).toContain('grant select ("id", "created_at", "org_id", "co;l") on "public"."we""ird" to "frondsight_reader";');
+    expect(text).toContain("for select to");
+  });
+});
+
+describe("secrets and messages", () => {
+  it("round-trips and fails closed", async () => {
+    expect(decrypt(encrypt("https://hooks.slack.com/x"))).toBe("https://hooks.slack.com/x");
+    expect(decrypt("bm9wZQ==")).toBe(null);
+    const hash = await hashPassword("correct horse");
+    expect(await verifyPassword("correct horse", hash)).toBe(true);
+    expect(await verifyPassword("wrong", hash)).toBe(false);
+  });
+  it("only posts to Slack and escapes its markup", () => {
+    expect(validSlackWebhook("https://hooks.slack.com/services/T/B/x")).toBe(true);
+    for (const url of ["http://hooks.slack.com/services/T/B/x", "https://hooks.slack.com.evil.io/services/x", "https://hooks.slack.com@evil.io/services/x", "http://169.254.169.254/"]) expect(validSlackWebhook(url)).toBe(false);
+    expect(renderSlack({ subject: "<!channel>", intro: "", lines: [] }).text).toContain("&lt;!channel&gt;");
+  });
+});

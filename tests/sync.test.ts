@@ -1,0 +1,97 @@
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { admin, makeSite, reset, sql, stop } from "./helpers.ts";
+import { checkSource, syncSource } from "../lib/sync/run.ts";
+import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
+
+const mapping = parseMapping({
+  accounts: [
+    { name: "orgs", table: "shop.orgs", id: "id", cursor: "updated_at", account: "id", created_at: "created_at", props: { seats: "seats", trial: "trial" }, exclude_when: [{ column: "kind", op: "eq", value: "demo" }] },
+    { name: "attribution", table: "shop.attribution", id: "org_id", account: "org_id", attribution: { utm_source: "utm_source", utm_medium: "utm_medium" } },
+  ],
+  events: [
+    { name: "milestones", table: "shop.milestones", id: "id", cursor: "observed_at", event: { column: "name" }, time: "occurred_at", account: "org_id", props: { note: "note" } },
+    { name: "invoices", table: "shop.invoices", id: "id", cursor: "updated_at", event: "invoice_paid", time: "paid_at", account: "org_id", revenue: { amount: "ore", currency: "SEK", divide_by: 100 }, where: [{ column: "method", op: "eq", value: "invoice" }, { column: "paid_at", op: "not_null" }] },
+  ],
+});
+
+beforeAll(async () => {
+  await admin(`
+    drop schema if exists shop cascade; create schema shop;
+    create table shop.orgs (id text primary key, name text, kind text, seats int, trial boolean, created_at timestamptz default now(), updated_at timestamptz default now());
+    create table shop.attribution (org_id text primary key, utm_source text, utm_medium text);
+    create table shop.milestones (id uuid primary key default gen_random_uuid(), org_id text, name text, note text, occurred_at timestamptz, observed_at timestamptz);
+    create table shop.invoices (id int primary key, org_id text, method text, ore int, paid_at timestamptz, updated_at timestamptz);
+    alter table shop.milestones enable row level security;`);
+  await admin("do $$ begin if exists (select 1 from pg_roles where rolname = 'frondsight_reader') then execute 'drop owned by frondsight_reader'; execute 'drop role frondsight_reader'; end if; end $$");
+  const url = new URL(process.env.TEST_DATABASE_URL!); url.username = "frondsight_reader"; url.password = "secret";
+  process.env.SOURCE_TEST_URL = url.href;
+});
+beforeEach(async () => { await reset(); await admin("truncate shop.orgs, shop.attribution, shop.milestones, shop.invoices"); });
+afterAll(async () => { await admin("drop owned by frondsight_reader; drop role frondsight_reader; drop schema shop cascade"); await stop(); });
+
+const setup = async () => { await makeSite(); return (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Shop', 'SOURCE_TEST_URL', $1) returning id", [JSON.stringify(mapping)]))[0].id as string; };
+
+it("warns about row level security instead of reading nothing, and works once the generated SQL has run", async () => {
+  await admin(grantSql(mapping).replace("CHANGE_ME", "secret"));
+  await admin("insert into shop.milestones (org_id, name, occurred_at, observed_at) values ('o1', 'signup_completed', now(), now())");
+  const before = await checkSource("SOURCE_TEST_URL", mapping);
+  expect(before.ok).toBe(false);
+  expect(before.problems.join()).toMatch(/row level security on shop\.milestones hides every row/);
+  await admin(grantSql(mapping, { rls: true }).split("\n").filter(line => line.startsWith("create policy") && line.includes("milestones")).join("\n"));
+  const after = await checkSource("SOURCE_TEST_URL", mapping);
+  expect(after.problems).toEqual([]);
+  // The restricted user cannot read a column that was not listed.
+  const { openSource } = await import("../lib/sync/run.ts"), client = await openSource("SOURCE_TEST_URL");
+  await expect(client.query("select name from shop.orgs")).rejects.toThrow(/permission denied/);
+  await expect(client.query("delete from shop.orgs")).rejects.toThrow();
+  await client.end();
+});
+
+it("refuses a cursor that is not a time before the first sync does", async () => {
+  const wrong = parseMapping({ events: [{ name: "invoices", table: "shop.invoices", id: "id", cursor: "id", event: "invoice_paid", time: "ore", account: "org_id" }] });
+  const url = process.env.SOURCE_TEST_URL; process.env.SOURCE_TEST_URL = process.env.TEST_DATABASE_URL;
+  const check = await checkSource("SOURCE_TEST_URL", wrong).finally(() => { process.env.SOURCE_TEST_URL = url; });
+  expect(check.ok).toBe(false);
+  expect(check.problems).toEqual([expect.stringMatching(/cursor points at id, which is integer.*Leave cursor out/), expect.stringMatching(/time points at ore, which is integer/)]);
+});
+
+it("copies every row once, also when thousands share a timestamp to the microsecond", async () => {
+  await admin(`insert into shop.orgs (id, name, kind, seats, trial, created_at) values ('o1', 'Anna AB', 'live', 3, true, '2026-11-01'), ('demo', 'Demo', 'demo', 1, false, '2026-11-01');
+    insert into shop.attribution values ('o1', 'google', 'cpc'), ('demo', null, null);
+    insert into shop.milestones (org_id, name, occurred_at, observed_at) select 'o1', 'ping', '2026-12-01 10:00:00.123456+00', '2026-12-01 10:00:00.123456+00' from generate_series(1, 2500);
+    insert into shop.milestones (org_id, name, note, occurred_at, observed_at) values ('o1', 'signup_completed', 'ring 070-123 45 67', '2026-11-01 09:00+00', '2026-12-01 10:00:00.123457+00');
+    insert into shop.invoices values (1, 'o1', 'invoice', 149900, '2026-12-02', '2026-12-02'), (2, 'o1', 'card', 99900, '2026-12-02', '2026-12-02'), (3, 'o1', 'invoice', 5000, null, '2026-12-02');`);
+  const id = await setup();
+  const first = await syncSource(id);
+  expect(first.error).toBeUndefined();
+  expect((await sql("select name, count(*) as n from frondsight.events group by 1 order by 1"))).toEqual([{ name: "invoice_paid", n: 1 }, { name: "ping", n: 2500 }, { name: "signup_completed", n: 1 }]);
+  expect(await sql("select sum(revenue) as total from frondsight.events")).toEqual([{ total: 1499 }]);
+  expect(first.warnings.join()).toContain('"note" held personal data');
+  const [org] = await sql("select * from frondsight.accounts where id = 'o1'");
+  expect(org).toMatchObject({ channel: "Paid search", attributed_by: "sync", props: { seats: 3, trial: true }, excluded: false });
+  expect((await sql("select excluded, channel from frondsight.accounts where id = 'demo'"))[0]).toEqual({ excluded: true, channel: null });
+  expect(JSON.stringify(await sql("select * from frondsight.accounts"))).not.toContain("Anna");
+
+  // Again: nothing doubles, late rows inside the lookback arrive, and a changed row updates its event.
+  await admin(`insert into shop.milestones (org_id, name, occurred_at, observed_at) values ('o1', 'late', '2026-12-01', '2026-12-01 09:58:00+00'); update shop.invoices set ore = 200000, updated_at = '2026-12-03' where id = 1; update shop.invoices set paid_at = '2026-12-04', updated_at = '2026-12-04' where id = 3;`);
+  expect((await syncSource(id)).error).toBeUndefined();
+  expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 2504 }]);
+  expect(await sql("select sum(revenue) as total from frondsight.events")).toEqual([{ total: 2050 }]);
+});
+
+it("respects an account you excluded by hand, and reports a broken source without its password", async () => {
+  await admin("insert into shop.orgs (id, kind) values ('o1', 'live')");
+  const id = await setup();
+  await syncSource(id);
+  await sql("update frondsight.accounts set excluded = true, excluded_by = 'manual'");
+  await admin("update shop.orgs set seats = 9, updated_at = now() + interval '1 second'");
+  await syncSource(id);
+  expect((await sql("select excluded, props from frondsight.accounts where id = 'o1'"))[0]).toEqual({ excluded: true, props: { seats: 9 } });
+  const good = process.env.SOURCE_TEST_URL!;
+  process.env.SOURCE_TEST_URL = good.replace("frondsight_reader:secret", "nobody_here:hunter2");
+  const broken = await syncSource(id);
+  process.env.SOURCE_TEST_URL = good;
+  expect(broken.error).toBeTruthy();
+  expect(broken.error).not.toContain("hunter2");
+  expect((await syncSource(id)).error).toBeUndefined();
+});

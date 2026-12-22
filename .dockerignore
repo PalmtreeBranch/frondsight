@@ -1,0 +1,12 @@
+.git
+.github
+.next
+.data
+.env
+.env.*
+node_modules
+docs
+tests
+*.tsbuildinfo
+public/f.js
+public/sdk

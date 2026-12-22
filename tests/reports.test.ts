@@ -1,0 +1,152 @@
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { admin, at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+import { runFunnel, stoppedAt, type Funnel } from "../lib/query/funnels.ts";
+import { retention } from "../lib/query/retention.ts";
+import { journeys } from "../lib/query/journeys.ts";
+import { accountDetail, listAccounts, revenueReport } from "../lib/query/accounts.ts";
+import { breakdown, live, webOverview } from "../lib/query/web.ts";
+import { resolveRange } from "../lib/query/range.ts";
+import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
+import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
+import { encrypt } from "../lib/core/secret.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { reports } from "../lib/reports/registry.ts";
+
+beforeEach(reset);
+afterAll(stop);
+const range = resolveRange({ from: "2026-12-01", to: "2026-12-10" }, "Europe/Stockholm", at("2026-12-15T12:00:00Z"));
+const now = at("2026-12-15T12:00:00Z");
+const ev = (accountId: string, event: string, timestamp: string, extra = {}) => ({ accountId, event, timestamp, ...extra });
+
+it("finds who is stuck, who still has time, and splits by a property", async () => {
+  const site = await makeSite();
+  await recordServerEvents(site, [
+    ev("a", "signup", "2026-12-01T10:00:00Z"), ev("a", "call", "2026-12-01T11:00:00Z", { props: { ok: "yes", n: 7 } }), ev("a", "pay", "2026-12-02T10:00:00Z"),
+    ev("b", "signup", "2026-12-02T10:00:00Z"), ev("b", "call", "2026-12-02T11:00:00Z", { props: { ok: "no", n: "many" } }),
+    ev("c", "signup", "2026-12-10T10:00:00Z"), ev("d", "signup", "2026-11-20T10:00:00Z"), ev("e", "signup", "2026-12-03T10:00:00Z"),
+  ], now);
+  await sql("update frondsight.accounts set props = '{\"plan\":\"pro\"}' where id in ('a', 'b')");
+  await sql("update frondsight.accounts set excluded = true where id = 'e'");
+  const funnel = { id: "x", site_id: "s1", name: "F", entity: "account", ordering: "sequential", window_hours: 24 * 7, steps: [{ event: "signup" }, { event: "call" }, { event: "pay" }], position: 0, created_at: now } as Funnel;
+  const result = await runFunnel(site, funnel, range, "prop:plan", now);
+  expect(result.steps.map(step => [step.count, step.dropped, step.waiting])).toEqual([[3, 0, 1], [2, 1, 0], [1, 0, 0]]);
+  expect(result.small).toBe(true);
+  expect(result.steps[1].medianSeconds).toBe(3600);
+  expect(result.segments).toEqual([{ value: "pro", counts: [2, 2, 1] }, { value: "Unknown", counts: [1, 0, 0] }]);
+  expect((await stoppedAt(site, funnel, range, 1, now)).map(row => [row.accountId, row.waiting])).toEqual([["b", false]]);
+  const filtered = await runFunnel(site, { ...funnel, steps: [{ event: "signup" }, { event: "call", filters: [{ key: "n", op: "gt", value: "5" }] }] }, range, undefined, now);
+  expect(filtered.completed).toBe(1);
+});
+
+it("follows someone from an anonymous first visit to a server event", async () => {
+  const site = await makeSite(), t = (minute: number) => new Date(at("2026-12-05T10:00:00Z").getTime() + minute * 60_000);
+  await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing" }, from("1.1.1.1"), t(0));
+  await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing" }, from("2.2.2.2"), t(0));
+  await recordBrowserHit(site, { n: "signup_completed", u: "https://x.se/signup", aid: "org1" }, from("1.1.1.1"), t(5));
+  await recordServerEvents(site, [ev("org1", "live", "2026-12-06T10:00:00Z")], now);
+  const result = await runFunnel(site, { entity: "mixed", ordering: "sequential", window_hours: 72, steps: [{ page: "/pri*" }, { event: "signup_completed" }, { event: "live" }] }, range, undefined, now);
+  expect(result.steps.map(step => step.count)).toEqual([2, 1, 1]);
+  const web = await webOverview(site, range);
+  expect(web.totals).toMatchObject({ visitors: 2, visits: 2, pageviews: 2, bounceRate: .5 });
+  expect(web.series).toHaveLength(10);
+  expect(web.series.reduce((sum, point) => sum + point.visitors, 0)).toBe(2);
+  expect(await breakdown(site, range, "page")).toEqual([{ value: "/pricing", visitors: 2, extra: 2, share: 1 }]);
+  expect((await webOverview(site, range, { event: "signup_completed" })).totals.visitors).toBe(1);
+  expect((await webOverview(site, range, { channel: "'; drop table frondsight.events; --" })).totals.visitors).toBe(0);
+});
+
+it("builds cohorts, and leaves the running period out of the average", async () => {
+  const site = await makeSite();
+  const week = 7 * 86_400_000, current = Date.now(), monday = (back: number) => { const day = new Date(current - back * week); const shift = (day.getUTCDay() + 6) % 7; return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - shift, 12)); };
+  const add = async (id: string, start: number, ...active: number[]) => { await sql("insert into frondsight.accounts (site_id, id, created_at) values ('s1', $1, $2)", [id, monday(start)]); await recordServerEvents(site, active.map(back => ev(id, "x", new Date(Math.min(monday(back).getTime() + 3_600_000, current)).toISOString()))); };
+  await Promise.all([add("a", 3, 3, 2, 1), add("b", 3, 3), add("c", 2, 2, 1)]);
+  const on = await retention(site, { entity: "account", period: "week", cohorts: 4, start: "created", back: "any", mode: "on" });
+  expect(on.cohorts.map(cohort => [cohort.size, cohort.counts])).toEqual([[2, [2, 1, 1, 0]], [1, [1, 1, 0, null]]]);
+  expect(on.average.slice(0, 3)).toEqual([1, 2 / 3, .5]);
+  expect(on.average[3]).toBe(null);
+  const after = await retention(site, { entity: "account", period: "week", cohorts: 4, start: { event: "x" }, back: "any", mode: "after" });
+  expect(after.cohorts[0].counts).toEqual([2, 1, 1, 0]);
+});
+
+it("maps journeys with ends and folded repeats", async () => {
+  const site = await makeSite();
+  await recordServerEvents(site, [ev("a", "one", "2026-12-02T10:00:00Z"), ev("a", "one", "2026-12-02T10:01:00Z"), ev("a", "two", "2026-12-02T10:02:00Z"), ev("a", "three", "2026-12-02T10:03:00Z"), ev("b", "zero", "2026-12-02T09:00:00Z"), ev("b", "one", "2026-12-02T10:00:00Z")], now);
+  const result = await journeys(site, range, { unit: "account", show: "events", start: "one", depth: 3 });
+  expect(result.paths).toEqual(expect.arrayContaining([{ steps: ["One", "Two", "Three"], count: 1 }, { steps: ["One"], count: 1 }]));
+  expect(result.nodes.filter(node => node.column === 1).map(node => node.label).sort()).toEqual(["Stopped", "Two"]);
+  expect(result.total).toBe(2);
+});
+
+it("splits revenue by first channel, keeps currencies apart and leaves out excluded accounts", async () => {
+  const site = await makeSite();
+  await recordServerEvents(site, [ev("a", "paid", "2026-12-03T10:00:00Z", { revenue: 1000 }), ev("a", "refund", "2026-12-04T10:00:00Z", { revenue: -200 }), ev("b", "paid", "2026-12-03T10:00:00Z", { revenue: 50, currency: "EUR" }), ev("demo", "paid", "2026-12-03T10:00:00Z", { revenue: 9999 }), ev("c", "paid", "2026-12-03T10:00:00Z", { revenue: 300 })], now);
+  await sql("update frondsight.accounts set channel = 'Email', created_at = '2026-12-01T10:00:00Z' where id = 'a'");
+  await sql("update frondsight.accounts set excluded = true where id = 'demo'");
+  const report = await revenueReport(site, range);
+  expect(report.rows).toEqual([{ value: "Email", revenue: 800, paying: 1, accounts: 1 }, { value: "Unknown", revenue: 300, paying: 1, accounts: 0 }]);
+  expect(report.otherCurrencies).toEqual([{ currency: "EUR", revenue: 50 }]);
+  expect(report.totals).toMatchObject({ revenue: 1100, paying: 2 });
+  expect(report.medianDaysToPay).toBe(2);
+  expect((await listAccounts(site, { status: "excluded" })).rows.map(row => row.id)).toEqual(["demo"]);
+  expect((await listAccounts(site, { search: "email", sort: "revenue" })).rows[0]).toMatchObject({ id: "a", revenue: 800 });
+});
+
+it("alerts once per stalled account, never for old ones, and waits while a sync is broken", async () => {
+  const hour = 3_600_000, ago = (hours: number) => new Date(Date.now() - hours * hour).toISOString();
+  await makeSite("s1", { slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret") });
+  const site = (await siteById("s1", true))!;
+  await recordServerEvents(site, [ev("old", "signup", ago(300)), ev("new", "signup", ago(30)), ev("fine", "signup", ago(30)), ev("fine", "live", ago(20)), ev("fresh", "signup", ago(1))]);
+  const config = { after: { event: "signup" }, until: { event: "live" }, hours: 24 };
+  await sql("insert into frondsight.alert_rules (site_id, name, kind, config, created_at) values ('s1', 'Not live', 'stuck', $1, now() - interval '10 hours')", [JSON.stringify(config)]);
+  expect((await matches("s1", { kind: "stuck", config } as any)).map(match => match.account_id)).toEqual(["new", "old"]);
+  await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_ok_at) values ('s1', 'DB', 'SOURCE_X_URL', '{}', now() - interval '3 hours')");
+  expect((await evaluateAlerts(site)).skipped).toMatch(/DB/);
+  await sql("update frondsight.sources set last_ok_at = now()");
+  const calls: any[] = [];
+  const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => { calls.push(JSON.parse(String(init!.body))); return new Response("ok", { status: calls.length === 1 ? 500 : 200 }); });
+  expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 0 });
+  expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 1 });
+  expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
+  expect(calls).toHaveLength(2);
+  expect(calls[1].text).toMatch(/Not live: 1 account[\s\S]*new, since/);
+  mock.mockRestore();
+});
+
+it("alerts again when an account goes quiet a second time", async () => {
+  const site = await makeSite(), ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  await sql("insert into frondsight.alert_rules (site_id, name, kind, config, created_at) values ('s1', 'Quiet', 'quiet', '{\"event\":{\"event\":\"call\"},\"days\":3}', now() - interval '20 days')");
+  await recordServerEvents(site, [ev("a", "call", ago(10))]);
+  expect((await evaluateAlerts(site)).fired).toBe(1);
+  await recordServerEvents(site, [ev("a", "call", ago(4))]);
+  expect((await evaluateAlerts(site)).fired).toBe(1);
+  expect((await evaluateAlerts(site)).fired).toBe(0);
+});
+
+it("sends one weekly summary, on Monday morning local time", async () => {
+  await makeSite("s1", { slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret"), weekly_summary: true });
+  const site = (await siteById("s1", true))!;
+  await recordServerEvents(site, [ev("a", "signup", "2026-12-16T10:00:00Z", { revenue: 500 })], at("2026-12-20T10:00:00Z"));
+  const message = await weeklyMessage(site, at("2026-12-21T08:00:00Z"));
+  expect(message.subject).toBe("Test, week of 2026-12-14");
+  expect(message.lines.map(line => line.text).join("\n")).toMatch(/1 active account, 0 the week before[\s\S]*SEK\s500/);
+  const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("ok"));
+  expect(await sendWeeklyIfDue(site, at("2026-12-21T06:30:00Z"))).toBe(false);
+  expect(await sendWeeklyIfDue(site, at("2026-12-22T08:00:00Z"))).toBe(false);
+  expect(await sendWeeklyIfDue(site, at("2026-12-21T07:30:00Z"))).toBe(true);
+  expect(await sendWeeklyIfDue(site, at("2026-12-21T07:35:00Z"))).toBe(false);
+  mock.mockRestore();
+});
+
+it("answers every report on an empty site and on one with data", async () => {
+  const site = await makeSite();
+  const [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id");
+  const args: Record<string, object> = { get_breakdown: { by: "channel" }, run_funnel: { funnel_id: funnel.id }, get_stuck_accounts: { funnel_id: funnel.id, step: 1 }, get_account: { account_id: "a" } };
+  for (const report of reports) if (report.name !== "get_account") await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
+  await recordServerEvents(site, [ev("a", "signup", new Date().toISOString(), { props: { plan: "pro" } })]);
+  await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from());
+  for (const report of reports) await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
+  expect((await live(site)).visitors).toBe(1);
+  expect((await accountDetail(site, "a"))?.funnels).toMatchObject([{ reached: 1, steps: ["Signup", "Live"] }]);
+  expect(admin).toBeTruthy();
+});

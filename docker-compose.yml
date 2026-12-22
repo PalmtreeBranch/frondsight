@@ -1,0 +1,53 @@
+# docker compose up -d                   FrondSight on http://localhost:3000
+# docker compose --profile https up -d   the same, with a certificate for DOMAIN
+services:
+  app:
+    build: .
+    image: frondsight
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://frondsight:${POSTGRES_PASSWORD:-frondsight}@db:5432/frondsight}
+      DATA_DIR: /data
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    ports:
+      # Only this machine can reach the port. Put a proxy with https in front before you open it to others.
+      - "${BIND:-127.0.0.1}:${PORT:-3000}:3000"
+    volumes:
+      - app:/data
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: frondsight
+      POSTGRES_DB: frondsight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-frondsight}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frondsight -d frondsight"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [app]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+
+volumes:
+  app:
+  db:
+  caddy:

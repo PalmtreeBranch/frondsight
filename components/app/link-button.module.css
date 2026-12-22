@@ -1,0 +1,5 @@
+.button { position: relative; display: inline-flex; min-height: var(--control-height-sm); align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 1px); padding: 0 12px; font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.button[data-variant="primary"] { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+.button[data-variant="secondary"] { border-color: color-mix(in oklab, var(--border) 65%, var(--surface)); background: var(--surface); color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .button[data-variant="primary"]:hover { border-color: var(--accent-strong); background: var(--accent-strong); } .button[data-variant="secondary"]:hover { background: var(--surface-muted); } }
+@media (pointer: coarse) { .button::after { position: absolute; inset: min(0px, (100% - 44px) / 2) 0; content: ""; } }
