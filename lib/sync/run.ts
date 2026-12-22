@@ -1,6 +1,6 @@
 import pg from "pg";
 import { connect, travelsOpen } from "../core/connect.ts";
-import { one, sql, tx, quoteIdent as q, type Queryable } from "../core/db.ts";
+import { gatherStatistics, one, sql, tx, quoteIdent as q, type Queryable } from "../core/db.ts";
 import { withLease } from "../core/lease.ts";
 import { explainDatabaseError } from "../core/pg-errors.ts";
 import { siteById, type Site } from "../core/sites.ts";
@@ -306,7 +306,9 @@ async function run(sourceId: string): Promise<SyncResult> {
     const mapping = parseMapping(source.mapping);
     reader = await openSource(source.url_env);
     for (const stream of mapping.accounts ?? []) total += await syncAccounts(reader, site, source, stream, warnings);
-    for (const stream of mapping.events ?? []) events += await syncEvents(reader, site, source, stream, warnings);
+    const growth = new Growth();
+    for (const stream of mapping.events ?? []) events += await syncEvents(reader, site, source, stream, warnings, growth);
+    await growth.end();
     await tx(db => attributeAccounts(db, site.id));
     await sql("update frondsight.sources set last_ok_at = now(), last_error = null, warnings = $2 where id = $1", [sourceId, JSON.stringify([...warnings])]);
     return { rows: total + events, events, warnings: [...warnings] };
@@ -407,13 +409,22 @@ function eventReader(site: Site, stream: EventStream, types: Map<string, string>
   return { select, params: [] as unknown[], read, example };
 }
 
-async function syncEvents(reader: Reader, site: Site, source: Source, stream: EventStream, warnings: Set<string>): Promise<number> {
+/** Asks Postgres to look at many new rows on the way, so the pages are quick while a first read still runs. */
+class Growth {
+  private rows = 0;
+  private seen = 0;
+  async add(rows: number) { this.rows += rows; if (this.rows >= 5_000 && this.rows >= this.seen * 4) await this.look(); }
+  async end() { if (this.rows >= 5_000 && this.rows > this.seen) await this.look(); }
+  private async look() { this.seen = this.rows; await gatherStatistics(["events", "accounts", "users"]); }
+}
+
+async function syncEvents(reader: Reader, site: Site, source: Source, stream: EventStream, warnings: Set<string>, growth: Growth): Promise<number> {
   const types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings);
   let added = 0;
   for await (const rows of pages(reader, stream, types, select, [], await cursorOf(source, stream.name))) {
     const now = new Date(), unique = new Map<string, Copied>();
     for (const row of rows) { const event = read(row, now), key = `y:${source.id}:${stream.name}:${dedupeId(String(row.__id))}`; if (event) unique.set(key, { ...event, key }); }
-    added += await tx(async db => {
+    const fresh = await tx(async db => {
       await hold(db, source);
       const events = [...unique.values()], gone = await goneAmong(db, site.id, { account: events.map(event => event.account), user: events.map(event => event.user) });
       const lonely = events.filter(event => !event.account && event.user).map(event => event.user);
@@ -444,6 +455,7 @@ async function syncEvents(reader: Reader, site: Site, source: Source, stream: Ev
       await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, fresh]);
       return fresh;
     });
+    added += fresh; await growth.add(fresh);
   }
   return added;
 }

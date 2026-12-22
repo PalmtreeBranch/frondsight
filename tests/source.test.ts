@@ -38,6 +38,7 @@ afterAll(async () => { await admin(`drop schema crm cascade; drop owned by ${ROL
 
 const connect = async (own = mapping) => { const [{ id }] = await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'CRM', 'SOURCE_CRM_URL', $1) returning id", [JSON.stringify(own)]), result = await syncSource(id); expect(result.error).toBeUndefined(); return id as string; };
 const change = async (id: string, next: Mapping, forget = false) => { const removed = await changeSource("s1", id, { name: "CRM", url_env: "SOURCE_CRM_URL", mapping: next }, forget); await syncSoon(id); return removed; };
+const known = async (table: string) => (await sql("select exists (select 1 from pg_stats where schemaname = 'frondsight' and tablename = $1) as yes", [table]))[0].yes;
 const events = () => sql("select name, account_id as account, user_id as \"user\", props->>'status' as status from frondsight.events order by ts, name");
 const account = async (id: string) => (await sql("select props, excluded, utm_source from frondsight.accounts where id = $1", [id]))[0];
 
@@ -96,9 +97,12 @@ it("ends with the new mapping, also when the old one was still being read", asyn
   await admin("insert into crm.tasks select n, 1, 'u1', 'x', 'open', '2026-10-01'::timestamptz + n * interval '1 second', '2026-10-01'::timestamptz + n * interval '1 second' from generate_series(1000, 13000) n");
   const [{ id }] = await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'CRM', 'SOURCE_CRM_URL', $1) returning id", [JSON.stringify(mapping)]), first = syncSource(id);
   await new Promise(resolve => setTimeout(resolve, 60));
+  await admin("delete from pg_statistic where starelid = 'frondsight.events'::regclass");
   await change(id, but(next => { next.events[0].event = "job_added"; }));
   await first;
   expect(await sql("select name, count(*) as n from frondsight.events group by 1 order by 1")).toEqual([{ name: "comment_added", n: 3 }, { name: "job_added", n: 12004 }]);
+  // After that many new rows Postgres has looked at them. Without it, every page would be slow until it does.
+  expect(await known("events")).toBe(true);
 });
 
 it("takes back what a database brought, and leaves what is known from elsewhere", async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql, tx } from "../lib/core/db.ts";
+import { gatherStatistics, tx } from "../lib/core/db.ts";
 
 /** A made-up product with six months of history, so every report has something to show. Nothing in it is real. */
 export async function demo(now = new Date()): Promise<{ id: string; accounts: number; visits: number }> {
@@ -125,6 +125,6 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
-  await sql("analyze frondsight.events"); await sql("analyze frondsight.sessions");
+  await gatherStatistics(["events", "sessions", "accounts", "users", "spend"]);
   return { id, accounts: total, visits };
 }

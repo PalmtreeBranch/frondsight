@@ -61,6 +61,20 @@ async function start() {
     await refused?.end().catch(() => {});
     await migrate();
   }
+  await gatherStatistics();
+}
+
+/**
+ * Postgres plans a query by what it knows about the rows. After a restore or a first big read it knows nothing yet, and then
+ * a page that takes half a second takes minutes. It would look by itself sooner or later. This does not wait for that.
+ * Without names, it is about the tables that nobody has looked at yet.
+ */
+export async function gatherStatistics(tables?: string[]): Promise<void> {
+  try {
+    const names = tables ?? (await pool().query(`select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'frondsight' and c.relkind = 'r' and pg_relation_size(c.oid) > 0
+      and not exists (select 1 from pg_stats s where s.schemaname = n.nspname and s.tablename = c.relname)`)).rows.map(row => row.name as string);
+    for (const name of names) await pool().query(`analyze (skip_locked) frondsight."${name}"`);
+  } catch (error) { console.warn("[frondsight] the database did not gather its statistics, so pages can be slow at first:", error instanceof Error ? error.message : error); }
 }
 
 /** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */

@@ -26,7 +26,7 @@ Account and user ids are still personal data under GDPR when you can connect the
 
 ## Delete someone
 
-Open the account and choose **Erase**, or call [the erase address](server.md#erase) from your own deletion flow. The account, its people, their visits, events and payments are removed for good.
+Open the account and choose **Erase all data** under **Actions**, or call [the erase address](server.md#erase) from your own deletion flow. The account, its people, their visits, events and payments are removed for good.
 
 A hash of each erased id is kept, so that a row your database still has, or a tab that is still open, cannot bring the account back. Nothing else is kept. If you erased the wrong one and want it to count again, remove the hashes, which lifts the block for everybody erased on that site:
 

@@ -9,7 +9,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
   if (!site) return noKey("read", request);
   if (!limits.reports.allow(site.id)) return json({ error: "Too many requests." }, 429, { "retry-after": "10" });
   const report = reportByName((await params).name);
-  if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description }) => ({ name, description })) }, 404);
+  if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description, input }) => ({ name, description, settings: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
   const args: Record<string, any> = {}, filters: Record<string, string> = {};
   for (const [key, value] of new URL(request.url).searchParams) if (key.startsWith("filter.")) filters[key.slice(7)] = value; else args[key] = value;
   if (Object.keys(filters).length) args.filters = filters;
