@@ -116,10 +116,10 @@ it("takes back what a database brought, and leaves what is known from elsewhere"
 });
 
 it("shows one real row of each line, and says what is odd about the rest", async () => {
-  await admin("insert into crm.tasks values (20, 1, 'u1', 'Later', 'open', now() + interval '2 days', now()); update crm.tasks set made_by = 'anna@example.com' where id = 13");
+  await admin("insert into crm.tasks values (20, 1, 'u1', 'Later', 'open', now() + interval '2 days', now()); update crm.tasks set made_by = 'anna@example.com' where id = 13; insert into crm.comments values (12, 1, 'Lost', '2026-11-10')");
   const site = await makeSite("s3"), check = await checkSource("SOURCE_CRM_URL", mapping, site);
   expect(check).toMatchObject({ ok: true, problems: [], mighty: true, denied: false });
-  expect(check.counts).toEqual([{ stream: "orgs", table: "crm.orgs", rows: 2 }, { stream: "tasks", table: "crm.tasks", rows: 4 }, { stream: "comments", table: "crm.comments", rows: 3 }]);
+  expect(check.counts).toEqual([{ stream: "orgs", table: "crm.orgs", rows: 2 }, { stream: "tasks", table: "crm.tasks", rows: 4 }, { stream: "comments", table: "crm.comments", rows: 4 }]);
   const row = Object.fromEntries(check.examples.map(item => [item.stream, item.row]));
   expect(row.orgs).toMatchObject({ id: "o2", props: { plan: "free", size: 9 }, excluded: true });
   expect(row.comments).toMatchObject({ id: "11 1", name: "comment_added", account: "o2" });
@@ -127,6 +127,7 @@ it("shows one real row of each line, and says what is odd about the rest", async
   expect(row.tasks).toMatchObject({ id: "11", account: "o2", user: "u2", props: { status: "done" } });
   expect(JSON.stringify(check)).not.toMatch(/anna@|Anna|Secret/);
   expect(check.warnings.join("\n")).toMatch(/^tasks: some rows are dated in the future/m);
+  expect(check.warnings).toContain("comments: rows that lead to no account are left out.");
   // Two tables that both say what the plan is, and conditions that no row could be tested by.
   const odd = await checkSource("SOURCE_CRM_URL", but(next => { next.accounts.push({ name: "more", table: "crm.projects", id: "id", account: "org_id", props: { plan: "title" } }); }), site);
   expect(odd.warnings.join("\n")).toMatch(/"plan" is kept from crm\.orgs and from crm\.projects/);

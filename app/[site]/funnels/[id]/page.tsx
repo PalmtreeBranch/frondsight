@@ -87,7 +87,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
-    <FunnelView name={funnel.name} unit={names.many} steps={steps} />
+    <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
     <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
       {steps.map((row, i) => <tr key={i} data-current={i === step && i < steps.length - 1 && lost[step] ? "" : undefined}>

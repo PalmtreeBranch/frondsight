@@ -36,7 +36,7 @@ export function Delta({ value, previous, lowerIsBetter, format = count, share }:
 
 export function Stats({ children }: { children: ReactNode }) { return <dl className={styles.stats}>{children}</dl>; }
 export function Stat({ label, value, delta, note }: { label: string; value: ReactNode; delta?: ReactNode; note?: ReactNode }) {
-  return <div className={styles.stat}><dt>{label}</dt><dd><span className={styles.statValue}>{value}</span>{delta}</dd>{note && <dd className={styles.delta}>{note}</dd>}</div>;
+  return <div className={styles.stat}><dt>{label}</dt><dd><span className={styles.statValue}>{value}</span>{delta}</dd>{note && <dd className={styles.statNote}>{note}</dd>}</div>;
 }
 
 export interface Head { label: string; num?: boolean; /** Where a click on the heading goes, to sort by it. With `chosen` it picks the column instead. */ href?: string; sorted?: boolean; chosen?: boolean }

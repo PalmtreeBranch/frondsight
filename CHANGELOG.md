@@ -1,0 +1,46 @@
+# Changes
+
+Update with `git pull` and `docker compose up -d --build`. The tables change by themselves when the app starts.
+
+## 0.2.0
+
+**Where customers come from**
+
+- A Sources page: visitors, signups, new customers, revenue, ad spend and return, by channel, campaign, referrer, first page, country or device. A click narrows it down.
+- Revenue is traced to the visits before it, in six ways that stand next to each other. The usual way to a first payment, how long it takes and how many visits.
+- A builder for campaign links, ad spend from a file, by hand or over the API, and your own channel rules.
+- Visits can be tied to a signup on your server or to a Stripe payment, without a sign-in in the browser.
+- Campaign tags are written in one way: lower case, with a dash for a space. Names stored before are changed too.
+
+**Funnels**
+
+- Suggestions made from your own events, and live numbers while you edit.
+- Who stopped at each step, what they did instead, what goes together with finishing, the trend, and a split by channel or by what you know about the account.
+- Funnels from an anonymous visit to a paying account, in order or in any order. An alert in one click from a step.
+
+**Set up**
+
+- A database is connected by picking tables on a screen, with a preview of real rows. Writing the mapping by hand still works.
+- A list on the first page leads through the setup. Code to paste for eleven kinds of websites, and a prompt for coding assistants.
+- **Settings → Server** looks up what usually goes wrong with an installation.
+- With `DOMAIN` in `.env`, `PUBLIC_URL` is no longer needed.
+
+**Also new**
+
+- An Events page.
+- Claude and other MCP programs can sign in instead of using a key, and read more reports.
+- Visits and events can be deleted after a time you choose.
+- Reports stay under three seconds with two million events.
+
+**Security**
+
+- One crafted request could keep the server busy for minutes. Everything that searches text from outside now has a limit.
+- Visitors could choose the address they were counted under. Only the addresses added by your own proxies are believed now.
+- Databases that use a certificate of their own were refused, and others were read without encryption and without a word about it. Both are fixed, and an open connection is pointed out.
+- What was erased cannot come back from a synced database or an open tab.
+
+If you ran 0.1.0 on a public address, update.
+
+## 0.1.0
+
+The first version: website and product analytics, funnels, retention, journeys, accounts, revenue from Stripe, reading from your own Postgres, alerts, a weekly summary and reports for Claude.

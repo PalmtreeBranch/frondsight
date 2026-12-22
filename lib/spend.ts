@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "./core/db.ts";
-import { classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
-import { cleanTag } from "./ingest/privacy.ts";
+import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
+import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
 
 /** What was paid for ads. Read from a spreadsheet, an export from an ad platform, or the API. */
 export interface Spend { from: string; to: string; channel: string; source: string | null; campaign: string | null; amount: number; id?: string }
@@ -99,8 +99,8 @@ export function readSpend(text: string, site: SpendSite, defaults: SpendDefaults
     const currency = (cell("currency") || headCurrency || site.currency).toUpperCase();
     if (currency !== site.currency) return problem(`the amount is in ${currency}, and this site counts in ${site.currency}. Change it to ${site.currency} first.`);
     const from = cell("from") ? readDay(cell("from"), slashes) : defaults.from, to = cell("to") ? readDay(cell("to"), slashes) : cell("from") ? from : defaults.to;
-    const named = cleanTag(cell("source")), source = named ?? cleanTag(defaults.source), campaign = cleanTag(cell("campaign"));
-    const channel = cleanTag(cell("channel")) ?? channelOf(site, named, campaign) ?? cleanTag(defaults.channel) ?? channelOf(site, source, campaign);
+    const named = cleanCampaign(cell("source")), source = named ?? cleanCampaign(defaults.source), campaign = cleanCampaign(cell("campaign"));
+    const channel = channelNamed(cleanTag(cell("channel")), site.channel_rules) ?? channelOf(site, named, campaign) ?? channelNamed(cleanTag(defaults.channel), site.channel_rules) ?? channelOf(site, source, campaign);
     if (!from || !to) return problem(cell("from") ? `"${cell("from")}" is not a date. Write it as 2026-12-31.` : "there is no date. Add a column with dates, or choose the period above.");
     if (!channel) return problem("it does not say which channel this is. Add a column with the source, or choose the channel above.");
     const spend = { from, to, channel, source, campaign, amount }, wrong = check(spend);
@@ -122,7 +122,7 @@ export function parseSpend(input: any, site: SpendSite): Spend {
   if (!from || !to) throw new Error("Give the day as date, such as 2026-12-31, or a longer period as from and to.");
   if (amount === null || !Number.isFinite(amount) || amount < 0) throw new Error("Give the amount as a number.");
   if (input.currency && String(input.currency).toUpperCase() !== site.currency) throw new Error(`This site counts in ${site.currency}. Change the amount to ${site.currency} first.`);
-  const source = cleanTag(input.source), campaign = cleanTag(input.campaign), channel = cleanTag(input.channel) ?? channelOf(site, source, campaign);
+  const source = cleanCampaign(input.source), campaign = cleanCampaign(input.campaign), channel = channelNamed(cleanTag(input.channel), site.channel_rules) ?? channelOf(site, source, campaign);
   if (!channel) throw new Error("Give a channel, such as Paid search, or a source that says it, such as google.");
   const row: Spend = { from, to, channel, source, campaign, amount: Math.round(amount * 100) / 100, ...(typeof input.id === "string" && input.id ? { id: input.id.slice(0, 200) } : {}) }, wrong = check(row);
   if (wrong) throw new Error(wrong.charAt(0).toUpperCase() + wrong.slice(1));

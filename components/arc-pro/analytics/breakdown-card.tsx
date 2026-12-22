@@ -38,7 +38,7 @@ export function BreakdownCard({ siteId, title, tabs, first, empty }: { siteId: s
     </div>
     <div className={styles.insightCols} aria-hidden="true"><span>{tabs.find(item => item.key === tab)!.label}</span><span>Visitors</span><span>{COLUMN[tab] ?? "Share"}</span></div>
     <Rows rows={rows?.slice(0, 5)} failed={failed} by={tab} empty={empty} />
-    {(rows?.length ?? 0) > 5 && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} onClick={showAll}>Show all</Button>}
+    {(rows?.length ?? 0) > 5 && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} aria-label={`Show all: ${title.toLowerCase()}`} onClick={showAll}>Show all</Button>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description="Choose a row to filter the whole page by it.">
       <div className={styles.screen}><div className={styles.insight} style={{ border: 0, padding: 0, maxHeight: "min(60dvh, 560px)", overflowY: "auto" }}><Rows rows={all.id === id ? all.rows : undefined} failed={all.failed} by={tab} empty={empty} onPick={() => setOpen(false)} /></div></div>
     </DialogContent></Dialog>
@@ -51,7 +51,7 @@ function Rows({ rows, failed, by, empty, onPick }: { rows?: BreakdownRow[]; fail
   return <ul className={styles.list} aria-busy={!rows}>
     {!rows ? <li className={styles.empty}>Loading…</li> : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
       const on = search.get(by) === row.value, label = by === "event" ? humanEvent(row.value) : valueLabel(by, row.value);
-      return <li key={row.value}><button type="button" className={styles.listRow} aria-current={on ? "true" : undefined} aria-label={`${label}: ${count(row.visitors)} visitors. ${on ? "Remove this filter" : "Filter by this"}`} onClick={() => { onPick?.(); start(() => set({ [by]: on ? null : row.value })); }}>
+      return <li key={row.value}><button type="button" className={styles.listRow} aria-current={on ? "true" : undefined} aria-label={`${label}: ${count(row.visitors)} ${row.visitors === 1 ? "visitor" : "visitors"}. ${on ? "Remove this filter" : "Filter by this"}`} onClick={() => { onPick?.(); start(() => set({ [by]: on ? null : row.value })); }}>
         <span className={styles.bar} style={{ transform: `scaleX(${(row.visitors / most).toFixed(4)})` }} aria-hidden="true" />
         {by === "country" && flag(row.value) && <span className={styles.flag} aria-hidden="true">{flag(row.value)}</span>}
         <span className={styles.rowName} title={label}>{label}</span>

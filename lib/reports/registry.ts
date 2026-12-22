@@ -197,7 +197,7 @@ export const reports: Report[] = [
   },
   {
     name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: `One of ${Object.keys(SOURCE_BY).join(", ")}, or an account property such as "prop:plan". Default channel.` }, ...CREDIT, ...RANGE }),
-    description: "Revenue and what led to it: totals with first and later payments, revenue per source under every way to give credit, the most common paths of visits before a first payment, and how long that took. Refunds are subtracted. Only the site's own currency is added up; other currencies are listed separately. (unknown) is money from accounts without a recorded visit.",
+    description: "Revenue and what led to it: totals with first and later payments, revenue per source under every way to give credit, the most common paths of visits before a first payment, and how long that took. Refunds are subtracted. Only the site's own currency is added up; other currencies are listed separately. (unknown) is money without a recorded visit behind it, and unlinked the part of it from payments that name no account.",
     async run(site, args) {
       const by = args.by || "channel", range = rangeOf(site, args);
       if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);

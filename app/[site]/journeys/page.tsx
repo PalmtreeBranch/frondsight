@@ -26,7 +26,7 @@ export default async function Journeys({ params, searchParams }: { params: Promi
     </div>
     {!result.total ? <EmptyState icon={<Icon icon={Route01Icon} size={20} />} title="No journeys in this period" description="Choose a longer period, or follow something else." /> : <>
       {result.sampled && <p className={ui.hint}>Read from {count(result.total)} {people} picked at random, because this period holds more.</p>}
-      <JourneyView result={result} unit={people} />
+      <JourneyView result={result} unit={unit === "session" ? ["visit", "visits"] : [site.account_noun, nouns]} />
       <Section title="Most common paths"><div className={ui.card}><ol className={ui.paths}>{result.paths.map((path, i) => <li key={i}><span className={ui.pathSteps}>{path.steps.map((step, index) => <span key={index} className={ui.row} style={{ gap: 8 }}>{index > 0 && <i aria-hidden="true">→</i>}{step}</span>)}</span><span className={ui.nowrap}>{count(path.count)} {result.total >= 30 && <span className={ui.muted}>{percent(path.count / result.total)}</span>}</span></li>)}</ol></div></Section>
     </>}
   </Page>;

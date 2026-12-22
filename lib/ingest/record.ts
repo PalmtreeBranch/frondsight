@@ -3,11 +3,11 @@ import { sql, tx, type Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { notExcluded } from "../query/filters.ts";
-import { classify, passedThrough, ruleFor } from "./channel.ts";
+import { channelNamed, classify, passedThrough, ruleFor } from "./channel.ts";
 import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
-import { cleanId, cleanName, cleanProps, cleanTag, hostOf, looksPersonal, scrubPath, type Props } from "./privacy.ts";
+import { cleanCampaign, cleanId, cleanName, cleanProps, cleanTag, hostOf, looksPersonal, scrubPath, type Props } from "./privacy.ts";
 import { signal } from "./signals.ts";
 import { claimVisits, linkVisit, visitKey } from "./visit.ts";
 
@@ -51,7 +51,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const internal = !!referrerHost && (referrerHost === hostname || (site.hostnames.length > 0 && hostAllowed(site, referrerHost)));
   const outside = referrerHost && !internal && !passedThrough(referrerHost) ? referrerHost : null;
   const given = internal ? {} as BrowserHit : hit;
-  const utm = { source: cleanTag(given.us), medium: cleanTag(given.um), campaign: cleanTag(given.uc), content: cleanTag(given.ut), term: cleanTag(given.ux) };
+  const utm = { source: cleanCampaign(given.us), medium: cleanCampaign(given.um), campaign: cleanCampaign(given.uc), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
   const clickId = typeof given.ci === "string" && CLICK_IDS.has(given.ci) ? given.ci : null;
   const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: utm.campaign, clickId });
   const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: utm.campaign, referrer_host: outside, landing_path: path }) ?? autoChannel;
@@ -247,10 +247,10 @@ export interface Attribution { utm_source?: unknown; utm_medium?: unknown; utm_c
 
 /** Attribution your own signup recorded is better evidence than a cookieless visit, so it replaces one. */
 export async function setAttribution(db: Queryable, site: Site, accountId: string, input: Attribution, by: string) {
-  const source = cleanTag(input.utm_source), medium = cleanTag(input.utm_medium), campaign = cleanTag(input.utm_campaign), content = cleanTag(input.utm_content), term = cleanTag(input.utm_term);
+  const source = cleanCampaign(input.utm_source), medium = cleanCampaign(input.utm_medium), campaign = cleanCampaign(input.utm_campaign), content = cleanCampaign(input.utm_content), term = cleanCampaign(input.utm_term);
   const given = typeof input.referrer === "string" ? hostOf(input.referrer.includes("://") ? input.referrer : `https://${input.referrer}`) : null;
   const referrer = given && !passedThrough(given) && !(site.hostnames.length > 0 && hostAllowed(site, given)) ? given : null;
-  const named = cleanTag(input.channel), landing = typeof input.landing_path === "string" ? scrubPath(input.landing_path) : null;
+  const named = channelNamed(cleanTag(input.channel), site.channel_rules), landing = typeof input.landing_path === "string" ? scrubPath(input.landing_path) : null;
   // A signup record with nothing in it is not proof of a direct visit. Leave the account as unknown.
   if (!named && !source && !medium && !campaign && !referrer) return;
   const auto = named ?? classify({ referrerHost: referrer, source, medium, campaign });

@@ -352,4 +352,28 @@ create index oauth_grants_client on frondsight.oauth_grants (client_id, member_i
 create index oauth_grants_member on frondsight.oauth_grants (member_id);
 `,
   },
+  {
+    id: "006_tidy_tags",
+    sql: /* sql */ `
+-- Campaign tags are written in one way from here on: lower case, with a dash for a space. "Spring Sale" from an ad account
+-- and "spring-sale" from a link used to be two campaigns, one with the cost and one with the customers.
+create function frondsight.tidy_tag(tag text) returns text language sql immutable set search_path = pg_catalog as $$ select nullif(lower(regexp_replace(btrim(tag, E' \\t\\n\\r'), '\\s+', '-', 'g')), '') $$;
+update frondsight.sessions set utm_source = frondsight.tidy_tag(utm_source), utm_medium = frondsight.tidy_tag(utm_medium), utm_campaign = frondsight.tidy_tag(utm_campaign), utm_content = frondsight.tidy_tag(utm_content), utm_term = frondsight.tidy_tag(utm_term)
+  where (utm_source, utm_medium, utm_campaign, utm_content, utm_term) is distinct from (frondsight.tidy_tag(utm_source), frondsight.tidy_tag(utm_medium), frondsight.tidy_tag(utm_campaign), frondsight.tidy_tag(utm_content), frondsight.tidy_tag(utm_term));
+update frondsight.accounts set utm_source = frondsight.tidy_tag(utm_source), utm_medium = frondsight.tidy_tag(utm_medium), utm_campaign = frondsight.tidy_tag(utm_campaign), utm_content = frondsight.tidy_tag(utm_content), utm_term = frondsight.tidy_tag(utm_term)
+  where (utm_source, utm_medium, utm_campaign, utm_content, utm_term) is distinct from (frondsight.tidy_tag(utm_source), frondsight.tidy_tag(utm_medium), frondsight.tidy_tag(utm_campaign), frondsight.tidy_tag(utm_content), frondsight.tidy_tag(utm_term));
+-- An imported row is known by a hash of its days, channel, source and campaign, so the same file never counts twice. Rows
+-- whose names have become the same are added up under the new hash.
+with old as (
+  delete from frondsight.spend where external_id ~ '^[0-9a-f]{32}$' and (utm_source, utm_campaign) is distinct from (frondsight.tidy_tag(utm_source), frondsight.tidy_tag(utm_campaign)) returning *
+), tidy as (
+  select site_id, first_day, last_day, channel, frondsight.tidy_tag(utm_source) as utm_source, frondsight.tidy_tag(utm_campaign) as utm_campaign, sum(amount) as amount from old group by 1, 2, 3, 4, 5, 6
+)
+insert into frondsight.spend as s (site_id, first_day, last_day, channel, utm_source, utm_campaign, amount, external_id)
+  select t.*, left(encode(sha256(convert_to('[' || concat_ws(',', to_json(first_day::text), to_json(last_day::text), to_json(channel), coalesce(to_json(utm_source)::text, 'null'), coalesce(to_json(utm_campaign)::text, 'null')) || ']', 'UTF8')), 'hex'), 32) from tidy t
+  on conflict (site_id, external_id) where external_id is not null do update set amount = s.amount + excluded.amount;
+update frondsight.spend set utm_source = frondsight.tidy_tag(utm_source), utm_campaign = frondsight.tidy_tag(utm_campaign) where (utm_source, utm_campaign) is distinct from (frondsight.tidy_tag(utm_source), frondsight.tidy_tag(utm_campaign));
+drop function frondsight.tidy_tag(text);
+`,
+  },
 ];

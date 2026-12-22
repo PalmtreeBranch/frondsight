@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { migrations } from "../lib/core/migrations.ts";
 import { applyRules, parseRules, saveRules } from "../lib/core/rules.ts";
 import { sql } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { toCsv } from "../lib/csv.ts";
 import { withQuery } from "../lib/href.ts";
 import { classify, ruleFor } from "../lib/ingest/channel.ts";
-import { recordBrowserHit } from "../lib/ingest/record.ts";
+import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { PLACES, taggedUrl } from "../lib/links.ts";
 import { moneyReport, sourceReport, spendIn } from "../lib/query/attribution.ts";
+import { readFilters } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { deleteSpend, listSpend, parseSpend, readAmount, readDay, readSpend, readTable, saveSpend } from "../lib/spend.ts";
 import { from, makeSite, reset } from "./helpers.ts";
@@ -26,12 +28,12 @@ describe("ad spend", () => {
 
   it("reads an export from Google Ads: a title above, a total below, several ads per campaign", () => {
     const text = `Campaign report\n"December 1, 2026 - December 2, 2026"\nDay\tCampaign\tCurrency code\tCost\n2026-12-01\tBrand\tSEK\t"1,200.50"\n2026-12-01\tBrand\tSEK\t99.50\n2026-12-02\tBrand\tSEK\t0\nTotal: Account\t\tSEK\t"1,300.00"`;
-    expect(readSpend(text, sek, { source: "google" })).toEqual({ problems: [], rows: [{ from: "2026-12-01", to: "2026-12-01", channel: "Paid search", source: "google", campaign: "Brand", amount: 1300 }] });
+    expect(readSpend(text, sek, { source: "google" })).toEqual({ problems: [], rows: [{ from: "2026-12-01", to: "2026-12-01", channel: "Paid search", source: "google", campaign: "brand", amount: 1300 }] });
   });
 
   it("reads an export from Meta, with the currency in the heading", () => {
     const text = `Campaign name,Reporting starts,Reporting ends,Amount spent (SEK)\nLaunch,2026-12-01,2026-12-07,700\n`;
-    expect(readSpend(text, sek, { channel: "Paid social" }).rows).toEqual([{ from: "2026-12-01", to: "2026-12-07", channel: "Paid social", source: null, campaign: "Launch", amount: 700 }]);
+    expect(readSpend(text, sek, { channel: "Paid social" }).rows).toEqual([{ from: "2026-12-01", to: "2026-12-07", channel: "Paid social", source: null, campaign: "launch", amount: 700 }]);
     expect(readSpend(text, { currency: "EUR" }, { channel: "Paid social" })).toMatchObject({ rows: [], problems: [expect.stringMatching(/SEK.*EUR/)] });
   });
 
@@ -86,6 +88,39 @@ describe("with a database", () => {
     expect((await moneyReport(site, range)).rows.find(row => row.value === "Paid search")).toMatchObject({ revenue: 0, cost: 200 });
   });
 
+  it("puts the cost and the customers of a campaign on one line, however its name was written", async () => {
+    const site = await makeSite("s1", { hostnames: ["x.se"] }), at = new Date("2026-12-02T10:00:00Z");
+    await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://x.se/", us: "Google", um: "cpc", uc: "Spring Sale", aid: "org1" } as any, from(), at);
+    await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://x.se/", us: "google", um: "CPC", uc: "spring-sale" } as any, from("5.6.7.8"), at);
+    await recordIdentify(site, { accountId: "org2", accountCreatedAt: "2026-12-03T10:00:00Z", attribution: { utm_source: "GOOGLE", utm_medium: "cpc", utm_campaign: " spring  sale " } }, new Date("2026-12-04T10:00:00Z"));
+    await recordServerEvents(site, [{ event: "paid", accountId: "org1", revenue: 300, timestamp: "2026-12-04T10:00:00Z" }, { event: "paid", accountId: "org2", revenue: 200, timestamp: "2026-12-04T10:00:00Z" }], new Date("2026-12-05T10:00:00Z"));
+    const file = "Day,Campaign,Cost\n2026-12-02,Spring Sale,100";
+    for (const text of [file, file.replace("Spring Sale", "SPRING sale")]) await saveSpend("s1", readSpend(text, site, { source: "Google" }).rows);
+    await saveSpend("s1", [parseSpend({ date: "2026-12-03", source: "google", campaign: "Spring Sale", channel: "paid SEARCH", amount: 50 }, site)]);
+    const { rows } = await sourceReport(site, range, { by: "utm_campaign" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ value: "spring-sale", visitors: 2, customers: 2, revenue: 500, cost: 150 });
+    expect((await sourceReport(site, range, { by: "utm_source", filters: readFilters({ utm_campaign: "Spring Sale" }) })).rows).toMatchObject([{ value: "google", visitors: 2, cost: 150 }]);
+    expect((await listSpend("s1")).map(row => row.channel)).toEqual(["Paid search"]);
+  });
+
+  it("tidies names from before, and still knows a file that was imported then", async () => {
+    const site = await makeSite(), tidy = migrations.find(item => item.id === "006_tidy_tags")!.sql;
+    const add = (id: string, campaign: string, amount: number) => sql("insert into frondsight.spend (site_id, first_day, last_day, channel, utm_source, utm_campaign, amount, external_id) values ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', $1, $2, $3)", [campaign, amount, id]);
+    await add("a".repeat(32), "Spring Sale", 60); await add("b".repeat(32), "spring  SALE", 40); await add("api:7", "Spring Sale", 5); await add("c".repeat(32), 'Åre "vår" \\ 50%', 7);
+    await sql("insert into frondsight.accounts (site_id, id, utm_source, utm_campaign) values ('s1', 'a', 'Google', 'Spring Sale'), ('s1', 'b', 'google', null)");
+    await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, entry_path, exit_path, channel, utm_medium, utm_term) values (gen_random_uuid(), 's1', 'v', now(), now(), '/', '/', 'Paid search', 'CPC', ' Dog  food ')");
+    await sql(tidy);
+    expect(await sql("select id, utm_source, utm_campaign from frondsight.accounts order by id")).toEqual([{ id: "a", utm_source: "google", utm_campaign: "spring-sale" }, { id: "b", utm_source: "google", utm_campaign: null }]);
+    expect(await sql("select utm_medium, utm_term from frondsight.sessions")).toEqual([{ utm_medium: "cpc", utm_term: "dog-food" }]);
+    const spent = async () => Object.fromEntries((await spendIn(site, range, "utm_campaign"))!);
+    expect(await spent()).toEqual({ "spring-sale": 105, 'åre-"vår"-\\-50%': 7 });
+    await saveSpend("s1", readSpend('Day\tCampaign\tCost\n2026-12-02\tSpring Sale\t110\n2026-12-02\tÅre "vår" \\ 50%\t8', site, { source: "google" }).rows);
+    expect(await spent()).toEqual({ "spring-sale": 115, 'åre-"vår"-\\-50%': 8 });
+    await sql(tidy);
+    expect(await spent()).toEqual({ "spring-sale": 115, 'åre-"vår"-\\-50%': 8 });
+  });
+
   it("sorts earlier visits, their events and accounts again when a rule changes, and back when it goes", async () => {
     const site = await makeSite("s1", { hostnames: ["x.se"] });
     const visit = (url: string, tags: object) => recordBrowserHit(site, { s: "s1", n: "$pageview", u: url, ...tags } as any, from(`9.9.9.${url.length}${url.charCodeAt(url.length - 1) % 10}`));
@@ -121,6 +156,8 @@ it("writes campaign links that land in the channel they are for", () => {
   const channel = (value: string) => { const place = PLACES.find(item => item.value === value)!; return classify({ source: place.source || "acme", medium: place.medium }); };
   expect(PLACES.map(place => [place.value, channel(place.value)])).toEqual([["email", "Email"], ["linkedin", "Organic social"], ["instagram", "Organic social"], ["facebook", "Organic social"], ["tiktok", "Organic social"], ["x", "Organic social"], ["youtube", "Organic social"], ["google_ad", "Paid search"], ["meta_ad", "Paid social"], ["linkedin_ad", "Paid social"], ["tiktok_ad", "Paid social"], ["partner", "Partner"], ["podcast", "Other campaign"], ["print", "Other campaign"], ["other", "Other campaign"]]);
   expect(ruleFor([{ id: "1", field: "utm_source", op: "is", value: "acme", channel: "Podcast" }], { utm_source: "ACME" })).toBe("Podcast");
+  expect(ruleFor([{ id: "1", field: "utm_campaign", op: "starts", value: "Spring Sale", channel: "Spring" }], { utm_campaign: "spring-sale-2" })).toBe("Spring");
+  expect(parseRules([{ field: "utm_source", op: "is", value: "x", channel: "paid SEARCH" }, { field: "utm_source", op: "is", value: "y", channel: "Podcast" }]).map(rule => rule.channel)).toEqual(["Paid search", "Podcast"]);
 });
 
 it("writes tables that a spreadsheet cannot run", () => {

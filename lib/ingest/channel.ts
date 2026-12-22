@@ -1,3 +1,5 @@
+import { tidyTag } from "../links.ts";
+
 export const CHANNELS = ["Direct", "Organic search", "Paid search", "Organic social", "Paid social", "AI assistants", "Email", "Referral", "Partner", "Other campaign"] as const;
 
 const match = (host: string, list: string[]) => list.some(entry => host === entry || host.endsWith(`.${entry}`) || (entry.endsWith(".") && (host.startsWith(entry) || host.includes(`.${entry}`))));
@@ -48,9 +50,17 @@ export const RULE_OPS = { is: "is", contains: "contains", starts: "starts with" 
 export interface ChannelRule { id: string; field: keyof typeof RULE_FIELDS; op: keyof typeof RULE_OPS; value: string; channel: string }
 export type Origin = Partial<Record<keyof typeof RULE_FIELDS, string | null>>;
 
+/** What a rule and a visit are compared by. Campaign tags are stored tidied, so a rule for "Spring Sale" has to mean "spring-sale". */
+export const comparable = (field: ChannelRule["field"], text: string) => (field.startsWith("utm_") ? tidyTag(text) : text.toLowerCase());
+
+/** A channel that somebody wrote, spelled the way it is known here. Another spelling would become a channel of its own. */
+export function channelNamed(name: string | null, rules?: Pick<ChannelRule, "channel">[]): string | null {
+  return name && ([...CHANNELS, ...(rules ?? []).map(rule => rule.channel)].find(known => known.toLowerCase() === name.toLowerCase()) ?? name);
+}
+
 export function ruleFor(rules: ChannelRule[] | undefined, origin: Origin): string | null {
   for (const { field, op, value, channel } of rules ?? []) {
-    const have = origin[field]?.toLowerCase(), want = value.toLowerCase();
+    const have = comparable(field, origin[field] ?? ""), want = comparable(field, value);
     if (have && (op === "is" ? have === want : op === "starts" ? have.startsWith(want) : have.includes(want))) return channel;
   }
   return null;

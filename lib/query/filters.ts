@@ -1,4 +1,5 @@
 import type { Params } from "../core/db.ts";
+import { tidyTag } from "../links.ts";
 
 /** Dimensions of a visit that a report can be narrowed by. The keys are also the URL parameters. */
 export const DIMENSIONS = {
@@ -27,7 +28,7 @@ export function readFilters(input: Record<string, string | string[] | undefined>
   const filters: Filters = {};
   for (const key of FILTER_KEYS) {
     const value = input[key];
-    if (typeof value === "string" && value) filters[key] = value.slice(0, 300);
+    if (typeof value === "string" && value) filters[key] = key.startsWith("utm_") ? tidyTag(value.slice(0, 300)) : value.slice(0, 300);
   }
   return filters;
 }

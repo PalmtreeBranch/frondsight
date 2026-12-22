@@ -75,8 +75,8 @@ export function niceScale(min: number, max: number, unit: Metric["unit"]) {
   const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / 3;
   const mag = Math.max(unit === "count" ? 1 : 0, 10 ** Math.floor(Math.log10(raw)));
   const step = (unit === "seconds" ? TIME_STEPS : (unit === "count" && mag === 1 ? [1, 2, 3, 4, 5, 10] : [1, 2, 2.5, 5, 10]).map(m => m * mag)).find(s => s >= raw * .9999) ?? raw;
-  const ticks = [Math.floor(lo / step + 1e-9) * step];
-  while (ticks.length < 4 || ticks[ticks.length - 1] < max - step * 1e-6) ticks.push(ticks[0] + step * ticks.length);
+  const ticks = [Math.floor(lo / step + 1e-9) * step], fewest = unit === "count" && max < 3 ? Math.max(2, Math.ceil(max) + 1) : 4;
+  while (ticks.length < fewest || ticks[ticks.length - 1] < max - step * 1e-6) ticks.push(ticks[0] + step * ticks.length);
   if (unit === "percent" && max <= 1 && ticks[ticks.length - 1] > 1.0001) return { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] };
   return { min: ticks[0], max: ticks[ticks.length - 1], ticks };
 }

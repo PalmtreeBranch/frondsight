@@ -1,23 +1,40 @@
 # Track a website
 
-Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in.
+Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in, and says where it goes in Next.js, Vite, Nuxt, SvelteKit, Astro, WordPress, Shopify, Webflow, Framer and Google Tag Manager. It also has a prompt that lets a coding assistant do the whole setup.
 
 ```html
+<script>window.frondsight=window.frondsight||function(){(frondsight.q=frondsight.q||[]).push(arguments)};</script>
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-It counts page views, also in single page apps, along with the source of each visit. It sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 3 KB, sets no cookies and stores nothing on the device.
 
-## Say who the account is
+## Say who is signed in
 
-Do this after sign-in. Use ids from your own database, never names, emails or phone numbers.
+Call this after sign-in and on every page load while somebody is signed in. Use ids from your own database, never names, emails or phone numbers.
 
 ```js
 frondsight("identify", { accountId: org.id, userId: user.id });
 frondsight("reset"); // on sign-out
 ```
 
-That one call is what connects an account to the ad, search or link that brought it.
+This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, use the same id for both.
+
+## Tie a signup or a payment to its visit
+
+If accounts are made on your server, or people pay before they sign in, send the visit along. The script keeps its name in `frondsight.visit`:
+
+```js
+await fetch("/api/signup", { method: "POST", body: JSON.stringify({ ...form, visit: frondsight.visit }) });
+```
+
+Your server passes it on:
+
+```js
+analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit });
+```
+
+For Stripe there is no code to write. With `data-payments` on the script tag, links to `buy.stripe.com` carry the visit by themselves. Give any other link to a payment page the attribute `data-frondsight-pay`. For a pricing table, set its `client-reference-id` to `frondsight.visit`.
 
 ## Events
 
@@ -31,27 +48,35 @@ Or without code:
 <button data-frondsight-event="demo_requested" data-frondsight-prop-place="footer">Book a demo</button>
 ```
 
-Calls made before the script has loaded are kept if you add this line above it:
-
-```html
-<script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
-```
-
-The browser can be blocked or closed, and anyone can send made-up data to a public address. Record what matters, such as signups and payments, [from your server](server.md) or [your database](database.md).
-
-## Returning visitors
-
-Without cookies, a visitor is recognised for one day. A person who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)` to keep a random id in `localStorage`. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
+Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
 ## Script settings
 
 | Attribute | Does |
 | --- | --- |
 | `data-site` | The site id. Required. |
-| `data-auto="false"` | Turns automatic page views off. Send them with `frondsight("page")`. |
-| `data-local="true"` | Counts visits on localhost too, for testing. |
-| `data-api` | Sends to another address, for a proxy on your own domain. |
+| `data-track="outbound downloads forms"` | Counts clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
+| `data-payments="true"` | Ties Stripe payment links to the visit. |
+| `data-hash="true"` | For apps with addresses such as `/#/orders`. |
+| `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`. |
+| `data-local="true"` | Counts visits on localhost too, while you try it out. |
+| `data-api` | Sends to another address, for a proxy on your own domain. The proxy has to pass on [the visitor's address](hosting.md#behind-a-proxy-you-already-run). |
 
-To leave your own visits out, run `localStorage.setItem("frondsight_ignore", "1")` in the browser console on your site.
+## Campaign tags
 
-If your site has a content security policy, allow your FrondSight address in `script-src` and `connect-src`.
+FrondSight reads `utm_source` (or `ref` or `via`), `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on. It also notes when an ad click from Google, Microsoft, Meta or TikTok brought them, but not the click's id. **Sources → Campaign links** builds links with the right tags. [How visits are sorted](attribution.md#channels).
+
+## Returning visitors
+
+Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
+
+## Leave your own visits out
+
+Open your site once with `?frondsight=ignore` after the address, in every browser you use. `?frondsight=count` brings them back.
+
+## When nothing arrives
+
+- When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
+- A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
+- An ad blocker can stop the script. Try a private window without one.
+- The browser console on your site says why a visit was left out, for example on localhost.

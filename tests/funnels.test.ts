@@ -161,8 +161,7 @@ describe("suggested funnels", () => {
   });
   it("are drawn with an axis that fits", async () => {
     const { niceScale } = await import("../components/arc-pro/analytics/chart.tsx"), ticks = (min: number, max: number, unit: "count" | "percent" | "seconds" | "money") => niceScale(min, max, unit).ticks.map(tick => Math.round(tick * 1000) / 1000);
-    expect(ticks(0, 0, "count")).toEqual([0, 1, 2, 3]);
-    expect(ticks(0, 2, "count")).toEqual([0, 1, 2, 3]);
+    for (const [most, marks] of [[0, [0, 1]], [1, [0, 1]], [2, [0, 1, 2]], [3, [0, 1, 2, 3]]] as const) expect(ticks(0, most, "count")).toEqual(marks);
     expect(ticks(0, 8, "count")).toEqual([0, 3, 6, 9]);
     expect(ticks(0, 64, "count")).toEqual([0, 25, 50, 75]);
     expect(ticks(0, 1, "percent")).toEqual([0, .25, .5, .75, 1]);

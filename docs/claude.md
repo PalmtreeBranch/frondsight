@@ -1,21 +1,55 @@
 # Ask from Claude
 
-FrondSight is an MCP server, so Claude can run the same reports as the dashboard and answer questions such as "why do trials from Google stop after the first call?"
+FrondSight is an MCP server. Claude can run the same reports as the dashboard, try out funnels that are not saved, and answer questions such as "why do trials from Google stop after the first project?"
 
-Create a read key under **Settings → Claude**, then:
+It can only read. It cannot send, change or delete anything.
+
+## claude.ai and the Claude apps
+
+FrondSight has to be on a public https address on the usual port 443, because Claude connects from Anthropic's servers.
+
+1. Open [Connectors](https://claude.ai/customize/connectors) in Claude, select **Add**, then **Add custom connector**.
+2. Paste `https://analytics.example.com/api/mcp`, with your own address, and connect.
+3. Sign in to FrondSight and choose which sites Claude may read.
+
+On a Team or Enterprise plan, an owner first adds the connector in the organization's settings. After that everybody connects with their own account.
+
+## Claude Code
 
 ```bash
-claude mcp add --transport http frondsight https://analytics.example.com/api/mcp --header "Authorization: Bearer fs_read_…"
+claude mcp add --transport http frondsight https://analytics.example.com/api/mcp
 ```
 
-Any MCP client that can send a header works the same way. Clients that only support sign-in with OAuth do not work yet.
+Then type `/mcp` in Claude Code, pick frondsight and sign in. A FrondSight on your own computer works as well, at `http://localhost:3000/api/mcp`.
 
-A read key can run reports for one site. It cannot send, change or delete anything.
+## Other programs
+
+Anything that speaks MCP over HTTP and signs in with OAuth uses the same address. For a program without sign-in, create a read key under **Settings → Claude** and send it as a header:
+
+```bash
+claude mcp add --transport http frondsight https://analytics.example.com/api/mcp --header "Authorization: Bearer fs_read_..."
+```
+
+A read key opens one site. **Settings → Claude** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
+
+If signing in fails behind your own proxy, check that it lets paths under `/.well-known/` through.
 
 ## The same reports over HTTP
 
 ```bash
-curl "https://analytics.example.com/api/v1/reports/get_breakdown?by=channel&filter.country=SE" -H "authorization: Bearer fs_read_…"
+curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&range=90d&filter.country=SE" \
+  -H "Authorization: Bearer fs_read_..."
 ```
 
-An unknown name answers with the list of reports and what each of them does.
+| Report | |
+| --- | --- |
+| `get_overview`, `get_breakdown`, `get_live` | Visitors, accounts and revenue, split by page, country, device and so on, and who is there now. |
+| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. |
+| `list_events`, `get_event` | Event names, and one event over time and by property. |
+| `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
+| `get_stuck_accounts`, `get_alerts` | Who stopped where, and what your alerts match right now. |
+| `list_accounts`, `get_account` | Accounts, and the timeline of one. |
+| `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
+| `get_data_status` | Whether connected databases are up to date. |
+
+`range` is `today`, `yesterday`, `7d`, `30d`, `90d` or `12m`, or give `from` and `to` as days. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Ask for a name that does not exist, and the answer lists all reports with their settings.

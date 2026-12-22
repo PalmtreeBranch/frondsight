@@ -1,26 +1,37 @@
 # Privacy
 
-FrondSight is built to work with ids instead of people.
+FrondSight works with ids instead of people.
 
 **Stored about a visit:** the page path, the host of the referring site, campaign tags, country, device type, browser and operating system, and a visitor id that lasts one day.
 
-**Never stored:** IP addresses, full user agents, query strings, cookies, names or anything typed into a form. There is no session recording.
+**Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording.
 
-**The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again.
+**The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does.
 
-**The country** comes from your proxy's header if there is one, such as Cloudflare's, and otherwise from the browser's time zone. No address is looked up anywhere.
+**The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone. No address is looked up anywhere.
 
-**Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`. Ids and tokens in paths become `:id`. This is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
+**Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
-**Account and user ids are still personal data** under GDPR when you can connect them to a person. Mention this in your privacy policy, and decide on a legal basis. Whether you need consent depends on where you are and on what you send, so check with someone who knows your case.
+**From Stripe:** amounts, currencies, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
+
+**From your database:** the columns you pick, and no others.
+
+**Nothing leaves your server** except the alerts and summaries you switch on, and the answers you ask Claude for. FrondSight does not call home.
+
+Account and user ids are still personal data under GDPR when you can connect them to a person. Mention this in your privacy policy and decide on a legal basis. Whether you need consent depends on where you are and on what you send, so check with someone who knows your case.
+
+## Keep less
+
+**Settings → Site → Keep visits and events** deletes them after the time you choose. Payments and accounts stay, so revenue adds up over the years.
 
 ## Delete someone
 
-Open the account and choose **Erase**, or call this from your own deletion flow:
+Open the account and choose **Erase**, or call [the erase address](server.md#erase) from your own deletion flow. The account, its people, their visits, events and payments are removed for good.
 
-```bash
-curl https://analytics.example.com/api/v1/erase -H "authorization: Bearer $FRONDSIGHT_WRITE_KEY" \
-  -H "content-type: application/json" -d '{"accountId":"org_1"}'
+A hash of each erased id is kept, so that a row your database still has, or a tab that is still open, cannot bring the account back. Nothing else is kept. If you erased the wrong one and want it to count again, remove the hashes, which lifts the block for everybody erased on that site:
+
+```sql
+delete from frondsight.erased where site_id = 'your-site-id';
 ```
 
-If you also [read from your database](database.md), delete the row there first. Otherwise a later change to it brings the account back.
+What was deleted stays deleted, except for what your own database still has. To read that again from the start, disconnect the database under **Settings → Database** and connect it once more.

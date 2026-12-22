@@ -30,8 +30,8 @@ export interface SankeyFlowProps {
   label: string;
   /** Stage names printed above each column. */
   columns?: string[];
-  /** Unit after values in the tooltip and table, such as "people". */
-  unit?: string;
+  /** Unit after values in the tooltip and table, such as "people", or what one is called and what many are. */
+  unit?: string | [one: string, many: string];
   /** What the first column adds up to, used in shares such as "21% of signups". */
   totalLabel?: string;
   formatValue?: (value: number) => string;
@@ -412,7 +412,8 @@ export function SankeyFlow({ nodes, links, label, columns, unit = "", totalLabel
     setFocus({ kind: "node", id: next.id });
   };
 
-  const format = (value: number) => `${formatValue(value)}${unit ? ` ${unit}` : ""}`;
+  const noun = (value: number) => typeof unit === "string" ? unit : unit[value === 1 ? 0 : 1];
+  const format = (value: number) => `${formatValue(value)} ${noun(value)}`.trim();
   const firstTotal = layout ? [...layout.boxes.values()].filter(box => box.column === 0).reduce((sum, box) => sum + box.value, 0) : 0;
   const nameOf = (id: string) => nodes.find(node => node.id === id)?.label ?? id;
   const bandsOf = (id: string, side: "source" | "target") => layout ? [...layout.bands.values()].filter(band => band[side] === id).sort((a, b) => b.value - a.value) : [];

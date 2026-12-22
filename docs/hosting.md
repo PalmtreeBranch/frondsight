@@ -1,26 +1,37 @@
 # Hosting
 
-FrondSight is one container and one Postgres, 14 or newer. Idle, the two use about 120 MB of memory together.
+FrondSight is one container and one Postgres, 14 or newer. Idle, the two use about 120 MB of memory together. Building the app needs about 1 GB for a minute or two, so give a very small server some swap. Docker Compose has to be 2.24 or newer.
+
+Settings go in a file called `.env` next to `docker-compose.yml`. [`.env.example`](../.env.example) lists them all. Run `docker compose up -d` after a change.
 
 ## On a server with a domain
 
-Point the domain at the server, then set these in `.env`:
+Point the domain at the server and leave ports 80 and 443 open. Then, on the server:
+
+```bash
+git clone https://github.com/PalmtreeBranch/frondsight.git
+cd frondsight
+```
+
+Write this in `.env`:
 
 ```ini
+COMPOSE_PROFILES=https
 DOMAIN=analytics.example.com
-PUBLIC_URL=https://analytics.example.com
 SETUP_CODE=something-only-you-know
 ```
 
 ```bash
-docker compose --profile https up -d
+docker compose up -d
 ```
 
-Caddy gets the certificate and renews it.
+Caddy gets the certificate and renews it. The setup code is asked for when the first admin is created, so nobody else can get there before you.
+
+When it runs, open **Settings → Server**. It looks up what usually goes wrong: the address, https, whether visitors can be told apart, background work, email and the database.
 
 ## Behind a proxy you already run
 
-Leave the profile out and send traffic to port 3000. The proxy has to pass on the `Host` header, `X-Forwarded-For` and `X-Forwarded-Proto`. Caddy does that by itself. For nginx:
+Leave `COMPOSE_PROFILES` and `DOMAIN` out, set `PUBLIC_URL=https://analytics.example.com`, and send traffic to port 3000. The proxy has to pass on the `Host` header, `X-Forwarded-For` and `X-Forwarded-Proto`. Caddy does that by itself. For nginx:
 
 ```nginx
 location / {
@@ -31,20 +42,24 @@ location / {
 }
 ```
 
-FrondSight tells visitors apart by their address. A proxy on the same machine or network is recognised, and anything a visitor writes into `X-Forwarded-For` themselves is ignored. Two cases need a setting in `.env`:
+FrondSight tells visitors apart by their address. A proxy on the same machine or network is recognised, and anything a visitor writes into `X-Forwarded-For` themselves is ignored. Two cases need a setting:
 
 | What stands in front | Set |
 | --- | --- |
 | A service such as Cloudflare, with nothing between it and FrondSight | `CLIENT_IP_HEADER=cf-connecting-ip`, and let only that service reach the server |
 | Two proxies, such as Cloudflare and then nginx | `TRUSTED_PROXY_HOPS=2` |
 
+Some proxies block every path that starts with a dot. Let `/.well-known/` through, or [Claude](claude.md) cannot sign in.
+
 ## Without a domain
 
-The port is only open to the machine itself. Without a domain, reach it through SSH:
+Only the machine itself can reach the port. From somewhere else, go through SSH and open http://localhost:3000:
 
 ```bash
 ssh -L 3000:localhost:3000 you@your-server
 ```
+
+`BIND=0.0.0.0` opens the port to everyone who can reach the machine. Without https, passwords then travel in the clear, so do that only on a network you trust. `PORT=3001` moves it to another port.
 
 ## With a Postgres you already have
 
@@ -54,40 +69,110 @@ Set `DATABASE_URL` in `.env`. FrondSight makes a schema called `frondsight` and 
 docker compose up -d --no-deps app
 ```
 
+The connection is encrypted when the database offers it. To check the certificate as well, add `?sslmode=verify-full` to the address. If the database signs its own, hand over the certificate of the signer:
+
+```bash
+docker compose cp ca.crt app:/data/ca.crt
+```
+
+and end the address with `?sslmode=verify-full&sslrootcert=/data/ca.crt`.
+
 ## Without Docker
 
-Needs Node 22.18 or newer. Copy `.env.example` to `.env` and set `DATABASE_URL` and `DATA_DIR`.
+Needs Node 22.18 or newer. Copy `.env.example` to `.env` and set `DATABASE_URL`.
 
 ```bash
 npm ci && npm run build && npm start
 ```
 
+It listens on port 3000 of the machine itself. `BIND=0.0.0.0` opens it to others. To keep it running, save this as `/etc/systemd/system/frondsight.service`, with your own folder and user:
+
+```ini
+[Unit]
+Description=FrondSight
+After=network-online.target
+
+[Service]
+User=frondsight
+WorkingDirectory=/opt/frondsight
+ExecStart=/usr/bin/npm start
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now frondsight
+```
+
+To update, run `git pull && npm ci && npm run build` and restart the service. The commands from this page are `npm run demo` and `npm run password -- you@example.com`.
+
+## On a platform that runs containers
+
+Railway, Render, Fly, Coolify and others can build the `Dockerfile`. Give it a Postgres and these settings: `DATABASE_URL`, `PUBLIC_URL`, `SETUP_CODE`, and `APP_SECRET` from `openssl rand -hex 32`. With `APP_SECRET` set it needs no disk. The app listens on `PORT`, and `/api/health` answers when it is ready. One instance is enough. If you run several, they agree on who syncs and who sends.
+
 ## On Vercel or another serverless host
 
-This should work, but it is not covered by the tests. Set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, checks alerts and sends the weekly summary.
+This should work, but it is not covered by the tests. Set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, checks alerts and sends the weekly summary.
 
 ## Update
 
 ```bash
-git pull && docker compose up -d --build
+git pull
+docker compose up -d --build
 ```
 
-Tables are updated when the app starts.
+With a Postgres of your own, add `--no-deps app` to the second line. Tables are updated when the app starts. [What changed](../CHANGELOG.md).
 
 ## Back up
 
-```bash
-docker compose exec -T db pg_dump -U frondsight frondsight > frondsight.sql
-```
-
-Also keep `APP_SECRET`, or the file in the `app` volume if you never set one. Without it, Slack and Stripe have to be connected again:
+The database holds everything but one secret, which encrypts what Slack and Stripe need.
 
 ```bash
-docker compose exec -T app cat /data/app-secret
+docker compose exec db pg_dump -U frondsight -n frondsight -f /tmp/frondsight.sql frondsight
+docker compose cp db:/tmp/frondsight.sql frondsight.sql
+docker compose exec app cat /data/app-secret
 ```
 
-## Locked out
+Keep the file and the secret in different places. If you set `APP_SECRET` yourself, that is the secret, and the last line finds no file.
+
+## Restore, or move to another server
+
+Clone FrondSight there, write `APP_SECRET=` and the saved secret in `.env`, and start only the database:
 
 ```bash
-docker compose exec app node scripts/frondsight.ts password you@example.com
+docker compose up -d --wait db
+docker compose cp frondsight.sql db:/tmp/frondsight.sql
+docker compose exec db psql -U frondsight -d frondsight -v ON_ERROR_STOP=1 -q1 -f /tmp/frondsight.sql
+docker compose up -d
 ```
+
+Everybody signs in with the same password as before. The third line stops without changing anything if this server already holds data. To replace that, stop the app and run this first:
+
+```bash
+docker compose exec db psql -U frondsight -d frondsight -c "drop schema frondsight cascade"
+```
+
+## When something is wrong
+
+`docker compose ps` shows what runs, and `docker compose logs app` why it does not.
+
+| What you see | What to do |
+| --- | --- |
+| `port is already allocated` | Set `PORT` to a free one. |
+| `password authentication failed` | The database keeps the password of its first start. Put that one back in `POSTGRES_PASSWORD`. |
+| The build stops with `Killed`, or code 137 | The server ran out of memory. Add 1 GB of swap. |
+| `env_file` is not accepted | Docker Compose is older than 2.24. |
+| No visits arrive | **Settings → Tracking** says when a domain was turned away, and lists what usually stops the script. |
+| You are locked out | `docker compose exec app node scripts/frondsight.ts password you@example.com` prints a new password. |
+
+## Remove it
+
+Take the script off your site first. This deletes the containers and all the data:
+
+```bash
+docker compose down -v
+```
+
+In a Postgres of your own, `drop schema frondsight cascade` does the same.

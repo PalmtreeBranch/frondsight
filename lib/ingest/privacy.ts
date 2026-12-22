@@ -4,6 +4,7 @@
  *
  * Strangers choose what arrives here, so every text is cut before it is searched and every search has an upper bound.
  */
+import { tidyTag } from "../links.ts";
 
 /** Text is searched a little past the point where it is cut, so an address that crosses the cut is still seen. */
 const MARGIN = 320;
@@ -151,3 +152,5 @@ export function cleanTag(value: unknown): string | null {
   const text = value.slice(0, 120 + MARGIN), tag = cleanText(text.trim(), 120).trim();
   return tag && !looksPersonal(text) ? tag : null;
 }
+/** Written the way the link builder writes them, so "Spring Sale" from an ad account and "spring-sale" from a link are one campaign. */
+export function cleanCampaign(value: unknown): string | null { const tag = cleanTag(value); return tag && tidyTag(tag); }

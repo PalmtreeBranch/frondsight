@@ -5,8 +5,8 @@ import { requireMember } from "@/lib/auth/session.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { applyRulesSoon, parseRules, saveRules, type RuleInput } from "@/lib/core/rules.ts";
 import { siteById } from "@/lib/core/sites.ts";
-import { cleanTag, cleanText } from "@/lib/ingest/privacy.ts";
-import { taggedUrl, TAGS, tidyTag, type Tags } from "@/lib/links.ts";
+import { cleanCampaign, cleanText } from "@/lib/ingest/privacy.ts";
+import { taggedUrl, TAGS, type Tags } from "@/lib/links.ts";
 import { deleteSpend, parseSpend, readSpend, saveSpend, type SpendDefaults, type SpendGroup } from "@/lib/spend.ts";
 import { run } from "./run.ts";
 
@@ -20,7 +20,7 @@ async function open(siteId: string) {
 
 export const saveLink = async (siteId: string, input: { name: string; url: string; tags: Tags }) => run(async () => {
   await open(siteId);
-  const tags = Object.fromEntries(TAGS.map(tag => [tag, cleanTag(tidyTag(input.tags?.[tag]))])) as Record<(typeof TAGS)[number], string | null>;
+  const tags = Object.fromEntries(TAGS.map(tag => [tag, cleanCampaign(input.tags?.[tag])])) as Record<(typeof TAGS)[number], string | null>;
   const name = cleanText(String(input.name ?? "").trim(), 80).trim() || [tags.utm_source, tags.utm_campaign].filter(Boolean).join(", ");
   if (!tags.utm_source) throw new Error("Write a source, such as newsletter. It says where the link is.");
   const url = taggedUrl(String(input.url ?? "").slice(0, 1_500), tags);

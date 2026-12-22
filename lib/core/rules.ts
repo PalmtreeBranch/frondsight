@@ -1,4 +1,4 @@
-import { RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
+import { channelNamed, comparable, RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
 import { cleanText } from "../ingest/privacy.ts";
 import { Params, tx, type Queryable } from "./db.ts";
 import { withLease } from "./lease.ts";
@@ -15,7 +15,7 @@ export function parseRules(input: unknown): RuleInput[] {
     // People paste the whole address of a site. Only its host is stored with a visit.
     const value = field === "referrer_host" ? text.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "") : text;
     if (!value || !channel) throw new Error(`Rule ${i + 1} needs a value and a channel.`);
-    return { field, op, value, channel };
+    return { field, op, value, channel: channelNamed(channel)! };
   });
 }
 
@@ -30,7 +30,7 @@ export async function saveRules(siteId: string, rules: RuleInput[]) {
 /** The first rule that fits a stored row, or null. `columns` says where the row keeps each field, when it has it at all. */
 function ruleSql(rules: RuleInput[], columns: Partial<Record<RuleInput["field"], string>>, params: Params): string {
   const whens = rules.filter(rule => columns[rule.field]).map(({ field, op, value, channel }) => {
-    const have = `lower(${columns[field]})`, want = `${params.add(value.toLowerCase())}::text`;
+    const have = `lower(${columns[field]})`, want = `${params.add(comparable(field, value))}::text`;
     return `when ${op === "is" ? `${have} = ${want}` : op === "starts" ? `starts_with(${have}, ${want})` : `position(${want} in ${have}) > 0`} then ${params.add(channel)}::text`;
   });
   return whens.length ? `case ${whens.join(" ")} end` : "null::text";

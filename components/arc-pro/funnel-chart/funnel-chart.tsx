@@ -31,8 +31,8 @@ export interface FunnelChartProps {
   segments?: FunnelSegment[];
   /** What is counted, such as "Checkout funnel". Names the chart for assistive technology. */
   label: string;
-  /** Noun after counts in the tooltip and table, such as "sessions". */
-  unit?: string;
+  /** Noun after counts in the tooltip and table, such as "sessions", or what one is called and what many are. */
+  unit?: string | [one: string, many: string];
   /** "total" draws one band, "split" stacks every segment with a gap, and a segment key isolates that segment and rescales to it. */
   view?: string;
   /** Tiny dots that stream through the funnel; the share that leaves at each step falls out of the band. */
@@ -336,7 +336,8 @@ export function FunnelChart({ stages, segments, label, unit = "", view = "total"
   };
 
   const format = (value: number, target = value) => formatValue ? formatValue(value) : compactLike(value, target);
-  const withUnit = (value: number) => `${formatValue ? formatValue(value) : full.format(Math.round(value))}${unit ? ` ${unit}` : ""}`;
+  const noun = (value: number) => typeof unit === "string" ? unit : unit[value === 1 ? 0 : 1];
+  const withUnit = (value: number) => `${formatValue ? formatValue(value) : full.format(Math.round(value))} ${noun(value)}`.trim();
   const rateFrom = (k: number) => k === 0 ? 100 : totals[k - 1] > 0 ? totals[k] / totals[k - 1] * 100 : 0;
   const overall = (k: number) => totals[0] > 0 ? totals[k] / totals[0] * 100 : 0;
   const stage = current !== null ? stages[current] : null;
@@ -396,7 +397,7 @@ export function FunnelChart({ stages, segments, label, unit = "", view = "total"
           <span className={styles.tipName}>{part.label}</span>
           <span className={styles.tipValue}>{stage && current !== null ? full.format(part.key === "__total" ? totals[current] : countOf(stage, part.key)) : ""}</span>
         </p>)}
-        <p className={styles.tipMeta}>{current !== null && current > 0 ? `${percent(rateFrom(current))} kept from ${stages[current - 1].label.toLowerCase()}` : current === 0 ? `Entry step${unit ? `, ${unit}` : ""}` : ""}</p>
+        <p className={styles.tipMeta}>{current !== null && current > 0 ? `${percent(rateFrom(current))} kept from ${stages[current - 1].label.toLowerCase()}` : current === 0 ? `Entry step${unit ? `, ${noun(2)}` : ""}` : ""}</p>
       </motion.div>
       {empty && <p className={styles.message}>{emptyLabel}</p>}
     </div>

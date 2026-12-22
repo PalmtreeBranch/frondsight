@@ -193,20 +193,20 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   };
 }
 
-export interface MoneyTotals { revenue: number; fresh: number; repeat: number; refunds: number; payers: number; customers: number }
+export interface MoneyTotals { revenue: number; fresh: number; repeat: number; refunds: number; /** From payments that name no account. */ unlinked: number; payers: number; customers: number }
 
 /** `fresh` is what new customers paid the first time, `repeat` every payment after that. */
 export async function moneyTotals(site: Site, range: Range): Promise<MoneyTotals> {
   return (await sql<MoneyTotals>(
     `with ${MONEY}
      select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = f.at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from f.at), 0) as repeat,
-       coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(distinct m.who) filter (where m.revenue > 0) as payers, count(distinct m.who) filter (where f.at >= $2) as customers
+       coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, count(distinct m.who) filter (where f.at >= $2) as customers
      from money m left join firsts f using (who) where m.ts >= $2`, [site.id, range.from, range.to, site.currency]))[0];
 }
 
 export interface MoneyReport {
   by: MoneyBy; model: Model; totals: MoneyTotals; previous: MoneyTotals; ads: Ads | null;
-  /** Money from accounts without a single known visit. */
+  /** Money without a single known visit behind it, from accounts and from payments that name none. */
   unknown: number;
   /** Revenue per value under every model, so it shows how much the answer depends on the choice. */
   rows: { value: string; revenue: number; customers: number; cost: number | null; models: Record<Model, number> }[];

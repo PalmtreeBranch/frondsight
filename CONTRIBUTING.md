@@ -4,16 +4,24 @@ You need Node 22.18 or newer and a Postgres.
 
 ```bash
 docker run -d --name frondsight-dev -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17-alpine
-docker exec frondsight-dev createdb -U postgres frondsight_test
-cp .env.example .env    # set DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
+```
+
+```bash
 npm ci
-npm run demo            # optional: a site with six months of made-up data
+cp .env.example .env
+```
+
+Set `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres` in `.env`, then:
+
+```bash
+npm run demo    # a site with six months of made-up data
 npm run dev
 ```
 
-Before a pull request:
+The tests use a database of their own called `frondsight_test`, and empty it:
 
 ```bash
+docker exec frondsight-dev createdb -U postgres frondsight_test
 npm run typecheck && npm test
 ```
 
@@ -25,10 +33,13 @@ npm run typecheck && npm test
 | --- | --- |
 | `tracker/`, `sdk/` | What runs in other people's products. Keep both small and free of dependencies. |
 | `lib/ingest/` | Everything that comes in. `privacy.ts` decides what may be stored. |
-| `lib/query/` | The reports. The dashboard, the HTTP API and MCP all use these. |
+| `lib/query/` | The reports. `attribution.ts` gives credit for signups and payments, `funnels.ts` runs funnels. |
+| `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. |
 | `lib/sync/` | Reading from other databases. |
 | `lib/alerts/` | Alert rules, Slack, email and the weekly summary. |
 | `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. |
+| `app/`, `components/app/` | The dashboard. |
 | `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md). |
+| `docs/` | The guides. A test checks their links, settings and examples. |
 
 Two rules decide most questions: nothing that identifies a person gets stored, and a report that cannot be trusted says so instead of showing a number.

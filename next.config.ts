@@ -1,8 +1,14 @@
 import type { NextConfig } from "next";
 
+// Next.js reports how it is used to its makers. FrondSight reports nothing to anyone, and building it should not either.
+process.env.NEXT_TELEMETRY_DISABLED ??= "1";
+
 const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // "npm run dev" would write a file called AGENTS.md into the project.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   serverExternalPackages: ["pg", "nodemailer"],
   async headers() {
     const shared = [{ key: "access-control-allow-origin", value: "*" }, { key: "cross-origin-resource-policy", value: "cross-origin" }];

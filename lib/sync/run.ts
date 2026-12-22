@@ -389,7 +389,11 @@ function eventReader(site: Site, stream: EventStream, types: Map<string, string>
     const account = cleanId(row.a, site.privacy_guard), user = cleanId(row.u, site.privacy_guard);
     if (account.rejected || user.rejected) warnings.add(`${stream.name}: some ids look like personal data and were skipped.`);
     const name = cleanName(dynamic ? `${dynamic.prefix ?? ""}${row.e ?? ""}` : stream.event);
-    if (!name || name.startsWith("$") || (!account.id && !user.id)) return null;
+    if (!name || name.startsWith("$")) { warnings.add(`${stream.name}: rows without a usable event name are left out.`); return null; }
+    if (!account.id && !user.id) {
+      if (!account.rejected && !user.rejected) warnings.add(`${stream.name}: rows that lead to no ${stream.account && stream.user ? "account and no user" : stream.account ? "account" : "user"} are left out.`);
+      return null;
+    }
     let amount: number | null = null, currency: string | null = null;
     if (revenue && row.r !== null && row.r !== undefined) {
       amount = Number(row.r) / (revenue.divide_by ?? 1);

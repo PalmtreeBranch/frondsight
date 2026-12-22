@@ -38,7 +38,7 @@ export default async function Revenue({ params, searchParams }: { params: Promis
     <Stats>
       <Stat label={`New paying ${nouns}`} value={count(totals.customers)} delta={<Delta value={totals.customers} previous={previous.customers} />} />
       <Stat label={`Paying ${nouns}`} value={count(totals.payers)} delta={<Delta value={totals.payers} previous={previous.payers} />} />
-      <Stat label={`Per paying ${noun}`} value={totals.payers ? write(totals.revenue / totals.payers) : "None"} />
+      <Stat label={`Per paying ${noun}`} value={totals.payers ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />
       <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats>
@@ -48,7 +48,8 @@ export default async function Revenue({ params, searchParams }: { params: Promis
         {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td><td className={ui.num}>{write(row.revenue)}</td><td className={ui.num}>{positive && row.revenue > 0 ? percent(row.revenue / positive) : ""}</td><td className={ui.num}>{row.customers ? part(row.customers) : ""}</td>
           {spent && <><td className={ui.num}>{row.cost ? write(row.cost) : ""}</td><td className={ui.num}>{row.cost && row.customers >= .05 ? write(row.cost / row.customers) : ""}</td><td className={ui.num}>{row.cost ? percent(row.revenue / row.cost) : ""}</td></>}</tr>)}
       </Table>}
-      {report.unknown > 0 && !owned && <p className={ui.hint}>{write(report.unknown)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added.</p>}
+      {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
+      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}
       {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/sources?view=spend`}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}

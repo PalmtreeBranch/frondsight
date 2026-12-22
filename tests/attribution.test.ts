@@ -74,7 +74,7 @@ describe("where the money came from", () => {
     expect(await of("linear")).toMatchObject({ "Organic search": 45, Email: 45, Direct: 45, "Paid social": 45 });
     expect(await of("position")).toMatchObject({ "Organic search": 72, Email: 18, Direct: 18, "Paid social": 72 });
     const report = await moneyReport(site, range, { model: "first" });
-    expect(report.totals).toEqual({ revenue: 260, fresh: 180, repeat: 100, refunds: -20, payers: 3, customers: 3 });
+    expect(report.totals).toEqual({ revenue: 260, fresh: 180, repeat: 100, refunds: -20, unlinked: 0, payers: 3, customers: 3 });
     expect(report.unknown).toBe(30);
     expect(report.otherCurrencies).toEqual([{ currency: "EUR", revenue: 7 }]);
     for (const name of names) expect(report.rows.reduce((sum, row) => sum + row.models[name], 0), name).toBeCloseTo(260, 6);
@@ -84,6 +84,14 @@ describe("where the money came from", () => {
     expect(report.series.reduce((sum, slot) => sum + slot.revenue, 0)).toBeCloseTo(260, 6);
     expect(report.series.reduce((sum, slot) => sum + slot.fresh, 0)).toBeCloseTo(180, 6);
     expect((await moneyReport(site, range, { by: "utm_campaign", model: "linear" })).rows.find(row => row.value === "december")!.revenue).toBe(45);
+  });
+
+  it("adds up a payment that names nobody, and says how much of the money that is", async () => {
+    const site = await story(); await recordServerEvents(site, [{ event: "paid", userId: "u9", revenue: 25, timestamp: "2026-12-13T10:00:00Z" }], NOW);
+    await sql("insert into frondsight.events (site_id, ts, name, source, revenue, currency) values ($1, '2026-12-14T10:00:00Z', 'paid', 'stripe', 40, 'SEK')", [site.id]);
+    const report = await moneyReport(site, range);
+    // Somebody who is only known as a user is still a customer. The payment without either is not.
+    expect(report.totals).toEqual({ revenue: 325, fresh: 205, repeat: 140, refunds: -20, unlinked: 40, payers: 4, customers: 4 }); expect(report.unknown).toBe(95);
   });
 
   it("counts a renewal for the visits that won the customer, also when they are older than the period", async () => {
