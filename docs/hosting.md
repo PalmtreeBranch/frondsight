@@ -93,12 +93,14 @@ It listens on port 3000 of the machine itself. `BIND=0.0.0.0` opens it to others
 ```ini
 [Unit]
 Description=FrondSight
+Wants=network-online.target
 After=network-online.target
 
 [Service]
 User=frondsight
 WorkingDirectory=/opt/frondsight
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/bin/node scripts/start.mjs
+SuccessExitStatus=143
 Restart=always
 
 [Install]
