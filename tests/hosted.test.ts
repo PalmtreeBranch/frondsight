@@ -258,7 +258,7 @@ describe("a site", () => {
     await makeSite(); for (const id of ["", "s2", "S1", "s1'--"]) expect(await siteById(id)).toBeUndefined();
     const asked = vi.spyOn(pool(), "query");
     // What cannot be an id costs no question and is not remembered, and one that is not there costs a single question.
-    for (const id of ["x".repeat(81), "x".repeat(100_000), undefined, null, 7, {}, ["s1"]]) expect(await siteById(id as string)).toBeUndefined();
+    for (const id of ["x".repeat(81), "x".repeat(100_000), "s1\0", undefined, null, 7, {}, ["s1"]]) expect(await siteById(id as string)).toBeUndefined();
     await siteById("s2"); expect(asked).not.toHaveBeenCalled(); await siteById("s3"); await siteById("s3"); expect(asked).toHaveBeenCalledOnce();
   });
   it("goes with its workspace from one moment to the next", async () => {

@@ -25,7 +25,8 @@ const cache = (holder.__frondsightSites ??= new Map());
 
 /** Ids come out of addresses and from scripts on other websites, so this is asked with anything at all. The ingest path asks on every hit, so the answer is kept for a few seconds. */
 export async function siteById(id: string, fresh = false): Promise<Site | undefined> {
-  if (typeof id !== "string" || id.length > 80) return undefined;
+  // sql() drops zero bytes, so "s1\0" would find s1 and stay in here under a name that forgetSite does not know.
+  if (typeof id !== "string" || id.length > 80 || id.includes("\0")) return undefined;
   const hit = cache.get(id);
   if (!fresh && hit && hit.until > Date.now()) return hit.site;
   const found = await one<Site>(`${SITE()} and s.id = $1`, [id]);
