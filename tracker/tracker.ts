@@ -53,8 +53,10 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     let zone: string | undefined;
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* old browser */ }
     const body = JSON.stringify({ s: site, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, tz: zone, w: innerWidth, k: key, ...entry });
-    // text/plain keeps this a simple request, so the browser sends no preflight.
-    if (!nav.sendBeacon?.(endpoint, new Blob([body], { type: "text/plain" }))) fetch(endpoint, { method: "POST", body, keepalive: true, mode: "no-cors" }).catch(() => {});
+    // A plain text request that outlives the page and brings no cookies. A beacon always brings them, and the usual block lists
+    // stop every beacon to another domain while the browser says it was sent. Only browsers that lack keepalive still use one.
+    if ("keepalive" in Request.prototype) fetch(endpoint, { method: "POST", body, keepalive: true, mode: "no-cors", credentials: "omit" }).catch(() => {});
+    else nav.sendBeacon?.(endpoint, new Blob([body], { type: "text/plain" }));
   };
 
   const page = (again = false) => {
@@ -71,9 +73,9 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   const run = (command: string, ...args: any[]) => {
     if (command === "track" && typeof args[0] === "string") send(args[0], args[1]);
     else if (command === "identify") {
-      const next = args[0] || {}, u = next.userId ?? undefined, a = next.accountId ?? undefined;
+      const next = args[0] || {}, text = (value: unknown) => (value === undefined || value === null ? undefined : String(value)), u = text(next.userId), a = text(next.accountId);
       const changed = u !== uid || a !== aid || next.accountProps;
-      uid = u === undefined ? undefined : String(u); aid = a === undefined ? undefined : String(a);
+      uid = u; aid = a;
       if (changed && (uid || aid)) send("$identify", next.accountProps);
     } else if (command === "reset") { uid = aid = undefined; if (vid) { vid = undefined; store(s => s.removeItem(KEY)); } }
     else if (command === "page") page(true);
@@ -125,6 +127,6 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   document.addEventListener("auxclick", clicked, true);
   if (wants("forms")) document.addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);
 
-  // One small beacon when the page is hidden, so the time on the last page is known.
+  // One small message when the page is hidden, so the time on the last page is known.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && last) send("$ping"); });
 })();

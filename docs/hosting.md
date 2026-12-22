@@ -6,7 +6,7 @@ Settings go in a file called `.env` next to `docker-compose.yml`. [`.env.example
 
 ## On a server with a domain
 
-Point the domain at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
+Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
 
 ```bash
 git clone https://github.com/PalmtreeBranch/frondsight.git

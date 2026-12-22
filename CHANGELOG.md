@@ -29,6 +29,8 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 **Also new**
 
 - An Events page.
+- Visitors with an ad blocker are counted when FrondSight runs on another domain than the site. The script sent its messages in a way that the common block lists stop without a word. It now sends them without cookies, too.
+- With ids that are numbers, `identify` sends one message instead of one for every call.
 - Claude and other MCP programs can sign in instead of using a key, and read more reports.
 - Visits and events can be deleted after a time you choose.
 - Behind Cloudflare, visitors are told apart without a setting. The bundled Caddy answers on IPv4 only, because Docker hides who comes over IPv6 and all of them counted as one visitor.

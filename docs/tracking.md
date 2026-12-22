@@ -78,5 +78,5 @@ Open your site once with `?frondsight=ignore` after the address, in every browse
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
-- An ad blocker can stop the script. Try a private window without one.
+- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. On a subdomain of your site, such as `stats.example.com` for `www.example.com`, FrondSight counts as part of the site. Try a private window without a blocker to see whether that is it.
 - The browser console on your site says why a visit was left out, for example on localhost.
