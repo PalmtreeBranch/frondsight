@@ -10,14 +10,14 @@ import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
-import { openPage, text, type Search } from "@/lib/page.ts";
+import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 
 export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams), id = decodeURIComponent((await params).id), hide = text(query.pages) === "hide", now = Date.now();
+  const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
   const [detail, events, path] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id)]);
   if (!detail) notFound();
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
@@ -44,7 +44,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}
         {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
         <section className={cx(ui.card, ui.stack)} aria-label="The way here"><h2 className={ui.cardTitle}>The way here</h2>{path.steps.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
-        {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><span>{humanEvent(event.name)}</span><span>{count(event.count)}</span></li>)}</ul></section>}
+        {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><Link className={ui.rowLink} href={`/${site.id}/events/${encodeURIComponent(event.name)}`}>{humanEvent(event.name)}</Link><span>{count(event.count)}</span></li>)}</ul></section>}
         {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
       </div>
     </div>

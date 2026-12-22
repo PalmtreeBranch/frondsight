@@ -42,12 +42,12 @@ function readDraft(value: string | undefined): { draft?: FunnelDraft; problem?: 
 export default async function NewFunnel({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams);
   if (member.role !== "admin") redirect(`/${site.id}/funnels`);
-  const names = await known(site.id), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), first = names.events.includes(site.signup_event) ? site.signup_event : "";
+  const names = await known(site.id), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), start = names.events.find(name => name === text(query.start)), first = start ?? (names.events.includes(site.signup_event) ? site.signup_event : "");
   return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: `/${site.id}/funnels`, label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     {problem && <Alert tone="warning" title="This funnel could not be opened">{problem} You can write it here instead.</Alert>}
-    {!draft && <Suspense fallback={<p className={ui.hint} role="status">Looking for funnels in your events…</p>}><Suggestions site={site} names={names} range={range} query={query} /></Suspense>}
-    <Section title={draft ? "Your funnel" : "Write your own"}><div className={ui.card}>
-      <FunnelEditor key={given ?? "own"} siteId={site.id} id={null} known={names} noun={site.account_noun} nouns={nouns} period={range.label} draft={draft ?? { name: "", entity: "account", ordering: "sequential", window_hours: 720, steps: [{ event: first }, { event: "" }] }} />
+    {!draft && !start && <Suspense fallback={<p className={ui.hint} role="status">Looking for funnels in your events…</p>}><Suggestions site={site} names={names} range={range} query={query} /></Suspense>}
+    <Section title={draft || start ? "Your funnel" : "Write your own"}><div className={ui.card}>
+      <FunnelEditor key={given ?? start ?? "own"} siteId={site.id} id={null} known={names} noun={site.account_noun} nouns={nouns} period={range.label} draft={draft ?? { name: "", entity: "account", ordering: "sequential", window_hours: 720, steps: [{ event: first }, { event: "" }] }} />
     </div></Section>
   </Page>;
 }

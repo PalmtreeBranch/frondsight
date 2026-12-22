@@ -1,11 +1,25 @@
 import { sql } from "../core/db.ts";
-import { eventNames } from "../ingest/record.ts";
 
-export interface Known { events: string[]; pages: string[]; /** How often each of them was seen. */ counts: Record<string, number> }
+/**
+ * Every event name with how often it came in the last 90 days, the most common first. It jumps through the index from one
+ * name to the next instead of reading every event, because editors ask for this each time they open.
+ */
+export const eventNames = (siteId: string) => sql<{ name: string; count: number; last: Date }>(`
+  with recursive names as (
+    (select name, 1 as n from frondsight.events where site_id = $1 order by name limit 1)
+    union all select (select e.name from frondsight.events e where e.site_id = $1 and e.name > names.name order by e.name limit 1), n + 1 from names where names.name is not null and n < 2000
+  ), hidden as (
+    select e.name, count(*) as count from frondsight.accounts x join frondsight.events e on e.site_id = x.site_id and e.account_id = x.id where x.site_id = $1 and x.excluded and e.ts > now() - interval '90 days' group by 1
+  )
+  select names.name, greatest(0, (select count(*) from frondsight.events e where e.site_id = $1 and e.name = names.name and e.ts > now() - interval '90 days') - coalesce(hidden.count, 0)) as count,
+    (select max(ts) from frondsight.events e where e.site_id = $1 and e.name = names.name) as last
+  from names left join hidden using (name) where names.name <> '$pageview' order by 2 desc, 3 desc, 1 limit 300`, [siteId]);
 
-/** Names to choose from in editors: every event, and the most viewed pages. */
+export interface Known { events: string[]; pages: string[]; /** How often each of them was seen lately. */ counts: Record<string, number> }
+
+/** Names to choose from in editors: every event, and the pages viewed most among the latest fifty thousand views. */
 export async function known(siteId: string): Promise<Known> {
-  const [names, pages] = await Promise.all([eventNames(siteId), sql<{ path: string; count: number }>("select path, count(*) as count from frondsight.events where site_id = $1 and name = '$pageview' and path is not null and ts > now() - interval '90 days' group by 1 order by 2 desc limit 200", [siteId])]);
+  const [names, pages] = await Promise.all([eventNames(siteId), sql<{ path: string; count: number }>("select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
   const events = names.filter(row => !row.name.startsWith("$"));
   return { events: events.map(row => row.name), pages: pages.map(row => row.path), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
 }

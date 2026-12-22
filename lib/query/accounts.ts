@@ -15,22 +15,31 @@ const STATUS: Record<AccountStatus, string> = {
   quiet: "not a.excluded and a.last_seen_at <= now() - interval '7 days' and a.last_seen_at > now() - interval '30 days'",
   inactive: "not a.excluded and (a.last_seen_at is null or a.last_seen_at <= now() - interval '30 days')", excluded: "a.excluded",
 };
-const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "events desc", revenue: "revenue desc" };
+const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last" };
 
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}) {
+/** The accounts of one page are chosen first, and only those are looked up in the events. */
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: AccountRow[]; total: number }> {
   const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50 } = options;
-  const params = new Params();
-  const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status]];
-  if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
-  const currency = params.add(site.currency);
-  const rows = await sql<AccountRow & { total: number }>(`
-    select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, coalesce(e.events, 0) as events, coalesce(e.days, 0) as "activeDays",
-      (select count(*) from frondsight.users u where u.site_id = a.site_id and u.account_id = a.id) as users, coalesce(r.revenue, 0)::float8 as revenue, count(*) over () as total
-    from frondsight.accounts a
-    left join (select account_id, count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events where site_id = $1 and account_id is not null and ts > now() - interval '30 days' and ts <= now() group by 1) e on e.account_id = a.id
-    left join (select account_id, sum(revenue) as revenue from frondsight.events where site_id = $1 and revenue is not null and currency = ${currency} group by 1) r on r.account_id = a.id
-    where ${where.join(" and ")} order by ${SORT[sort]}, a.id limit ${params.add(perPage)} offset ${params.add((Math.max(1, page) - 1) * perPage)}`, params.values);
-  return { rows, total: rows[0]?.total ?? 0 };
+  const which = (params: Params) => {
+    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status]];
+    if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
+    return where.join(" and ");
+  };
+  const params = new Params(), where = which(params), all = new Params(), currency = params.add(site.currency), month = "ts > now() - interval '30 days' and ts <= now()";
+  const most = sort === "events" ? `left join (select account_id, count(*) as value from frondsight.events where site_id = $1 and account_id is not null and ${month} group by 1) most on most.account_id = a.id`
+    : sort === "revenue" ? `left join (select account_id, sum(revenue) as value from frondsight.events where site_id = $1 and revenue is not null and currency = ${currency} group by 1) most on most.account_id = a.id` : "";
+  const [rows, [{ total }]] = await Promise.all([
+    sql<AccountRow>(`
+      with page as (select a.*, row_number() over (order by ${SORT[sort]}, a.id) as place from frondsight.accounts a ${most} where ${where} order by ${SORT[sort]}, a.id limit ${params.add(perPage)} offset ${params.add((Math.max(1, page) - 1) * perPage)})
+      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, e.events, e.days as "activeDays", u.users, r.revenue
+      from page a,
+        lateral (select count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events where site_id = $1 and account_id = a.id and ${month}) e,
+        lateral (select count(*) as users from frondsight.users where site_id = $1 and account_id = a.id) u,
+        lateral (select coalesce(sum(revenue), 0)::float8 as revenue from frondsight.events where site_id = $1 and account_id = a.id and revenue is not null and currency = ${currency}) r
+      order by a.place`, params.values),
+    sql<{ total: number }>(`select count(*) as total from frondsight.accounts a where ${which(all)}`, all.values),
+  ]);
+  return { rows, total };
 }
 
 export async function accountCounts(site: Site): Promise<Record<AccountStatus, number>> {

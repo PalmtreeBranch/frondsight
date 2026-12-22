@@ -5,27 +5,41 @@ import { notExcluded } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface JourneyQuery { unit: "session" | "account"; show: "pages" | "events" | "both"; start?: string; depth: number }
-export interface JourneyResult { nodes: { id: string; label: string; column: number }[]; links: { source: string; target: string; value: number }[]; total: number; paths: { steps: string[]; count: number }[]; starts: { value: string; label: string; count: number }[] }
+export interface JourneyResult { nodes: { id: string; label: string; column: number }[]; links: { source: string; target: string; value: number }[]; total: number; /** Whether these are a random part of all, because the period holds more. */ sampled: boolean; paths: { steps: string[]; count: number }[]; starts: { value: string; label: string; count: number }[] }
+
+/** More than this would take long to read and not change the picture. */
+export const MOST_UNITS = { session: 20_000, account: 2_000 };
 
 const OTHER = "\u0000other", END = "\u0000end";
 const labelOf = (step: string) => step === OTHER ? "Other" : step === END ? "Stopped" : step.startsWith("/") ? step : humanEvent(step);
 
 /** What people do next. Repeats of the same step are folded into one, and rare branches are grouped as "Other". */
 export async function journeys(site: Site, range: Range, query: JourneyQuery): Promise<JourneyResult> {
-  const params = new Params(), depth = Math.min(6, Math.max(3, query.depth));
-  const unit = query.unit === "session" ? "e.session_id::text" : "e.account_id";
+  const depth = Math.min(6, Math.max(3, query.depth)), session = query.unit === "session", { start } = query;
   const kind = query.show === "pages" ? "e.name = '$pageview'" : query.show === "events" ? "e.name <> '$pageview'" : "true";
-  const base = `
-    with steps as (
-      select ${unit} as unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step
-      from frondsight.events e where e.site_id = ${params.add(site.id)} and e.ts >= ${params.add(range.from)} and e.ts < ${params.add(range.to)} and ${unit} is not null and ${kind} and ${notExcluded("e")}
+  const base = (params: Params, start?: string) => {
+    const id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), inside = `e.site_id = ${id} and e.ts >= ${from} and e.ts < ${to} and ${kind}`;
+    // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.
+    const order = session ? "unit" : "md5(unit)", limit = `order by ${order} limit ${MOST_UNITS[query.unit]}`, column = session ? "e.session_id" : "e.account_id";
+    const units = start ? `select unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x ${limit}`
+      : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")} ${limit}`
+        : `select unit from (select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)) x ${limit}`;
+    return `
+    with units as materialized (${units}), steps as (
+      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units join frondsight.events e on ${column} = units.unit where ${inside}
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
-  const starts = await sql<{ value: string; count: number }>(`${base} select step as value, count(distinct unit) as count from folded group by 1 order by 2 desc, 1 limit 100`, params.values);
-  const start = query.start ? params.add(query.start) : null;
-  const paths = await sql<{ steps: string[]; count: number }>(`${base},
-    anchored as (select f.* ${start ? `, min(ts) filter (where step = ${start}) over (partition by unit) as anchor` : ", min(ts) over (partition by unit) as anchor"} from folded f),
-    numbered as (select unit, step, row_number() over (partition by unit order by ts, ${start ? `(step = ${start}) desc,` : ""} id) as n from anchored where anchor is not null and ts >= anchor)
-    select steps, count(*) as count from (select unit, array_agg(step order by n) as steps from numbered where n <= ${params.add(depth)} group by 1) p group by 1 order by 2 desc`, params.values);
+  };
+  const ask = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return sql<T>(text, params.values); };
+  const [starts, paths] = await Promise.all([
+    ask<{ value: string; count: number }>(params => `${base(params)} select step as value, count(distinct unit) as count from folded group by 1 order by 2 desc, 1 limit 100`),
+    ask<{ steps: string[]; count: number; units: number }>(params => {
+      const from = base(params, start), at = start ? params.add(start) : null;
+      return `${from},
+      anchored as (select f.* ${at ? `, min(ts) filter (where step = ${at}) over (partition by unit) as anchor` : ", min(ts) over (partition by unit) as anchor"} from folded f),
+      numbered as (select unit, step, row_number() over (partition by unit order by ts, ${at ? `(step = ${at}) desc,` : ""} id) as n from anchored where anchor is not null and ts >= anchor)
+      select steps, count(*) as count, (select count(*) from units) as units from (select unit, array_agg(step order by n) as steps from numbered where n <= ${params.add(depth)} group by 1) p group by 1 order by 2 desc`;
+    }),
+  ]);
 
   const total = paths.reduce((sum, path) => sum + path.count, 0);
   const keep = Array.from({ length: depth }, (_, column) => {
@@ -50,5 +64,5 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery): P
   const rank = (id: string) => id.endsWith(END) ? 2 : id.endsWith(OTHER) ? 1 : 0;
   const nodes = [...size].sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map(([id]) => { const split = id.indexOf(":"); return { id, label: labelOf(id.slice(split + 1)), column: Number(id.slice(0, split)) }; });
   const links = [...flow].map(([key, value]) => { const [source, target] = key.split("\u0001"); return { source, target, value }; }).sort((a, b) => b.value - a.value);
-  return { nodes, links, total, paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(labelOf), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value) })) };
+  return { nodes, links, total, sampled: (paths[0]?.units ?? 0) >= MOST_UNITS[query.unit], paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(labelOf), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value) })) };
 }

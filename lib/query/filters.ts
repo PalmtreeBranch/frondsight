@@ -33,8 +33,7 @@ export function readFilters(input: Record<string, string | string[] | undefined>
 }
 
 /** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
-export const notExcluded = (alias: string) =>
-  `(${alias}.account_id is null or not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded))`;
+export const notExcluded = (alias: string) => `not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded)`;
 
 /** One test per filter, for a row of sessions called `alias`. */
 export const filterSql = (params: Params, filters: Filters, alias = "s"): string[] => (Object.entries(filters) as [FilterKey, string][]).map(([key, value]) =>

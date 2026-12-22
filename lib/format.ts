@@ -6,6 +6,8 @@ export const count = (value: number) => whole.format(Math.round(value));
 /** Shared credit gives parts of an account, so one decimal is shown when there is one. */
 export const part = (value: number) => (Math.abs(value - Math.round(value)) < .05 ? whole.format(Math.round(value)) : value.toFixed(1));
 export const short = (value: number) => Math.abs(value) < 10_000 ? whole.format(Math.round(value * 10) / 10) : compact.format(value);
+/** A measured amount, with as many decimals as a small one needs. */
+export const decimal = (value: number) => new Intl.NumberFormat("en-US", Math.abs(value) >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 3 }).format(value);
 /** Small shares get a decimal. Next to nothing is not written as nothing, and nearly all not as all. */
 export function percent(share: number, digits = 0): string {
   if (share > 0 && share < .0005) return "<0.1%";

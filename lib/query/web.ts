@@ -53,11 +53,11 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   if (key === "page" || key === "event") {
     const rows = await sql<{ value: string; visitors: number; extra: number; total: number }>(`
-      with base as (select s.id, s.visitor_id from frondsight.sessions s where ${where})
-      select ${key === "page" ? "e.path" : "e.name"} as value, count(distinct base.visitor_id) as visitors, count(*) as extra, (select count(distinct visitor_id) from base) as total
-      from base join frondsight.events e on e.session_id = base.id
-      where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)}
-      group by 1 order by 2 desc, 3 desc, 1 limit ${params.add(limit)}`, params.values);
+      with base as (select s.id, s.visitor_id from frondsight.sessions s where ${where}),
+      -- One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
+      each as (select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor_id, count(*) as times from base join frondsight.events e on e.session_id = base.id
+        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} group by 1, 2)
+      select value, count(*) as visitors, sum(times) as extra, (select count(distinct visitor_id) from base) as total from each group by 1 order by 2 desc, 3 desc, 1 limit ${params.add(limit)}`, params.values);
     return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
   }
   const column = DIMENSIONS[key].column;

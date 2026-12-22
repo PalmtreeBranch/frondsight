@@ -24,8 +24,9 @@ export function pool(): pg.Pool {
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
     max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
-    // Some connection poolers refuse this setting, and then only our own limit applies.
-    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT }),
+    // Some connection poolers refuse these settings, and then only our own limit applies. Compiling a query costs more
+    // than it saves here: with two million events, a funnel over a year takes a third of the time without it.
+    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
   });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
   holder.__frondsightPool = created;

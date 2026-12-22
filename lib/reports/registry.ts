@@ -3,19 +3,20 @@ import { isUuid, sql } from "../core/db.ts";
 import { valueLabel } from "../labels.ts";
 import { publicUrl } from "../alerts/notify.ts";
 import { countMatches, describeRule, listRules, matches } from "../alerts/rules.ts";
-import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals } from "../query/accounts.ts";
+import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
+import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { DIMENSIONS, FILTER_KEYS, readFilters } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
-import { known } from "../query/known.ts";
+import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
+import { eventNames, known, knownProps } from "../query/known.ts";
 import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
 import { retention } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
-import { eventNames } from "../ingest/record.ts";
 import { parseCondition } from "../query/conditions.ts";
 
 /**
@@ -98,8 +99,24 @@ export const reports: Report[] = [
   },
   { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: site => live(site) },
   {
-    name: "list_events", title: "Event names", description: "Every event name that has been recorded, with counts and when it last happened. Use it before building a question around an event.", input: object({}),
+    name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}),
     run: site => eventNames(site.id),
+  },
+  {
+    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE }, ["event"]),
+    description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",
+    async run(site, args) {
+      const name = String(args.event ?? ""), range = rangeOf(site, args), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
+      if (!report) throw new Error("No event has that name. list_events gives the names there are.");
+      if (args.by && !isEventBy(args.by)) throw new Error("by must be channel, page, country, device or origin, or prop: or account: and the name of a property.");
+      const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins: report.origins, noun: site.account_noun }), by = args.by || splits[0].value;
+      const [split, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 200)), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name, 5)]);
+      return {
+        event: name, sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), totals: report.totals, before: report.previous, series: report.points,
+        by, ...(split.numbers ? { numbers: split.numbers } : {}), values: split.values, rows: split.rows.map(row => ({ value: splitLabel(by, row.value), times: row.count, [who === "account" ? "accounts" : "visitors"]: row.people })), properties: splits.map(item => item.value),
+        most: accounts.map(({ id, count, last }) => ({ account: id, times: count, last })), latest: latest.map(({ ts, source, path, account_id, props, revenue, currency }) => ({ ts, from: source, ...(account_id ? { account: account_id } : {}), ...(path ? { path } : {}), ...(revenue === null ? {} : { revenue, currency }), props })), open: linkTo(site, `/events/${encodeURIComponent(name)}`),
+      };
+    },
   },
   {
     name: "list_funnels", title: "Funnels", description: "Saved funnels with their steps and ids.", input: object({}),

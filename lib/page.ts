@@ -7,6 +7,9 @@ export type Search = Promise<Record<string, string | string[] | undefined>>;
 export const text = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 export const pageNumber = (value: string | string[] | undefined) => Math.min(100_000, Math.max(1, Math.trunc(Number(text(value))) || 1));
 
+/** A part of the address as text. Next gives it encoded to a page, and decoded to the function that makes its title. */
+export const fromAddress = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
+
 /** The name of one item, for the tab of the browser. A title is made apart from its page, so it checks who asks on its own. */
 export const itemTitle = async (read: () => Promise<string | undefined>, otherwise: string) => ({ title: ((await currentMember()) && (await read())) || otherwise });
 

@@ -260,6 +260,3 @@ export async function setAttribution(db: Queryable, site: Site, accountId: strin
      where site_id = $1 and id = $2 and (channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by) is distinct from ($3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [site.id, accountId, channel, auto, referrer, source, medium, campaign, content, term, landing, by]);
 }
-
-export const eventNames = (siteId: string) => sql<{ name: string; count: number; last: Date }>(
-  `select name, count(*) as count, max(ts) as last from frondsight.events e where site_id = $1 and name <> '$pageview' and ${notExcluded("e")} group by name order by count(*) desc limit 300`, [siteId]);

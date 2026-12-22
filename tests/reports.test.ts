@@ -146,8 +146,8 @@ it("sends one weekly summary, on Monday morning local time", async () => {
 it("answers every report on an empty site and on one with data", async () => {
   const site = await makeSite();
   const [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id");
-  const args: Record<string, object> = { get_breakdown: { by: "channel" }, run_funnel: { funnel_id: funnel.id }, explain_funnel: { funnel_id: funnel.id }, get_stuck_accounts: { funnel_id: funnel.id, step: 1 }, get_account: { account_id: "a" } };
-  for (const report of reports) if (report.name !== "get_account") await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
+  const args: Record<string, object> = { get_breakdown: { by: "channel" }, run_funnel: { funnel_id: funnel.id }, explain_funnel: { funnel_id: funnel.id }, get_stuck_accounts: { funnel_id: funnel.id, step: 1 }, get_account: { account_id: "a" }, get_event: { event: "signup" } };
+  for (const report of reports) if (report.name !== "get_account" && report.name !== "get_event") await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
   await recordServerEvents(site, [ev("a", "signup", new Date().toISOString(), { props: { plan: "pro" } })]);
   await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from());
   for (const report of reports) await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();

@@ -1,8 +1,12 @@
 import { country } from "./format.ts";
 
+/** Where an event came from, by the word that is stored with it. */
+export const ORIGINS = { browser: "Website", server: "Server", sync: "Database", stripe: "Stripe" } as const;
+export type Origin = keyof typeof ORIGINS;
+
 const MISSING: Record<string, string> = {
   referrer: "No referring site", utm_source: "No campaign source", utm_medium: "No campaign medium", utm_campaign: "No campaign", utm_content: "No ad or link name", utm_term: "No search term",
-  entry: "Unknown page", exit: "Unknown page", country: "Unknown country", device: "Unknown device", link: "Not a saved link",
+  entry: "Unknown page", exit: "Unknown page", page: "No page", channel: "Unknown channel", country: "Unknown country", device: "Unknown device", link: "Not a saved link",
 };
 
 /** What a value of a breakdown is called on screen. `names` holds the names of saved links. */

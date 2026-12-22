@@ -4,10 +4,11 @@ import { getRule, matches } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
 import { siteById, type Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
-import { valueLabel } from "@/lib/labels.ts";
+import { ORIGINS, valueLabel } from "@/lib/labels.ts";
 import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
+import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
 import { readFilters } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isoDate, resolveRange, type Range } from "@/lib/query/range.ts";
@@ -42,6 +43,19 @@ const tables: Record<string, (site: Site, range: Range, query: Query) => Promise
     if (!funnel || !(Number.isInteger(step) && step >= 0 && step < funnel.steps.length - 1)) throw new Missing("This funnel, or this step of it, no longer exists.");
     const now = new Date(), { progress } = await runFunnel(site, funnel, range, undefined, now), rows = await stoppedAt(site, funnel, progress, step, now, 50_000), keys = keysOf(rows);
     return toCsv(["Id", ...(funnel.entity === "account" ? [] : ["Account"]), "Reached this step", "Time to finish ends", "Still has time", "Last seen", "Channel", ...keys], rows.map(row => [row.entity, ...(funnel.entity === "account" ? [] : [row.accountId]), row.since, row.deadline, row.waiting ? "yes" : "no", row.lastSeen, row.channel, ...keys.map(key => row.props[key])]));
+  },
+  async events(site, range, query) {
+    const rows = pickEvents((await eventList(site, range)).rows, query);
+    return toCsv(["Event", "Sent from", "Times", "Times before", "Accounts", "Visitors", "Last seen"], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, row.previous, row.accounts, row.visitors, row.last]));
+  },
+  async event(site, range, query) {
+    if (!query.name || !isEventBy(query.by)) throw new Missing("Choose an event, and what to split it by.");
+    const by = query.by, who = await whoOf(site.id, query.name), { rows } = await splitEvent(site, range, query.name, by, who, 5000);
+    return toCsv([splitName(by), "Times", who === "account" ? "Accounts" : "Visitors"], rows.map(row => [splitLabel(by, row.value), row.count, row.people]));
+  },
+  async event_accounts(site, range, query) {
+    const rows = await eventAccounts(site, range, query.name ?? "", 50_000), keys = keysOf(rows.map(row => ({ props: row.props ?? {} })));
+    return toCsv(["Id", "Times", "First", "Last", `Revenue ${site.currency}`, ...keys], rows.map(row => [row.id, row.count, row.first, row.last, row.revenue, ...keys.map(key => row.props?.[key])]));
   },
   async accounts(site, _, query) {
     const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
