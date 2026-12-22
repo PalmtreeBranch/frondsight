@@ -39,7 +39,7 @@ npm run typecheck && npm test
 | `lib/alerts/` | Alert rules, Slack, email and the weekly summary. |
 | `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. |
 | `app/`, `components/app/` | The dashboard. |
-| `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md). |
+| `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md): changing a file in it takes an Arc Pro seat of your own. |
 | `docs/` | The guides. A test checks their links, settings and examples. |
 
 Two rules decide most questions: nothing that identifies a person gets stored, and a report that cannot be trusted says so instead of showing a number.

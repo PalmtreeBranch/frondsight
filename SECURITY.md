@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Please do not open an issue for it. Go to the **Security** tab of this repository and select **Report a vulnerability**, which only the maintainers can read. Say what you did, what happened, and which version you run (**Settings → Server** shows it).
+Please do not open an issue for it. Go to the **Security** tab of this repository and select **Report a vulnerability**, which only the maintainers can read. If that button is missing, open an issue that says only that you found something, and wait for an answer before you write more. Say what you did, what happened, and which version you run (**Settings → Server** shows it).
 
 Fixes go into the newest version. There are no older versions that get them, so update with `git pull` and a new build.
 
