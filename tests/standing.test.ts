@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { hostedOn, inDays, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { hostedOn, inDays, insert, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { ceilingIn, forgetStanding, lockedText, standing, standingOf, type Standing, type State, type SubscriptionRow } from "../lib/workspace/standing.ts";
 import type { Workspace } from "../lib/workspace/workspaces.ts";
+import { refusal, refusedDays, usageByMonth, usageOf } from "../lib/usage/meter.ts";
 
 const now = new Date("2026-12-22T12:00:00Z"), days = (n: number, from = now) => new Date(from.getTime() + n * 86_400_000), M = 1_000_000;
 /** Made in January with a trial that is over, and nothing since. */
@@ -145,5 +146,32 @@ describe("standing", () => {
     expect(await say("suspended")).toBe("This workspace is suspended. Write to support@example.com to sort it out.");
     expect(await say("closed")).toBe("This workspace no longer exists.");
     expect(lockedText(await standing(await workspaceIn("ended", {}, { status: "canceled", plan: "growth", events: 500_000 })))).toMatch(/^The plan of this workspace has ended/);
+  });
+
+  it("decides what is taken in, as long as nobody counts", async () => {
+    const why = async (state: State, extra = {}) => (await refusal({ id: "s", workspace_id: await workspaceIn(state, extra) }, "browser"))?.reason;
+    for (const state of ["open", "trial", "active", "past_due", "ended"] as const) expect(await why(state), state).toBeUndefined();
+    expect([await why("ended", { ended_at: inDays(-15) }), await why("new"), await why("suspended"), await why("closed")]).toEqual(["stopped", "stopped", "suspended", "stopped"]);
+    off(); off = () => {};
+    expect(await refusal({ id: "s", workspace_id: "no id at all" }, "key")).toBeUndefined();
+  });
+  it("reads what was counted, with the time before the workspace apart", async () => {
+    const id = await workspaceIn("active", { created_at: new Date("2026-11-10T15:00:00Z") }), other = await workspaceIn("active");
+    const day = (workspace_id: string, day: string, events: number, more = {}) => insert("usage", { workspace_id, day, events, bytes: events * 100, ...more });
+    await day(id, "2025-03-01", 7); await day(id, "2026-11-09", 5, { refused: 2 }); await day(id, "2026-11-10", 30, { browser: 20, browser_bytes: 2_000, refused: 3 }); await day(id, "2026-11-30", 1, { slowed: 4 }); await day(id, "2026-12-01", 50, { refused: 1 }); await day(id, "2026-12-02", -8);
+    await day(other, "2026-12-01", 999);
+    expect(await usageOf(id, new Date("2026-11-30T23:59:59Z"))).toEqual({ month: "2026-11", events: 31, browser: 20, bytes: 3_100, browserBytes: 2_000, refused: 3, past: 12, pastBytes: 1_200 });
+    expect(await usageOf(id, new Date("2026-12-01T00:00:00Z"))).toMatchObject({ month: "2026-12", events: 42, refused: 1, past: 12 });
+    expect(await usageOf(id, new Date("2027-02-01T00:00:00Z"))).toMatchObject({ month: "2027-02", events: 0, past: 12 });
+    expect(await refusedDays(id)).toEqual([{ day: "2026-11-09", refused: 2, slowed: 0 }, { day: "2026-11-10", refused: 3, slowed: 0 }, { day: "2026-11-30", refused: 0, slowed: 4 }, { day: "2026-12-01", refused: 1, slowed: 0 }]);
+    expect(await usageOf("00000000-0000-4000-8000-000000000000", now)).toMatchObject({ events: 0, past: 0 });
+  });
+  it("gives one row for each month since the workspace was made", async () => {
+    const months = async (id: string, count?: number) => (await usageByMonth(id, count)).map(row => [row.month, row.events]);
+    const id = await workspaceIn("active", { created_at: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 2, 15)) }), name = (back: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+    await insert("usage", { workspace_id: id, day: `${name(2)}-14`, events: 9 }); await insert("usage", { workspace_id: id, day: `${name(2)}-15`, events: 4 }); await insert("usage", { workspace_id: id, day: `${name(0)}-01`, events: 6 });
+    expect(await months(id)).toEqual([[name(2), 4], [name(1), 0], [name(0), 6]]); expect(await months(id, 1)).toEqual([[name(0), 6]]);
+    off(); off = () => {};
+    expect([await usageByMonth(id), await refusedDays(id), (await usageOf(id)).events]).toEqual([[], [], 0]);
   });
 });

@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, makeSite, reset, stop } from "./helpers.ts";
+import { hostedOn, makeSite, reset, sql, stop } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { notify } from "../lib/alerts/notify.ts";
 import { mailProblem, mailReady, renderEmail, sendMail, type Mail } from "../lib/mail.ts";
+import { printable, tellOperator } from "../lib/operator-notes.ts";
 
 const message: Mail = { subject: "Fler besök än förra veckan", intro: "What happened on Shop & Co.", lines: [{ text: "42 visits <b>", url: "https://stats.example.com/s1?a=1&b=2" }, { text: "3 sign-ups" }], footer: "Until next week.", link: { label: "Open", url: "https://stats.example.com/s1" }, why: "You get this because of a test." };
 let box: Mailbox, off = () => {};
@@ -56,8 +57,8 @@ describe("a message on a hosted install", () => {
   });
   it("tells people of an alert why they get it", async () => {
     service();
-    await notify(await makeSite("s1", { alert_emails: ["jo@example.com"] }), message);
-    expect(box.letters[0].text).toContain("because your address is on the list for messages about Test.");
+    await notify(await makeSite("s1", { name: "Shop", alert_emails: ["jo@example.com"] }), message);
+    expect(box.letters[0].text).toContain("because your address is on the list for messages about Shop.");
   });
 });
 
@@ -88,5 +89,31 @@ describe("the mail server", () => {
     delete process.env.SMTP_URL;
     expect(mailReady()).toBe(false);
     await expect(sendMail("jo@example.com", message)).rejects.toThrow("Email needs SMTP_URL and MAIL_FROM on the server.");
+  });
+});
+
+describe("a note for the operator", () => {
+  const notes = () => sql("select key, text, sent_at from frondsight.operator_notes order by key");
+  it("stands in the log once, and is kept until it was sent", async () => {
+    service(); const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await tellOperator("disk", "The disk is 70 % full."); await tellOperator("disk", "The disk is 70 % full.");
+    expect(log.mock.calls).toEqual([["[frondsight] for the operator: The disk is 70 % full."]]);
+    await sql("update frondsight.operator_notes set sent_at = now()");
+    await tellOperator("disk", "The disk is 70 % full."); expect((await notes())[0].sent_at).not.toBeNull();
+    // Something new under the same key is said again.
+    await tellOperator("disk", "The disk is 85 % full.");
+    expect([log.mock.calls.length, await notes()]).toEqual([2, [{ key: "disk", text: "The disk is 85 % full.", sent_at: null }]]);
+  });
+  it("cannot rewrite the screen of whoever reads it, and stops nobody when it cannot be stored", async () => {
+    expect(printable("\u001b[2J  a\r\nb\u202ec\u2028d\u0000 ")).toBe("[2J  a b c d");
+    service(); const log = vi.spyOn(console, "warn").mockImplementation(() => {}), lost = vi.spyOn(console, "error").mockImplementation(() => {});
+    await tellOperator("name", "Acme\u001b[31m\nnext"); expect(log.mock.calls[0][0]).toBe("[frondsight] for the operator: Acme [31m next");
+    await sql("alter table frondsight.operator_notes rename to notes_away");
+    try { await tellOperator("x", "Nowhere to go."); } finally { await sql("alter table frondsight.notes_away rename to operator_notes"); }
+    expect(lost.mock.calls[0][0]).toMatch(/^\[frondsight\] for the operator: Nowhere to go\. \(not stored: /);
+  });
+  it("leaves no trace in the database of an install of one's own", async () => {
+    own(); vi.spyOn(console, "warn").mockImplementation(() => {});
+    await tellOperator("disk", "The disk is 70 % full."); expect(await notes()).toEqual([]);
   });
 });

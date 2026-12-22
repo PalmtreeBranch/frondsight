@@ -1,17 +1,24 @@
 import { connect, createServer, type AddressInfo, type Server } from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { register } from "../instrumentation.ts";
+import { resetLink } from "../lib/accounts/links.ts";
+import { setPassword } from "../lib/auth/password.ts";
 import { checkEmail, mailKey } from "../lib/auth/rules.ts";
 import { migrate, pool, tx } from "../lib/core/db.ts";
 import { hosted } from "../lib/core/env.ts";
 import { migrations } from "../lib/core/migrations.ts";
 import { startScheduler } from "../lib/core/scheduler.ts";
+import { sha256 } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { checkStart, WrongSettings } from "../lib/core/start.ts";
 import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
 import { Limiter, limitKey, limits, warnFull } from "../lib/ingest/ratelimit.ts";
 import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, supportEmail } from "../lib/operator.ts";
+import { tellOperator } from "../lib/operator-notes.ts";
+import { countUsage, written } from "../lib/usage/meter.ts";
+import { roomFor } from "../lib/workspace/caps.ts";
+import { standing } from "../lib/workspace/standing.ts";
 
 vi.mock("../lib/core/scheduler.ts", () => ({ startScheduler: vi.fn() }));
 
@@ -161,6 +168,14 @@ describe("the database", () => {
       await expect(migrate()).rejects.toThrow("stopped"); expect(await tries()).toBe(1);
     } finally { migrations.pop(); await sql("drop sequence frondsight.tries"); await sql("delete from frondsight.migrations where id = 'test_stopped'"); }
   });
+  it("writes into none of the tables of a service on an install of one's own", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const site = await makeSite(), jo = await makeMember(), now = new Date();
+    await tellOperator("disk", "The disk is full."); expect(await resetLink(jo.email)).toBeUndefined(); countUsage(site.workspace_id, now, { events: 1 }); await written(); await roomFor("sites", site.workspace_id); await standing(site.workspace_id, true); await setPassword(jo.id, "another long password");
+    const made = [...migrations.find(item => item.id === "008_workspaces")!.sql.matchAll(/create table frondsight\.(\w+)/g)].map(match => match[1]), full: string[] = [];
+    for (const table of made) if ((await sql(`select 1 from frondsight.${table} limit 1`)).length) full.push(table);
+    expect(made.length).toBeGreaterThan(10); expect(full).toEqual(["workspaces", "workspace_members"]);
+  });
 });
 
 describe("limits", () => {
@@ -204,6 +219,15 @@ describe("addresses of people", () => {
   });
   it("have one key for a mailbox, whatever stands after a plus", () => {
     expect(["Jo+a@Example.com", "jo+b+c@example.com", "jo@example.com", "joe@example.com", "+x@example.com"].map(mailKey)).toEqual(["jo@example.com", "jo@example.com", "jo@example.com", "joe@example.com", "@example.com"]);
+  });
+  it("get a link for a new password, of which only the hash is kept", async () => {
+    service(); const jo = await makeMember("jo@example.com"), link = (await resetLink(" Jo@Example.com "))!, token = /^https:\/\/stats\.example\.com\/reset\?token=([\w-]{43})$/.exec(link)![1];
+    const [row] = await sql("select * from frondsight.mail_links"); expect(row).toMatchObject({ kind: "reset", email: "jo@example.com", member_id: jo.id, token_hash: sha256(token) });
+    expect(Math.round((row.expires_at.getTime() - Date.now()) / 60_000)).toBe(60); expect(JSON.stringify(row)).not.toContain(token);
+    expect(await resetLink("nobody@example.com")).toBeUndefined(); expect(await sql("select 1 from frondsight.mail_links")).toHaveLength(1);
+    // A new password voids it, also within a transaction of somebody else that comes to nothing.
+    await tx(async db => { await setPassword(jo.id, "another long password", db); throw new Error("no"); }).catch(() => {}); expect(await sql("select 1 from frondsight.mail_links")).toHaveLength(1);
+    expect(await setPassword(jo.id, "another long password")).toMatchObject({ email: "jo@example.com", session_epoch: jo.session_epoch + 1 }); expect(await sql("select 1 from frondsight.mail_links")).toHaveLength(0);
   });
 });
 
