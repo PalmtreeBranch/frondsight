@@ -132,12 +132,15 @@ export interface StoredEvent {
   props?: Props; revenue?: number | null; currency?: string | null; dedupe?: string | null;
 }
 
-/** Channel is copied from the session, so a breakdown never needs a join. */
-export async function insertEvent(db: Queryable, event: StoredEvent): Promise<boolean> {
+const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = coalesce(excluded.account_id, events.account_id)
+     where (events.ts, events.name, events.props, events.revenue, events.currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, coalesce(excluded.account_id, events.account_id))`;
+
+/** Channel is copied from the session, so a breakdown never needs a join. `replace` is for a better record of the same thing. */
+export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
   const result = await db.query(
     `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where id = $6)),$12,$13,$14,$15,$16,$17)
-     on conflict (site_id, dedupe_key) where dedupe_key is not null do nothing`,
+     on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"}`,
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
       event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, event.revenue ?? null, event.currency ?? null, event.dedupe ?? null]);
   return (result.rowCount ?? 0) > 0;

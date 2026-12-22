@@ -2,12 +2,18 @@ import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
 import { dropOldApps } from "../auth/oauth.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
+import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { dropOldSignals } from "../ingest/signals.ts";
+import { settlePlanned } from "../ingest/subscriptions.ts";
+import { readStripe, stripeDue } from "../stripe/run.ts";
 import { syncSource } from "../sync/run.ts";
 import { sql, tx } from "./db.ts";
 import { numberEnv } from "./env.ts";
 import { withLease } from "./lease.ts";
 import { listSites, type Site } from "./sites.ts";
+
+/** A first read of many years goes on in the next round, so the alerts of every site keep coming. */
+const STRIPE_TURN = 120_000;
 
 export interface TickReport { /** Another process is doing this round. */ busy?: boolean; sites: { id: string; synced: number; errors: string[]; fired: number; delivered: number; skipped?: string; weekly: boolean }[] }
 
@@ -18,12 +24,12 @@ export function tick(): Promise<TickReport> {
   return (running ??= withLease("tick", round).then(report => report ?? { busy: true, sites: [] }).finally(() => { running = undefined; }));
 }
 
-/** Deletes visits and events that are older than the site keeps them. Payments stay, and so do the accounts. */
+/** Deletes visits and events that are older than the site keeps them. Payments, subscriptions and accounts stay. */
 export async function dropOldData(site: Pick<Site, "id" | "retention_months">, now = new Date()): Promise<number> {
   if (!site.retention_months) return 0;
   const before = new Date(now); before.setUTCMonth(before.getUTCMonth() - site.retention_months);
   let dropped = 0;
-  for (const [table, time, extra] of [["events", "ts", "and revenue is null"], ["sessions", "started_at", ""]] as const) {
+  for (const [table, time, extra] of [["events", "ts", `and revenue is null and name not in ('${LIFECYCLE.join("', '")}')`], ["sessions", "started_at", ""]] as const) {
     for (;;) {
       // In small steps, so new events never wait for a long delete.
       const rows = await sql(`with old as (select id from frondsight.${table} where site_id = $1 and ${time} < $2 ${extra} limit 5000), gone as (delete from frondsight.${table} t using old where t.id = old.id returning 1) select count(*) as n from gone`, [site.id, before]);
@@ -54,6 +60,8 @@ async function work(): Promise<TickReport> {
       if (result.error) entry.errors.push(`${name}: ${result.error}`);
     }
     try {
+      if (await stripeDue(site.id)) { const { error } = await readStripe(site.id, { forMs: STRIPE_TURN }); if (error) entry.errors.push(`Stripe: ${error}`); }
+      await tx(db => settlePlanned(db, site.id));
       await tx(db => attributeAccounts(db, site.id));
       Object.assign(entry, await evaluateAlerts(site));
       entry.weekly = await sendWeeklyIfDue(site);

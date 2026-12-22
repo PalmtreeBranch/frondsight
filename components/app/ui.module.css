@@ -95,6 +95,10 @@
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; padding-top: 8px; }
 .bullets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0 0 20px; color: var(--text-secondary); overflow-wrap: anywhere; }
 summary.link { width: fit-content; cursor: pointer; }
+.numbered { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-left: 40px; }
+.form > .numbered { gap: 20px; padding-left: 20px; }
+.form > .numbered > li > * + * { margin-top: 10px; }
+.numbered strong { font-weight: 500; }
 details[open] > .link { margin-bottom: 8px; }
 
 /* What is read from a database: every line can be switched off, or opened and changed */
@@ -109,6 +113,7 @@ details[open] > .link { margin-bottom: 8px; }
 .seen { scroll-margin-top: 16px; }
 .reads[open] { padding-inline: 0; padding-bottom: 0; }
 .reads[open] > summary { padding-inline: 18px; }
+.reads > .flush { border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
 
 /* Filter chips and pickers */
 .chip { display: inline-flex; max-width: 320px; min-height: 32px; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 6px 0 12px; background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--text-sm); cursor: pointer; }

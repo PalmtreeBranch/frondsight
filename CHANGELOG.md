@@ -15,6 +15,12 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Links tagged with `paid_search`, `cpa`, `banner` or a site such as `facebook.com` landed in the wrong channel. New visits are sorted right, and earlier ones keep the channel they were given.
 - Campaign tags are written in one way: lower case, with a dash for a space. Names stored before are changed too.
 
+**Stripe**
+
+- One key that can only read is enough. Every payment, refund and subscription since your first day comes in, also the payments through a form of your own, and every 30 minutes what is new. The webhook is still there for who wants to know at once.
+- A payment finds its account by any id in Stripe's metadata that FrondSight knows, and earlier payments follow when you add one later.
+- A payment or a renewal no longer counts as activity. A customer who only pays is quiet, and the alert says so.
+
 **Funnels**
 
 - Suggestions made from your own events, and live numbers while you edit.

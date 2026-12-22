@@ -17,6 +17,8 @@ import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { sentNames } from "@/lib/query/known.ts";
+import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
+import { readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { changeSource, removeSource } from "@/lib/sync/change.ts";
 import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
 import { checkSource, exploreSource, listSources, readerLogin, sourceUrl, syncSoon, syncSource } from "@/lib/sync/run.ts";
@@ -164,10 +166,10 @@ export const sendTest = async (siteId: string) => run(async () => { await admin(
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, urlEnv: string) => run(async () => {
   await admin(); const site = await siteOf(siteId), env = word(urlEnv, 80);
-  const [found, sent, sources] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId)]);
+  const [found, sent, sources, stripe] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId), one("select 1 from frondsight.stripe_connections where site_id = $1", [siteId])]);
   // A second database can bring the same event as the first.
   const others = sources.filter(source => source.id !== id).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));
-  return { ...found, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!site.stripe_secret_enc } };
+  return { ...found, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!stripe || !!site.stripe_secret_enc } };
 });
 export const testSource = async (siteId: string, input: { url_env: string; mapping: string }) => run(async () => {
   await admin(); const site = await siteOf(siteId);
@@ -201,6 +203,22 @@ export const syncNow = async (siteId: string, id: string) => run(async () => {
 export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { await admin(); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [siteId, id, enabled]); refresh(); });
 export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { await admin(); const removed = await removeSource(siteId, id, forget === true); refresh(); return removed; });
 
+export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
+  await admin(); await siteOf(siteId);
+  await connectStripe(siteId, word(form.get("key"), 300));
+  // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
+  after(() => readStripeSoon(siteId).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));
+  refresh();
+});
+export const askStripe = async (siteId: string) => run(async () => {
+  await admin();
+  const round = await readStripe(siteId, { forMs: 20_000 }); refresh();
+  if (round.error) throw new Error(round.error);
+  return { busy: !!round.skipped };
+});
+export const unlinkStripe = async (siteId: string) => run(async () => { await admin(); await disconnectStripe(siteId); refresh(); });
+
+/** The secret of a webhook, for who wants payments the moment they happen. */
 export const saveStripe = async (siteId: string, form: FormData) => run(async () => {
   await admin(); await siteOf(siteId);
   const secret = word(form.get("secret"), 200);

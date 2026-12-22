@@ -5,7 +5,7 @@ export interface Site {
   id: string; name: string; hostnames: string[]; timezone: string; currency: string; privacy_guard: boolean; signup_event: string;
   account_noun: string; account_label_prop: string | null; account_link_template: string | null; slack_webhook_enc: string | null;
   stripe_secret_enc: string | null; alert_emails: string[]; weekly_summary: boolean; last_weekly_on: string | null; created_at: Date;
-  retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[];
+  retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[]; /** A subscription that ended within so many days was a mistake, not a customer who left. */ short_days: number;
 }
 
 const SITE = `select s.*, (select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules from frondsight.sites s`;

@@ -404,4 +404,75 @@ update frondsight.spend set auto_channel = channel, title = utm_campaign, extern
 alter table frondsight.spend alter column auto_channel set not null;
 `,
   },
+  {
+    id: "008_recurring",
+    sql: /* sql */ `
+-- One key per site that can only read. Stripe is asked what is new, so nothing has to be set up over there.
+create table frondsight.stripe_connections (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  key_enc text not null,
+  key_end text not null,
+  -- Everything a sandbox holds is a test, so such a key belongs to a site that is made for trying things out.
+  test boolean not null default false,
+  connected_at timestamptz not null default date_trunc('milliseconds', now()),
+  -- When Stripe was last asked, and when that last worked.
+  asked_at timestamptz,
+  ok_at timestamptz,
+  error text,
+  -- What the key may not read, although the rest works.
+  without text[] not null default '{}',
+  -- Where the reading of the past stands: which list, and the last thing read in it. Empty once all of it is here.
+  stage text,
+  after_id text,
+  since timestamptz,
+  counts jsonb not null default '{}',
+  -- Everything that happened before this moment is here, and these are the last events that were read.
+  heard_at timestamptz not null,
+  heard text[] not null default '{}'
+);
+
+-- What a customer pays again and again, whoever says so: Stripe, your database or your server.
+create table frondsight.subscriptions (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  id text not null,
+  source text not null check (source in ('server', 'sync', 'stripe')),
+  account_id text,
+  customer_id text,
+  plan text,
+  status text not null check (status in ('trial', 'active', 'late', 'paused', 'ended')),
+  currency text not null,
+  -- What it is worth a month while it runs.
+  monthly numeric(16, 4) not null,
+  started_at timestamptz not null,
+  trial_ends_at timestamptz,
+  -- When the customer said no, when it will end, and when it did.
+  canceled_at timestamptz,
+  ends_at timestamptz,
+  ended_at timestamptz,
+  props jsonb not null default '{}',
+  -- Discounts that last as long as the subscription does.
+  lasting text[] not null default '{}',
+  primary key (site_id, id)
+);
+create index subscriptions_account on frondsight.subscriptions (site_id, account_id) where account_id is not null;
+create index subscriptions_customer on frondsight.subscriptions (site_id, customer_id) where customer_id is not null;
+
+-- From when on a subscription was worth how much a month. The last row before a day says what it was worth that day.
+create table frondsight.subscription_changes (
+  site_id text not null,
+  subscription_id text not null,
+  at timestamptz not null,
+  -- Empty while a bill has only told that something changed, and not yet to what.
+  monthly numeric(16, 4),
+  plan text,
+  how text not null check (how in ('start', 'bill', 'seen', 'planned')),
+  primary key (site_id, subscription_id, at),
+  foreign key (site_id, subscription_id) references frondsight.subscriptions (site_id, id) on delete cascade
+);
+create index subscription_changes_planned on frondsight.subscription_changes (site_id, at) where how = 'planned';
+
+-- A subscription that ended within so many days was a mistake or a test, and never a customer who left.
+alter table frondsight.sites add column short_days integer not null default 0 check (short_days between 0 and 90);
+`,
+  },
 ];

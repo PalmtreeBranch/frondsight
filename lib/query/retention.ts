@@ -1,13 +1,14 @@
 import { Params, sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { conditionSql, type Condition } from "./conditions.ts";
+import { isActivity } from "./filters.ts";
 
 export type Period = "day" | "week" | "month";
 export interface RetentionQuery {
   entity: "account" | "user"; period: Period; cohorts: number;
   /** "created" starts from the account's creation date, "first" from its first event, and a condition from the first time it happened. */
   start: "created" | "first" | Condition;
-  /** "any" counts every event. */
+  /** "any" counts everything somebody did. */
   back: "any" | Condition;
   /** "on" needs activity in that very period; "after" needs activity in that period or any later one. */
   mode: "on" | "after";
@@ -21,8 +22,8 @@ export async function retention(site: Site, query: RetentionQuery): Promise<Rete
   const id = entity === "account" ? "account_id" : "user_id";
   const siteParam = params.add(site.id), tz = params.add(site.timezone), count = params.add(query.cohorts);
   const created = query.start === "created" && entity === "account";
-  const startTest = typeof query.start === "string" ? "true" : conditionSql(query.start, params);
-  const backTest = query.back === "any" ? "true" : conditionSql(query.back, params);
+  const startTest = typeof query.start === "string" ? isActivity("e") : conditionSql(query.start, params);
+  const backTest = query.back === "any" ? isActivity("e") : conditionSql(query.back, params);
   const table = entity === "account" ? "accounts" : "users";
   const excluded = entity === "account" ? "not a.excluded" : "not exists (select 1 from frondsight.accounts x where x.site_id = a.site_id and x.id = a.account_id and x.excluded)";
 

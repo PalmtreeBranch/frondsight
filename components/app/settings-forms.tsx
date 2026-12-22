@@ -69,8 +69,8 @@ export function DeliveryForm({ siteId, emails, weekly, slack, unreadable, emailR
 }
 
 export function StripeForm({ siteId, saved }: { siteId: string; saved: boolean }) {
-  return <SaveForm action={form => saveStripe(siteId, form)} done={saved ? "New secret saved" : "Stripe connected"} submit={saved ? "Replace secret" : "Connect Stripe"} reset
-    extra={saved && <ConfirmButton size="md" title="Disconnect Stripe?" text="New payments and refunds stop arriving here. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." confirm="Disconnect" done="Stripe disconnected" action={() => saveStripe(siteId, new FormData())}>Disconnect</ConfirmButton>}>
+  return <SaveForm action={form => saveStripe(siteId, form)} done={saved ? "New secret saved" : "Webhook connected"} submit={saved ? "Replace secret" : "Save secret"} variant="secondary" reset
+    extra={saved && <ConfirmButton size="md" title="Disconnect the webhook?" text="It no longer brings payments and refunds. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." confirm="Disconnect" done="Webhook disconnected" action={() => saveStripe(siteId, new FormData())}>Disconnect</ConfirmButton>}>
     <PasswordField label={saved ? "New signing secret" : "Signing secret"} name="secret" placeholder="whsec_..." autoComplete="off" description="Shown by Stripe when you open the webhook. It is stored encrypted." required />
   </SaveForm>;
 }

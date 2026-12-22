@@ -6,6 +6,7 @@ import { recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { parseMapping } from "../lib/sync/mapping.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { parseSpend } from "../lib/spend.ts";
+import { RIGHTS } from "../lib/stripe/client.ts";
 
 /** What somebody copies out of a guide has to work, so the guides are held against the code. */
 const root = join(import.meta.dirname, ".."), read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -34,10 +35,16 @@ describe("settings", () => {
   it("lists every setting that the code reads, and no other", () => {
     const code = [...files("lib"), ...files("app"), "proxy.ts", "scripts/start.mjs", "scripts/smoke.ts"].map(read).join("\n");
     const used = new Set([...code.matchAll(/(?:process\.env\.|numberEnv\(")([A-Z][A-Z_]+)/g)].map(match => match[1]));
-    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY"];
+    // The last one points the tests at a made-up Stripe.
+    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "STRIPE_API_URL"];
     expect([...used].filter(name => !listed.includes(name) && !given.includes(name))).toEqual([]);
     expect(listed.filter(name => !used.has(name) && !ofCompose.includes(name))).toEqual([]);
     for (const name of ofCompose.slice(1, 3)) expect(read("docker-compose.yml")).toContain(`\${${name}`);
+  });
+
+  it("lists what the key from Stripe has to be allowed to read", () => {
+    const [, list] = /^These are the permissions: (.+)\.$/m.exec(read("docs/server.md"))!;
+    expect(list.split(/, | and (?=[A-Z])/)).toEqual(RIGHTS.map(right => right.name));
   });
 
   it("names only settings that exist", () => {
