@@ -7,6 +7,9 @@
  * you, and data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out,
  * ?frondsight=count brings it back.
  *
+ * Where an address can hold a secret, frondsight("page", "/booking?utm_source=news") says what to count in its place, and
+ * frondsight("page", null) that nothing may be sent from this page. Both hold until the next page view.
+ *
  * On anything else: data-frondsight-event="name" counts a click, and data-frondsight-lead="Demo request" counts a lead, when
  * the form is sent, the calendar inside is booked, or the link or button is clicked.
  */
@@ -26,28 +29,35 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   const KEY = "frondsight_id";
 
   let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", visit = "";
+  /** The page that everything is counted on: what the address bar says, unless the site gave another address. */
+  let at: URL | Location | undefined = location;
 
   const local = !on("local") && /^(localhost$|127\.|\[::1\]|.*\.(local|localhost|test)$)/.test(location.hostname);
-  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || local || location.protocol === "file:";
+  const muted = () => !at || nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || local || location.protocol === "file:";
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""));
 
-  // How this page was reached: the host that linked here, and the campaign in the address. It counts until the visitor moves on.
-  const query = new URLSearchParams(location.search), own = query.get("frondsight");
+  const own = new URLSearchParams(location.search).get("frondsight");
   if (own === "ignore") store(s => s.setItem("frondsight_ignore", "1")); else if (own === "count") store(s => s.removeItem("frondsight_ignore"));
-  if (local) console.info('[frondsight] Visits on this address are not counted. Add data-local="true" to the script tag to try it here.');
+  if (local) console.info('[frondsight] Visits here are not counted. Add data-local="true" to the script tag to try it out.');
   else if (own) console.info(`[frondsight] Visits from this browser are ${muted() ? "left out" : "counted"}.`);
-  const tag = (...keys: string[]) => { for (const key of keys) { const value = query.get(key); if (value) return value.slice(0, 120); } return undefined; };
   let from: string | undefined;
-  try { from = document.referrer ? new URL(document.referrer).origin : undefined; } catch { /* not a URL */ }
-  // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
-  const mark = [...query.keys()].filter(key => /^(gclid|[gw]braid|gad_source|msclkid|yclid|ttclid|twclid|li_fat_id|rdt_cid|sccid|fbclid|epik)$/i.test(key)).pop();
-  let entry: Record<string, string | undefined> = {
-    r: from, us: tag("utm_source", "ref", "via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
-    // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
-    ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
+  try { from = new URL(document.referrer).origin; } catch { /* nobody did, or the browser keeps it to itself */ }
+  /** How a page was reached: the site that linked here, and the campaign in the address. */
+  const arrival = (): Record<string, string | undefined> => {
+    const query = new URLSearchParams(at!.search);
+    const tag = (key: string) => (query.get(key) || "").slice(0, 120) || undefined;
+    // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
+    const mark = [...query.keys()].filter(key => /^(gclid|[gw]braid|gad_source|msclkid|yclid|ttclid|twclid|li_fat_id|rdt_cid|sccid|fbclid|epik)$/i.test(key)).pop();
+    return {
+      r: from, us: tag("utm_source") || tag("ref") || tag("via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
+      // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
+      ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
+    };
   };
+  // It counts until the visitor moves on.
+  let entry = arrival();
 
-  const here = () => { const route = on("hash") && /^#!?\/([^?]*)/.exec(location.hash); return route ? `${location.pathname.replace(/\/$/, "")}/${route[1]}` : location.pathname; };
+  const here = () => { const { pathname, hash } = at!, route = on("hash") && /^#!?\/([^?]*)/.exec(hash); return route ? `${pathname.replace(/\/$/, "")}/${route[1]}` : pathname; };
   /** Ids, tokens and addresses never leave the page, and neither does the query string. */
   const scrub = (path: string) => path.split("/").map(part => {
     let text = part;
@@ -66,10 +76,13 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     else nav.sendBeacon?.(endpoint, new Blob([body], { type: "text/plain" }));
   };
 
-  const page = (again = false) => {
+  const page = (again?: boolean) => {
+    // Loaded ahead of time, and maybe never looked at.
+    if ((document as any).prerendering) { document.addEventListener("prerenderingchange", () => page(again)); return; }
+    if (!at) return;
     const now = here();
     if (now === last && !again) return;
-    if (last) entry = {};
+    entry = last ? {} : arrival();
     last = now;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
@@ -95,8 +108,12 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
       uid = u; aid = a;
       if (changed && (uid || aid)) send("$identify", next.accountProps);
     } else if (command === "reset") { uid = aid = undefined; if (vid) { vid = undefined; store(s => s.removeItem(KEY)); } }
-    else if (command === "page") page(true);
-    else if (command === "consent") {
+    else if (command === "page") {
+      at = args.length ? undefined : location;
+      // An address that is missing or broken is no reason to fall back on the address bar. Nothing is sent from that page then.
+      if (args[0]) try { at = new URL(args[0], location.origin); } catch { /* broken */ }
+      page(true);
+    } else if (command === "consent") {
       if (args[0] && !nav.globalPrivacyControl) {
         if (vid) return;
         vid = id(); justAgreed = 1; store(s => s.setItem(KEY, vid!));
@@ -107,12 +124,12 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   };
 
   const queued = w.frondsight?.q || [];
-  const api: Api = Object.assign((command: string, ...args: any[]) => run(command, ...args), { loaded: true });
+  const api: Api = Object.assign(run, { loaded: true });
   w.frondsight = api;
   for (const args of queued) run(...(Array.from(args) as [string]));
 
   if (data.auto !== "false") {
-    const later = () => setTimeout(() => page(), 0);
+    const later = () => setTimeout(() => { at = location; page(); }, 0);
     for (const method of ["pushState", "replaceState"] as const) {
       const original = history[method];
       history[method] = function (...args: any) { const result = original.apply(this, args); later(); return result; };
@@ -120,7 +137,7 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     addEventListener("popstate", later);
     // Back to a page that the browser kept as it was: no script runs again, but it is a new view.
     addEventListener("pageshow", event => { if (event.persisted) page(true); });
-    if ((document as any).prerendering) document.addEventListener("prerenderingchange", () => page(), { once: true }); else page();
+    page();
   }
 
   const clicked = (event: MouseEvent) => {

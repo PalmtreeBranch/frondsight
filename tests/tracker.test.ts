@@ -6,10 +6,10 @@ import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
 import { QUEUE } from "../lib/snippet.ts";
 
 const code = transformSync(readFileSync(new URL("../tracker/tracker.ts", import.meta.url), "utf8"), { loader: "ts" }).code;
-type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** What is on the page. */ body?: any };
+type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** What is on the page. */ body?: any };
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. */
-function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, body }: Options = {}) {
+function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, body }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {};
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
   const location = { href: url } as any, move = (to: string) => { const next = new URL(to, location.href || url); for (const key of ["href", "origin", "pathname", "search", "hash", "hostname", "protocol"] as const) location[key] = next[key]; };
@@ -21,7 +21,7 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     history: { pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, blob: any) => { requests.push({ address, beacon: true }); sent.push(JSON.parse(blob.parts[0])); return true; } },
-    document: { referrer, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [] },
+    document: { referrer, prerendering: early, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [] },
   };
   window.window = window;
   runInNewContext(`${before}\n${code}`, window);
@@ -81,6 +81,30 @@ describe("the script on a website", () => {
     expect(new Set(page.sent.map(message => message.k)).size).toBe(4);
     page.fire("pageshow", { persisted: true }); page.fire("pageshow", { persisted: false });
     expect(page.sent).toHaveLength(5);
+  });
+  it("waits with a page that the browser loads ahead of time until somebody looks at it", () => {
+    for (const auto of ["true", "false"]) {
+      const page = open("https://shop.example/", { early: true, data: { auto }, before: `${QUEUE};${auto === "false" ? "frondsight('page');" : ""}` }); expect(page.sent).toEqual([]);
+      page.window.document.prerendering = false; page.fire("prerenderingchange"); expect(page.sent.map(message => message.n)).toEqual(["$pageview"]);
+    }
+  });
+  it("counts the address that the page gives, and sends nothing of the one in the address bar", () => {
+    const page = open("https://shop.example/t/qf7zk2lmn9xb?utm_source=sms&ref=anna&gclid=abc#qf7", { referrer: "https://news.example/a", data: { auto: "false" }, before: `${QUEUE};frondsight("page","/t?utm_source=spring");` });
+    page.api("lead", "Demo request"); page.go("/t/another-one"); page.api("track", "exported"); page.hide();
+    expect(page.sent.map(message => [message.n, message.u, message.us, message.r])).toEqual(["$pageview", "lead", "exported", "$ping"].map(name => [name, "https://shop.example/t", "spring", "https://news.example"]));
+    page.api("page", "https://shop.example/prices?utm_source=other"); expect(page.sent[4]).toMatchObject({ n: "$pageview", u: "https://shop.example/prices" }); expect(page.sent[4].us).toBeUndefined();
+    expect(JSON.stringify(page.sent)).not.toMatch(/qf7|another|anna|gclid|sms/);
+    // Without an address it is the address bar again.
+    page.api("page"); expect(page.sent[5].u).toBe("https://shop.example/t/another-one");
+  });
+  it("sends nothing at all from a page that has no address to give", () => {
+    for (const none of [null, undefined, "", "https://"]) {
+      const page = open("https://shop.example/t/qf7zk2lmn9xb?utm_source=sms", { data: { auto: "false" }, before: `${QUEUE};` });
+      page.api("page", none); page.api("lead", "Demo request"); page.api("identify", { userId: "u1" }); page.hide(); expect(page.sent, String(none)).toEqual([]);
+      // The campaign is credited to the first page that is counted, and who signed in on the way is known.
+      page.api("page", "/prices?utm_source=spring"); page.api("page", none); page.api("lead", "Callback"); page.hide();
+      expect(page.sent.map(message => [message.n, message.u, message.us, message.uid])).toEqual([["$pageview", "https://shop.example/prices", "spring", "u1"]]);
+    }
   });
   it("says who is signed in, once, and forgets it on sign-out", () => {
     const page = open("https://shop.example/", { before: "window.frondsight=function(){(frondsight.q=frondsight.q||[]).push(arguments)}; frondsight('identify', { accountId: 7, userId: 'u1' });" });

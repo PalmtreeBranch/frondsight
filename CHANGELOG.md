@@ -56,6 +56,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 
 - An Events page.
 - Visitors with an ad blocker are counted when FrondSight runs on another domain than the site. The script sent its messages in a way that the common block lists stop without a word. It now sends them without cookies, too.
+- Where an address is itself a key, such as a booking link, a page can [say what to count](docs/tracking.md#addresses-that-hold-a-secret) in its place. Then only the domain is read from the address bar.
 - With ids that are numbers, `identify` sends one message instead of one for every call.
 - Claude and other MCP programs can sign in instead of using a key, and read more reports.
 - Visits and events can be deleted after a time you choose.

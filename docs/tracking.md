@@ -96,9 +96,19 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
 | `data-payments="true"` | Ties Stripe payment links to the visit. |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
-| `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`. |
+| `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
 | `data-api` | Sends to another address, for a proxy on your own domain. The proxy has to pass on [the visitor's address](hosting.md#behind-a-proxy-you-already-run). |
+
+## Addresses that hold a secret
+
+Some addresses are a key: whoever has the link can open the booking, the invitation or the document. The script takes out whatever looks like an id or a token before it sends anything, but it cannot tell a short code such as `/t/oakwood7` from the name of a page. If your site has such addresses, put `data-auto="false"` on the script tag and say what to count on every page, before anything else:
+
+```js
+frondsight("page", "/t?utm_source=newsletter");
+```
+
+The page and its campaign tags are taken from what you give. Leads and events that follow carry the same address, and of the one in the address bar only the domain is sent. `frondsight("page", null)` sends nothing from that page, not even a lead, so code that cleans addresses can answer `null` when it is not sure.
 
 ## Campaign tags
 
