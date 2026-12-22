@@ -40,6 +40,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Visitors could choose the address they were counted under. Only the addresses added by your own proxies are believed now.
 - Databases that use a certificate of their own were refused, and others were read without encryption and without a word about it. Both are fixed, and an open connection is pointed out.
 - What was erased cannot come back from a synced database or an open tab.
+- Properties with Swedish names for personal data, such as `telefonnummer`, and texts over 200 characters are left out before anything is stored.
 
 If you ran 0.1.0 on a public address, update.
 

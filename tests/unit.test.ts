@@ -32,6 +32,23 @@ describe("privacy", () => {
     expect(cleanId("anna@example.com").rejected).toBe(true);
     expect(cleanId("org_123").id).toBe("org_123");
   });
+  it("lets versions, dates, prices, times and your own numbers through, as a property and as an id", () => {
+    const fine = ["1.24.3", "10.0.19045.3803", "2026.12.22", "2026-01-01 - 2026-03-31", "2026-0042", "3f2b8c1e-1111-4222-8333-abcdefabcdef", "1 499 kr", "1 499 000", "1200x800", "INV-2026-000123", "A-100-200-300", "00012345", "0-7645-2641-3", "12:30-14:00", "2026-12-22T10:00:00+01:00", "1797955835000", "v2.0.0-rc.1", "1,234,567.89", "50.1109, 8.6821", "Q1 2026", "cus_Nx1234567890ab", "ord 1234-5678"];
+    for (const value of fine) { expect(cleanProps({ value }).props.value, value).toBe(value); expect(cleanId(value).id, value).toBe(value); }
+  });
+  it("stops what says who somebody is, wherever it stands", () => {
+    const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89"];
+    for (const value of personal) { expect(cleanProps({ value }).dropped, value).toEqual(["value"]); expect(cleanId(value).rejected, value).toBe(true); }
+    const mixed = { plan_name: "Pro", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
+    expect(cleanProps(mixed)).toEqual({ props: mixed, dropped: [] });
+    for (const key of ["customer_name", "companyName", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);
+    expect(cleanProps({ phone: 46701234567, telefonnummer: 701234567 }).dropped).toEqual(["phone", "telefonnummer"]);
+  });
+  it("leaves long texts out instead of keeping their beginning", () => {
+    expect(cleanProps({ reason: "a".repeat(200), story: "a".repeat(201) })).toEqual({ props: { reason: "a".repeat(200) }, dropped: ["story"] });
+    expect(cleanProps({ reason: `${"a".repeat(150)}${"😀".repeat(50)}`, story: "😀".repeat(201) }).dropped).toEqual(["story"]);
+    expect(cleanProps({ story: "a".repeat(201) }, false).props.story).toHaveLength(200);
+  });
 });
 
 describe("channels", () => {
