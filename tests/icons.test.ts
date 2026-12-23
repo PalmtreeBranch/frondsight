@@ -56,9 +56,10 @@ describe("a picture", () => {
     expect(at(link("dark", "64x64", "icon", ` media="(prefers-color-scheme: dark)"`), link("small", "16x16"))).toEqual(["small", "dark"]);
   });
   it("costs no time in a page that was made to cost some", () => {
-    const began = performance.now();
+    // The work is counted, and not the clock: that goes on while others have their turn.
+    const before = process.cpuUsage();
     for (const page of ["<link ".repeat(80_000), "<link" + " ".repeat(499_000), `<link rel="`.repeat(45_000), `<link ${"a".repeat(1_900)}>`.repeat(260), `<link rel=icon ${"href".repeat(480)}>`.repeat(250), "<base ".repeat(80_000), `<link rel=icon href=/${"a".repeat(1_000)}>`.repeat(480)]) iconsIn(page, "https://acme.example.com/");
-    expect(performance.now() - began).toBeLessThan(1_500);
+    expect(process.cpuUsage(before).user / 1_000).toBeLessThan(1_500);
   });
 });
 
