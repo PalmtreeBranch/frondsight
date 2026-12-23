@@ -41,7 +41,7 @@ const thePlan = (id: string | null) => { const plan = planById(id); return plan 
 
 /** What is so right after a moment when nobody does anything until then. `over` is for a plan that ends in it. */
 function afterwards(row: WorkspaceRow, at: Date, over: boolean, closed = false): string {
-  const then = standingOf({ ...row, suspended_at: null }, over ? { ...row, status: "canceled" } : row, true, new Date(at.getTime() + 1));
+  const then = standingOf(row, over ? { ...row, status: "canceled" } : row, true, new Date(at.getTime() + 1));
   if (row.suspended_at) return then.deletesAt ? `What is stored is kept until ${day(then.deletesAt)}, and then deleted.` : "";
   if (then.state === "ended") return `After that the reports ${closed ? "stay closed" : "close"} until an admin chooses a plan. Events are taken in until ${day(then.stopsAt!)}, and what is stored is deleted on ${day(then.deletesAt!)}.`;
   if (then.state === "trial") return `After that the trial goes on until ${day(then.until!)}.`;

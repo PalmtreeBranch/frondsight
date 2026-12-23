@@ -285,6 +285,15 @@ describe("asking Stripe", () => {
     expect(await notes()).toEqual([`Workspace ${workspace} has more than one subscription at Stripe. ${first.id} counts. Cancel and refund ${[open.id, unpaid.id, second.id].sort().join(" and ")}, customer ${sub.customer}.`]);
   });
 
+  it("starts no time again for whoever has no plan that runs", async () => {
+    const { workspace, sub } = await bought(), ended = async () => (await sql<{ ended_at: Date | null }>("select ended_at from frondsight.workspaces where id = $1", [workspace]))[0].ended_at, since = inDays(-5);
+    await sql("update frondsight.workspaces set ended_at = $2 where id = $1", [workspace, since]);
+    for (const status of ["incomplete", "past_due", "unpaid", "canceled"]) { Object.assign(sub, { status, ended_at: seconds() }); await refreshSubscription(workspace); expect([status, await ended()]).toEqual([status, since]); }
+    sub.status = "active";
+    await refreshSubscription(workspace);
+    expect(await ended()).toBeNull();
+  });
+
   it("reads all of them, however many there are", async () => {
     const { workspace, sub } = await bought();
     for (let i = 0; i < 230; i++) another(sub, { status: "canceled", ended_at: seconds() - 1_000 - i });
@@ -693,6 +702,13 @@ describe("cancelling and keeping", () => {
     await keepPlan(workspace);
     expect(stripe.sentTo(/^POST \/v1\/subscriptions/).map(({ params }) => params)).toEqual([{ cancel_at: "" }]);
     expect(await now(workspace)).toMatchObject({ cancels: false });
+    // Either of the two that Stripe has for it is enough, whatever the other one says.
+    Object.assign(sub, { cancel_at_period_end: true, cancel_at: null });
+    await cancelPlan(workspace);
+    expect(await now(workspace)).toMatchObject({ cancels: true, until: at(ends(sub)) });
+    await expect(previewChange(workspace, "scale", "month")).rejects.toThrow("Keep it first, then you can change it.");
+    await keepPlan(workspace);
+    expect(stripe.sentTo(/^POST \/v1\/subscriptions/).slice(1).map(({ params }) => params)).toEqual([{ cancel_at_period_end: "false" }]);
   });
 
   it("costs nothing when somebody cancels in the trial", async () => {
