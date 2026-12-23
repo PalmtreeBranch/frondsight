@@ -5,11 +5,10 @@ import { plans } from "@/lib/billing/plans.ts";
 import { count } from "@/lib/format.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
+import { REPOSITORY } from "@/lib/repository.ts";
 import styles from "./offer.module.css";
 import page from "./page.module.css";
 import { signedIn } from "./signed-in.ts";
-
-export const REPOSITORY = "https://github.com/PalmtreeBranch/frondsight";
 
 /** What it costs, the way in, and the way without us. */
 export function Offer({ heading: Heading, id, title, lead, more }: { heading: "h1" | "h2"; id: string; title: string; lead?: string; more?: ReactNode }) {
