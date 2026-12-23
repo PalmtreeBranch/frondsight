@@ -22,7 +22,7 @@ export function Welcome({ token, email, me, begins, invitations, countries }: { 
     <input type="hidden" name="token" value={token} />
     {invitations.length > 0 && <fieldset className={styles.ways}><legend>How do you want to begin?</legend><div className={ui.group}>
       {invitations.map(({ id, workspace, role, by }) => <div key={id} className={styles.way}>{way(id, id === invited?.id, `Join ${workspace}`, `${asA(role)}, invited by ${by}`)}<DeclineButton workspace={workspace} action={() => decline(id)} /></div>)}
-      <div className={styles.way}>{way("", !invited, "With a workspace of your own", "For your company. You are its admin")}</div>
+      <div className={styles.way}>{way("", !invited, "With a workspace of your own", "For your company, with you as its admin")}</div>
     </div></fieldset>}
     <Username email={email} /><NewPassword />
     {!invited && <CompanyFields countries={countries} begins={begins} />}
