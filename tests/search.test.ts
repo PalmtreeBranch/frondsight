@@ -482,7 +482,7 @@ describe("ending a connection", () => {
   });
   it("ends both when both go at once, and with a person who leaves", async () => {
     undo = hostedOn();
-    await makeSite("s2", { hostnames: ["example.com"], workspace_id: site.workspace_id }); await makeSite("s3", { hostnames: ["example.com"] });
+    await makeSite("s2", { hostnames: ["example.com"], workspace_id: site.workspace_id }); await makeMember("jo@example.com", "admin", (await makeSite("s3", { hostnames: ["example.com"] })).workspace_id);
     await signIn(jo, "jo", "s2"); await signIn(jo, "jo", "s3");
     // Leaving one workspace, or losing some sites, leaves the others alone.
     expect(await tx(db => endSearch(db, { member: joId, of: ["s1", "s2"] }))).toBe(0); expect(await sql("select site_id from frondsight.outside")).toEqual([{ site_id: "s3" }]);

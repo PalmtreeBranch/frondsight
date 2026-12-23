@@ -1,3 +1,4 @@
+import { stillMay } from "../auth/rights.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { OutsideProblem, readAddress } from "../core/outside.ts";
@@ -127,7 +128,8 @@ export async function addSource(site: Site, kind: SourceKind, input: Settings, b
   if (kind === "feed") { const { address, title } = await findFeed(site, input.url, input.as === "release", outside); settings = { url: address, as: input.as === "release" ? "release" : "mention", ...(title ? { name: title } : {}), ...(outside ? { outside } : {}) }; }
   const id = await tx(async db => {
     // The workspace is held, so two at once cannot both take the last place.
-    await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [site.workspace_id]);
+    if (by.kind === "member") await stillMay(db, site.id, by.id, "share");
+    else await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [site.workspace_id]);
     const same = (await db.query("select s.id, s.settings ? 'outside' as outside from frondsight.note_sources s where s.site_id = $1 and s.kind = $2 and ($3 or s.kind = 'feed' and s.settings->>'url' = $4) limit 1", [site.id, kind, SINGLE.includes(kind), settings.url ?? null])).rows[0];
     // An admin who names the same feed vouches for it.
     if (same && kind === "feed" && (outside || !same.outside)) throw new Error("This feed is followed already.");

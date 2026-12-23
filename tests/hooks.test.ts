@@ -250,7 +250,7 @@ describe("the list of a site", () => {
     for (let n = 0; n < 9; n++) await add("s2");
     expect((await Promise.allSettled([add("s2"), add("s3")])).map(one => one.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await failed(add("s3"))).toBe("A workspace has room for 20 addresses for messages. Remove what you no longer need, or write to support@example.com.");
-    const trial = await workspaceIn("trial"); await makeSite("t1", { workspace_id: trial });
+    const trial = await workspaceIn("trial"); await makeSite("t1", { workspace_id: trial }); await makeMember("jo@example.com", "admin", trial);
     for (let n = 0; n < 5; n++) await add("t1");
     expect(await failed(add("t1"))).toBe("During the trial a workspace has room for 5 addresses for messages. Choose a plan to add more.");
   });

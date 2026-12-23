@@ -4,7 +4,7 @@ import { join as path } from "node:path";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
-import { everything, together, wherever } from "./races.ts";
+import { everything, together, whileItWaits, wherever } from "./races.ts";
 import { deleteAccount } from "../lib/accounts/account.ts";
 import { accept, invite, inviteAgain, invitationsFor, join, joinPage, openInvitations } from "../lib/accounts/invitations.ts";
 import { changePlace, leave, makeOwner, partingFrom, removePerson, wayIn } from "../lib/accounts/people.ts";
@@ -18,7 +18,11 @@ import { pool, tx } from "../lib/core/db.ts";
 import { migrations } from "../lib/core/migrations.ts";
 import { encrypt, hashPassword, sha256 } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
+import { addHook } from "../lib/hooks/hooks.ts";
+import { addSource } from "../lib/notes/sources.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
+import { makeShare } from "../lib/share/links.ts";
+import { makeWidgetFor } from "../lib/share/widget.ts";
 import { asksAbout, lessOf, sitesNext, type Left } from "../lib/workspace/beyond.ts";
 import { closeSite, closeWorkspace, removeClosed, reopenSite } from "../lib/workspace/close.ts";
 import { leftIn } from "../lib/workspace/left.ts";
@@ -201,6 +205,18 @@ describe("what somebody made", () => {
     await closeSite("one"); expect((await theirs(workspace, sam))[0]).toBe("key: Key “write one”, Site one (deleted), last used 3 days ago"); expect(JSON.stringify(await everything())).not.toContain("hooks.example.com");
   });
   const left = (over: Partial<Left>): Left => ({ id: "a", kind: "key", name: "Key “A”", about: "", href: null, sites: ["one"], rights: ["send"], madeWith: null, ...over });
+  it("is not made while whoever makes it is taken out, or may no longer do that", async () => {
+    const { workspace } = await acme(), sam = await placed("sam@example.com", "editor", workspace), one = (await siteById("one"))!, place = `where member_id = '${sam.id}'`;
+    const makers: [string, () => Promise<unknown>][] = [["a link", () => makeShare("one", sam.id, { name: "Late", money: true, password: "", ends: "never" })], ["a widget", () => makeWidgetFor("one", sam.id, "Late", { look: "live", figures: [], theme: "auto", accent: "" } as never, [])],
+      ["an address", () => addHook("one", { id: sam.id, admin: false }, { address: "https://hooks.example.com/late" })], ["notes", () => addSource(one, "github", {}, { kind: "member", id: sam.id, name: sam.email })]];
+    // The page said yes, and then somebody else was quicker. Nobody was asked about what comes after that, so it would go on without anybody.
+    for (const [what, make] of makers) for (const [change, said] of [[`delete from frondsight.workspace_members ${place}`, "This site no longer exists."], [`update frondsight.workspace_members set only_sites = '{two}' ${place}`, "This site no longer exists."], [`update frondsight.workspace_members set role = 'viewer' ${place}`, "Only an editor or an admin can do this. Ask ann@example.com."]]) {
+      expect(await whileItWaits(make, `frondsight.workspaces where id = '${workspace}'`, change), `${what}, ${change}`).toBe(said); expect(await stored(), what).toEqual({});
+      await sql(`delete from frondsight.workspace_members ${place}`); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'editor')", [workspace, sam.id]);
+    }
+    // The other way round the one who takes them out finds it.
+    for (const [, make] of makers) await make(); expect((await theirs(workspace, sam)).length).toBe(4);
+  });
   it("comes into the question only where it goes on past the new place", () => {
     const all = [left({ id: "send" }), left({ id: "read", rights: ["read"] }), left({ id: "every", sites: null, rights: ["read"] }), left({ id: "two", sites: ["two"] }), left({ id: "below", madeWith: "send" }), left({ id: "link", kind: "link", rights: ["share"] }), left({ id: "wipe", rights: ["erase"] })];
     const ids = (...args: Parameters<typeof asksAbout> extends [unknown, ...infer rest] ? rest : never) => asksAbout(all, ...args).map(({ id }) => id), every = { role: "admin", sites: null } as const;

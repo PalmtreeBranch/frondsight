@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { stillMay } from "../auth/rights.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { onlyOutside, OutsideProblem, publicAddresses } from "../core/outside.ts";
@@ -70,6 +71,7 @@ async function room(siteId: string, url: string, db: Queryable, except?: string)
 export async function addHook(siteId: string, by: By, given: { name?: unknown; address: unknown }): Promise<{ hook: Hook; secret?: string }> {
   const to = await allowed(given.address, by), secret = newSecret(), name = cleanName(given.name) ?? { slack: "Slack", discord: "Discord", teams: "Teams", own: to.host.slice(0, 80) }[to.kind];
   const row = await tx(async db => {
+    await stillMay(db, siteId, by.id, "share");
     await room(siteId, to.url, db);
     return (await ask<Row>(db, "insert into frondsight.hooks (site_id, name, url_enc, secret_enc, created_by) values ($1, $2, $3, $4, $5) returning *", [siteId, name, to.stored, encrypt(secret), by.id]))[0];
   });

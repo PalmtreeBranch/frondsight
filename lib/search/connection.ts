@@ -1,4 +1,4 @@
-import { REACHES } from "../auth/rights.ts";
+import { REACHES, stillMay } from "../auth/rights.ts";
 import { one, Params, sql, tx, type Queryable } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { forgetKept, kept } from "../core/kept.ts";
@@ -83,7 +83,12 @@ export async function finishSignIn(given: URLSearchParams, who: Who, may: (siteI
     await save(site, { kind: "person", secret: granted.refresh, ends: granted.ends, member: who.member });
     await settle(site, granted);
     return { siteId: site.id, why: null };
-  } catch (error) { if (!isSearchProblem(error)) throw error; return { siteId: site.id, why: error.why }; }
+  } catch (error) {
+    if (isSearchProblem(error)) return { siteId: site.id, why: error.why };
+    // Somebody took the site from them while Google was asked, see stillMay.
+    if (!(await may(site.id))) return { siteId: null, why: "stale" };
+    throw error;
+  }
 }
 
 // Keeping it
@@ -92,6 +97,8 @@ const person = (member: string) => `${SERVICE}:${member}`;
 /** Puts a connection in place of the one from before. The yes of somebody else whose last one that was is taken back. */
 async function save({ id: siteId, hostnames }: Site, { kind, secret, ends, member }: { kind: "person" | "key"; secret: string; ends: string | null; member: string }) {
   await tx(async db => {
+    // Google was asked in between, and that can take its time.
+    await stillMay(db, siteId, member, "share");
     await db.query("select 1 from frondsight.sites where id = $1 for no key update", [siteId]);
     const old = (await db.query("select kind, created_by, settings from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE])).rows[0] as Pick<Connection, "kind" | "created_by" | "settings"> | undefined;
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [person(member)]);

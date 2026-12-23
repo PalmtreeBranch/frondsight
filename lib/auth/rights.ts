@@ -29,6 +29,18 @@ export async function siteFor(memberId: string, siteId: string, fresh = false): 
   const site = place && (await siteById(siteId, fresh));
   return site && { site, ...place };
 }
+/**
+ * Asks once more whether somebody may do this to a site, first in the transaction that stores what goes on without them: a link,
+ * an address for messages, their account at Google. It holds the workspace, as every change of its people does. So whoever takes
+ * them out at that moment either finds it there, or was first and this is refused. A key needs none of it, see siteForKey.
+ */
+export async function stillMay(db: Queryable, siteId: string, memberId: string, needed: Right): Promise<void> {
+  const [home] = (await db.query("select workspace_id as id from frondsight.sites where id = $1", [siteId])).rows;
+  await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [home?.id]);
+  const [place] = (await db.query(`select p.role from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = $1 and p.member_id = $2 and ${REACHES}`, [siteId, memberId])).rows;
+  if (!place) throw new Error("This site no longer exists.");
+  if (!can(place.role, needed)) throw new Error(await refusedText(home.id, needed, db));
+}
 
 export interface SiteEntry extends Seat { id: string; name: string; hostnames: string[]; timezone: string; currency: string; created_at: Date; workspace_id: string; workspace: string; /** When its picture was fetched, which makes its address a new one. Null for a site without. */ icon: number | null }
 /** The ids of sites as somebody put them in order, see orderSites. Whatever else stands there is no order. */

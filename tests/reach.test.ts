@@ -6,6 +6,7 @@ import { form, signedIn, type Browser } from "./signed-in.ts";
 import { fakeGoogle, type FakeGoogle, type Hit } from "./fake-google.ts";
 import { fakeMeta, type FakeMeta } from "./fake-meta.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { whileItWaits } from "./races.ts";
 import { called, closeWorld, freshWorld, hosts, openWorld } from "./note-servers.ts";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { createServer, type AddressInfo, type Server } from "node:net";
@@ -161,6 +162,11 @@ describe("the Google account of whoever connected Search Console", () => {
     const patterns = google.asked.flatMap(({ body }) => (body?.dimensions ? [JSON.stringify(body.dimensionFilterGroups ?? null)] : [])); expect(patterns.length).toBeGreaterThan(0); for (const pattern of patterns) { expect(pattern).toContain("shop"); expect(pattern).not.toContain("secret"); }
     // What is below a domain that they agreed to is part of it, and can stand alone.
     google.hits.get(WHOLE)!.push(hit("european hours", "https://eu.shop.agency.test/hours")); await domains("eu.shop.agency.test"); const less = await terms(eve); expect(less).toContain("european hours"); expect(less).not.toContain("shop hours"); expect(less).not.toContain("left out");
+  });
+  it("is not kept when somebody took them out while Google was asked", async () => {
+    const answer = await ann.ask(begin, "/api/app/s1/search/connect", { site: "s1" }), home = "frondsight.workspaces where id = (select workspace_id from frondsight.sites where id = 's1')", kept = async () => (await sql("select site_id from frondsight.outside")).length;
+    let led: string | null = ""; expect(await whileItWaits(async () => { led = (await ann.run(() => back(new Request(google.agree(answer.headers.get("location")!, "ann"))))).headers.get("location"); }, home, `delete from frondsight.workspace_members where member_id = '${annId}'`)).toBe("done"); expect(led).toBe("/"); expect(await kept()).toBe(0);
+    expect(await whileItWaits(async () => { const said = await max.run(() => connectSearchWithKey("s1", JSON.stringify({ type: "service_account", client_email: ROBOT, private_key: pair.privateKey, private_key_id: "0a1b2c", token_uri: "https://oauth2.googleapis.com/token" }))); if (!said.ok) throw new Error(said.error); }, home, "update frondsight.workspace_members set role = 'viewer' where member_id = (select id from frondsight.members where email = 'max@example.com')")).toContain("Only an editor or an admin can do this."); expect(await kept()).toBe(0);
   });
   it("takes a domain in that came later when they say so, and nobody else can", async () => {
     // One that is there before they connect is named to them.
