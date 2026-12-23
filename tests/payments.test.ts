@@ -167,7 +167,7 @@ describe("the past on a hosted install", () => {
     // The same again, one page a turn, and it ends with the same.
     await startAnew();
     await connect(); expect((await through({ forMs: -1 })).turns).toBeGreaterThan(6); expect(await stored()).toEqual(whole); expect(await counted()).toBe(events); expect(await refused()).toEqual({});
-    expect((await link())).toMatchObject({ stage: null, error: null, full_at: null }); expect(Object.keys((await link()).counts).sort()).toEqual(["charges", "checkouts", "customers", "history", "invoices", "refunds", "subscriptions"]);
+    expect((await link())).toMatchObject({ stage: null, error: null, full_at: null }); expect(Object.keys((await link()).counts).sort()).toEqual(["charges", "checkouts", "customers", "disputes", "history", "invoices", "refunds", "subscriptions"]);
   });
   it("ends with the same numbers after the key was taken away and pasted again", async () => {
     shopWith(); await fill("2026-10-02"); await connect(); await through(); const before = [await stored(), await counted(), await refused()];

@@ -28,7 +28,7 @@ export function ConnectStripe({ siteId, keyPage, rights, again, onDone }: { site
   }}>
     <ol className={ui.numbered}>
       <li><strong>Make a key that can only read</strong>
-        <p className={ui.hint}>The page in Stripe opens with the eight permissions it needs already ticked. Change nothing, and press Create key.</p>
+        <p className={ui.hint}>The page in Stripe opens with the permissions it needs already ticked. Change nothing, and press Create key.</p>
         <div className={ui.row}><LinkButton href={keyPage} external variant="secondary" size="md">Open Stripe</LinkButton></div>
         <details><summary className={ui.link}>Nothing is ticked?</summary><p className={ui.hint}>Then set these to Read by hand, and leave everything else at None: {new Intl.ListFormat("en").format(rights)}.</p></details>
       </li>

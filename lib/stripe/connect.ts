@@ -8,7 +8,7 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { LONE } from "../payments/owner.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
-import { RIGHTS, stripeClient, StripeProblem, type StripeClient } from "./client.ts";
+import { RIGHTS, SPARE, stripeClient, StripeProblem, type StripeClient } from "./client.ts";
 import { STAGES, takeBack, type Connection, type Stage } from "./run.ts";
 
 /** The names Stripe gives these permissions in the address of the page that makes a key, so they are ticked when it opens. */
@@ -72,22 +72,24 @@ async function connect(site: Site, key: string, stripe: StripeClient): Promise<v
     if (!(error instanceof StripeProblem) || error.status !== 403 || !error.reason) throw error instanceof Error ? new Error(hosted() && error instanceof StripeProblem && (!error.status || error.status === 429 || error.status >= 500) ? `${error.message} Try again in a moment.` : error.message) : error;
     missing.push(RIGHTS[index].id);
   }
-  // A customer only tells what your own system wrote on it. Without that, the subscription or the checkout has to say whose it is.
-  const needed = RIGHTS.filter(right => missing.includes(right.id) && right.id !== "customer_read").map(right => right.name);
+  // A customer only tells what your own system wrote on it. Without that, the subscription or the checkout has to say whose it is. And without disputes, lost ones stay in the revenue.
+  const needed = RIGHTS.filter(right => missing.includes(right.id) && !SPARE.includes(right.id)).map(right => right.name);
   if (needed.length) throw new Error(`The key may not read ${new Intl.ListFormat("en").format(needed)} yet. Open it in Stripe, set ${needed.length === 1 ? "that" : "those"} to Read, and connect again with the same key.`);
 
   // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning.
   const seen = before && !before.stage && before.test === test ? await one<{ key: string }>("select dedupe_key as key from frondsight.events where site_id = $1 and source = 'stripe' and starts_with(dedupe_key, 'st:in_') and dedupe_key not like '%/%' order by ts desc limit 1", [siteId]) : undefined;
   const same = seen ? await stripe.get(`/v1/invoices/${seen.key.slice(3)}`).then(() => true, () => false) : false;
+  // What it could not read before is read now, and with that comes everything after it.
+  const more = same && before!.without.some(right => !missing.includes(right));
   await storing(site, async db => {
     // Whoever reads or stores a payment holds this row first, and everything else after it. In another order they would wait for each other.
     const now = (await db.query("select * from frondsight.stripe_connections where site_id = $1 for update", [siteId])).rows[0] as Connection | undefined;
     if (now && !same) takeBack(db, now);
     if (now?.test && !test) await forget(db, siteId, true);
     await db.query(
-      `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at) values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, null)
        on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
-         ${same ? ", counts = c.counts - 'failed'" : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null"}`,
+         ${same ? `, counts = c.counts - '{failed,tried}'::text[]${more ? ", again_at = now()" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null"}`,
       [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now())]);
   }, { slow: true, together: true });
 }
@@ -103,12 +105,12 @@ export async function disconnectStripe(siteId: string): Promise<void> {
 }
 
 export interface StripeState {
-  key: string; test: boolean; stage: Connection["stage"]; /** How many of each list are here so far. */ counts: Partial<Record<Stage, number>>; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
+  key: string; test: boolean; stage: Connection["stage"]; /** All of it was here before, and is only read once more. */ again: boolean; /** How many of each list are here so far. */ counts: Partial<Record<Stage, number>>; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
   payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; /** The ones that run, and the ones that are over. */ subscriptions: number; ended: number; /** The one with the most payments first. */ currencies: string[];
   /** Only on a hosted install. `error` says why the workspace takes nothing in for now. Stripe is not to blame, and the read goes on where it stopped once there is room again. */ stopped: boolean; /** It is read as soon as its turn comes. */ waiting: boolean; /** Payments that found no room any more, so the sums have holes. */ left: number;
 }
 export async function stripeState(siteId: string): Promise<StripeState | undefined> {
-  const found = await one<Omit<StripeState, "counts" | "stopped" | "left"> & { counts: Connection["counts"] }>(
+  const found = await one<Omit<StripeState, "counts" | "again" | "stopped" | "left"> & { counts: Connection["counts"] }>(
     `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, coalesce(p.n, 0)::int as payments, coalesce(p.alone, 0)::int as alone, coalesce(p.currencies, '{}') as currencies,
        (select count(*)::int from frondsight.events e where e.site_id = c.site_id and e.source = 'stripe' and e.name = 'refund') as refunds,
        (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status <> 'ended') as subscriptions, (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status = 'ended') as ended
@@ -117,7 +119,7 @@ export async function stripeState(siteId: string): Promise<StripeState | undefin
          select currency, count(*) as n, count(*) filter (where ${LONE}) as alone from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = c.site_id and e.source = 'stripe' and e.revenue > 0 group by currency) x) p on true
      where c.site_id = $1`, [siteId]);
   if (!found) return undefined;
-  const { left, changed, failed, more, ...counts } = found.counts, site = hosted() ? await siteById(siteId) : undefined, no = site && await refusal(site, "payments");
+  const { left, changed, failed, more, again, tried, ...counts } = found.counts, site = hosted() ? await siteById(siteId) : undefined, no = site && await refusal(site, "payments");
   // Why nothing is taken in is asked anew, so nobody reads that a month is full when it no longer is. Only what failed counts as a failure.
-  return { ...found, counts, error: no?.text ?? (site && !failed ? null : found.error), stopped: !!no, left: Object.values(left ?? {}).flatMap(days => Object.values(days ?? {})).reduce((sum, count) => sum + count, 0) };
+  return { ...found, counts, again: !!again && !!found.stage, error: no?.text ?? (site && !failed ? null : found.error), stopped: !!no, left: Object.values(left ?? {}).flatMap(days => Object.values(days ?? {})).reduce((sum, count) => sum + count, 0) };
 }

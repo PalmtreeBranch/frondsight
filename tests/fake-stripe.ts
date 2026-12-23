@@ -10,6 +10,7 @@ const LISTS: Record<string, { right: string; filters: string[] }> = {
   "/v1/checkout/sessions": { right: "checkout_session_read", filters: ["created", "customer", "payment_intent", "status", "subscription"] }, "/v1/invoices": { right: "invoice_read", filters: ["created", "customer", "status", "subscription"] },
   "/v1/charges": { right: "charge_read", filters: ["created", "customer", "payment_intent"] }, "/v1/refunds": { right: "charge_read", filters: ["created", "charge", "payment_intent"] },
   "/v1/prices": { right: "plan_read", filters: ["active", "created", "product"] }, "/v1/products": { right: "product_read", filters: ["active", "created"] },
+  "/v1/disputes": { right: "dispute_read", filters: ["created", "charge", "payment_intent"] },
   "/v1/events": { right: "event_read", filters: ["created", "type", "types"] }, "/v1/subscription_items": { right: "subscription_read", filters: ["subscription"] },
 };
 /** Left out of an answer until somebody asks for them. */
@@ -171,6 +172,10 @@ export const charge = (amount: number, created: string, more: any = {}): any =>
   ({ id: next("ch"), object: "charge", amount, amount_captured: amount, amount_refunded: 0, billing_details: { email: "anna.svensson@example.com", name: "Anna Svensson" }, captured: true, created: seconds(created), currency: "sek", customer: null, livemode: true, metadata: {}, paid: true, payment_intent: next("pi"), status: "succeeded", ...more });
 export const refund = (charge: any, amount: number, created: string, more: any = {}): any =>
   ({ id: next("re"), object: "refund", amount, charge: charge.id, created: seconds(created), currency: charge.currency, customer: charge.customer, metadata: {}, payment_intent: charge.payment_intent, reason: null, status: "succeeded", ...more });
+/** The buyer had their bank take it back. An invoice that was paid by a payment stands for its charge as well. */
+export const dispute = (charge: any, amount: number, created: string, more: any = {}): any =>
+  ({ id: next("dp"), object: "dispute", amount, balance_transactions: [], charge: charge.object === "invoice" ? next("ch") : charge.id, created: seconds(created), currency: charge.currency, evidence: { customer_email_address: "anna.svensson@example.com", customer_name: "Anna Svensson", customer_purchase_ip: "203.0.113.7" }, is_charge_refundable: false, livemode: true, metadata: {},
+    payment_intent: charge.object === "invoice" ? charge.payments.data[0].payment.payment_intent : charge.payment_intent, reason: "fraudulent", status: "lost", ...more });
 export const session = (created: string, more: any = {}): any =>
   ({ id: next("cs_live"), object: "checkout.session", amount_total: 0, client_reference_id: null, created: seconds(created), currency: "sek", customer: null, customer_details: { email: "anna.svensson@example.com", name: "Anna Svensson" }, invoice: null, livemode: true, metadata: {}, mode: "payment", payment_intent: null, payment_status: "paid", status: "complete", subscription: null, ...more });
 export const event = (type: string, object: any, created: string | number | Date, before?: any): any =>

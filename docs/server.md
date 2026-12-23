@@ -132,8 +132,10 @@ For Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify, read [Payments
 
 If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
 
-If nothing is ticked when the page opens, set eight permissions to Read by hand, and leave the rest at None.
-These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products and Subscriptions.
+If nothing is ticked when the page opens, set nine permissions to Read by hand, and leave the rest at None.
+These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products, Subscriptions and Payment Disputes.
+
+It also works without two of them. A key without Payment Disputes leaves lost disputes in the revenue, and one without Customers does not see what your system wrote on a customer. The settings say so, and once you tick them, what was missed is read by itself.
 
 ### How a payment finds its account
 
@@ -155,7 +157,8 @@ Whoever pays without any of this is a customer all the same, under the number th
 
 - Paid invoices, checkouts, payments through a form of your own, and refunds. An invoice that you marked as paid outside Stripe counts as well.
 - Payments are what came in, VAT included. What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted the way Stripe does it: without tax, trials and usage, and after discounts that never end.
-- A dispute is not subtracted, not even a lost one.
+- The first payment of a subscription counts as new, also after a trial or a free month. Every later one is a renewal, and what is paid for a larger plan in the middle of a month is a change.
+- A dispute that you lost counts as a refund, on the day on which it was opened. One that is still open, or that you won, takes nothing off.
 - Amounts, currencies, ids, plan names and dates are stored. Names, emails and card details are not.
 
 A key from a sandbox works too, to try it out. Its payments leave again when you connect the real one.

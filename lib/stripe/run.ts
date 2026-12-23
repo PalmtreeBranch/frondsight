@@ -17,22 +17,25 @@ import { toldAll } from "../payments/twice.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { billedBy, discountsOf, lastingDiscounts, listOf, monthsIn, soldIn, STATUS, timeOf, worthOf } from "./amounts.ts";
-import { hide, lastId, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
+import { hide, lastId, RIGHTS, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
 import { idOf, ownerOf } from "./owner.ts";
-import { currencyOf, dayOf, fullDays, invoiceMoney, saveCharge, saveCheckout, saveInvoice, saveRefunds, type Room } from "./record.ts";
+import { follow, judge } from "./reasons.ts";
+import { currencyOf, dayOf, fullDays, invoiceMoney, saveCharge, saveCheckout, saveDispute, saveInvoice, saveRefunds, type Room } from "./record.ts";
 
 /** The order matters: who somebody is comes first, and a payment of its own is what no invoice and no checkout knows about. */
-export const STAGES = ["customers", "subscriptions", "checkouts", "invoices", "charges", "refunds", "history"] as const;
+export const STAGES = ["customers", "subscriptions", "checkouts", "invoices", "charges", "refunds", "disputes", "history"] as const;
 export type Stage = (typeof STAGES)[number];
 export interface Counts extends Partial<Record<Stage, number>> {
   /** Payments and refunds that found no room any more, by the list they stood in and the day they were made. */
   left?: Partial<Record<Stage | "news", Record<string, number>>>;
   /** While old bills are put together: when each plan was last changed, in seconds. */ changed?: Record<string, number>;
   /** On a hosted install: how many turns in a row have failed, and that the news of the last turn were not finished. */ failed?: number; more?: boolean;
+  /** When all of it was begun to be read once more, and when a right that the key did not have was tried last. In milliseconds. */ again?: number; tried?: number;
 }
 export interface Connection {
   site_id: string; key_enc: string; key_end: string; test: boolean; connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
   stage: Stage | null; after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[]; /** What the workspace could hold of the past when something was left out. */ full_at: number | null;
+  /** When all of it is read once more, because the rules changed or because somebody asked for it. */ again_at: Date | null;
 }
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -50,6 +53,10 @@ const HANDFUL = 25;
 const TURN = 20_000, END = 28_000;
 const TYPES = ["customer.created", "customer.updated", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed", "checkout.session.completed",
   "checkout.session.async_payment_succeeded", "invoice.paid", "charge.succeeded", "charge.captured", "charge.refunded", "refund.created", "refund.updated", "refund.failed"];
+/** Asked for only when the key may read disputes. Stripe takes twenty names at most. */
+const DISPUTES = ["charge.dispute.closed", "charge.dispute.funds_reinstated"];
+/** Whoever began so long before the subscription was made in Stripe has paid somewhere else before. A few days are how a contract is dated back. */
+const MOVED = 31 * DAY;
 
 /** The key was taken away or replaced while a read was going on. */
 class Replaced extends Error {}
@@ -110,6 +117,9 @@ class Reader {
   async read(): Promise<boolean> {
     await this.open();
     await this.startOver();
+    await this.tryAgain();
+    // When all of it is only read once more, what is new does not wait for that.
+    if (this.link.stage && this.link.counts.again && !(await this.news())) return false;
     return (await this.past()) && !(await this.startOver()) && this.news();
   }
   /** Keeps what this turn has learned for the next one, if there is one soon. */
@@ -166,6 +176,7 @@ class Reader {
   /** The past, one list after the other. False when the time for this turn is over and there is more to read. */
   private async past(): Promise<boolean> {
     const before = this.link.stage;
+    this.back = true;
     for (let stage = this.link.stage; stage; stage = this.link.stage) {
       if (!(stage === "history" ? await this.history() : await this.list(stage))) return false;
       const { changed, ...counts } = this.link.counts;
@@ -178,8 +189,7 @@ class Reader {
   }
 
   private async list(stage: Stage): Promise<boolean> {
-    const seesCustomers = !this.link.without.includes("customer_read");
-    if (stage === "customers" && !seesCustomers) return true;
+    if ((stage === "customers" && this.link.without.includes("customer_read")) || (stage === "disputes" && this.link.without.includes("dispute_read"))) return true;
     // A plan and a customer from long ago can have changed yesterday, so those are always read in full.
     const made = this.link.since && { "created[gte]": seconds(new Date(this.link.since.getTime() - REACH)) };
     const [path, params, prepare] = {
@@ -189,6 +199,7 @@ class Reader {
       invoices: ["/v1/invoices", { status: "paid", "expand[]": ["data.payments"], ...made }, (items: any[]) => this.invoices(items)],
       charges: ["/v1/charges", { ...made }, () => (item: any) => this.charge(item)],
       refunds: ["/v1/refunds", { "expand[]": ["data.charge"], ...made }, (items: any[]) => this.refunds(items)],
+      disputes: ["/v1/disputes", { ...made }, () => (item: any) => this.dispute(item)],
       history: ["/v1/events", { "types[]": ["customer.subscription.updated"], "created[gte]": seconds(new Date(Date.now() - 30 * DAY)) }, () => () => null],
     }[stage] as [string, Params, (items: any[]) => Ask<any> | Promise<Ask<any>>];
     const pages = this.stripe.pages(path, params, this.link.after_id);
@@ -197,6 +208,7 @@ class Reader {
       let page: IteratorResult<any[]>;
       try { page = await pages.next(); }
       catch (error) {
+        if (stage === "disputes" && await this.blind(error)) return true;
         // The last thing that was read has been deleted in the meantime, so there is nothing to go on from.
         if (!(error instanceof StripeProblem) || error.reason !== "resource_missing" || !this.link.after_id || this.again.has(stage)) throw error;
         this.again.add(stage);
@@ -204,7 +216,11 @@ class Reader {
         await this.save(stage, [], { after_id: null, counts: { ...counts, ...(Object.keys(left).length ? { left } : {}), [stage]: 0 } }, stage);
         return this.list(stage);
       }
-      if (page.done) return true;
+      if (page.done) {
+        // From here on its news are asked for as well, also when there was none so far.
+        if (stage === "disputes" && this.link.counts.disputes === undefined) await this.save(stage, [], { counts: { ...this.link.counts, disputes: 0 } });
+        return true;
+      }
       await this.store(stage, page.value, await prepare(page.value), done => ({
         after_id: lastId(done) ?? this.link.after_id,
         counts: { ...this.link.counts, ...(stage === "history" ? { changed: changesIn(done, this.link.counts.changed) } : { [stage]: (this.link.counts[stage] ?? 0) + done.length }) },
@@ -218,12 +234,21 @@ class Reader {
     const id = idOf(item);
     return id ? { write: db => ownerOf(db, this.site, item, { customer: id, at: timeOf(item.created) ?? new Date(), pays: false }) } : null;
   }
+  /** A key from before anybody asked for this right, or one from which it was taken, goes on without it. */
+  private async blind(error: unknown): Promise<boolean> {
+    if (!(error instanceof StripeProblem) || error.reason !== "dispute_read") return false;
+    if (!this.link.without.includes("dispute_read")) await this.save("news", [], { without: [...this.link.without, "dispute_read"], counts: { ...this.link.counts, tried: Date.now() } });
+    return true;
+  }
   /** Whether the past is being read, from the newest to the oldest. */
-  private get back() { return this.link.stage !== null; }
+  private back = false;
+  /** Whether everything from before is here, so that the first payment of a subscription is really the first. */
+  private get whole() { return !this.link.stage && !this.link.again_at && !this.link.counts.left; }
   private checkout(item: any, when = timeOf(item.created) ?? new Date()): Ready { return { paid: [when], write: (db, room) => saveCheckout(db, this.site, item, when, { room, past: this.back }) }; }
   private charge(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], write: (db, room) => saveCharge(db, this.site, item, { room, past: this.back }) }; }
-  private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, { room, past: this.back }) }; }
+  private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, { room, past: this.back, whole: this.whole }) }; }
   private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, { room, past: this.back }) }; }
+  private dispute(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], told: new Set([idOf(item) ?? ""]), write: (db, room) => saveDispute(db, this.site, item, { room, past: this.back }) }; }
 
   private plans(): Params { return { "expand[]": ["data.discounts.source.coupon", "data.latest_invoice", ...(this.link.without.includes("customer_read") ? [] : ["data.customer"])] }; }
   /** What a list leaves out: all items of a long subscription, tiers, a price in another currency, and what a discount takes off. */
@@ -263,11 +288,11 @@ class Reader {
     const id = idOf(object), status = STATUS.get(object.status), startedAt = timeOf(object.start_date ?? object.created), customerId = idOf(object.customer), currency = currencyOf(object);
     if (!id || !status || !startedAt || !currency) return null;
     await this.complete(object);
-    const worth = worthOf(object, at.getTime()), ends = Math.max(0, ...listOf(object.items?.data).map(item => Number(item.current_period_end) || 0));
+    const worth = worthOf(object, at.getTime()), made = timeOf(object.created), ends = Math.max(0, ...listOf(object.items?.data).map(item => Number(item.current_period_end) || 0));
     const sub: Subscription = {
       id: `st:${id}`, source: "stripe", accountId: null, customerId, plan: await this.product(worth.product), status, currency, monthly: Math.min(worth.monthly, 1e11), startedAt,
       trialEndsAt: timeOf(object.trial_end), canceledAt: timeOf(object.canceled_at), endsAt: timeOf(object.cancel_at) ?? (object.cancel_at_period_end ? timeOf(ends) : null), endedAt: timeOf(object.ended_at),
-      props: { ...(worth.interval ? { interval: worth.interval } : {}), ...(worth.quantity && worth.quantity > 1 ? { quantity: worth.quantity } : {}) }, lasting: lastingDiscounts(discountsOf(object)).flatMap(discount => idOf(discount) ?? []),
+      props: { ...(worth.interval ? { interval: worth.interval } : {}), ...(worth.quantity && worth.quantity > 1 ? { quantity: worth.quantity } : {}), ...(made && made.getTime() - startedAt.getTime() > MOVED ? { moved: true } : {}) }, lasting: lastingDiscounts(discountsOf(object)).flatMap(discount => idOf(discount) ?? []),
     };
     return { write: async db => {
       const owner = await ownerOf(db, this.site, object, { customer: customerId, at: startedAt, pays: true, keys: [sub.id], past: this.back });
@@ -314,13 +339,23 @@ class Reader {
     };
   }
 
-  /** Old bills say what each subscription was worth and when. Together with what it is worth now, that makes its whole story. */
+  /** Old bills say what each subscription was worth and when. Together with what it is worth now, that makes its whole story. And only now, with all payments here, can somebody say which of them were new. */
   private async history(): Promise<boolean> {
     // First when each plan was last changed, as far back as Stripe remembers.
-    if (!this.link.after_id?.startsWith("st:")) {
+    if (!/^(?:st|cu):/.test(this.link.after_id ?? "")) {
       if (!(await this.list("history"))) return false;
       await this.save("history", [], { after_id: "st:" });
     }
+    if (this.link.after_id!.startsWith("st:")) { if (!(await this.worths())) return false; await this.save("history", [], { after_id: "cu:" }); }
+    for (;;) {
+      const customers = (await sql("select distinct props ->> 'customer' as id from frondsight.events where site_id = $1 and source = 'stripe' and name = 'invoice_paid' and props ->> 'customer' > $2 order by 1 limit 200", [this.site.id, this.link.after_id!.slice(3)])).map(row => row.id as string);
+      if (!customers.length) return true;
+      await this.open();
+      await this.save("history", [{ write: async db => follow(db, this.site.id, await judge(db, this.site.id, customers, !this.link.counts.left)) }], { after_id: `cu:${customers.at(-1)}` });
+      if (this.over()) return false;
+    }
+  }
+  private async worths(): Promise<boolean> {
     for (const now = new Date(); ;) {
       const ids = (await sql("select distinct subscription_id as id from frondsight.subscription_changes where site_id = $1 and how = 'bill' and subscription_id > $2 order by 1 limit 200", [this.site.id, this.link.after_id])).map(row => row.id as string);
       if (!ids.length) return true;
@@ -340,6 +375,8 @@ class Reader {
 
   /** What happened since the last time, a few hours of it at once. On a hosted install it is false when the time for this turn is over and there is more to hear. */
   private async news(): Promise<boolean> {
+    this.back = false;
+    const types = [...TYPES, ...(this.link.counts.disputes === undefined || this.link.without.includes("dispute_read") ? [] : DISPUTES)];
     for (;;) {
       await this.open();
       // All that happened before `from` is written down. Of what came after it, only what `heard` names is.
@@ -347,7 +384,7 @@ class Reader {
       // So far nothing turns up late any more. A stretch ends before that and is never asked for again, or it goes up to now.
       const safe = () => this.stripe.now() - OVERLAP - from, open = this.span > safe();
       let cut = false;
-      for await (const page of this.stripe.pages("/v1/events", { "types[]": TYPES, "created[gte]": seconds(new Date(from)), ...(open ? {} : { "created[lt]": seconds(new Date(to)) }) })) {
+      for await (const page of this.stripe.pages("/v1/events", { "types[]": types, "created[gte]": seconds(new Date(from)), ...(open ? {} : { "created[lt]": seconds(new Date(to)) }) })) {
         events.push(...page);
         if ((cut = (open ? hosted() || safe() > MINUTE : this.span > MINUTE) && fresh().length > MANY)) break;
       }
@@ -377,7 +414,7 @@ class Reader {
 
   /** What these events ask for, the oldest first. Who somebody is comes before what they paid, and each thing once, however many events speak of it. */
   private jobs(events: any[]): Job[] {
-    const customers: Job[] = [], checkouts: Job[] = [], charges: Job[] = [], plans = new Map<string, { events: string[]; at: Date; sure: boolean }>(), invoices = new Map<string, string[]>(), refunded = new Map<string, { events: string[]; told: Set<string> }>();
+    const customers: Job[] = [], checkouts: Job[] = [], charges: Job[] = [], disputes = new Map<string, string[]>(), plans = new Map<string, { events: string[]; at: Date; sure: boolean }>(), invoices = new Map<string, string[]>(), refunded = new Map<string, { events: string[]; told: Set<string> }>();
     for (const event of events) {
       const { type, created, data } = event, object = data?.object, id = idOf(object), before = partsOf(data?.previous_attributes), when = timeOf(created) ?? new Date(), own = [idOf(event)].filter(id => id !== null);
       if (!id || typeof type !== "string") continue;
@@ -395,6 +432,7 @@ class Reader {
       else if (type.startsWith("checkout.")) checkouts.push({ events: own, ask: () => this.checkout(object, when) });
       else if (type === "invoice.paid") invoices.set(id, [...(invoices.get(id) ?? []), ...own]);
       else if (type === "charge.succeeded" || type === "charge.captured") charges.push({ events: own, ask: () => this.charge(object) });
+      else if (type.startsWith("charge.dispute.")) disputes.set(id, [...(disputes.get(id) ?? []), ...own]);
       else {
         const charge = type === "charge.refunded" ? id : idOf(object.charge), known = charge ? refunded.get(charge) : undefined;
         if (charge) refunded.set(charge, { events: [...(known?.events ?? []), ...own], told: new Set([...(known?.told ?? []), ...(type === "refund.created" ? [id] : [])]) });
@@ -408,16 +446,26 @@ class Reader {
       ...[...invoices].map(([id, events]): Job => ({ events, ask: async () => { const invoice = await maybe(this.stripe.get(at("/v1/invoices", id), { "expand[]": ["payments"] })); return invoice && this.invoice(invoice); } })),
       ...charges,
       ...[...refunded].map(([charge, { events, told }]): Job => ({ events, ask: async () => { const list = await this.stripe.all("/v1/refunds", { charge, "expand[]": ["data.charge"] }); return list.length ? this.refund(list, told) : null; } })),
+      ...[...disputes].map(([id, events]): Job => ({ events, ask: async () => { const dispute = await maybe(this.stripe.get(at("/v1/disputes", id))).catch(async error => { if (await this.blind(error)) return null; throw error; }); return dispute && this.dispute(dispute); } })),
     ];
   }
 
-  /** Reads all of it once more: after a break so long that Stripe has forgotten what happened, or once there is more room than there was when payments were left out. */
+  /** Once a day it is tried whether the key may read by now what it could not read before. Then that is read, and everything that comes after it. */
+  private async tryAgain(): Promise<void> {
+    const { stage, without, counts: { tried = 0, ...counts } } = this.link, still: string[] = [];
+    if (stage || !without.length || Date.now() - tried < DAY) return;
+    for (const { id, path } of RIGHTS) if (without.includes(id)) await this.stripe.get(path, { limit: "1" }).catch(error => { if (!(error instanceof StripeProblem) || error.status !== 403) throw error; still.push(id); });
+    await this.save("news", [], still.length === without.length ? { counts: { ...counts, tried: Date.now() } }
+      : { stage: without.includes("customer_read") && !still.includes("customer_read") ? STAGES[0] : "disputes", after_id: null, since: null, without: still, counts: { ...counts, ...(still.length ? { tried: Date.now() } : {}), again: Date.now() } });
+  }
+
+  /** Reads all of it once more: after a break so long that Stripe has forgotten what happened, once there is more room than there was when payments were left out, or because it is time for that. */
   private async startOver(): Promise<boolean> {
-    const { stage, heard_at, full_at, counts } = this.link, forgotten = !stage && Date.now() - heard_at.getTime() > FORGOTTEN, past = full_at === null ? null : (await standing(this.site.workspace_id)).past;
-    if (!forgotten && (full_at === null || (past !== null && past <= full_at))) return false;
+    const { stage, heard_at, full_at, counts, again_at } = this.link, forgotten = !stage && Date.now() - heard_at.getTime() > FORGOTTEN, past = full_at === null ? null : (await standing(this.site.workspace_id)).past, asked = !stage && !!again_at && again_at.getTime() <= Date.now();
+    if (!forgotten && !asked && (full_at === null || (past !== null && past <= full_at))) return false;
     if (forgotten) await this.stripe.get("/v1/events", { limit: "1" });
-    // What was left out can be of any age.
-    await this.save(STAGES[0], [], { stage: STAGES[0], after_id: null, since: counts.left ? null : forgotten ? heard_at : null, counts: {}, full_at: null, heard: [], ...(forgotten ? { heard_at: new Date(this.stripe.now()) } : {}) }, "all");
+    // What was left out can be of any age. After a break the news come from here on, and otherwise they go on where they were.
+    await this.save(STAGES[0], [], { stage: STAGES[0], after_id: null, since: counts.left || asked ? null : forgotten ? heard_at : null, counts: forgotten ? {} : { again: Date.now(), ...(counts.disputes === undefined ? {} : { disputes: 0 }) }, full_at: null, ...(asked ? { again_at: null } : {}), ...(forgotten ? { heard: [], heard_at: new Date(this.stripe.now()) } : {}) }, "all");
     return true;
   }
 }
@@ -467,11 +515,11 @@ export async function readStripeSoon(siteId: string): Promise<void> {
   }
 }
 
-/** For the button on a hosted install, where no page reads anything itself: the turn of this site comes as soon as there is a place. */
+/** For the button. On a hosted install, where no page reads anything itself, the turn of this site comes as soon as there is a place. What the key could not read before is tried again as well. */
 export async function askStripeSoon(siteId: string): Promise<void> {
   const site = await siteById(siteId, true), no = site && await refusal(site, "payments");
   if (no) throw new Error(no.text);
-  await sql("update frondsight.stripe_connections set asked_at = null where site_id = $1", [siteId]);
+  await sql("update frondsight.stripe_connections set asked_at = null, counts = counts - 'tried' where site_id = $1", [siteId]);
 }
 
 export const stripeMinutes = () => numberEnv("STRIPE_EVERY_MINUTES", 30, 1, 1440);

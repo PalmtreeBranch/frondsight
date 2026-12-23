@@ -193,7 +193,7 @@ async function countSubs(db: Queryable, siteId: string, site: Settings, { after,
     });
     if (differs(worth, row)) subs.push({ id: row.id, now: worth });
     const sub: Subscription = { ...row, monthly: worth.amount, currency: worth.currency };
-    for (const { key, name, props } of toldBy(sub, told, now)) if (name !== "trial_started" && name !== "subscription_canceled") events.push({ key, name, monthly: (props.monthly as number | undefined) ?? null, before: (props.before as number | undefined) ?? null });
+    for (const { key, name, props } of toldBy(sub, told, now)) if ("monthly" in props || "before" in props) events.push({ key, name, monthly: (props.monthly as number | undefined) ?? null, before: (props.before as number | undefined) ?? null });
   }
   if (subs.length) await db.query("update frondsight.subscriptions s set monthly = t.amount, currency = t.currency, was_monthly = t.was, was_currency = t.was_currency from unnest($2::text[], $3::numeric[], $4::text[], $5::numeric[], $6::text[]) as t (id, amount, currency, was, was_currency) where s.site_id = $1 and s.id = t.id",
     [siteId, subs.map(({ id }) => id), subs.map(({ now }) => now.amount), subs.map(({ now }) => now.currency), subs.map(({ now }) => now.was), subs.map(({ now }) => now.wasCurrency)]);

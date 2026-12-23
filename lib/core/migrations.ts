@@ -1010,4 +1010,17 @@ alter table frondsight.imports add column days datemultirange, add column rows i
 alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
+  {
+    id: "015_payments",
+    sql: /* sql */ `
+-- What was called off and taken back again: both moments of each time, the oldest first. The second one is empty when it had ended in between.
+alter table frondsight.subscriptions add column kept timestamptz[];
+-- free: subscriptions in Stripe that began without a payment. Their first one with money is new, whatever Stripe calls it.
+alter table frondsight.stripe_customers add column free text[];
+create index stripe_customers_account on frondsight.stripe_customers (site_id, account_id);
+-- When all of its past is read once more. The rules changed that say which payment is new, so every connection of before does that once, each at another time of the next day.
+alter table frondsight.stripe_connections add column again_at timestamptz default now() + random() * interval '1 day';
+alter table frondsight.payment_connections add column again_at timestamptz default now() + random() * interval '1 day';
+`,
+  },
 ];

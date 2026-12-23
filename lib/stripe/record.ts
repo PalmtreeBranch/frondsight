@@ -9,6 +9,7 @@ import { signal } from "../ingest/signals.ts";
 import { countUsage, refusal, storing, tally } from "../usage/meter.ts";
 import { fromMinor, listOf, timeOf, toMinor } from "./amounts.ts";
 import { idOf, ownerOf } from "./owner.ts";
+import { beganFree, follow, judge, REASONS, subscriptionOf } from "./reasons.ts";
 
 export function verifyStripe(body: string, header: string | null, secret: string, now = Date.now()): boolean {
   const parts = (header || "").slice(0, 2_000).split(",").map(part => part.trim().split("="));
@@ -20,14 +21,12 @@ export function verifyStripe(body: string, header: string | null, secret: string
 
 const cents = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) ? value : 0);
 export const currencyOf = (object: any) => (typeof object?.currency === "string" && /^[A-Za-z]{3}$/.test(object.currency) ? object.currency.toUpperCase() as string : null);
-/** Why an invoice was made, in words that say whether the money is new. */
-const REASONS = new Map<unknown, string>([["subscription_create", "new"], ["subscription_cycle", "renewal"], ["subscription_update", "change"], ["manual", "manual"]]);
 /** Far more than Stripe takes in one go, and still less than a column can hold. */
 const MOST = 1e12;
 /** An invoice from Stripe names a handful of its payments. Whoever signs their own webhooks can name thousands. */
 const PARTS = 100;
 
-export interface Money { key: string; name: "invoice_paid" | "checkout_paid" | "payment_received" | "refund"; minor: number; at: Date; /** The payment in Stripe that brought it, or that it went back to. */ payment: string | null }
+export interface Money { key: string; name: "invoice_paid" | "checkout_paid" | "payment_received" | "refund"; minor: number; at: Date; /** The payment in Stripe that brought it, or that it went back to. */ payment: string | null; /** A bank took it back. */ dispute?: boolean }
 
 /** Which days have no room for more, on a hosted install, and what happens to the money of such a day. It was asked beforehand, because whoever has one connection to the database in hand must not wait for a second one. */
 export interface Room { full(at: Date): boolean; leave(item: Money): void }
@@ -58,17 +57,31 @@ const checkoutMoney = (session: any, id: string, at: Date): Money[] =>
 interface How {
   /** It was read from Stripe itself, which knows more than a webhook tells. */
   sure?: boolean;
-  /** It stands in a list of the past, and those begin with the newest. */
+  /** It stands in a list of the past, and those begin with the newest. What each payment was is said at the end, when all of them are here. */
   past?: boolean;
+  /** Everything from before is here. */
+  whole?: boolean;
   room?: Room;
 }
 /** Writes payments down under the ids that Stripe gave them. */
-async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, { sure = false, past = false, room }: How): Promise<"recorded" | "linked" | "ignored" | "refused"> {
-  const list = money.filter(item => Math.abs(item.minor) < MOST), currency = currencyOf(object);
-  const owner = await ownerOf(db, site, object, { customer, at, pays: list.length > 0 && !!currency, keys: list.map(({ key }) => `st:${key}`), payment: list[0]?.payment, past });
+async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, { sure = false, past = false, whole = false, room }: How): Promise<"recorded" | "linked" | "ignored" | "refused"> {
+  const list = money.filter(item => Math.abs(item.minor) < MOST), currency = currencyOf(object), said = REASONS.get(object.billing_reason), subscription = said ? subscriptionOf(object) : null;
+  // A trial and a free month begin with an invoice over nothing. That makes a customer as well, and the first payment after it is a new one.
+  const free = !list.length && said === "new" && !!customer && !!subscription;
+  const owner = await ownerOf(db, site, object, { customer, at, pays: free || (list.length > 0 && !!currency), keys: list.map(({ key }) => `st:${key}`), payment: list[0]?.payment, past });
   if (!owner) return "ignored";
+  // Two bills of one customer can be told of at the same moment, and which of them was the first is only known with both.
+  if (customer && said && !past) await oneAtATime(db, site.id, customer);
+  if (free && owner.accountId) {
+    await touchAccount(db, site.id, { id: owner.accountId, trusted: true });
+    // What was paid after it can have been told of before it.
+    if (!past) { await beganFree(db, site.id, customer!, subscription!); await follow(db, site.id, await judge(db, site.id, [customer!], whole)); }
+    return "linked";
+  }
   if (!list.length || !currency) return owner.named ? "linked" : "ignored";
-  const { accountId } = owner, reason = REASONS.get(object.billing_reason), payments = list.flatMap(item => item.payment ?? []);
+  const { accountId } = owner, bill = list[0].name === "invoice_paid" ? subscription : null, payments = list.flatMap(item => item.payment ?? []);
+  // Reading everything once more begins with Stripe's own word. What was found out before stays until the end, or it would say something else in between.
+  const reason = said && past && bill && said !== "new" && (await db.query("select 1 from frondsight.events where site_id = $1 and dedupe_key = $2 and props ->> 'reason' = 'new'", [site.id, `st:${list[0].key}`])).rowCount ? "new" : said;
   // The same money may have been counted as a payment that nobody could place yet. What takes its place needs no more room.
   const moved = payments.length && list[0].name !== "refund" && list[0].name !== "payment_received" ? await dropEvents(db, "site_id = $1 and source = 'stripe' and name = 'payment_received' and props ->> 'payment' = any($2)", [site.id, payments]) : 0;
   const tight = moved ? [] : list.filter(item => room?.full(item.at)), known = new Set(tight.length ? (await db.query("select dedupe_key as key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, list.map(item => `st:${item.key}`)])).rows.map(row => row.key as string) : []);
@@ -76,12 +89,16 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   const out = new Set(known.size && list[0].name === "invoice_paid" ? [] : tight.filter(item => !known.has(`st:${item.key}`)));
   for (const item of out) room!.leave(item);
   if (out.size === list.length) return "refused";
+  // What went back says what its payment said. One that was here first gets that from `follow`, once the payment has come.
+  const { customer: whose = customer, reason: why = reason, subscription: of = bill } = list[0].name === "refund" && payments.length ? (await db.query("select props from frondsight.events where site_id = $1 and source = 'stripe' and name <> 'refund' and props ->> 'payment' = $2 limit 1", [site.id, payments[0]])).rows[0]?.props ?? {} : {};
   let stored = false;
-  for (const { key, name, minor, at: ts, payment } of list.filter(item => !out.has(item))) {
-    const props = { ...(customer ? { customer } : {}), ...(payment ? { payment } : {}), ...(reason ? { reason } : {}) };
+  for (const { key, name, minor, at: ts, payment, dispute } of list.filter(item => !out.has(item))) {
+    const props = { ...(whose ? { customer: whose } : {}), ...(payment ? { payment } : {}), ...(why ? { reason: why } : {}), ...(of ? { subscription: of } : {}), ...(dispute ? { dispute } : {}) };
     if (await insertEvent(db, { siteId: site.id, ts, name, source: "stripe", accountId, userId: owner.userId, revenue: fromMinor(minor, currency), currency, props, dedupe: `st:${key}` }, sure)) stored = true;
   }
   if (stored && accountId) await touchAccount(db, site.id, { id: accountId, trusted: true });
+  // The past ends with both of these, for all of it at once.
+  if (!past || list[0].name === "refund") await follow(db, site.id, [...payments, ...(bill && customer && !past ? await judge(db, site.id, [customer], whole) : [])]);
   return "recorded";
 }
 
@@ -109,10 +126,10 @@ export async function saveCharge(db: Queryable, site: Site, charge: any, how: Om
 
 const CALLED_OFF = new Set(["failed", "canceled"]);
 /** Two refunds of one payment can arrive at the same moment, and the second has to see the first. */
-const oneAtATime = (db: Queryable, siteId: string, payment: string | null) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId} ${payment}`]);
+const oneAtATime = (db: Queryable, siteId: string, id: string | null) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId} ${id}`]);
 
 /** Refunds of one payment, as they stand now: all of them, or the ones that are new. A refund that failed or was called back leaves again. */
-export async function saveRefunds(db: Queryable, site: Site, refunds: any[], { past, room }: Omit<How, "sure"> = {}) {
+export async function saveRefunds(db: Queryable, site: Site, refunds: any[], { past, room }: Omit<How, "sure" | "whole"> = {}) {
   const charge = refunds.find(refund => refund.charge && typeof refund.charge === "object")?.charge, payment = idOf(refunds[0]?.payment_intent) ?? idOf(refunds[0]?.charge);
   if (!payment) return;
   const list = refunds.flatMap((refund): Money[] => { const id = idOf(refund); return id && cents(refund.amount) > 0 && !CALLED_OFF.has(refund.status) ? [{ key: id, name: "refund", minor: -cents(refund.amount), at: timeOf(refund.created) ?? new Date(), payment }] : []; });
@@ -123,18 +140,33 @@ export async function saveRefunds(db: Queryable, site: Site, refunds: any[], { p
   if (list.length) await keep(db, site, { ...charge, currency: refunds[0].currency }, idOf(charge?.customer) ?? idOf(refunds[0].customer), list, list[0].at, { sure: true, past, room: moved ? undefined : room });
 }
 
+/**
+ * A payment that the buyer had their bank take back. Once that is lost, it is money that went back on the day on which it was
+ * opened. As long as it is open, and when it was won, the payment stays what it was.
+ */
+export async function saveDispute(db: Queryable, site: Site, dispute: any, { past, room }: Omit<How, "sure" | "whole"> = {}): Promise<"recorded" | "ignored" | "refused"> {
+  const id = idOf(dispute), payment = idOf(dispute?.payment_intent) ?? idOf(dispute?.charge), at = timeOf(dispute?.created), minor = cents(dispute?.amount);
+  if (!id || !payment || !at || (dispute.status !== "won" && dispute.status !== "lost")) return "ignored";
+  await oneAtATime(db, site.id, payment);
+  if (dispute.status === "won") return (await dropEvents(db, "site_id = $1 and dedupe_key = $2 and source = 'stripe' and name = 'refund'", [site.id, `st:${id}`])) ? "recorded" : "ignored";
+  // A payment that is not here was left out, or it was made before anybody told of them. Then there is nothing to take off.
+  if (minor <= 0 || !(await db.query("select 1 from frondsight.events where site_id = $1 and source = 'stripe' and name <> 'refund' and props ->> 'payment' = $2 limit 1", [site.id, payment])).rowCount) return "ignored";
+  return (await keep(db, site, { currency: dispute.currency }, null, [{ key: id, name: "refund", minor: -minor, at, payment, dispute: true }], at, { sure: true, past, room })) === "refused" ? "refused" : "recorded";
+}
+
 /** What a webhook tells, when it can be about money or about whose money it is. */
 function told(event: any) {
   const object = event?.data?.object, type = event?.type, eventId = idOf(event);
   if (!object || typeof object !== "object" || typeof type !== "string" || !eventId) return undefined;
   const customer = type.startsWith("customer.") && !type.startsWith("customer.subscription") ? idOf(object) : idOf(object.customer), at = timeOf(event.created) ?? new Date(), id = idOf(object) ?? eventId, back = type === "charge.refunded";
   const money = type === "invoice.paid" ? invoiceMoney(object, id, at) : type === "checkout.session.completed" || type === "checkout.session.async_payment_succeeded" ? checkoutMoney(object, id, at) : [];
-  return { object, type, eventId, customer, at, id, back, money, days: back ? [at] : money.map(item => item.at) };
+  const dispute = type.startsWith("charge.dispute."), opened = dispute && object.status === "lost" ? timeOf(object.created) : null;
+  return { object, type, eventId, customer, at, id, back, money, dispute, days: back ? [at] : opened ? [opened] : money.map(item => item.at) };
 }
 
 /**
- * A webhook brings paid invoices, one-time checkouts and refunds. Nothing else from the event is kept: no card, no customer
- * name, no email.
+ * A webhook brings paid invoices, one-time checkouts, refunds and lost disputes. Nothing else from the event is kept: no card,
+ * no customer name, no email.
  */
 export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test" | "thin" | "refused"> {
   const note = told(event), no = await refusal(site, "payments");
@@ -147,7 +179,7 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
   // Stripe suggests this format for new endpoints. It names what happened and holds no amount, so it cannot become revenue.
   if (typeof event?.object === "string" && event.object.startsWith("v2.core.event")) { await signal(site.id, "stripe_thin"); return "thin"; }
   if (!note) return "ignored";
-  const { object, type, eventId, customer, at, id, back, money } = note;
+  const { object, type, eventId, customer, at, id, back, money, dispute } = note;
   // Payments made with Stripe's test cards are not revenue. Settings says that they arrived.
   if (event.livemode === false) { await signal(site.id, "stripe_test", type); return "test"; }
   void signal(site.id, "stripe_live", type);
@@ -155,14 +187,15 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
   const full = await fullDays(site, note.days);
   return storing(site, async db => {
     // A read with the key waits here for this, and this for one page of a read. Otherwise neither would see the payment that the other is just writing down, and both would count it.
-    const { rowCount: keyed } = await db.query("select 1 from frondsight.stripe_connections where site_id = $1 for share", [site.id]);
-    const room: Room = { full: day => full.has(dayOf(day)), leave: item => { if (!keyed) tally(db, item.at, { refused: 1 }); } };
-    if (!back) return keep(db, site, object, customer, money, at, { room });
+    const { rows: [link] } = await db.query("select stage is null and again_at is null and not counts ? 'left' as whole from frondsight.stripe_connections where site_id = $1 for share", [site.id]);
+    const room: Room = { full: day => full.has(dayOf(day)), leave: item => { if (!link) tally(db, item.at, { refused: 1 }); } };
+    if (dispute) return saveDispute(db, site, object, { room });
+    if (!back) return keep(db, site, object, customer, money, at, { room, whole: link?.whole });
     // The event carries the running total. What changed is the difference to the total before it, which Stripe sends along
     // "when applicable", and to the refunds that are here already.
     const payment = idOf(object.payment_intent) ?? id, currency = currencyOf(object);
     await oneAtATime(db, site.id, payment);
-    const { rows } = await db.query("select -sum(coalesce(was, revenue)) as total from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2", [site.id, payment]);
+    const { rows } = await db.query("select -sum(coalesce(was, revenue)) as total from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2 and props ->> 'dispute' is null", [site.id, payment]);
     const minor = cents(object.amount_refunded) - Math.max(cents(event.data.previous_attributes?.amount_refunded), toMinor(rows[0].total ?? 0, currency ?? ""));
     return keep(db, site, object, customer, minor > 0 ? [{ key: eventId, name: "refund", minor: -minor, at, payment }] : [], at, { room });
   });

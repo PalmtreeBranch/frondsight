@@ -19,13 +19,15 @@ export class StripeProblem extends Error {
 /** Stripe repeats part of the key in some of its messages, and those are shown on a page and written to the log. */
 export const hide = (text: string) => printable(text.replace(/(?:[a-z]{2}_(?:live|test)|whsec)_[\w*]*(?:[.\u2026]+[\w*]+)?/g, "the key")).slice(0, 300);
 
-/** What the key has to be allowed to read, in the words Stripe uses on the page where it is made. */
+/** What the key has to be allowed to read, in the words Stripe uses on the page where it is made. It also works without the two in `SPARE`, and then says what is missing. */
 export const RIGHTS = [
   { id: "charge_read", name: "Charges and refunds", path: "/v1/charges" }, { id: "checkout_session_read", name: "Checkout Sessions", path: "/v1/checkout/sessions" },
   { id: "customer_read", name: "Customers", path: "/v1/customers" }, { id: "event_read", name: "Events", path: "/v1/events" },
   { id: "invoice_read", name: "Invoices", path: "/v1/invoices" }, { id: "plan_read", name: "Prices", path: "/v1/prices" },
   { id: "product_read", name: "Products", path: "/v1/products" }, { id: "subscription_read", name: "Subscriptions", path: "/v1/subscriptions" },
+  { id: "dispute_read", name: "Payment Disputes", path: "/v1/disputes" },
 ] as const;
+export const SPARE: readonly string[] = ["customer_read", "dispute_read"];
 const rightFor = (path: string) => RIGHTS.find(right => right.path === `/v1/${path.split("/")[2]}` || (path.startsWith("/v1/checkout") && right.id === "checkout_session_read"))
   ?? RIGHTS.find(right => right.id === ({ refunds: "charge_read", invoice_payments: "invoice_read", subscription_items: "subscription_read" } as Record<string, string>)[path.split("/")[2]]);
 

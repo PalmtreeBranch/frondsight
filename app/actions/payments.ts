@@ -25,7 +25,8 @@ export const linkStripe = async (siteId: string, form: FormData) => run(async ()
 /** `later` says that it is asked in the background. */
 export const askStripe = async (siteId: string) => run(async () => {
   const { site } = await openSite(siteId, "admin");
-  if (hosted()) { await askStripeSoon(site.id); refresh(); return { busy: false, later: true }; }
+  await askStripeSoon(site.id);
+  if (hosted()) { refresh(); return { busy: false, later: true }; }
   const round = await readStripe(site.id, { forMs: 20_000 }); refresh();
   if (round.error) throw new Error(round.error);
   return { busy: !!round.skipped, later: false };
