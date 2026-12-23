@@ -11,6 +11,8 @@ import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
+import { AIMS, aimEvent } from "@/lib/aim.ts";
+import { humanEvent } from "@/lib/query/conditions.ts";
 import { useAct } from "./act";
 import { ConfirmButton, ConfirmDialog } from "./confirm";
 import { useToast } from "./providers";
@@ -28,10 +30,11 @@ function SaveForm({ action, done, submit = "Save changes", variant = "primary", 
   </form>;
 }
 
-export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null; short_days: number }
+export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null; short_days: number; aim: string | null }
 const EARLY = [[0, "Counts as lost"], [1, "Does not count within a day"], [3, "Does not count within 3 days"], [7, "Does not count within a week"], [14, "Does not count within 14 days"], [30, "Does not count within 30 days"]] as const;
 const KEEP = [[0, "For good"], [3, "3 months"], [6, "6 months"], [12, "1 year"], [24, "2 years"], [36, "3 years"], [60, "5 years"]] as const;
-export function SiteForm({ site, events }: { site: SiteValues; events: string[] }) {
+export function SiteForm({ site, nouns, events }: { site: SiteValues; nouns: string; events: string[] }) {
+  const own = [...new Set([...events, ...(aimEvent(site.aim) ? [aimEvent(site.aim)!] : [])])];
   return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">
     <div className={ui.fields}>
       <Input label="Name" name="name" defaultValue={site.name} maxLength={60} required /><Input label="Domains" name="hostnames" defaultValue={site.hostnames.join(", ")} description="Separate several with a comma. Subdomains are included. Visits from other domains are ignored, and an empty field accepts any." autoCapitalize="none" />
@@ -40,6 +43,7 @@ export function SiteForm({ site, events }: { site: SiteValues; events: string[] 
       <Input label="Property shown with the id" name="account_label_prop" defaultValue={site.account_label_prop ?? ""} placeholder="plan" description="Such as the plan or the country. Not a name." autoCapitalize="none" />
       <Input label="Link to a customer in your app" name="account_link_template" type="url" defaultValue={site.account_link_template ?? ""} placeholder="https://admin.acme.com/orgs/{id}" />
     </div>
+    <Select label="Main figure of the overview" name="aim" defaultValue={site.aim ?? "auto"} options={[{ value: "auto", label: "The one closest to money" }, ...Object.entries(AIMS).map(([value, label]) => ({ value, label: value === "signups" ? `New ${nouns}` : label })), ...own.map(name => ({ value: `event:${name}`, label: humanEvent(name) }))]} description="What your visitors are held against, in the chart and in every list. The others are one click away." />
     <Select label="Keep visits and events" name="retention_months" defaultValue={String(site.retention_months ?? 0)} options={(KEEP.some(([months]) => months === (site.retention_months ?? 0)) ? KEEP : [...KEEP, [site.retention_months!, `${site.retention_months} months`] as const]).map(([months, label]) => ({ value: String(months), label }))} description="Older ones are deleted every few minutes. Payments and customers stay." />
     <Select label="A subscription that ends soon after it began" name="short_days" defaultValue={String(site.short_days)} options={(EARLY.some(([days]) => days === site.short_days) ? EARLY : [...EARLY, [site.short_days, `Does not count within ${site.short_days} days`] as const]).map(([days, label]) => ({ value: String(days), label }))} description="Tests and mistakes look like customers who left. Leave them out if yours end within days." />
     <datalist id="events">{events.map(name => <option key={name} value={name} />)}</datalist>

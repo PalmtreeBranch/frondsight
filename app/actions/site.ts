@@ -7,6 +7,7 @@ import { requireMember, startSession } from "@/lib/auth/session.ts";
 import { checkEmail, checkPassword } from "@/lib/auth/rules.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { confirmPassword, setPassword } from "@/lib/auth/password.ts";
+import { readAim } from "@/lib/aim.ts";
 import { one, sql, tx } from "@/lib/core/db.ts";
 import { encrypt, hashPassword, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite, siteById } from "@/lib/core/sites.ts";
@@ -70,8 +71,8 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
   const months = Math.trunc(Number(form.get("retention_months")));
-  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12 where id = $1",
-    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null, shortDays(form.get("short_days"))]);
+  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13 where id = $1",
+    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null, shortDays(form.get("short_days")), readAim(form.get("aim"))]);
   forgetSite(id); refresh();
 });
 

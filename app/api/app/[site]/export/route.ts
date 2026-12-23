@@ -1,3 +1,4 @@
+import { goalIn } from "@/lib/aim.ts";
 import { json } from "@/lib/api/http.ts";
 import { currentMember } from "@/lib/auth/session.ts";
 import { getRule, matches } from "@/lib/alerts/rules.ts";
@@ -7,16 +8,18 @@ import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
 import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
-import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
+import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
-import { readFilters, type Filters } from "@/lib/query/filters.ts";
+import { DIMENSIONS, readFilters, type Filters } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
+import { listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { periodOf } from "@/lib/query/period.ts";
 import { isoDate, type Range } from "@/lib/query/range.ts";
 import { KINDS, lossRate, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, isRecurringBy, recurringReport } from "@/lib/query/recurring.ts";
+import { isBreakdownKey } from "@/lib/query/web.ts";
 
 type Query = Record<string, string>;
 const names = Object.keys(MODELS) as Model[], kinds = Object.keys(KINDS) as Kind[];
@@ -34,6 +37,12 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async sources(site, range, query, filters) {
     const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
     return toCsv([SOURCE_BY[by].label, "Visitors", "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [valueLabel(by, row.value, links), row.visitors, row.leads, ...(goal ? [row.goals] : []), row.signups, row.customers, ...(recurring ? [cents(row.recurring)] : []), row.revenue, row.cost]));
+  },
+  async breakdown(site, range, query, filters) {
+    const by = isBreakdownKey(query.by) ? query.by : "page", goal = goalIn(query.goal, site.aim), [{ by: lists }, links, recurring] = await Promise.all([outcomes(site, range, { by: [by], filters, goal }), linkNames(site.id), hasSubscriptions(site.id)]);
+    const rows = await listRows(site, range, by, { filters, limit: 50_000, brought: lists.get(by) }), own = by === "page" ? { name: "Page", extra: "Views" } : by === "event" ? { name: "Event", extra: "Times" } : { name: DIMENSIONS[by].label, extra: null };
+    return toCsv([own.name, "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`],
+      rows.map(({ value, visitors, extra, brought }) => [by === "event" && value !== UNKNOWN ? value : valueLabel(by, value, links), visitors, ...(own.extra ? [extra ?? 0] : []), brought!.leads, ...(goal ? [brought!.goals] : []), brought!.signups, brought!.customers, ...(recurring ? [cents(brought!.recurring)] : []), brought!.revenue]));
   },
   async leads(site, range, query, filters) {
     const by = isLeadBy(query.by) ? query.by : "channel", [{ rows }, links, kinds] = await Promise.all([askedFor(site, range, query, filters), linkNames(site.id), leadKinds(site.id)]), names = { ...links, ...Object.fromEntries(kinds.map(kind => [kind.key, kind.label])) };

@@ -1,12 +1,14 @@
 "use client";
-import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Cancel01Icon, FilterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Cancel01Icon, FilterIcon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
+import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
+import { humanEvent } from "@/lib/query/conditions.ts";
 import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type FilterTest } from "@/lib/query/filters.ts";
 import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
 import type { BreakdownRow } from "@/lib/query/web.ts";
@@ -24,6 +26,41 @@ export function useQuery() {
     start(() => { if (options.replace) router.replace(url, { scroll: false }); else router.push(url, { scroll: false }); });
   }, [router, pathname, search]);
   return { search, set, pending };
+}
+
+/**
+ * What the overview holds visitors against. It stands in the address, so the chart and all lists agree and a link keeps it.
+ * Every figure is on the page already, so choosing another one does not ask the server again.
+ */
+export function useAim<T extends { key: string }>(results: T[], first: string | null | undefined): [T | undefined, (key: string) => void] {
+  const pathname = usePathname(), search = useSearchParams(), given = search.get("aim");
+  const choose = useCallback((key: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (key === first) next.delete("aim"); else next.set("aim", key);
+    window.history.replaceState(null, "", next.size ? `${pathname}?${next}` : pathname);
+  }, [pathname, first]);
+  return [results.find(result => result.key === given) ?? results.find(result => result.key === first) ?? results[0], choose];
+}
+
+/** Counts an event as one of the results. `events` stand with the most common of late first. */
+export function GoalPicker({ events, goal, first }: { events: string[]; goal: string | null; /** The event that the site itself is set to. */ first: string | null }) {
+  const { set } = useQuery(), [open, setOpen] = useState(false), [text, setText] = useState("");
+  const pick = (name: string | null) => { setOpen(false); set({ goal: name === first ? null : name ?? "none", aim: name && name !== first ? "goals" : null }); };
+  const wanted = text.trim().toLowerCase(), shown = events.filter(name => !wanted || name.toLowerCase().includes(wanted) || humanEvent(name).toLowerCase().includes(wanted));
+  return <Popover open={open} onOpenChange={next => { setOpen(next); setText(""); }}>
+    <PopoverTrigger asChild><Button variant="ghost" size="sm"><Icon icon={Target02Icon} />{goal ? "Another event" : "Count an event"}</Button></PopoverTrigger>
+    <PopoverContent align="end" aria-label="Count an event">
+      <div className={ui.pop}>
+        <p className={ui.hint}>It stands next to signups and revenue, here and in every list.</p>
+        {events.length > 8 && <SearchField label="Find an event" value={text} onValueChange={setText} />}
+        <div className={ui.options}>
+          {goal && <button type="button" className={ui.option} onClick={() => pick(null)}><span>No event</span></button>}
+          {shown.map(name => <button key={name} type="button" className={ui.option} aria-pressed={name === goal} title={name} onClick={() => pick(name)}><span>{humanEvent(name)}</span>{name === goal && <Icon icon={Tick02Icon} />}</button>)}
+          {!shown.length && <p className={ui.hint}>No event is called that.</p>}
+        </div>
+      </div>
+    </PopoverContent>
+  </Popover>;
 }
 
 export function RangePicker({ value, label, from, to, today, versus, earlier, later }: { value: string; label: string; from: string; to: string; today: string; versus: Versus; /** The addresses of the periods beside this one. */ earlier: RangeAddress | null; later: RangeAddress | null }) {
