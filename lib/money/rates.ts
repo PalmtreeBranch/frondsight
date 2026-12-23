@@ -80,22 +80,32 @@ async function take(address: string, most: number, timeout: number, now: Date, s
   return readRates(answer.text(), now);
 }
 
+// Pages and the API are built as two programs in one process, so what they remember is kept outside, as in core/sites.ts.
+const holder = globalThis as unknown as { __frondsightRates?: { found: Map<string, Found>; here: { first: string; last: string } | null; until: number } };
+const memory = () => (holder.__frondsightRates ??= { found: new Map(), here: null, until: 0 });
+export const forgetRates = () => { holder.__frondsightRates = undefined; };
+const REMEMBERED = 20_000, AGAIN = 10_000;
+
 const PIECE = 40_000;
 /** Keeps what is not there yet, all of it or nothing. A rate that is there stays as it is, because amounts were worked out with it. */
-export const keepRates = (rates: Rate[]): Promise<number> => tx(async db => {
-  let added = 0;
-  for (let i = 0; i < rates.length; i += PIECE) {
-    const piece = rates.slice(i, i + PIECE), column = (name: keyof Rate) => piece.map(rate => rate[name]);
-    added += (await db.query("insert into frondsight.rates (day, currency, rate) select * from unnest($1::date[], $2::text[], $3::numeric[]) on conflict do nothing", [column("day"), column("currency"), column("rate")])).rowCount ?? 0;
-  }
+export async function keepRates(rates: Rate[]): Promise<number> {
+  const added = await tx(async db => {
+    let added = 0;
+    for (let i = 0; i < rates.length; i += PIECE) {
+      const piece = rates.slice(i, i + PIECE), column = (name: keyof Rate) => piece.map(rate => rate[name]);
+      added += (await db.query("insert into frondsight.rates (day, currency, rate) select * from unnest($1::date[], $2::text[], $3::numeric[]) on conflict do nothing", [column("day"), column("currency"), column("rate")])).rowCount ?? 0;
+    }
+    return added;
+  });
+  if (added) forgetRates();
   return added;
-});
+}
 
 const plain: Queryable = { query: async (text, values) => { const rows = await sql(text, values); return { rows, rowCount: rows.length }; } };
 /** The first and the last day that are here, and null before the bank was asked for the first time. */
 export async function ratesHere(db: Queryable = plain): Promise<{ first: string; last: string } | null> {
   const [row] = (await db.query("select (select day from frondsight.rates order by day limit 1) as first, (select day from frondsight.rates order by day desc limit 1) as last")).rows;
-  return row?.first ? { first: row.first, last: row.last } : null;
+  return Object.assign(memory(), { here: row?.first ? { first: row.first as string, last: row.last as string } : null, until: Date.now() + AGAIN }).here;
 }
 
 /** After so many days the short file may no longer reach back to the last day that is here. */
@@ -115,18 +125,11 @@ export async function fetchRates({ now = new Date(), signal }: { now?: Date; sig
   }
   // A euro has always been worth a euro. That row says that every year has been read, whatever the file began with.
   if (whole) { added += await keepRates([{ day: FIRST, currency: "EUR", rate: "1" }, ...(await take(EVERY_DAY, 60_000_000, 18_000, now, signal))]); asked++; }
-  if (added) forgetRates();
   return { asked, added };
 }
 
 /** The rate that counts for a day and the day it is from. Or why there is none: `later` when it has not come yet, and `none` when the bank has none. */
 export type Found = { rate: string; from: string } | "later" | "none";
-
-// Pages and the API are built as two programs in one process, so what they remember is kept outside, as in core/sites.ts.
-const holder = globalThis as unknown as { __frondsightRates?: { found: Map<string, Found>; here: { first: string; last: string } | null; until: number } };
-const memory = () => (holder.__frondsightRates ??= { found: new Map(), here: null, until: 0 });
-export const forgetRates = () => { holder.__frondsightRates = undefined; };
-const REMEMBERED = 20_000, AGAIN = 10_000;
 
 /**
  * Looks up the rates for many days and currencies in one question. What it gives back is asked for each of them. Whoever holds
@@ -136,8 +139,7 @@ export async function ratesFor(days: readonly string[], currencies: readonly str
   const kept = memory(), answers = new Map<string, Found>(), wanted = new Set<string>(), others = [...new Set(currencies)].filter(currency => currency !== "EUR"), key = (day: string, currency: string) => `${day} ${currency}`;
   for (const day of new Set(days)) if (isDay(day)) for (const currency of others) { const known = kept.found.get(key(day, currency)); if (known) answers.set(key(day, currency), known); else wanted.add(day); }
   if (wanted.size) {
-    if (kept.until < Date.now()) { kept.here = await ratesHere(db); kept.until = Date.now() + AGAIN; }
-    const { here } = kept, asked: string[] = [];
+    const here = kept.until < Date.now() ? await ratesHere(db) : kept.here, asked: string[] = [];
     // The bank had told a rate before that day, and it is not here yet: neither the last days nor all the years.
     for (const day of wanted) { const before = bankDayBefore(day); if (before >= FIRST && (!here || here.last < before || (here.first > FIRST && here.first > before))) for (const currency of others) answers.set(key(day, currency), "later"); else asked.push(day); }
     const { rows } = asked.length ? await db.query(

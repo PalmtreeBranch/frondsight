@@ -191,9 +191,10 @@ describe("the rate for a day", () => {
   it("does not remember for long that it was not there", async () => {
     await some([["2026-12-21", { USD: "1.09" }]]);
     expect(await one("2026-12-23", "USD")).toBe("later");
-    // Another process has fetched it.
-    await some([["2026-12-22", { USD: "1.10" }]]);
-    const kept = (globalThis as unknown as { __frondsightRates: { until: number } }).__frondsightRates; kept.until = 0;
+    // Another process has fetched it, and this one knows nothing about that for up to ten seconds.
+    await sql("insert into frondsight.rates values ('2026-12-22', 'USD', 1.10)");
+    expect(await one("2026-12-23", "USD")).toBe("later");
+    (globalThis as unknown as { __frondsightRates: { until: number } }).__frondsightRates.until = 0;
     expect(await one("2026-12-23", "USD")).toMatchObject({ rate: "1.10" });
   });
   it("is missing for a currency that the bank does not tell, or no longer", async () => {
