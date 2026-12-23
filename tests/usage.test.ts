@@ -304,7 +304,7 @@ describe("the script at the door of a hosted install", () => {
   const seen = async (workspace: string) => { await written(true); return (await sql("select coalesce(sum(events), 0) as events, coalesce(sum(refused), 0) as refused, coalesce(sum(slowed), 0) as slowed from frondsight.usage where workspace_id = $1", [workspace]))[0]; };
   const open = async (...args: Parameters<typeof workspaceIn>) => { const workspace = await workspaceIn(...args); await makeSite("s1", { workspace_id: workspace, hostnames: ["acme.com"] }); return workspace; };
   /** Everything that writes a visit has to wait until `run` is over. */
-  const held = (run: () => Promise<void>) => tx(async db => { await db.query("lock table frondsight.sessions in exclusive mode"); await run(); });
+  const held = (run: () => Promise<void>) => tx(async db => { await db.query("lock table frondsight.events, frondsight.sessions in exclusive mode"); await run(); });
 
   it("takes a page view, counts it, and leaves it to Next to wait until that is written", async () => {
     const workspace = await open("active"); expect(await post(view())).toBe("202 ok"); expect(later).toHaveLength(1); expect(await sql("select * from frondsight.usage")).toEqual([]);

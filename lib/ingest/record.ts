@@ -140,23 +140,24 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
 
     // Two beacons from one page can arrive together; without the lock each would open a session.
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
-    const { rows: [found] } = await db.query(
-      `select exists (select 1 from frondsight.events where site_id = $1 and dedupe_key = $4) as sent, s.* from (select 1) here left join lateral (
-         select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
-         where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1) s on true`,
-      [site.id, known, now, dedupe]);
-    // The same beacon a second time. Everything about it was stored with the first one.
-    if (found.sent) { if (again) await tallyStored(db, site.id, dedupe!, now); return; }
-    const running = found.id ? found : undefined;
+    const running = (await db.query(
+      `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
+       where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`,
+      [site.id, known, now])).rows[0];
     const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
-    const session = otherPerson || otherCampaign ? undefined : running;
+    const session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
+
+    // The event comes first, because its key says whether the same beacon was here before. Then everything about it was stored with the first one.
+    if (isEvent(name) && name !== LEAD && !(await insertEvent(db, {
+      siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: session ? null : channel, country, device, props, dedupe,
+    }))) { if (again) await tallyStored(db, site.id, dedupe!, now); return; }
 
     if (session && session.visitor_id !== visitorId) {
       // The visit moves to the new id, so it stays one visit and one visitor from here on.
       await db.query("update frondsight.sessions set visitor_id = $3 where site_id = $1 and id = $2", [site.id, session.id, visitorId]);
-      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $3 where site_id = $1 and session_id = $2`, [site.id, session.id, visitorId]);
+      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $3 where site_id = $1 and session_id = $2 and visitor_id is distinct from $3`, [site.id, session.id, visitorId]);
     }
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.
@@ -165,7 +166,6 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     }
 
     const isPage = name === "$pageview", isIdentify = name === "$identify";
-    const sessionId = session?.id ?? randomUUID();
     if (!session) {
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
@@ -181,9 +181,6 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     }
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
-    else if (!isIdentify) await insertEvent(db, {
-      siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: null, country, device, props, dedupe,
-    });
 
     if (userId || accountId) {
       const accountProps = isIdentify ? props : {};
