@@ -13,6 +13,7 @@ import { publicMetadata } from "../metadata.ts";
 import { reader } from "../signed-in.ts";
 import { Structured } from "../structured";
 import { Blocks, Say, saying, type Around } from "./blocks";
+import { Choose } from "./choose";
 import styles from "./docs.module.css";
 import { noteOf, partsOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
@@ -99,7 +100,7 @@ function Choice({ now: { sites, site, here }, text }: { now: Reading; text: stri
   if (!sites.length || !/your-site-id|\*\*(Settings|Sources|Leads|Revenue)\b/.test(text)) return null;
   if (sites.length === 1) return <p className={styles.choice}>The lines on this page are for {site!.name}.</p>;
   return <form className={styles.choice} action={here}><label htmlFor="site">Lines on this page are for</label>
-    <select id="site" name="site" defaultValue={site?.id ?? ""}><option value="">no site yet</option>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+    <Choose id="site" name="site" defaultValue={site?.id ?? ""}><option value="" data-none>no site yet</option>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Choose>
     <button type="submit">Fill in</button></form>;
 }
 

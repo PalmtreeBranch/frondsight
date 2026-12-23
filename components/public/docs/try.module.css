@@ -13,7 +13,8 @@
 .try :is(select, input, textarea):hover { border-color: var(--field-hover); }
 .try :is(input, textarea):focus { border-color: var(--accent); }
 .filters { display: grid; justify-items: start; gap: 8px; }
-.filter { display: grid; grid-template-columns: minmax(0, 10rem); gap: 8px; width: 100%; }
+.filter { display: grid; grid-template-columns: minmax(0, 10rem) auto; justify-content: start; gap: 8px; width: 100%; }
+.filter > button { justify-self: start; }
 .filter:has(input) { grid-template-columns: minmax(0, 10rem) minmax(0, 9rem) minmax(0, 1fr) auto; }
 .more { padding: 6px 0; border: 0; background: none; color: var(--link-accent); font: inherit; font-size: var(--text-sm); text-underline-offset: 3px; cursor: pointer; }
 .more:hover { text-decoration: underline; }

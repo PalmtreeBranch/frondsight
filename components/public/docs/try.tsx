@@ -5,6 +5,7 @@ import { ui } from "@/components/app/ui";
 import { curlOf } from "@/lib/docs/asking.ts";
 import { tidy } from "@/lib/docs/tidy.ts";
 import type { TryField, Trying } from "@/lib/docs/trying.ts";
+import { Choose } from "./choose";
 import { Code } from "./code";
 import styles from "./try.module.css";
 
@@ -32,7 +33,7 @@ export function Try({ report, sites, site, trying: { fields, filters }, address 
   return <div className={styles.try}>
     <form onSubmit={ask}>
       <div className={styles.fields}>
-        {sites.length > 1 ? <Field label="Site" plain><select name="site" defaultValue={site ?? sites[0].id}>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></Field> : <input type="hidden" name="site" value={sites[0].id} />}
+        {sites.length > 1 ? <Field label="Site" plain><Choose name="site" defaultValue={site ?? sites[0].id}>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Choose></Field> : <input type="hidden" name="site" value={sites[0].id} />}
         {fields.map(field => <Field key={field.name} label={field.name} wide={field.kind === "list"} long={field.name.endsWith("_id")} needed={field.needed}><Entry field={field} /></Field>)}
       </div>
       {filters.length > 0 && <div className={styles.filters}>
@@ -54,7 +55,7 @@ export function Try({ report, sites, site, trying: { fields, filters }, address 
 const Field = ({ label, plain, wide, long, needed, children }: { label: string; plain?: boolean; wide?: boolean; long?: boolean; needed?: boolean; children: ReactNode }) => <label className={styles.field} data-wide={wide || undefined} data-long={long || undefined}><span>{plain ? label : <code>{label}</code>}{needed && <em> needed</em>}</span>{children}</label>;
 
 function Entry({ field: { name, kind, options, min, max, needed, start } }: { field: TryField }) {
-  if (kind === "choice") return <select name={name} defaultValue={start ?? ""} required={needed}><option value="">{needed ? "Choose one" : "Left out"}</option>{options!.map(value => <option key={value} value={value}>{value}</option>)}</select>;
+  if (kind === "choice") return <Choose name={name} defaultValue={start ?? ""} required={needed}><option value="" data-none>{needed ? "Choose one" : "Left out"}</option>{options!.map(value => <option key={value} value={value}>{value}</option>)}</Choose>;
   if (kind === "list") return <textarea name={name} rows={2} required={needed} spellCheck={false} placeholder='[{"page":"/pricing"},{"event":"signup_completed"}]' />;
   return <input name={name} type={kind === "number" ? "number" : kind === "day" ? "date" : "text"} min={min} max={max} defaultValue={start} required={needed} maxLength={kind === "text" ? 300 : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} />;
 }
@@ -63,9 +64,9 @@ function Filter({ id, name, filters, choose, remove }: { id: number; name: strin
   // Whoever adds or removes a filter with the keyboard goes on from there.
   const leave = ({ previousElementSibling: before, nextElementSibling: after }: Element) => [before, after].map(row => row?.querySelector("select")).find(Boolean)?.focus();
   return <div className={styles.filter} role="group" aria-label="A filter">
-    <select autoFocus={id > 0} value={name} onChange={event => choose(event.currentTarget.value)} aria-label="What it looks at"><option value="">No filter</option>{filters.map(({ key }) => <option key={key} value={key}>{key}</option>)}</select>
+    <Choose autoFocus={id > 0} value={name} onChange={event => choose(event.currentTarget.value)} aria-label="What it looks at"><option value="" data-none>No filter</option>{filters.map(({ key }) => <option key={key} value={key}>{key}</option>)}</Choose>
     {name && <>
-      <select key={name} name={`test-${id}`} aria-label="How it compares">{filters.find(({ key }) => key === name)?.tests.map(test => <option key={test} value={test}>{TESTS[test] ?? test}</option>)}</select>
+      <Choose key={name} name={`test-${id}`} aria-label="How it compares">{filters.find(({ key }) => key === name)?.tests.map(test => <option key={test} value={test}>{TESTS[test] ?? test}</option>)}</Choose>
       <input name={`value-${id}`} aria-label={`Value for ${name}`} required maxLength={300} autoComplete="off" autoCapitalize="none" spellCheck={false} />
     </>}
     {remove && <button type="button" className={styles.more} onClick={event => { leave(event.currentTarget.parentElement!); remove(); }}>Remove</button>}
