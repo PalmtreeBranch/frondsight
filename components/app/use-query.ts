@@ -25,6 +25,8 @@ function subscribe(tell: () => void) {
 /** Whoever goes back does not want what was asked for before that. */
 const dropped = () => goTo(null);
 const now = () => ahead, none = () => null;
+/** Whether another address of this page is on its way. */
+export const waitsFor = (path: string) => ahead?.path === path;
 
 export type Changes = Record<string, string | string[] | null | undefined>;
 /** The parameters with some of them changed. Null takes one away, and a list gives it several times. */

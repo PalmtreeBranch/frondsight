@@ -1,6 +1,6 @@
 "use client";
 import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
@@ -12,7 +12,7 @@ import { humanEvent } from "@/lib/query/conditions.ts";
 import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
 import { Panel, pop } from "./panel";
 import { ui } from "./ui";
-import { useQuery } from "./use-query.ts";
+import { useQuery, waitsFor } from "./use-query.ts";
 
 export { useQuery };
 
@@ -21,12 +21,14 @@ export { useQuery };
  * Every figure is on the page already, so choosing another one does not ask the server again.
  */
 export function useAim<T extends { key: string }>(results: T[], first: string | null | undefined): [T | undefined, (key: string) => void] {
-  const pathname = usePathname(), search = useSearchParams(), given = search.get("aim");
+  const pathname = usePathname(), { search, set } = useQuery(), given = search.get("aim");
   const choose = useCallback((key: string) => {
+    // Somebody who has just pressed a filter gets both. The page that is on its way would forget what is only written into the address.
+    if (waitsFor(pathname)) return set({ aim: key === first ? null : key });
     const next = new URLSearchParams(window.location.search);
     if (key === first) next.delete("aim"); else next.set("aim", key);
     window.history.replaceState(null, "", next.size ? `${pathname}?${next}` : pathname);
-  }, [pathname, first]);
+  }, [pathname, first, set]);
   return [results.find(result => result.key === given) ?? results.find(result => result.key === first) ?? results[0], choose];
 }
 

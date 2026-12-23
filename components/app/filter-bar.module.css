@@ -35,6 +35,7 @@ button.words { cursor: pointer; }
 
 @media (pointer: coarse), (max-width: 640px) {
   .option { min-height: 44px; }
-  .chip { min-height: 44px; }
+  /* The question mark stays beside a long filter. */
+  .chip { max-width: min(420px, calc(100% - 52px)); min-height: 44px; }
   .away { width: 44px; }
 }

@@ -8,12 +8,12 @@ import type { Range } from "./range.ts";
 
 /** What a page is made of, and so what is counted when nothing on it fits. Accounts are those of all time. */
 export type Counted = "visitors" | "accounts" | "events";
-export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. */ without: { name: FilterName; count: number } | null }
+export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. */ without: { name: FilterName; count: number } | null; /** Whether there is anything without filters. */ some: boolean }
 
 /** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. `named` is the one event that a page is about. */
 export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, named?: string): Promise<Fit> {
   const names = testsOf(filters).map(item => item.name), params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
-  if (!names.length) return { all: 0, without: null };
+  if (!names.length) return { all: 0, without: null, some: false };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
   const start = what === "accounts" ? "" : params.add(range.from), end = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${start} and ${column} < ${end}`;
   const [tests, from] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), `frondsight.sessions s where s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
@@ -21,10 +21,10 @@ export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, 
       : [accountSql(params, site.id, filters, "a"), `frondsight.accounts a where a.site_id = ${id} and not a.excluded`];
   const passed = tests.map((test, i) => `coalesce(${test}, false) as t${i}`), rest = (left: number) => tests.flatMap((_, i) => (i === left ? [] : [`t${i}`])).join(" and ") || "true";
   // Whoever fails two of them is not let in by leaving out one.
-  const row = (await askOne<{ all: number; each: number[] }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}) x where ${tests.map((_, i) => `t${i}::int`).join(" + ")} >= ${tests.length - 1})
-    select (select ${many} from v where ${rest(-1)})::int as all, array[${tests.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each`, params.values))!;
+  const row = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}) x where ${tests.map((_, i) => `t${i}::int`).join(" + ")} >= ${tests.length - 1})
+    select (select ${many} from v where ${rest(-1)})::int as all, array[${tests.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${from}) as some`, params.values))!;
   const most = Math.max(...row.each);
-  return { all: row.all, without: most > row.all ? { name: names[row.each.lastIndexOf(most)], count: most } : null };
+  return { all: row.all, without: most > row.all ? { name: names[row.each.lastIndexOf(most)], count: most } : null, some: row.some };
 }
 
 /** Where events come from that no browser ever sent, so that they belong to no visit. Null when one of them did come from a browser, or never came. */

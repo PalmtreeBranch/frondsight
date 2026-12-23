@@ -172,10 +172,13 @@ describe("when nothing fits", () => {
     for (let n = 0; n < 80; n++) {
       const wanted = mixed(all, n + 9_000), filters = n % 2 ? filtersOf(wanted) : await whom(world.site, ME, filtersOf(wanted)), said = await fitWithout(world.site, range, filters, what), count = counts[what];
       const each = wanted.map(item => ({ name: item.test === "is" && item.key !== "account:plan.not" ? item.key : `${item.key}.${item.test}`, count: count(wanted.filter(other => other !== item)) })), most = Math.max(...each.map(item => item.count));
-      expect({ wanted, all: said.all }).toEqual({ wanted, all: count(wanted) });
+      expect({ wanted, all: said.all, some: said.some }).toEqual({ wanted, all: count(wanted), some: true });
       if (most > said.all) { helped++; expect({ wanted, count: said.without?.count }).toEqual({ wanted, count: most }); expect(each).toContainEqual(said.without); } else expect({ wanted, without: said.without }).toEqual({ wanted, without: null });
     }
     expect(helped).toBeGreaterThan(20);
+    // Before anything came, and for accounts on a site that has none.
+    const early = { from: new Date(+range.from - 9e10), to: new Date(+range.from - 8e10) };
+    expect(await fitWithout(what === "accounts" ? { ...world.site, id: "none" } : world.site, early, { country: "SE", device: "Tablet" }, what)).toEqual({ all: 0, without: null, some: false });
   }, 120_000);
   it("an event that no browser ever sent is known by where it comes from", async () => {
     expect(await neverSeen("s1", ["checkout_paid"])).toBe("your payment provider"); expect(await neverSeen("s1", ["report_made"])).toBe("your server"); expect(await neverSeen("s1", ["invoice_paid"])).toBe("your server or your payment provider"); expect(await neverSeen("s1", ["report_made", "refund"])).toBe("your server or your payment provider");

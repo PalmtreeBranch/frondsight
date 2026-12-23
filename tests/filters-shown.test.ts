@@ -1,0 +1,124 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signedIn, type Browser } from "./signed-in.ts";
+import { insert, makeMember, reset, sql, stop } from "./helpers.ts";
+import { threeVisitors } from "./three.ts";
+import Accounts from "../app/[site]/accounts/page.tsx";
+import OneEvent from "../app/[site]/events/[name]/page.tsx";
+import Events from "../app/[site]/events/page.tsx";
+import OneFunnel from "../app/[site]/funnels/[id]/page.tsx";
+import Journeys from "../app/[site]/journeys/page.tsx";
+import Leads from "../app/[site]/leads/page.tsx";
+import Overview from "../app/[site]/page.tsx";
+import Retention from "../app/[site]/retention/page.tsx";
+import Revenue from "../app/[site]/revenue/page.tsx";
+import Sources from "../app/[site]/sources/page.tsx";
+import Visits from "../app/[site]/visits/page.tsx";
+import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
+import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
+import { applied } from "../components/app/filter-editor.tsx";
+import { changed } from "../components/app/use-query.ts";
+import { filterWords } from "../lib/labels.ts";
+import { silentWords } from "../lib/query/accounts.ts";
+import { readFilters, testsOf, type FilterKey, type FilterTest } from "../lib/query/filters.ts";
+
+/** What somebody reads and downloads when a report is narrowed. That the numbers are right is held against a plain count in `filters-pages.test.ts`. */
+let me: Browser, funnel: string;
+type Query = Record<string, string | string[]>;
+const plain = (html: string) => html.replace(/<(script|style|template)[\s\S]*?<\/\1>/g, "").replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replaceAll("&amp;", "&").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replace(/\s+/g, " ");
+const shows = async (page: any, query: Query, more: Record<string, string> = {}) => { const html: string = await me.show(page, { site: "s1", ...more }, query); return { html, text: plain(html) }; };
+const KIRUNA = { city: "SE:Norrbotten:Kiruna" }, FEW = "Too few people live there to list anybody one by one. Choose the country, or a larger place.", OUT = "Nobody is listed one by one while a region or a city is left out or searched. Choose the one you mean instead.";
+
+beforeAll(async () => {
+  await reset(); await threeVisitors(); me = await signedIn(await makeMember());
+  await insert("funnels", { site_id: "s1", name: "Start", steps: JSON.stringify([{ event: "looked" }, { event: "report_made" }]) }); funnel = (await sql<{ id: string }>("select id from frondsight.funnels"))[0].id;
+});
+afterAll(stop);
+
+describe("a page where nothing fits", () => {
+  it("names the filter in the way, and takes it away with one press", async () => {
+    const one = await shows(Overview, { country: "NO", range: "30d" }); expect(one.text).toContain("Nobody in this period fits “Country is Norway”. Without it there are 3 visitors. Take it away"); expect(one.html).toContain('href="/s1?range=30d"');
+    const two = await shows(Sources, { country: "NO", channel: "Email", by: "referrer" }); expect(two.text).toContain("Nobody in this period fits all of this. Without “Country is Norway” it is 3 visitors."); expect(two.html).toContain('href="/s1/sources?channel=Email&amp;by=referrer"');
+    const none = await shows(Visits, { country: "NO", device: "Tablet", p: "3" }); expect(none.text).toContain("Nobody in this period fits all of this, whichever filter is taken away. A longer period may have more. Clear filters"); expect(none.html).toContain('href="/s1/visits"');
+  });
+  it("counts what the page is made of", async () => {
+    expect((await shows(Accounts, { "account:plan": "Gold" })).text).toContain("No company fits “Company: plan is Gold”. Without it there are 3 companies.");
+    expect((await shows(Events, { channel: "Podcast" })).text).toContain("Nothing that happened in this period fits “Channel is Podcast”. Without it there are 7 events."); expect((await shows(OneEvent, { channel: "Podcast" }, { name: "looked" })).text).toContain("Without it there are 4 events.");
+  });
+  it("does not blame a filter when somebody fits and only did nothing of this kind", async () => {
+    expect((await shows(Leads, { city: "Stockholm" })).text).toContain("No leads in this period. That is among the 1 visitor that fit your filters.");
+  });
+  it("does not blame a filter either when there is nothing at all", async () => {
+    const early = { from: "2020-01-01", to: "2020-01-31", country: "SE" };
+    for (const page of [Overview, Sources, Visits, Journeys, Leads]) expect((await shows(page, early)).text).toMatch(/Nobody came in this period, with or without filters\. Choose a longer one to see more\./);
+    expect((await shows(Events, early)).text).toContain("Nothing happened in this period, with or without filters."); expect((await shows(OneEvent, early, { name: "looked" })).text).toContain("It did not happen in this period, with or without filters.");
+  });
+  it("says that nobody knows, instead of a zero", async () => {
+    expect((await shows(Accounts, { browser: "Chrome" })).text).toContain("Nobody knows the browser for any of these companies, so none can be shown here. Without “Browser is Chrome” it is 3 companies.");
+    expect((await shows(Accounts, { country: "SE" })).text).toContain("For 2 of 3 companies nobody knows the country, so they are left out."); expect((await shows(Overview, { browser: "Chrome" })).text).toContain("Nobody knows the browser for any company, so how many are active or pay cannot be told.");
+    for (const page of [Retention, Journeys]) expect((await shows(page, { browser: "Chrome", unit: "account", show: "events" })).text).toContain("Nobody knows the browser for any of these companies");
+    expect((await shows(Revenue, { country: "SE" })).text).toContain("SEK 40 more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out."); expect((await shows(Revenue, {})).text).not.toContain("without a recorded visit. Nobody");
+  });
+  it("tells of an event that belongs to no visit, and leads to everybody who did it", async () => {
+    const { html, text } = await shows(Visits, { event: "report_made", reached: "signed_up" }); expect(text).toContain("Report made comes from your server, so it belongs to no visit. Show everybody who ever did it"); expect(html).toContain('href="/s1/visits?reached=signed_up&amp;reached=report_made"');
+    expect((await shows(Events, { event: "report_made" })).text).toContain("Report made comes from your server, so it belongs to no visit.");
+  });
+});
+
+describe("a place where few people live", () => {
+  it("is told in sums, and nobody from there one by one", async () => {
+    for (const [page, more] of [[Visits], [Leads], [Revenue], [OneEvent, { name: "looked" }], [OneFunnel, { id: funnel }]] as [any, Record<string, string>?][]) { const { html, text } = await shows(page, KIRUNA, { ...more }); expect(text).toContain("Too few people live there"); expect(html).not.toMatch(/accounts\/a[123]\b/); }
+    for (const [page, query] of [[Accounts, { "region.not": "SE:Stockholm" }], [Accounts, { "region.has": "norr" }], [Revenue, { view: "recurring", "region.not": "SE:Stockholm" }]] as [any, Query][]) { const { html, text } = await shows(page, query); expect(text).toContain(OUT); expect(html).not.toMatch(/accounts\/a[123]\b/); }
+    expect((await shows(Accounts, { country: "SE" })).html).toMatch(/accounts\/a1\b/);
+  });
+  it("neither in a download, which goes by the same filters as its page", async () => {
+    const table = async (report: string, query: Query, more = "") => { const search = new URLSearchParams(more); search.set("report", report); search.set("range", "30d"); for (const [name, value] of Object.entries(query)) for (const one of [value].flat()) search.append(name, one); const answer = await me.ask(TABLE, `/api/app/s1/export?${search}`, { site: "s1" }), text = await answer.text(); return answer.status === 200 ? text.replace(/^\uFEFF/, "").trim().split(/\r?\n/).slice(1) : [answer.status, JSON.parse(text).error]; };
+    for (const [report, more] of [["lead_list"], ["accounts"], ["changes"], ["event_accounts", "name=looked"], ["stopped", `id=${funnel}&step=1`]] as [string, string?][]) {
+      // An account keeps no city, so its tables leave that filter out as their page does.
+      if (!["accounts", "changes"].includes(report)) expect(await table(report, KIRUNA, more), report).toEqual([403, FEW]);
+      expect(await table(report, { "region.not": "SE:Stockholm" }, more), report).toEqual([403, OUT]); expect(await table(report, { country: "SE" }, more), report).toHaveLength(1);
+    }
+    expect((await table("sources", KIRUNA)).join()).toMatch(/^Email,1,1,/); expect(await table("leads", { country: "NO" })).toEqual([]); expect((await table("breakdown", { country: "SE" }, "by=device")).join()).toMatch(/^Mobile,2,/);
+    expect((await table("accounts", { "account:plan": ["Pro", "Free"] })).map(line => String(line).split(",")[0]).sort()).toEqual(["a1", "a2"]); expect(await table("event", { country: "SE" }, "name=looked&by=device")).toEqual(["Mobile,2,1"]);
+  });
+});
+
+describe("a list to choose from", () => {
+  const list = async (query: string) => ((await (await me.ask(LIST, `/api/app/s1/breakdown?range=30d&${query}`, { site: "s1" })).json()) as { value: string; visitors: number; brought?: { leads: number } }[]).map(row => [row.value, row.visitors, ...(row.brought ? [row.brought.leads] : [])]);
+  it("keeps what is chosen and what else there is, each with its own numbers", async () => {
+    expect(await list("by=country&country=SE")).toEqual([["SE", 2]]); expect(await list("by=country&country=SE&choose=1")).toEqual([["SE", 2], ["(none)", 1]]);
+    // What is chosen is there although others had more visitors.
+    expect(await list("by=country&country=(none)&choose=1&limit=1")).toEqual([["SE", 2], ["(none)", 1]]); expect(await list("by=country&country=SE&country=NO&choose=1")).toEqual([["SE", 2], ["(none)", 1]]);
+    // What is left out is no choice of this list, and the filters of other fields count. Last stands who paid without a visit that anybody knows of.
+    expect(await list("by=country&country.not=SE&choose=1")).toEqual([["(none)", 1]]); expect(await list("by=country&country=SE&reached=paid&choose=1")).toEqual([["SE", 1]]); expect(await list("by=country&country=SE&choose=1&results=1")).toEqual([["SE", 2, 1], ["(none)", 1, 0], ["(unknown)", 0, 0]]);
+  });
+});
+
+describe("a filter in words", () => {
+  it("is a sentence, whatever is compared", () => {
+    const words = (query: Record<string, string[]>, whole = false) => testsOf(readFilters(query, { accounts: true })).map(item => Object.values(filterWords(item, "company", undefined, whole)).join(" "));
+    expect(words({ country: ["SE", "NO"], "channel.not": ["(none)"], "page.has": ["/blog"], "utm_campaign.hasnt": ["spring"], reached: ["paid"], "reached.not": ["demo_booked"], "visits.least": ["2"], "account:plan": ["Pro"], city: ["US:Illinois:Springfield"] })).toEqual([
+      "Channel is not Unknown channel", "Campaign does not contain spring", "Country is Sweden or Norway", "City is Springfield, Illinois, United States", "Page seen contains /blog", "Reached Paid", "Never reached Demo booked", "Number of visits is at least 2", "Company: plan is Pro"]);
+    const many = { country: ["SE", "NO", "DK", "FI", "DE"] }; expect(words(many)).toEqual(["Country is Sweden, Norway or 3 others"]); expect(words(many, true)).toEqual(["Country is Sweden, Norway, Denmark, Finland or Germany"]);
+  });
+  it("and so is what nobody knows", () => {
+    expect(silentWords({ keys: ["channel", "country", "entry", "device"] as FilterKey[], many: 1, of: 2 }, "company")).toBe("For 1 of 2 companies nobody knows the visit behind them, the country and the device, so it is left out.");
+    expect(silentWords({ keys: ["region"] as FilterKey[], many: 2, of: 2 }, "event")).toBe("Nobody knows the region for any of these events, so none can be shown here.");
+  });
+});
+
+describe("a filter that is changed", () => {
+  const tests = (query: Record<string, string[]>): FilterTest[] => testsOf(readFilters(query)), there = tests({ country: ["SE"], "country.not": ["NO", "DK"], "visits.least": ["2"], visits: ["1"] }), chip = (name: string) => there.find(item => item.name === name)!;
+  it("takes the place of what it was, and joins one that asks the same", () => {
+    expect(applied(there, null, "device", "is", ["Mobile"])).toEqual({ changes: { device: ["Mobile"], p: null, after: null }, name: "device" });
+    // The chip of Sweden is made to leave out: it joins what is left out already.
+    expect(applied(there, chip("country"), "country", "not", ["SE", "DK"])).toEqual({ changes: { country: null, "country.not": ["NO", "DK", "SE"], p: null, after: null }, name: "country.not" });
+    expect(applied(there, chip("country"), "country", "has", ["we"])).toEqual({ changes: { country: null, "country.has": ["we"], p: null, after: null }, name: "country.has" });
+    // Of a number there is only one, so the new one counts.
+    expect(applied(there, chip("visits"), "visits", "least", ["3"])).toEqual({ changes: { visits: null, "visits.least": ["3"], p: null, after: null }, name: "visits.least" });
+    // Without a value the filter goes, and the one it would have joined stays.
+    expect(applied(there, chip("country"), "country", "is", [])).toEqual({ changes: { country: [], p: null, after: null }, name: null }); expect(applied(there, chip("country"), "country", "not", [])).toEqual({ changes: { country: null, p: null, after: null }, name: null });
+  });
+  it("changes only its own part of the address", () => {
+    expect(String(changed("?range=7d&country=SE&country=NO&p=4", { country: ["DK", "FI"], p: null }))).toBe("range=7d&country=DK&country=FI"); expect(String(changed("country=SE&range=7d", { country: null, city: undefined }))).toBe("range=7d");
+  });
+});

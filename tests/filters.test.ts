@@ -57,6 +57,8 @@ describe("what an address says", () => {
     expect(read("page", "pricing", "/pricing/", "https://www.example.com/pricing/?a=b#c", "/", "blog/*", "/orders/3f2b8c1e-1111-4222-8333-444455556666")).toEqual(["/pricing", "/", "/blog/*", "/orders/:id"]);
     expect([read("entry", "docs"), read("host", "https://WWW.example.com/a"), read("referrer", "www.Google.com"), read("host", "www.")]).toEqual(["/docs", "example.com", "google.com", "www."]);
     expect([read("city", "se:Stockholm:Solna", "Springfield"), read("utm_campaign", "Spring Sale"), read("service", "google")]).toEqual([["SE:Stockholm:Solna", "Springfield"], "spring-sale", "Google"]);
+    // No text in the database can hold the first of all signs, and Postgres refuses the whole question when it is asked for.
+    expect(readFilters({ channel: "Em\0ail", "page.has": "\0", region: "\0SE:Skåne" })).toEqual({ channel: "Email", region: "SE:Skåne" });
     // A part of a text is looked for as it stands.
     expect([read("page.has", "pricing"), read("country.has", "se"), read("channel.hasnt", "direct"), read("host.has", "www.")]).toEqual(["pricing", "se", "direct", "www."]);
   });

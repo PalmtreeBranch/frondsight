@@ -69,10 +69,10 @@ export const notKnown = async (site: Site, filters: Filters) => unknownIn(await 
 export async function nothingFits(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, of: Counted, empty: boolean, named?: string): Promise<{ nothingFits?: string }> {
   const tests = testsOf(filters);
   if (!empty || !tests.length) return {};
-  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without }, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
+  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without, some }, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
   if (all) return {};
   if (from) return { nothingFits: `${LIST.format(names)} ${names.length > 1 ? "come" : "comes"} from ${from} and ${names.length > 1 ? "belong" : "belongs"} to no visit. The filter reached finds everybody who ever did it.` };
-  if (!without) return { nothingFits: tests.length > 1 ? "Whichever filter is left out, nothing fits the others." : `Without ${tests[0].name} there is nothing either.` };
+  if (!without) return { nothingFits: some ? "Whichever filter is left out, nothing fits the others." : `Without filters there is nothing${of === "accounts" ? "" : " in this period"} either.` };
   const { key } = parseName(without.name)!, prop = propOf(key);
   return { nothingFits: `Without ${without.name} it is ${without.count} ${of}${of === "accounts" ? "" : " in this period"}.${isBreakdownKey(key) ? ` get_breakdown with by=${key} gives the values there are.` : prop !== null ? ` list_accounts gives the properties with their values.` : key === "reached" ? " list_events gives the names there are." : ""}` };
 }
