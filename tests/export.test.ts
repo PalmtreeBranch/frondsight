@@ -1,6 +1,6 @@
-import { afterAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
-import { from, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { from, hostedOn, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { GET } from "../app/api/app/[site]/export/route.ts";
 import { tx } from "../lib/core/db.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
@@ -65,4 +65,51 @@ it("says no to a stranger, and says what is missing", async () => {
   expect((await get("report=alert&id=9e107d9d-372b-4b6a-8f3a-000000000000")).status).toBe(404);
   expect((await get("report=sources", "other")).status).toBe(404);
   expect(await get("report=accounts", "s1", await signedIn())).toMatchObject({ status: 401, text: expect.not.stringContaining("Created") });
+});
+
+describe("on a service", () => {
+  let off = () => {}, jo: Browser, sam: Browser;
+  /** Asks without reading the file, which keeps its place in line. */
+  const ask = (who: Browser, site: string, signal?: AbortSignal) => who.ask(GET, `/api/app/${site}/export?report=accounts`, { site }, { signal });
+  const waits = async (answer: Promise<Response>) => (await Promise.race([answer, new Promise(resolve => setTimeout(resolve, 150))])) === undefined;
+  beforeEach(async () => {
+    off = hostedOn(); const [one, two] = [await makeMember("jo@example.com"), await makeMember("sam@example.com")]; [jo, sam] = [await signedIn(one), await signedIn(two)];
+    await makeSite("s1", { workspace_id: one.workspace }); await makeSite("s2", { workspace_id: two.workspace }); await sql("insert into frondsight.accounts (site_id, id, props) select s, 'a' || n, jsonb_build_object('name', 'Räksmörgås ' || n) from unnest(array['s1', 's2']) s, generate_series(1, 4000) n");
+  });
+  afterEach(() => { vi.useRealTimers(); off(); });
+
+  it("gives the same file as an install of one's own", async () => {
+    const theirs = await (await ask(jo, "s1")).text(); expect(theirs.length).toBeGreaterThan(130_000); expect(rowsOf(theirs)).toHaveLength(4_001);
+    off(); const home = await makeMember("vic@example.com", "viewer", (await sql("select workspace_id from frondsight.sites where id = 's1'"))[0].workspace_id); expect(await (await ask(await signedIn(home), "s1")).text()).toBe(theirs);
+  });
+  it("makes one table at a time, and the next when that one is fetched", async () => {
+    const first = await ask(jo, "s1"), second = ask(jo, "s1"), other = ask(sam, "s2"); expect([await waits(second), await waits(other)]).toEqual([true, true]);
+    // Whoever has waited longest without a table comes first.
+    await first.text(); expect((await other).status).toBe(200); expect(await waits(second)).toBe(true); await (await other).body!.cancel(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+  });
+  it("goes on when somebody closes the page, before, while or after their table is made", async () => {
+    const [before, during, after] = [new AbortController(), new AbortController(), new AbortController()], said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const held = await ask(jo, "s1", after.signal), waiting = ask(jo, "s1", before.signal); expect(await waits(waiting)).toBe(true); before.abort(); after.abort(); expect((await waiting).status).toBe(500); await held.body!.cancel().catch(() => {});
+    const making = ask(jo, "s1", during.signal); setTimeout(() => during.abort(), 5); await making; expect((await (await ask(sam, "s2")).text()).length).toBeGreaterThan(130_000); expect(said).not.toHaveBeenCalled(); said.mockRestore();
+  });
+  it("keeps no place for who only asks whether there is a file", async () => {
+    // Next answers HEAD with this too, and lets go of the body.
+    await (await ask(jo, "s1")).body!.cancel(); expect((await (await ask(jo, "s1")).text()).length).toBeGreaterThan(130_000);
+  });
+  it("waits a minute for somebody who does not fetch it, and no longer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const first = await ask(jo, "s1"), second = ask(sam, "s2"); let done = false; second.then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(55_000); expect(done).toBe(false); await vi.advanceTimersByTimeAsync(5_000); vi.useRealTimers(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+    // Whoever is slow still gets all of it.
+    expect(rowsOf(await first.text())).toHaveLength(4_001);
+  });
+  it("turns away the seventh of one workspace, and nobody else", async () => {
+    const first = await ask(jo, "s1"), line = Array.from({ length: 5 }, () => ask(jo, "s1")); expect(await waits(line[4])).toBe(true); const more = await ask(jo, "s1"); expect([more.status, more.headers.get("retry-after"), (await more.json()).error]).toEqual([503, "10", "There is a lot going on right now. Try again in a few seconds."]);
+    const other = ask(sam, "s2"); expect(await waits(other)).toBe(true); await first.text(); await (await other).text();
+    // They come out of the line in the order in which the database knew them, so they are read as they come.
+    expect((await Promise.all(line.map(async answer => rowsOf(await (await answer).text()).length)))).toEqual(Array(5).fill(4_001));
+  });
+});
+
+it("makes as many tables at once as are asked for on an install of one's own", async () => {
+  await shop(); const answers = await Promise.all(Array.from({ length: 8 }, () => me.ask(GET, "/api/app/s1/export?report=accounts", { site: "s1" }))); expect(answers.map(answer => answer.status)).toEqual(Array(8).fill(200));
 });

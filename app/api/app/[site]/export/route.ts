@@ -1,6 +1,8 @@
 import { json } from "@/lib/api/http.ts";
 import { getRule, matches } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
+import { hosted } from "@/lib/core/env.ts";
+import { Gate, isBusy } from "@/lib/core/gate.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
@@ -90,12 +92,30 @@ const tables: Record<string, (site: Site, range: Range, query: Query) => Promise
   },
 };
 
+/** A table can take a gigabyte of memory, so a service makes one at a time. The next has its turn when this one is fetched, or after a minute. */
+const making = new Gate({ each: 1, all: 1, line: 5, lineAll: 50, patience: 60_000 }), HELD = 60_000, PIECE = 65_536;
+const inTurn = (site: Site, gone: AbortSignal, make: () => Promise<string>) => new Promise<ReadableStream>((answer, fail) => {
+  making.run(site.workspace_id, async () => {
+    // Whoever closed the page needs no table any more, whether they waited for their turn or for the table.
+    gone.throwIfAborted(); const bytes = new TextEncoder().encode(await make()); gone.throwIfAborted();
+    await new Promise<void>(done => {
+      let at = 0;
+      setTimeout(done, HELD).unref(); gone.addEventListener("abort", () => done());
+      answer(new ReadableStream({ pull(file) { if (at < bytes.length) file.enqueue(bytes.subarray(at, (at += PIECE))); else { file.close(); done(); } }, cancel: () => done() }));
+    });
+  }).catch(fail);
+});
+
 export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async site => {
   const query: Query = Object.fromEntries(new URL(request.url).searchParams);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
-  const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone);
+  const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone), make = () => tables[query.report](site, range, query);
   try {
-    const text = await tables[query.report](site, range, query);
-    return new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
-  } catch (error) { if (error instanceof Missing) return json({ error: error.message }, 404); console.error("[frondsight] export failed:", error); return json({ error: "The table could not be made. The server log has the details." }, 500); }
+    return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
+  } catch (error) {
+    if (isBusy(error)) throw error;
+    if (error instanceof Missing) return json({ error: error.message }, 404);
+    if (error !== request.signal.reason) console.error("[frondsight] export failed:", error);
+    return json({ error: "The table could not be made. The server log has the details." }, 500);
+  }
 });
