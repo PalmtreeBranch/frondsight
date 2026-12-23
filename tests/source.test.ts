@@ -267,7 +267,7 @@ describe("a database that a customer gave the address of", () => {
     await changeSource("s1", id, { name: "Our CRM", mapping }); expect(await waits()).toBe(false); await save(mapping, place()); expect(await waits()).toBe(false); await save(less); expect(await waits()).toBe(false);
     // One more, other rows of the same table, another name for what happened, and another database. What was connected stays connected.
     for (const change of [() => save(mapping), () => save(but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; })), () => save(but(next => { next.events[0].event = "job_added"; })), () => save(mapping, place("two.example.com"))]) {
-      await change(); expect(await waits()).toBe(true); expect((await setupState({ id: "s1" })).server).toBe(true); await read(id); expect(await waits()).toBe(false);
+      await change(); expect(await waits()).toBe(true); expect((await setupState((await siteById("s1"))!)).server).toBe(true); await read(id); expect(await waits()).toBe(false);
     }
     // One that was never read to its end stays one.
     await sql("update frondsight.sources set last_ok_at = null"); await save(less); await save(mapping); expect(await row(id)).toMatchObject({ last_ok_at: null });
