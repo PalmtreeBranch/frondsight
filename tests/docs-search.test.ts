@@ -49,9 +49,13 @@ describe("looking something up", () => {
     const line = search("consent")[0].line; expect(line.filter(([, hit]) => hit).map(([text]) => text.toLowerCase())).toContain("consent"); expect(line.filter(([, hit]) => !hit).map(([text]) => text).join("")).not.toMatch(/\bconsent\b/i);
     expect(lineOf("nothing arrives")).toMatch(/nothing/i);
   });
+  it("shows the line with all of what was meant, and not the first with one word of it", () => {
+    for (const [question, line] of [["arr", "In a year, as it is now: "], ["rename my site", "Name: "], ["cancel my plan", "An admin chooses, changes or cancels the plan there."], ["delete my account", "Deleting the account "]]) expect(lineOf(question), question).toContain(line);
+  });
   it("reads a row of a table as a sentence, and shows code only where no sentence has the word", () => {
     expect(lineOf("refunds")).toMatch(/^Refunds: What /);
-    const mapping = search("revenue", 20).find(({ to }) => to === "/docs/database#write-the-mapping-yourself"); expect(mapping?.line.map(([text]) => text).join("")).toMatch(/^revenue: The column /);
+    const at = (question: string, place: string) => search(question, 20).find(({ to }) => to === place)?.line.map(([text]) => text).join("");
+    expect(at("revenue", "/docs/database#write-the-mapping-yourself")).toMatch(/^revenue: The column /); expect(at("delete a user", "/docs/privacy#delete-someone")).not.toMatch(/delete from/); expect(at("/api/v1/events", "/docs/api#send-data")).toMatch(/^curl /);
   });
   it("says nothing rather than something else, and never breaks", () => {
     for (const question of ["", " ", "a", "?", "—", "x".repeat(200), "x".repeat(100_000), "qqqqzzzz", "\0", "(((((", "\\", "🌿"]) expect(search(question), question.slice(0, 20)).toEqual([]);

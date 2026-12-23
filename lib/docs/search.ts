@@ -11,7 +11,7 @@ export type Piece = [text: string, hit: boolean];
 export interface Found { /** Its address. */ to: string; page: string; /** The part of the page, when it is not the beginning. */ heading?: string; line: Piece[] }
 
 /** `first` is what stands in its title or heading, which says more about it than any line. */
-interface Place { sheet: Sheet; id?: string; heading?: string; first: string; lines: string[]; /** All of its words in their order, to look for some that belong together. */ said: string }
+interface Place { sheet: Sheet; id?: string; heading?: string; first: string; lines: string[]; code: string[]; /** All of its words in their order, to look for some that belong together. */ said: string }
 interface Index { places: Place[]; /** Every word with the places that have it, and how much it counts there. */ words: Map<string, Map<number, number>>; /** The same words in the order of their letters. */ vocabulary: string[] }
 
 /** So many letters and words of a question are read. */
@@ -25,7 +25,7 @@ const together = (lines: string[]) => lines.map(line => ` ${namesIn(line).join("
 const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).reduce<string[]>((lines, part) => { const last = lines.at(-1); if (last && last.length < 70 && last.endsWith(":")) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); return lines; }, []);
 /** A row of a table as a sentence: what it is about, and what is said about it. */
 const rowOf = (row: string[]) => row.filter(Boolean).reduce((said, cell, i) => (i ? said + (/[.?!:]$/.test(said) ? " " : i > 1 ? ", " : ": ") : "") + cell, "");
-/** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last there, and code comes after all that is said about it. */
+/** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last there. Code is asked for on its own. */
 const linesOf = (blocks: Block[], code = false): string[] => blocks.flatMap(block => (block.kind === "list" ? block.items.flatMap(item => linesOf(item, code)) : code !== (block.kind === "code") ? [] : block.kind === "text" ? sentences(plain(block.words)) : block.kind === "table" ? [...block.rows, block.head].map(row => rowOf(row.map(plain))).filter(Boolean) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
 /** What is explained beside it: the first cell of a row, and what a paragraph or a point begins with, in bold or as the name of a field. */
 const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
@@ -43,11 +43,11 @@ function build(): Index {
     const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .6 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
     for (const block of sheet.blocks) if (block.kind === "heading") parts.push({ heading: block, blocks: [] }); else parts.at(-1)!.blocks.push(block);
     for (const { heading, blocks } of guide ? parts.slice(0, 1) : parts) {
-      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = [...linesOf(blocks), ...linesOf(blocks, true)], first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, said: together([first, ...lines]) }) - 1;
+      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), code = linesOf(blocks, true), first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, code, said: together([first, ...lines, ...code]) }) - 1;
       count(sheet.title, at, (said ? 2 : TITLE) * worth); count(names, at, (said ? 1.5 : NAME) * worth); if (said) count(said, at, HEADING * worth); else count(sheet.about, at, 2 * worth);
       // The more words it has, the less it is about one of them.
       for (const term of termsOf(blocks)) count(term, at, (sheet.above === "api" ? TERM / 2 : TERM) * worth / Math.max(1, namesIn(term).length / 2), true);
-      for (const line of lines) count(line, at, worth);
+      for (const line of [...lines, ...code]) count(line, at, worth);
     }
   }
   return { places, words, vocabulary: [...words.keys()].sort() };
@@ -81,6 +81,8 @@ function meant(word: string, sure: number, { vocabulary, words }: Index, exactly
   const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 3 && /[^aeiou]y$/.test(word)) stems.push(`${word.slice(0, -1)}ies`); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
   if (exactly) { for (const stem of stems) if (words.has(stem)) add(stem, .7); return found; }
   for (const stem of stems) if (stem.length > 1) for (const name of beginning(stem, vocabulary)) add(name, stem === word ? .8 - Math.min(.3, (name.length - stem.length) * .04) : .7);
+  // "delete" is what "Deleting" does, which does not begin with it.
+  if (word.length > 4 && word.endsWith("e") && words.has(`${word.slice(0, -1)}ing`)) add(`${word.slice(0, -1)}ing`, .7);
   // The first letter is the one that people get right.
   if (!found.size && word.length > 3 && !/\d/.test(word)) for (const name of beginning(word[0], vocabulary)) if (near(word, name, word.length > 7 ? 2 : 1)) add(name, .5);
   return found;
@@ -126,20 +128,23 @@ export function search(question: string, limit = 10): Found[] {
   const phrase = phraseOf(label); if (phrase) for (const [at, one] of worth) if (all.places[at].said.includes(phrase)) one.score *= 2;
   // When no place has everything, those that have most of it are better than none. Less than half of a question is another question.
   const whole = Math.max(0, ...[...worth.values()].map(one => one.things)), many = new Map<Sheet, number>(); if (whole * 2 < things.length) return [];
-  const asked = new Set(namesIn(question)), hits = things.map(ways => { const names = new Map<string, number>(); for (const [name, sure] of ways.flatMap(({ words }) => words).flatMap(word => [...word])) if (!small(name) || asked.has(name)) names.set(name, Math.max(names.get(name) ?? 0, sure)); return names; });
+  // For the line, what was typed counts beside what it means: "cancel my plan" is about the plan, and one line there is about cancelling.
+  const asked = new Set(namesIn(question)), hits = [...things, ...telling(label).map((word): Way[] => [{ words: [meant(word, 1, all)], phrase: "" }])].map(ways => ways.map(({ words }) => words.map(word => new Map([...word].filter(([name]) => !small(name) || asked.has(name)))).filter(word => word.size)).filter(words => words.length));
   return [...worth].filter(([, one]) => one.things === whole).sort(([a, one], [b, two]) => two.score - one.score || a - b).flatMap(([at]) => {
     const place = all.places[at], times = many.get(place.sheet) ?? 0; if (times === 3) return [];
     many.set(place.sheet, times + 1);
-    return [{ to: `/docs/${place.sheet.path}${place.id ? `#${place.id}` : ""}`, page: place.sheet.title, ...(place.heading && { heading: place.heading }), line: lineOf(place, hits) }];
+    return [{ to: `/docs/${place.sheet.path}${place.id ? `#${place.id}` : ""}`, page: place.sheet.title, ...(place.heading && { heading: place.heading }), line: lineOf(place, hits, [...asked].some(name => partsOf(name).length > 1)) }];
   }).slice(0, limit);
 }
 
-/** The line that says most about it, short enough for a list, with the words that were looked for. */
-function lineOf({ sheet, heading, first, lines }: Place, hits: Meant[]): Piece[] {
-  const sure = (name: string, words: Meant) => Math.max(words.get(name) ?? 0, ...partsOf(name).map(part => words.get(part) ?? 0)), hit = (name: string) => hits.some(words => sure(name, words)), about = sheet.about || sheet.description;
-  const worth = (line: string) => { const names = namesIn(line); return hits.reduce((sum, words) => sum + Math.max(0, ...names.map(name => sure(name, words))), 0); };
+/** The line that says most about it, short enough for a list, with the words that were looked for. Code is for whoever asks for a `name` as it stands there, or when no sentence has a word of it. */
+function lineOf({ sheet, heading, first, lines, code }: Place, hits: Meant[][][], name: boolean): Piece[] {
+  const sure = (name: string, word: Meant) => Math.max(word.get(name) ?? 0, ...partsOf(name).map(part => word.get(part) ?? 0)), every = hits.flat(2), hit = (name: string) => every.some(word => sure(name, word)), about = sheet.about || sheet.description;
+  // Of something that is said with several words, a line with all of them says more than one with the first.
+  const worth = (line: string) => { const names = namesIn(line); return hits.reduce((sum, ways) => sum + Math.max(0, ...ways.map(words => words.reduce((most, word) => most + Math.max(0, ...names.map(name => sure(name, word))), 0) / words.length)), 0); };
   // The sentence about a chapter says best what is in it. A line has to have more of the question than the title to stand there instead.
-  let best = heading ? lines[0] ?? about : about, most = heading ? worth(best) : worth(first); for (const line of lines) { const now = worth(line); if (now > most + .01) { best = line; most = now; } }
+  let best = heading ? lines[0] ?? about : about, most = heading ? worth(best) : worth(first); const better = (line: string) => { const now = worth(line); if (now > most + .01) { best = line; most = now; } };
+  lines.forEach(better); if (name || !most) code.forEach(better);
   let from = 0; for (const match of best.matchAll(NAMES)) if (hit(normal(match[0]))) { from = match.index; break; }
   return pieces(best, from, hit);
 }

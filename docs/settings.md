@@ -10,7 +10,7 @@ A new site asks for its name, its domains, the time zone, the currency and your 
 
 | Field | What it does |
 | --- | --- |
-| Name | Stands in the menu, in messages and on pages that you share. |
+| Name | Stands in the menu, in messages and on pages that you share. Rename a site whenever you like. Its id stays, so the script on your website goes on as before. |
 | Domains | Where visits may come from, each with everything below it: `example.com` lets `app.example.com` in as well. Visits from elsewhere are ignored. Leave it empty to accept any. |
 | Time zone | When a day begins. Past days are cut anew as well. |
 | Currency | In what every amount is added up. Payments in another one stand apart until you switch on **Count other currencies as well** ([how it converts](payments.md#several-currencies)). |
