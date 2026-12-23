@@ -488,6 +488,23 @@ describe("the end of a workspace", () => {
   });
 });
 
+describe("a workspace with which something goes wrong", () => {
+  /** Whichever is first, because they have another order in every round. */
+  const unlucky = () => { let first = ""; return (id: string) => { if ((first ||= id) === id) throw new Error("Something is wrong with this one."); }; };
+  it("keeps no other from its end", async () => {
+    const look = unlucky(); for (let i = 0; i < 3; i++) stripe.plans.set(await workspaceIn("past_due", old, { past_due_since: before(20) }), { status: "past_due", past_due_since: before(20) });
+    stripe.before = async (what, id) => { if (what !== "repair") look(id); }; await care(); expect(await count("workspaces", "ended_at is not null")).toBe(2);
+  });
+  it("keeps no other from its message", async () => {
+    const look = unlucky(), real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>; for (let i = 0; i < 3; i++) await join(await workspaceIn("trial", { trial_ends_at: after(2) }), `person-${i}@example.com`);
+    vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).endsWith("where w.id = $1 and w.closed_at is null")) look((args[1] as string[])[0]); return real(...args); }) as never); await care(); expect(mail()).toHaveLength(2);
+  });
+  it("keeps no other from being closed when its time is over", async () => {
+    const look = unlucky(); for (let i = 0; i < 3; i++) await insert("notices", { workspace_id: await workspaceIn("ended", { ...old, ended_at: before(60) }), kind: "deleting", period: day(before(60)), sent_at: before(14) });
+    stripe.before = async (what, id) => { if (what === "checkout") look(id); }; await care(); expect(await sql("select closed_at from frondsight.workspaces")).toEqual([{ closed_at: null }]);
+  });
+});
+
 describe("closing by a person", () => {
   const closed = (id: string) => sql("select closed_at, delete_after from frondsight.workspaces where id = $1", [id]).then(([row]) => row);
   it("ends an open checkout, cancels the plan, closes, and tells every admin who it was", async () => {
