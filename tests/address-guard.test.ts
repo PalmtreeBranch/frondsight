@@ -182,7 +182,8 @@ describe("encryption", () => {
       at(await listen(socket => socket.once("data", () => socket.write(words))));
       expect(await told()).toBe("What answers at db.example.com, port 5432, does not speak like Postgres. Check the address, above all the port.");
     }
-    at(await listen(socket => socket.once("data", () => { socket.write("S"); socket.once("data", () => socket.write(randomBytes(500))); })));
+    // Not random ones: one time in a thousand they would look like the beginning of a long record, and the rest of it would be waited for.
+    at(await listen(socket => socket.once("data", () => { socket.write("S"); socket.once("data", () => socket.write(Buffer.alloc(500, 0x99))); })));
     expect(await told()).toMatch(/^No encrypted connection came about/);
   });
   test("any certificate will do, unless the address asks for more", async () => {
