@@ -19,7 +19,7 @@ await analytics.identify({ accountId: org.id, accountProps: { plan: "pro" }, acc
 await analytics.flush(); // before a serverless function returns
 ```
 
-`visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
+`url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
 
 `track` returns at once and sends in the background, 20 events at a time or every two seconds. If FrondSight is down, your app carries on, up to 10,000 events wait, and `onError` is called. Without a key every call does nothing, which suits tests and local work.
 
@@ -43,6 +43,18 @@ curl https://analytics.example.com/api/v1/events \
 
 Up to 100 events and 1 MB per call. The answer counts what was accepted and what was a duplicate, and says what was wrong with the rest.
 
+| Answer | What it means | What to do |
+| --- | --- | --- |
+| 200 | At least one event was stored, or was there already. `errors` lists the others by their `index`, each with what was wrong. | Correct those. The rest is stored. |
+| 400 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
+| 401 | The write key is missing, or it was deleted. | Take one from **Settings → Tracking**. |
+| 402 | [On a service](#on-a-service), the workspace has no plan any more, or its month is full. `error` says which. | An admin of the workspace can choose a plan. Sending again changes nothing until then. |
+| 429, 503 | Too much came at once. | Send the same again after the seconds in `retry-after`. With an `id`, nothing is stored twice. |
+
+After 429, 503 or no answer at all, the JavaScript file tries twice more by itself. What still fails then goes to `onError`, like every other error.
+
+The other calls on this page answer in the same way.
+
 `POST /api/v1/identify` describes an account or a person without counting as activity. It takes `accountId`, `userId`, `accountProps`, `userProps`, `accountCreatedAt`, `visit`, and `attribution` for a source you recorded yourself:
 
 ```json
@@ -53,6 +65,14 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
   "attribution": { "utm_source": "newsletter", "utm_medium": "email", "referrer": "https://example.org" }
 }
 ```
+
+### On a service
+
+Where somebody else runs FrondSight for you, three things are different from an install of your own:
+
+- **A month can be full.** It has room for more events than your plan, and the page with the prices says for how many. On average an event can bring 2 kB, its properties included. When a month is full, nothing more is taken in until the next one begins, or until an admin chooses a larger plan. The reports say from which days something is missing.
+- **Old events are refused.** A site keeps visits and events for a time that stands under **Settings → Site**. What is older is not taken in, apart from payments and leads.
+- **Erasing always works**, also after a plan has ended.
 
 ## Leads
 
@@ -102,9 +122,9 @@ The last one is for a call to a number that stands only in one ad. When the call
 
 ## Stripe
 
-**Settings → Stripe** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. `STRIPE_EVERY_MINUTES` in `.env` changes that.
+**Settings → Stripe** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that.
 
-A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works on your own computer.
+A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works with an install on your own computer.
 
 If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
 
@@ -129,7 +149,7 @@ A key from a sandbox works too, to try it out. Its payments leave again when you
 
 ### A webhook, to know at once
 
-When half an hour is too long to wait for a payment, open **Set up a webhook** on the same page. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work on your own computer.
+When half an hour is too long to wait for a payment, open **Set up a webhook** on the same page. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work with an install on your own computer.
 
 Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue. It also leaves out payments from a form of your own, with a PaymentIntent and no invoice: what Stripe sends about them does not say whether they belong to an invoice.
 

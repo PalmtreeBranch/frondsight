@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { deleteRule, previewRule, saveRule, toggleRule } from "@/app/actions/site";
 import { Alert } from "@/components/arc/alert/alert";
+import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
 import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
@@ -60,9 +61,10 @@ export function RuleDialog({ children, open: given, onOpenChange, ...form }: Nam
   </Dialog>;
 }
 
-export function RuleRow({ id, draft, text, enabled, matching, editable, ...naming }: Naming & { id: string; draft: RuleDraft; text: string; enabled: boolean; matching: string; editable: boolean }) {
+export function RuleRow({ id, draft, text, enabled, matching, waits, editable, ...naming }: Naming & { id: string; draft: RuleDraft; text: string; enabled: boolean; /** How many match now. */ matching: ReactNode; /** Why the number can be too high, and that no message goes out until when. */ waits?: string; editable: boolean }) {
   const { busy, act } = useAct(), toast = useToast(), [open, setOpen] = useState<"edit" | "delete">(), { siteId } = naming;
-  return <div className={ui.item}><div className={ui.itemText}><Link className={ui.rowLink} href={`/${siteId}/alerts/${id}`}>{draft.name}</Link><span className={ui.hint}>{text}. <Link className={ui.link} href={`/${siteId}/alerts/${id}`}>{matching}</Link></span></div>
+  return <div className={ui.item}><div className={ui.itemText}><Link className={ui.rowLink} href={`/${siteId}/alerts/${id}`}>{draft.name}</Link><span className={ui.hint}>{text}. {matching}</span>{waits && <span className={ui.hint}>{waits}</span>}</div>
+    {waits && enabled && <Badge tone="warning">Waiting</Badge>}
     {editable && <div className={ui.itemActions}>
       <Switch label="On" aria-label={`${draft.name} is on`} checked={enabled} disabled={busy} onCheckedChange={on => act(() => toggleRule(siteId, id, on), undefined, toast)} />
       <DropdownMenu label="Manage" name={`Manage ${draft.name}`} items={[{ label: "Edit", onSelect: () => setOpen("edit") }, { label: "Delete", destructive: true, separatorBefore: true, onSelect: () => setOpen("delete") }]} />

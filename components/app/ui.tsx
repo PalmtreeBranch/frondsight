@@ -55,4 +55,4 @@ export function Bars({ rows }: { rows: { label: string; value: number }[] }) {
   return <ol className={styles.miniSteps}>{rows.map(row => <li key={row.label}><span>{row.label}</span><span className={styles.track} aria-hidden="true"><i style={{ width: `${(row.value / most) * 100}%` }} /></span><b>{count(row.value)}</b></li>)}</ol>;
 }
 
-export const Download = ({ href }: { href: string }) => <a className={styles.link} href={href} download>Download as CSV</a>;
+export { Download } from "./download";

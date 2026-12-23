@@ -11,6 +11,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { useAim, useQuery } from "@/components/app/controls";
+import { Download } from "@/components/app/download";
 import { useRemembered } from "@/components/app/use-remembered.ts";
 import type { Result } from "@/lib/aim.ts";
 import { count, flag, money, percent, several, short } from "@/lib/format.ts";
@@ -134,7 +135,7 @@ function FullList({ list, by, label, empty, results, result, currency, href, onP
   const head = (key: string, name: string, hint?: string) => { const on = sort.key === key; return <button type="button" className={styles.sortButton} data-on={on ? "" : undefined} title={hint} onClick={() => setSort({ key, up: on ? !sort.up : key === "name" })}><span className={styles.thText}>{name}</span><span className={styles.sortIcon} aria-hidden="true"><Icon icon={on && sort.up ? ArrowUp02Icon : ArrowDown02Icon} size={14} /></span></button>; };
   const order = (key: string) => (sort.key === key ? (sort.up ? "ascending" : "descending") : undefined);
   return <div className={styles.fullList}>
-    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= 500 ? "The 500 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span><a className={styles.tableGet} href={href} download>Download as CSV</a></div>
+    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= 500 ? "The 500 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span><div className={styles.tableGet}><Download href={href} /></div></div>
     {!rows.length ? <p className={styles.empty}>{wanted ? "Nothing here is called that." : empty}</p> : <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}><table className={styles.table}>
       <thead><tr><th scope="col" className={styles.colName} aria-sort={order("name")}>{head("name", label)}</th>{columns.map(column => <th key={column.key} scope="col" aria-sort={order(column.key)}>{head(column.key, column.label, column.hint)}</th>)}</tr></thead>
       <tbody>{rows.map(row => {

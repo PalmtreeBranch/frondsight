@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { Alert } from "@/components/arc/alert/alert";
 import { RangePicker } from "@/components/app/controls";
 import { FunnelEditor } from "@/components/app/funnel-editor";
 import { LinkButton } from "@/components/app/link-button";
+import { Part } from "@/components/app/part";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, percent } from "@/lib/format.ts";
@@ -18,7 +18,7 @@ import { suggestFunnels } from "@/lib/query/suggest.ts";
 export const metadata: Metadata = { title: "New funnel" };
 
 /** Ready-made funnels from the site's own events, with today's numbers in them. */
-async function Suggestions({ site, names, range, query }: { site: Site; names: Known; range: Range; query: Record<string, string | string[] | undefined> }) {
+async function suggestions({ site, names, range, query }: { site: Site; names: Known; range: Range; query: Record<string, string | string[] | undefined> }) {
   const found = await suggestFunnels(site, names), results = await Promise.all(found.map(({ draft }) => runFunnel(site, draft, range)));
   if (!found.length) return null;
   return <Section title="Made from your events" hint={`Pick one to start from. You can change everything in it. ${range.label}.`}>
@@ -45,7 +45,7 @@ export default async function NewFunnel({ params, searchParams }: { params: Prom
   const names = await known(site.id), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), start = names.events.find(name => name === text(query.start)), first = start ?? (names.events.includes(site.signup_event) ? site.signup_event : "");
   return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: `/${site.id}/funnels`, label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     {problem && <Alert tone="warning" title="This funnel could not be opened">{problem} You can write it here instead.</Alert>}
-    {!draft && !start && <Suspense fallback={<p className={ui.hint} role="status">Looking for funnels in your events…</p>}><Suggestions site={site} names={names} range={range} query={query} /></Suspense>}
+    {!draft && !start && <Part instead={busy => busy ? <Section title="Made from your events"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Looking for funnels in your events…</p>}>{() => suggestions({ site, names, range, query })}</Part>}
     <Section title={draft || start ? "Your funnel" : "Write your own"}><div className={ui.card}>
       <FunnelEditor key={given ?? start ?? "own"} siteId={site.id} id={null} known={names} noun={site.account_noun} nouns={nouns} period={range.label} draft={draft ?? { name: "", entity: "account", ordering: "sequential", window_hours: 720, steps: [{ event: first }, { event: "" }] }} />
     </div></Section>

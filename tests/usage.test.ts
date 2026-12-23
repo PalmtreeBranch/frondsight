@@ -548,6 +548,8 @@ describe("what was turned away", () => {
     expect(gapText([gap("2026-12-03")], one)).toMatch(/not taken in, so that day shows too little\.$/); expect(gapText([gap("2026-12-02"), gap("2026-12-03")], one)).toMatch(/not taken in, so these days show too little\.$/); expect(gapText([gap("2026-12-04")], one)).toBeUndefined();
     // A period is compared with the one before, and the time between the two is in neither.
     const before = { previousFrom: at("2026-11-01T00:00:00Z"), previousTo: at("2026-11-04T00:00:00Z") }; expect(gapText([gap("2026-11-03")], { ...one, ...before })).toContain("3 November"); expect(gapText([gap("2026-11-04"), gap("2026-11-30")], { ...one, ...before })).toBeUndefined();
+    // Nobody finds a day in a report that begins after it.
+    expect(gapText([gap("2026-11-03")], { ...one, ...before })).toMatch(/so the period before shows too little\.$/); expect(gapText([gap("2026-11-03")], { ...one, ...before, versus: "year" })).toMatch(/so the year before shows too little\.$/); expect(gapText([gap("2026-11-03"), gap("2026-12-03")], { ...one, ...before })).toMatch(/so these days show too little\.$/);
   });
   it("is named by every report of a period, and by those of the last days", async () => {
     const { workspace, site, read } = await open("active"), [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id"), few = whatIsMissing([{ day: inDays(-40).toISOString().slice(0, 10), refused: 5, slowed: 2 }, { day: inDays(-10).toISOString().slice(0, 10), refused: 3, slowed: 0 }]);
@@ -587,6 +589,8 @@ describe("alerts on a hosted install", () => {
     expect([...waiting]).toEqual([[week.id, `${whatIsMissing([gapOn(-5, 2)])}, so any account could look quiet. This alert waits until ${until.toLocaleString("en-GB", { timeZone: "Europe/Stockholm", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, or longer if more is turned away.`]]); expect(waiting.has(days.id)).toBe(false);
     expect(await evaluateAlerts(site)).toEqual({ fired: 2, delivered: 2, skipped: "1 of 2 alerts wait, because events were turned away" }); expect(sent).toHaveLength(1); expect(sent[0]).toMatch(/^\*Silent: 2 accounts\*\nNo "Call" for 3 days\./); expect(await told()).toBe("a,b");
     expect((await reportByName("get_alerts")!.run(site, {}) as any[]).map(rule => rule.waits)).toEqual([waiting.get(week.id), undefined]);
+    // One that is off waits for nothing, but its list can be just as wrong.
+    expect([...(await waitingRules(site, (await listRules("s1")).map(rule => ({ ...rule, enabled: false })))).values()]).toEqual([`${whatIsMissing([gapOn(-5, 2)])}, so any account could look quiet.`]);
     await sql("update frondsight.usage set day = day - 5"); expect((await waitingRules(site, await listRules("s1"))).size).toBe(0); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(sent[1]).toMatch(/^\*Quiet: 1 account\*/);
   });
   it("do not wait for what was only slowed down, nor for anybody else", async () => {

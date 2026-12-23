@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
@@ -10,6 +9,7 @@ import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
@@ -41,7 +41,7 @@ function stuckRule(funnel: Funnel, step: number): RuleDraft {
   return { name: `Stopped after "${stepLabel(funnel.steps[step]).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
 }
 
-async function DidInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
+async function didInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
   const done = await doneAfter(site, funnel, reachedStep(progress, step, true));
   return <div className={ui.card}><h3 className={ui.cardTitle}>What they did instead</h3>
     {done.length ? <><p className={ui.hint} style={{ marginBottom: 12 }}>Share of the {names.many} that stopped here.</p><ol className={cx(ui.miniSteps, ui.roomy)}>{done.map(item => <li key={item.label}><span title={item.label}>{item.label}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${item.share * 100}%` }} /></span><b>{percent(item.share)}</b></li>)}</ol></> : <p className={ui.hint}>Nothing else was recorded for them.</p>}
@@ -49,7 +49,7 @@ async function DidInstead({ site, funnel, progress, step, names }: { site: Site;
 }
 
 const driverText = (driver: Driver) => driver.kind === "event" ? driver.name : driver.kind === "channel" ? `Came from ${driver.value}` : `${driver.name} is ${driver.value}`;
-async function Common({ site, funnel, progress, names, now }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; names: Names; now: Date }) {
+async function common({ site, funnel, progress, names, now }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; names: Names; now: Date }) {
   const { thin, up, down, hours } = await drivers(site, funnel, progress, now);
   const table = (label: string, list: Driver[]) => list.length > 0 && <Table label={label} head={[{ label }, { label: capital(names.many), num: true }, { label: "Finished", num: true }, { label: "Finished without it", num: true }]}>
     {list.map(driver => <tr key={`${driver.kind}${driver.name}${driver.value}`}><td>{driverText(driver)}</td><td className={ui.num}>{count(driver.people)}</td><td className={ui.num}>{percent(driver.finished / driver.people)}</td><td className={ui.num}>{percent(driver.othersFinished / driver.others)}</td></tr>)}
@@ -109,13 +109,13 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}
         </Table>{stopped.length > listed.length ? <p className={ui.hint}>The latest {listed.length} are shown. <Link className={ui.link} scroll={false} href={withQuery(path, query, { all: "1" })}>Show {lost[step] > LISTED ? `the latest ${LISTED}` : `all ${count(lost[step])}`}</Link></p> : lost[step] > listed.length && <p className={ui.hint}>The latest {listed.length} are shown. The file has all of them.</p>}</div>}
-        <Suspense fallback={<div className={ui.card}><p className={ui.hint} role="status">Looking at what they did instead…</p></div>}><DidInstead site={site} funnel={funnel} progress={progress} step={step} names={names} /></Suspense>
+        <Part instead={busy => <div className={ui.card}>{busy && <h3 className={ui.cardTitle}>What they did instead</h3>}<p className={ui.hint} role="status">{busy ?? "Looking at what they did instead…"}</p></div>}>{() => didInstead({ site, funnel, progress, step, names })}</Part>
       </div>}
     </Section></div>}
 
     {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} chosen={!!text(query.per)} site={site} now={now} /></Section>}
 
-    {entered > 0 && <Suspense fallback={<p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}><Common site={site} funnel={funnel} progress={progress} names={names} now={now} /></Suspense>}
+    {entered > 0 && <Part instead={busy => busy ? <Section title="What goes together with finishing"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}>{() => common({ site, funnel, progress, names, now })}</Part>}
 
     {entered > 0 && <Section title="Who gets further" hint={by.startsWith("prop:") ? `By what each account has as its ${splitLabel} now.` : "By the first visit, or the first one that is known."} action={<div style={{ minWidth: 200 }}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={[...SPLITS.map(value => ({ value, label: DIMENSIONS[value].label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))]} /></div>}>
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>

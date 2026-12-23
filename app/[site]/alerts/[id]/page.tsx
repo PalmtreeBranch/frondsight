@@ -6,7 +6,7 @@ import { Button } from "@/components/arc/button/button";
 import { RuleDialog } from "@/components/app/alert-rules";
 import { Pager } from "@/components/app/pager";
 import { Download, Page, Section, Table, ui } from "@/components/app/ui";
-import { countMatches, describeRule, getRule, matches, matchText, type StuckConfig } from "@/lib/alerts/rules.ts";
+import { countMatches, describeRule, getRule, matches, matchText, waitingRules, type StuckConfig } from "@/lib/alerts/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, dateTime } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
@@ -23,11 +23,12 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function AlertPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), rule = await getRule(site.id, (await params).id), perPage = 50, page = pageNumber(query.p), now = Date.now();
   if (!rule) notFound();
-  const [total, rows, names] = await Promise.all([countMatches(site.id, rule), matches(site.id, rule, perPage, (page - 1) * perPage), member.role === "admin" ? known(site.id) : null]), noun = site.account_noun, nouns = plural(noun);
+  const [total, rows, names, waiting] = await Promise.all([countMatches(site.id, rule), matches(site.id, rule, perPage, (page - 1) * perPage), member.role === "admin" ? known(site.id) : null, waitingRules(site, [rule])]), noun = site.account_noun, nouns = plural(noun), waits = waiting.get(rule.id);
   const since = rule.kind === "quiet" ? "Last seen doing it" : (rule.config as StuckConfig).after === "created" ? "Created" : "Started";
   return <Page title={rule.name} back={{ href: `/${site.id}/alerts`, label: "Alerts" }} lead={`${describeRule(rule, noun)}. ${matchText(site, total)}`}
     actions={names && <RuleDialog siteId={site.id} known={names} noun={noun} nouns={nouns} id={rule.id} draft={{ name: rule.name, kind: rule.kind, config: rule.config }}><Button variant="secondary" size="sm">Edit alert</Button></RuleDialog>}>
     {!rule.enabled && <Alert tone="info" title="This alert is off">The list is still kept up to date, but no messages are sent.</Alert>}
+    {waits && (rule.enabled ? <Alert tone="warning" title="This alert is on hold">{waits}</Alert> : <Alert tone="warning" title={waits} />)}
     {total === 0 ? <p className={ui.hint}>Nobody is stuck right now.</p>
       : <Section title={nouns.charAt(0).toUpperCase() + nouns.slice(1)} hint="The latest first." action={<Download href={`/api/app/${site.id}/export?report=alert&id=${rule.id}`} />}>
         <Table label={`${nouns} that match`} head={[{ label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: since }, { label: "Over the limit since" }, { label: "Last seen" }, { label: "Channel" }]}>

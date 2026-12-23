@@ -4,12 +4,14 @@ import { refresh } from "next/cache";
 import { openSite } from "@/lib/auth/access.ts";
 import { one, sql, tx } from "@/lib/core/db.ts";
 import { applyRulesSoon, parseRules, saveRules, type RuleInput } from "@/lib/core/rules.ts";
+import type { Site } from "@/lib/core/sites.ts";
 import { cleanCampaignId, listCampaigns } from "@/lib/ingest/campaign.ts";
 import { removeLead as dropLead, tieLead as tie } from "@/lib/ingest/leads.ts";
 import { cleanCampaign, cleanText } from "@/lib/ingest/privacy.ts";
 import { taggedUrl, TAGS, type Tags } from "@/lib/links.ts";
 import { accountName } from "@/lib/names.ts";
 import { deleteSpend, overlaps, parseSpend, readSpend, renameCampaign, saveSpend, type SpendDefaults, type SpendGroup } from "@/lib/spend.ts";
+import { refusal } from "@/lib/usage/meter.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { idOf, run } from "./run.ts";
 
@@ -32,15 +34,20 @@ export const saveLink = async (siteId: string, input: { name: string; url: strin
 });
 export const deleteLink = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await sql("delete from frondsight.links where site_id = $1 and id = $2", [site.id, idOf(id)]); refresh(); });
 
+/** Costs take up room as well, so they are turned away like anything else once a month is full. */
+async function roomForCosts(site: Pick<Site, "id" | "workspace_id">) { const no = await refusal(site, "key"); if (no) throw new Error(no.text); }
+
 /** Reads what was pasted without saving it, so mistakes show up first. */
 export const previewSpend = async (siteId: string, text: string, defaults: SpendDefaults) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), { rows, problems, notes = [], ask = null } = readSpend(String(text ?? ""), site, defaults ?? {}), doubled = await overlaps(site.id, rows);
+  const { site } = await openSite(siteId, "admin"); await roomForCosts(site);
+  const { rows, problems, notes = [], ask = null } = readSpend(String(text ?? ""), site, defaults ?? {}), doubled = await overlaps(site.id, rows);
   if (rows.length && !rows.some(row => row.campaignId) && (await listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))).some(({ name, source }) => !name && rows.some(row => row.source === source))) notes.push("Some ads brought only the number of their campaign, and these rows have no numbers. With the column Campaign ID, those ads get their names.");
   return { problems, notes, ask, doubled, count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0), first: rows.slice(0, 8), from: rows.reduce((min, row) => (row.from < min ? row.from : min), "9999"), to: rows.reduce((max, row) => (row.to > max ? row.to : max), "") };
 });
 export const importSpend = async (siteId: string, text: string, defaults: SpendDefaults) => run(async () => {
   const { site } = await openSite(siteId, "admin"), { rows, problems } = readSpend(String(text ?? ""), site, defaults ?? {});
   if (!rows.length) throw new Error(problems[0] ?? "There are no amounts to save.");
+  await roomForCosts(site);
   const { saved, sort } = await saveSpend(site.id, rows);
   if (sort) sortSoon(site.id);
   refresh();
@@ -49,7 +56,7 @@ export const importSpend = async (siteId: string, text: string, defaults: SpendD
 /** When the same days are saved already in another way, that is said first, and nothing is saved until you are `sure`. */
 export const addSpend = async (siteId: string, input: { from: string; to: string; channel: string; source: string; campaign: string; amount: string }, sure = false) => run(async () => {
   const { site } = await openSite(siteId, "admin"), row = parseSpend({ ...input, to: input.to || input.from }, site), doubled = sure ? [] : await overlaps(site.id, [row]);
-  if (!doubled.length) { await saveSpend(site.id, [row]); refresh(); }
+  if (!doubled.length) { await roomForCosts(site); await saveSpend(site.id, [row]); refresh(); }
   return { doubled };
 });
 export const removeSpend = async (siteId: string, group: Pick<SpendGroup, "channel" | "source" | "campaign">) => run(async () => { const { site } = await openSite(siteId, "admin"); await deleteSpend(site.id, group); refresh(); });

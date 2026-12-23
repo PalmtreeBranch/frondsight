@@ -98,7 +98,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
-| `data-api` | Sends to another address, for a proxy on your own domain. The proxy has to pass on [the visitor's address](hosting.md#behind-a-proxy-you-already-run). |
+| `data-api` | Sends to another address, for a proxy of your own in front of an install of your own. The proxy has to pass on [the visitor's address](hosting.md#behind-a-proxy-you-already-run). |
 
 ## Addresses that hold a secret
 
@@ -128,5 +128,6 @@ Open your site once with `?frondsight=ignore` after the address, in every browse
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
-- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. On a subdomain of your site, such as `stats.example.com` for `www.example.com`, FrondSight counts as part of the site. Try a private window without a blocker to see whether that is it.
+- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it.
 - The browser console on your site says why a visit was left out, for example on localhost.
+- [On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.

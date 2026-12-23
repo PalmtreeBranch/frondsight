@@ -4,8 +4,10 @@ import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/bre
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { SetupList } from "@/components/app/setup-list";
+import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
+import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -36,7 +38,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const [any, origin] = await Promise.all([setupState(site), requestOrigin()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
   if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0;
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, sorting = any.visit && sortingText(site);
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: any.visit ? LISTS : [], filters, goal }) : null;
   const [web, came, past, product, earlier, recurring, names, ...lists] = await Promise.all([
     webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
@@ -52,6 +54,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
+    {sorting && <Sorting siteId={site.id} text={sorting} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
     {any.account && !narrowed && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />
