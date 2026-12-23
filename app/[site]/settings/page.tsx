@@ -126,7 +126,7 @@ async function Install({ siteId, stopped, origin, signup, noun, keys, editable }
   const [seen, { refused, dropped }] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), notStored(siteId)]);
   const unknown = dropped.find(({ name }) => name === "visit");
   return <>
-    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
+    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is about 3 kB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused} editable={editable} />}
       <Dropped items={dropped} />
       <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}

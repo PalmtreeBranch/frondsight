@@ -4,13 +4,13 @@
  */
 
 /** Attributes of the tag that loads the script, without the "data-" in front. */
-export const TAG = ["site", "api", "track", "payments", "hash", "auto", "local"] as const;
-/** What `data-track` counts by itself. */
+export const TAG = ["site", "api", "track", "payments", "hash", "auto", "local", "consent", "hosts", "frames", "click-ids", "debug"] as const;
+/** What `data-track` counts by itself. A part of a page needs no word here, because its mark is enough. `seen` is understood, and only fetches the code for it sooner. */
 export const TRACKS = ["leads", "outbound", "downloads", "forms"] as const;
 /** Attributes for any other element of a page. The one that ends in a dash goes on with the name of a detail. */
-export const MARKED = ["data-frondsight-event", "data-frondsight-lead", "data-frondsight-seen", "data-frondsight-pay", "data-frondsight-prop-"] as const;
+export const MARKED = ["data-frondsight-event", "data-frondsight-lead", "data-frondsight-seen", "data-frondsight-seen-share", "data-frondsight-seen-after", "data-frondsight-pay", "data-frondsight-prop-"] as const;
 /** What the code of a page can say, such as frondsight("track", "report_exported"). */
-export const CALLS = ["track", "lead", "identify", "reset", "page", "consent"] as const;
+export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link"] as const;
 
 /**
  * Names that a message can have and no event: a page view, who is signed in, that they signed out, and that the page is still
@@ -20,6 +20,12 @@ export const COMMANDS = ["$pageview", "$identify", "$reset", "$ping"] as const;
 
 /** The marks of ads whose ids can be kept, because Google and Microsoft take a file with them. That of Meta is never among them. */
 export const CLICK_IDS = ["gclid", "gbraid", "wbraid", "msclkid"] as const;
+
+/**
+ * With this status the server asks for a message once more, as soon as somebody really looks at the page. A status and no header,
+ * because a site that passes the visits on by itself may hand back nothing else.
+ */
+export const AGAIN = 205;
 
 /** A message of the script. The short names keep it small. */
 export interface BrowserHit {

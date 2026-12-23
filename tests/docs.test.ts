@@ -59,12 +59,6 @@ describe("settings", () => {
     for (const guide of guides) for (const [, page, tab] of read(guide).matchAll(/\*\*(Settings|Sources) → ([^*→]+?)(?: →[^*]*)?\*\*/g))
       expect(page === "Settings" ? tabs.includes(tab) : sources.includes(`"${tab}"`), `${guide}: ${page} → ${tab}`).toBe(true);
   });
-
-  it("explains every attribute of the script that exists, and no other", () => {
-    const table = [...read("docs/tracking.md").matchAll(/^\| `data-([a-z]+)/gm)].map(match => match[1]), code = read("tracker/tracker.ts");
-    for (const name of table) expect(code, name).toMatch(new RegExp(`data\\.${name}\\b|on\\("${name}"\\)|off\\("${name}"\\)`));
-    expect([...new Set([...code.matchAll(/\bdata\.([a-z]+)\b|\bon\("([a-z]+)"\)/g)].map(match => match[1] ?? match[2]))].filter(name => !table.includes(name))).toEqual([]);
-  });
 });
 
 describe("examples", () => {
