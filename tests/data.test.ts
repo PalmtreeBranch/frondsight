@@ -37,18 +37,20 @@ it("has all of it on its page in every state, for admins", async () => {
     await makeSite(`${state}-1`, { workspace_id: id, name: "Shop", account_noun: "venue" }); await makeSite(`${state}-2`, { workspace_id: id, name: "Blog" }); await makeSite(`${state}-3`, { workspace_id: id, name: "Closed", closed_at: new Date() }); await ann.run(() => saveDetails(id, { company: "Acme AB", country: "Sweden", address: "", number: "" }));
     const full = await tab(ann, id); for (const words of ["Download everything", "One venue and everybody in it", "Acme AB", "Not given", `by ann@${state}.example.com`, "Blog", "The whole workspace", "7 days later", "at most 35 days"]) expect(full, state).toContain(words); expect(full).not.toContain("Closed"); expect(full).not.toContain("accepted before");
     // The reason of a suspension is a note of the operator.
-    expect(full).not.toContain("Test"); expect(full.includes("Everything here is deleted on")).toBe(["ended", "new"].includes(state)); expect(await tab(vic, id), state).not.toMatch(/Download everything|Acme AB|The whole workspace/);
+    expect(full).not.toContain("Test"); expect(full.includes("Everything here is deleted on")).toBe(["ended", "new"].includes(state)); expect(full.includes("Cancel your plan, and your data can be downloaded for 60 days")).toBe(["active", "past_due"].includes(state)); expect(await tab(vic, id), state).not.toMatch(/Download everything|Acme AB|The whole workspace/);
   }
+  // What is cancelled already cannot be cancelled, and neither can a gift.
+  for (const id of [await workspaceIn("active", {}, { cancel_at: inDays(9) }), await workspaceIn("ended", { gift_plan: "growth" })]) { const said = await tab(await signedIn(await makeMember(`ann@${id}.example.com`, "admin", id)), id); expect(said).toContain("The whole workspace"); expect(said).not.toContain("Cancel your plan"); }
 });
 it("names the moment when everything goes, as the mail about it does", async () => {
   const { id, ann } = await people("ended"), change = (columns: string, values: unknown[] = []) => sql(`update frondsight.workspaces set ${columns} where id = $1`, [id, ...values]);
-  const goes = async () => { const said = await tab(ann, id), [, date, time] = /Everything here is deleted on (\d+ \w+ \d{4}) at (\d\d:\d\d) UTC/.exec(said) ?? []; return [Math.round((Date.parse(`${date} ${time} UTC`) - Date.now()) / 86_400_000), said.includes("To keep all of it, choose a plan.")]; };
-  await change("ended_at = $2", [inDays(-10)]); expect(await goes()).toEqual([50, true]);
+  const goes = async () => { const said = await tab(ann, id), [, date, time] = /Everything here is deleted on (\d+ \w+ \d{4}) at (\d\d:\d\d) UTC/.exec(said) ?? []; return [Math.round((Date.parse(`${date} ${time} UTC`) - Date.now()) / 86_400_000), /before then\. (To .*?\.) /.exec(said)?.[1]]; }, PLAN = "To keep all of it, choose a plan.";
+  await change("ended_at = $2", [inDays(-10)]); expect(await goes()).toEqual([50, PLAN]);
   // The mail goes out a week before. Until it is sent nothing is deleted, and a late one moves the day.
-  const ended = inDays(-59); await change("ended_at = $2", [ended]); expect(await goes()).toEqual([7, true]);
-  await insert("notices", { workspace_id: id, kind: "deleting", period: ended.toISOString().slice(0, 10), sent_at: inDays(-3) }); expect(await goes()).toEqual([4, true]);
+  const ended = inDays(-59); await change("ended_at = $2", [ended]); expect(await goes()).toEqual([7, PLAN]);
+  await insert("notices", { workspace_id: id, kind: "deleting", period: ended.toISOString().slice(0, 10), sent_at: inDays(-3) }); expect(await goes()).toEqual([4, PLAN]);
   // One of an earlier end says nothing about this one, and under a suspension a plan would not help.
-  await change("ended_at = $2, suspended_at = now()", [inDays(-58)]); expect(await goes()).toEqual([7, false]);
+  await change("ended_at = $2, suspended_at = now()", [inDays(-58)]); expect(await goes()).toEqual([7, "To sort it out, write to support@example.com."]);
 });
 it("keeps what was accepted before next to what counts now", async () => {
   const { id, ann } = await people(), save = (company: string) => ann.run(() => saveDetails(id, { company, country: "Sweden", address: "", number: "" })); await save("Old AB"); await sql("update frondsight.agreements set accepted_at = '2026-02-03T04:05:06Z'"); await save("New AB");
