@@ -57,7 +57,10 @@ describe("ready", () => {
     writeFileSync(join(pad.folder, "confirmed"), `rehearse ${before(100).toISOString().slice(0, 10)} ${await sum(["BACKUP_S3_ENDPOINT", "BACKUP_S3_REGION", "BACKUP_S3_BUCKET", "BACKUP_S3_KEY", "BACKUP_S3_SECRET", "BACKUP_S3_FOLDER", "BACKUP_KEY"])}\n`);
     const { said } = await pad.run(["ready", "--check"]);
     expect(said).toContain("[ ] The server is not as it should be. A program listens to everybody on port 6379, and no firewall of this server keeps people out. People can sign in with a password, and programs try passwords all day. Security updates do not install themselves. There is no swap,"); expect(said).not.toMatch(/port (80|443|3100)\b,? and no firewall/);
-    expect(said).toMatch(/\[ \] The last backup is from \d{4}-\d\d-\d\d \d\d:\d\d UTC, and there should be one every night\./); expect(said).toMatch(/\[ \] A backup was last brought back on \d{4}-\d\d-\d\d\. Try it every three months/);
+    expect(said).toMatch(/\[ \] The last backup is from \d{4}-\d\d-\d\d \d\d:\d\d UTC, and there should be one every night\./);
+    // A storage that cannot be asked is not an empty one.
+    pad.rig.deaf = true; const { said: deaf } = await pad.run(["ready", "--check"]); pad.rig.deaf = false;
+    expect(deaf).toContain("[ ] The storage for the backups does not answer as it should, so nobody knows whether there is a backup. This shows what is wrong: ./service.sh status\n"); expect(deaf).not.toContain("There is no backup"); expect(said).toMatch(/\[ \] A backup was last brought back on \d{4}-\d\d-\d\d\. Try it every three months/);
     // Whoever is not root cannot see all of it, and is asked for it in place of a guess.
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");

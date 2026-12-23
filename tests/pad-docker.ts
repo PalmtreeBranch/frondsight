@@ -11,6 +11,8 @@ export interface Rig {
   /** The life of the database that each backup was made in, when it is not the first one. */ made?: number[];
   /** The lives after the first one. A restore begins one: the second at which that was, and the life and the second to which it went back. */ lives?: Record<number, { began: number; from: number; until: number; /** Its file is not in this storage. */ lost?: boolean }>;
   /** The words of every restore that the tool for the backups has taken. */ restored?: string[][];
+  /** Whether the tool for the backups cannot reach the storage. */
+  deaf?: boolean;
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
 }
 /** What was typed behind "docker", and where. Of the environment it gets what compose.yml asks for. */
@@ -32,6 +34,7 @@ const hex = (life: number) => life.toString(16).toUpperCase().padStart(8, "0");
 function keeps(rig: Rig, [what, ...words]: string[]): Answer {
   const lives = rig.lives ?? {}, of = (at: number) => rig.made?.[at] ?? 1, newest = Math.max(1, ...Object.keys(lives).map(Number)), now = Math.floor(Date.now() / 1000);
   if (what === "repo-ls") return { code: 0, text: JSON.stringify({ ".": { type: "path" }, ...Object.fromEntries(Object.entries(lives).filter(([, { lost }]) => !lost).map(([life, { began }]) => [`${hex(Number(life))}.history`, { type: "file", size: 64, time: began }])) }) };
+  if (what !== "restore" && rig.deaf) return { code: 0, text: JSON.stringify([{ archive: [], backup: [], name: "main", repo: [{ key: 1, status: { code: 99, message: "[HostConnectError] unable to get address for 's3.eu-1.example.com': [-2] Name or service not known" } }], status: { code: 99, message: "other" } }]) };
   if (what !== "restore") return { code: 0, text: JSON.stringify([{ archive: [{ database: { id: 1 }, id: "17-1" }], backup: rig.backups.map((stop, i) => ({ archive: { start: `${hex(of(i))}0000000000000001`, stop: `${hex(of(i))}0000000000000002` }, info: { size: 1_000 }, label: `backup-${i}`, lsn: { start: "0/1", stop: "0/2" }, timestamp: { start: stop - 5, stop } })), status: { code: rig.backups.length ? 0 : 1 } }]) };
   const word = (name: string) => words.find(one => one.startsWith(`--${name}=`))?.slice(name.length + 3), at = word("target") ? Date.parse(word("target")!) / 1000 : now, set = word("set") ? Number(word("set")!.slice(7)) : rig.backups.findLastIndex(stop => stop < at), wish = word("target-timeline"), life = wish === "current" ? of(set) : Number(wish ?? newest);
   (rig.restored ??= []).push(words);

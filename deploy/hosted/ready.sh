@@ -121,7 +121,10 @@ ready() {
     if hear "${how[@]}"; then good "SPF, DKIM and DMARC are there, so others trust the mails."; else due "The domain of the mails has not every line that it needs, so mails can land among the spam. This shows which: ./service.sh setup mail"; fi
   fi
 
-  if ! last=$(backups info --output=json 2>/dev/null | grep -oE '"stop":[0-9]+' | cut -d: -f2 | sort -n | tail -1) || [ -z "$last" ]; then due "There is no backup in the storage yet. This makes one now: ./service.sh backup"
+  # From 0 to 3 it could look into the storage, and there is none. Any other code means that it could not.
+  how=$(backups info --output=json 2>/dev/null) || how=""; last=$(grep -oE '"stop":[0-9]+' <<<"$how" | cut -d: -f2 | sort -n | tail -1) || last=""
+  if [ -z "$last" ] && ! grep -oE '"status":\{"code":[0-9]+' <<<"$how" | tail -1 | grep -q ':[0-3]$'; then due "The storage for the backups does not answer as it should, so nobody knows whether there is a backup. This shows what is wrong: ./service.sh status"
+  elif [ -z "$last" ]; then due "There is no backup in the storage yet. This makes one now: ./service.sh backup"
   elif (($(date +%s) - last > 26 * 3600)); then due "The last backup is from $(date -u -d "@$last" '+%F %H:%M') UTC, and there should be one every night. This makes one now, or says why it cannot: ./service.sh backup"
   else good "The last backup is from $(date -u -d "@$last" '+%F %H:%M') UTC."; fi
   day=$(noted rehearse "$(of ${SETTINGS[storage]} BACKUP_S3_FOLDER BACKUP_KEY)")

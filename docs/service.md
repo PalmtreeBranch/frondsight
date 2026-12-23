@@ -364,14 +364,14 @@ If your database is not the one from `deploy/hosted`, you do the same by hand. S
 
 ### The backups do not work
 
-`./service.sh start` tries the way to the storage and says when something is wrong. `docker compose logs --tail 50 backup db` shows the errors as they come.
+`./service.sh start` tries the way to the storage and says when something is wrong. `./service.sh status` shows what the storage answers now, and `docker compose logs --tail 50 backup db` the errors as they came.
 
 | What stands there | What it means |
 | --- | --- |
-| `[039]` with `403` | The key, the secret or the region is wrong, or the key may not write into this bucket. |
-| `[039]` with `404` and `NoSuchBucket` | There is no bucket with this name. Some storages want `BACKUP_S3_STYLE=host`. |
-| `[049]` | The address in `BACKUP_S3_ENDPOINT` is wrong, or this server cannot reach it. |
-| `[029]` | The backups were made with another `BACKUP_KEY`. |
+| `[039]` or `ProtocolError`, with `403` | The key, the secret or the region is wrong, or the key may not write into this bucket. |
+| `[039]` or `ProtocolError`, with `404` and `NoSuchBucket` | There is no bucket with this name. Some storages want `BACKUP_S3_STYLE=host`. |
+| `[049]` or `HostConnectError` | The address in `BACKUP_S3_ENDPOINT` is wrong, or this server cannot reach it. |
+| `[029]` or `FormatError` | The backups were made with another `BACKUP_KEY`. |
 | `[028]` | The backups belong to another database. Set `BACKUP_S3_FOLDER` to a folder that is not in use. |
 | `[082]` | What the database writes does not arrive within a minute. The lines of `db` say why. |
 | `[103]` with `FileMissingError` | The folder in the bucket is empty. The next try begins there with a new whole backup. If there were backups in it, find out who deleted them. |
