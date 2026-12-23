@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import type { Block, Item, Part, Text, Words } from "../lib/legal/shape.ts";
 import type { TextName } from "../lib/legal/texts.ts";
@@ -102,6 +102,17 @@ test("the page, the file and what is stored with an agreement have the same word
       expect([file.status, file.headers.get("content-type"), file.headers.get("content-disposition")]).toEqual([200, "text/plain; charset=utf-8", `attachment; filename="${text.title.toLowerCase().replaceAll(" ", "-")}-${CHANGED}.txt"`]);
       expect(await file.text()).toBe(plainText(text));
     }
+  }
+});
+
+test("a table scrolls in a box of its own, by keyboard too, and a number is a word apart from its heading", () => {
+  service();
+  const html = page("terms");
+  expect(html.match(/<table>/g)).toHaveLength(1); expect(html).toMatch(/<div class="[^"]*tableScroll[^"]*" tabindex="0" role="region" aria-label="Plans and prices"><table>/);
+  // As the server sends it: React parts two texts next to each other with a comment, and after one of those a browser forgets the space in the name of a heading.
+  for (const name of NAMES) {
+    const headings = [...renderToString(createElement(LegalPage, { name })).matchAll(/<h[2-4] id="[^"]*"><a href="[^"]*">(.*?)<\/a>/g)].map(match => match[1]).filter(heading => heading.startsWith("<span>"));
+    expect(headings.length).toBeGreaterThan(5); expect(headings.filter(heading => !/^<span>[^<>]+( <\/span>\S|<\/span>$)/.test(heading))).toEqual([]);
   }
 });
 

@@ -45,6 +45,7 @@
 .letter ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 
 .connect { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px clamp(24px, 6vw, 80px); padding-block: clamp(64px, 8vw, 112px); border-top: 1px solid var(--border); }
+.begin { display: grid; align-content: start; gap: 28px; }
 .connect dl > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 4px 24px; padding-block: 20px; border-top: 1px solid var(--border); }
 .connect dl > div:first-child { padding-top: 0; border-top: 0; }
 .connect dt, .kept dt { font-size: var(--text-lg); font-weight: 500; }
@@ -57,9 +58,13 @@
 
 /* Below this width a picture of one card takes the place of the whole window, and that has an edge of its own. */
 @media (min-width: 72.01rem) { .window { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-panel); } }
-@media (max-width: 60rem) {
-  .station > :is(h2, .text, .large, .side), .station.quiet > :is(h2, .text, .letter) { grid-column: 1 / -1; grid-row: auto; }
+/* Next to each other the words in the two pictures of this station would be too small to read here. */
+@media (max-width: 72rem) {
+  .stop > :is(h2, .large, .side) { grid-column: 1 / -1; grid-row: auto; }
   .side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 60rem) {
+  .station > :is(h2, .text, .large), .station.quiet > :is(h2, .text, .letter) { grid-column: 1 / -1; grid-row: auto; }
   .station.paid > :is(.large, .small) { grid-column: span 6; }
   .connect { grid-template-columns: minmax(0, 1fr); }
   .kept dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }

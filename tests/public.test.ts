@@ -6,24 +6,25 @@ import { NextRequest } from "next/server";
 import { createElement } from "react";
 import { prerender } from "react-dom/static";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, stop } from "./helpers.ts";
+import { hostedOn, makeMember, reset, sql, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
 import { alert, link, monday, pictures } from "../components/public/pictures.ts";
+import { startSession } from "../lib/auth/session.ts";
 import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
+import { pool } from "../lib/core/db.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
 
-// There are no cookies here, so a public page that asks for one fails.
-const asked = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
+const asked = vi.hoisted(() => ({ headers: {} as Record<string, string>, cookies: new Map<string, string>() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers), cookies: async () => ({ get: (name: string) => (asked.cookies.has(name) ? { name, value: asked.cookies.get(name) } : undefined), set: (name: string, value: string) => { asked.cookies.set(name, value); } }) }));
 const { FrontPage, frontMetadata } = await import("../components/public/front-page.tsx");
 const { default: Pricing, generateMetadata } = await import("../app/(public)/pricing/page.tsx"), { default: PublicLayout } = await import("../app/(public)/layout.tsx");
 const { LegalPage, legalMetadata } = await import("../components/public/legal.tsx");
 const { default: robots } = await import("../app/robots.ts"), { default: sitemap } = await import("../app/sitemap.ts");
 
 let off = () => {};
-afterEach(() => { off(); off = () => {}; });
+afterEach(() => { off(); off = () => {}; asked.cookies.clear(); vi.restoreAllMocks(); });
 afterAll(stop);
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
 
@@ -224,6 +225,43 @@ describe("signing up", () => {
     }
     service({ SUPPORT_EMAIL: undefined });
     expect(words(await show("/"))).toMatch(/You cannot sign up here yet\.\n/);
+  });
+});
+
+describe("somebody who is signed in", () => {
+  const ALL = [...PAGES, ...LEGAL], signIn = async () => { await reset(); const member = await makeMember("jo@example.com", "admin", null); await startSession(member); return member; };
+  /** The ways in that a page offers, by their words. */
+  const ways = (html: string) => [...html.matchAll(/<a\b[^>]*href="(\/|\/login|\/signup)"[^>]*>([^<]*)<\/a>/g)].map(([, to, name]) => `${name} ${to}`);
+  it("finds one way back into the app, and nobody asks them to sign up or in", async () => {
+    service(); await signIn();
+    for (const path of ALL) { const found = ways(await show(path)); expect(new Set(found), path).toEqual(new Set(["Open FrondSight /"])); expect(found.length, path).toBeGreaterThan(1); }
+    expect(words(await show("/pricing"))).toContain(facts().vat);
+    // They have an account, so it does not matter whether anybody else can have one.
+    service({ SMTP_URL: undefined });
+    expect(words(await show("/pricing"))).not.toContain("You cannot sign up here yet");
+  });
+  it("is a stranger again once the session is over, or when the database does not answer", async () => {
+    service();
+    const { id } = await signIn(), like = async (what: string) => { for (const path of ALL) expect(ways(await show(path)), `${path}: ${what}`).toEqual(stranger[path]); };
+    const session = new Map(asked.cookies), stranger: Record<string, string[]> = {};
+    asked.cookies.clear(); for (const path of ALL) stranger[path] = ways(await show(path));
+    const door = "Sign in /login", start = "Start a free trial /signup";
+    // On the front page at the top, under the one line that somebody has to write, and at the end.
+    expect(stranger["/"]).toEqual([door, start, start, start, door]); expect(stranger["/pricing"]).toEqual([door, start, start, door]);
+    for (const [name, value] of session) asked.cookies.set(name, `${value}0`);
+    await like("a signature that is not ours");
+    for (const [name, value] of session) asked.cookies.set(name, value);
+    const query = vi.spyOn(pool(), "query").mockRejectedValue(new Error("the database is gone") as never);
+    await like("no database"); expect(query).toHaveBeenCalled(); query.mockRestore();
+    expect(ways(await show("/pricing"))).not.toEqual(stranger["/pricing"]);
+    await sql("update frondsight.members set session_epoch = session_epoch + 1 where id = $1", [id]);
+    await like("a new password");
+  });
+  it("is the only one for whom the database is asked", async () => {
+    service();
+    const query = vi.spyOn(pool(), "query"), connect = vi.spyOn(pool(), "connect");
+    for (const path of ALL) await show(path);
+    expect(query).not.toHaveBeenCalled(); expect(connect).not.toHaveBeenCalled();
   });
 });
 

@@ -30,7 +30,7 @@ export function LegalPage({ name }: { name: TextName }) {
   return <article className={styles.page} data-arc-density="comfortable">
     <header className={styles.head}>
       <h1>{text.title}</h1>
-      <Blocks blocks={text.blocks} />
+      <Blocks blocks={text.blocks} about={text.title} />
       <p className={styles.save}><a className={ui.link} href={`/${name}/text`} download>Save as a text file</a></p>
     </header>
     <nav className={styles.fold} aria-label="Contents"><details><summary>Contents</summary>{contents}</details></nav>
@@ -44,24 +44,26 @@ const Contents = ({ parts }: { parts: Part[] }) => <ul>{parts.map(({ id, number,
   const inside = parts?.filter(part => part.number) ?? [];
   return <li key={id}><a href={`#${id}`}><Name number={number} title={title} /></a>{inside.length > 0 && <Contents parts={inside.map(part => ({ ...part, parts: undefined }))} />}</li>;
 })}</ul>;
-const Name = ({ number, title }: Pick<Part, "number" | "title">) => <>{number && <span>{number}</span>}{number && title && " "}{title}</>;
+/** The number and the space are one text, or a screen reader reads "1.Who the contract is with". */
+const Name = ({ number, title }: Pick<Part, "number" | "title">) => <>{number && <span>{title ? `${number} ` : number}</span>}{title}</>;
 
 function Chapter({ part: { id, number, title, blocks, parts }, level }: { part: Part; level: 2 | 3 | 4 }) {
   const Heading = `h${level}` as const;
   return <section aria-labelledby={id}>
     <Heading id={id}><a href={`#${id}`}><Name number={number} title={title} /></a></Heading>
-    <Blocks blocks={blocks} />
+    <Blocks blocks={blocks} about={title} />
     {parts?.map(part => <Chapter key={part.id} part={part} level={level === 2 ? 3 : 4} />)}
   </section>;
 }
 
-const Blocks = ({ blocks }: { blocks: Block[] }): ReactNode => blocks.map((block, i) => {
+/** A table with large letters on a small screen scrolls in a box of its own, by keyboard too, and the page stays as wide as the screen. */
+const Blocks = ({ blocks, about }: { blocks: Block[]; about: string }): ReactNode => blocks.map((block, i) => {
   if (isWords(block)) return <p key={i}><Say words={block} /></p>;
   if ("list" in block) return <List key={i} items={block.list} />;
-  return <table key={i}>
+  return <div key={i} className={ui.tableScroll} tabIndex={0} role="region" aria-label={about}><table>
     <thead><tr>{block.head.map(cell => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
     <tbody>{block.rows.map(([first, ...rest], i) => <tr key={i}><th scope="row"><Say words={first} /></th>{rest.map((cell, i) => <td key={i}><Say words={cell} /></td>)}</tr>)}</tbody>
-  </table>;
+  </table></div>;
 });
 function List({ items }: { items: Item[] }) {
   if (items[0]?.label) return <dl>{items.map(({ label, words }, i) => <div key={i}><dt>{label}</dt><dd><Say words={words} /></dd></div>)}</dl>;
