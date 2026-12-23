@@ -388,7 +388,7 @@ class Keeper {
     const old = changed.filter(line => line.was !== null);
     if (old.length) await db.query(`update frondsight.events e set source = $3, user_id = coalesce(e.user_id, t.person) from unnest($2::text[], $4::text[]) as t (key, person)
       where e.site_id = $1 and e.dedupe_key = t.key and (e.source <> $3 or (e.user_id is null and t.person is not null))`, [site.id, old.map(line => line.key), this.provider, old.map(line => line.user)]);
-    for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true });
+    for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true, user: !site.own_accounts || undefined });
   }
 
   // ---- What subscriptions were worth ----
