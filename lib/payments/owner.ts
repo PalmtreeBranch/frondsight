@@ -33,6 +33,9 @@ export interface Paid {
 }
 export interface Owner { account: string | null; user: string | null; visit: Visit | null }
 
+/** An account that only stands in for the real one, as long as nobody knows that: the number of the customer at the provider, or the beginning of a visit. */
+export const standsIn = (account: string | null, customer: string | null): boolean => account === null || account === customer || /^buyer_[0-9a-f]{12}$/.test(account);
+
 /** The visits with these keys, as far as they are here. */
 export async function visitsBy(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
   if (!keys.length) return new Map();

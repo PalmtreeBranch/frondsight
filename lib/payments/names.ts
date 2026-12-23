@@ -6,3 +6,5 @@ export const isProvider = (value: unknown): value is Provider => typeof value ==
 export const fromProvider = (alias: string) => `${alias}.source in (${Object.keys(PROVIDERS).map(name => `'${name}'`).join(", ")})`;
 /** The chore that reads all of them but Stripe. It stands here, because the files that need it lead to each other. */
 export const PAYMENTS = "payments";
+/** The chore that looks once a day whether one payment is told twice. */
+export const TWICE = "twice";
