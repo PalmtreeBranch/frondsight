@@ -203,8 +203,8 @@ describe("the pieces of a file", () => {
     expect(await cut(await open(export_), [])).toEqual([]);
   });
   it("are small, always the same, and go on after some of them", async () => {
-    const days = Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, "0")}`), long = "x".repeat(75);
-    const content = `date,list,value,visitors\n${days.map(day => `${day},total,,900\n`).join("")}${days.flatMap(day => Array.from({ length: 320 }, (_, i) => `${day},page,/${long}/å-${i}/${long}/${long}?a=${"y".repeat(150)},1\n`)).join("")}`;
+    const days = Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, "0")}`), long = "how/to/choose/a-rope/and-a/saddle/for-the/first-tree/of-the/year";
+    const content = `date,list,value,visitors\n${days.map(day => `${day},total,,900\n`).join("")}${days.flatMap(day => Array.from({ length: 320 }, (_, i) => `${day},page,/${long}/å-${i}/${long}/${long}/${long},1\n`)).join("")}`;
     const opened = await openFiles([text(content)]), whole: Days = [["2026-02-01", "2026-02-28"]], pieces = await cut(opened, whole);
     expect(pieces.length).toBeGreaterThan(2);
     expect(pieces.map(({ n }) => n)).toEqual(pieces.map((_, i) => i));
