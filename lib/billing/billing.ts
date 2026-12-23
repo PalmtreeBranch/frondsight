@@ -2,7 +2,7 @@ import { isUuid, one, sql, tx } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
 import { count, date } from "../format.ts";
-import { limits } from "../ingest/ratelimit.ts";
+import { Limiter, limits } from "../ingest/ratelimit.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, billingSettings, supportEmail } from "../operator.ts";
 import { usageOf } from "../usage/meter.ts";
@@ -21,16 +21,21 @@ import { canPass, isMissing, stripe, StripeError, type Params } from "./stripe.t
 /** Stripe's words for a subscription. Every other one is about a first payment that has not come through, and counts as nothing. */
 const RUNS = ["active", "trialing"], OWES = ["past_due", "unpaid", "paused"], OVER = ["canceled", "incomplete_expired"];
 const isOne = (states: string[]) => (it: { status: string } | undefined) => !!it && states.includes(it.status);
-const runs = isOne(RUNS), owes = isOne(OWES), isOver = isOne(OVER);
-export const lives = isOne([...RUNS, ...OWES]);
+const isOver = isOne(OVER);
+export const runs = isOne(RUNS), owes = isOne(OWES), lives = isOne([...RUNS, ...OWES]);
 /** In the portal somebody sets the date, here the other one is set. */
-const isCancelled = (sub: any): boolean => !!sub.cancel_at || !!sub.cancel_at_period_end;
+export const isCancelled = (sub: any): boolean => !!sub.cancel_at || !!sub.cancel_at_period_end;
 
 const seconds = () => Math.floor(Date.now() / 1000), HOUR = 3_600;
-const timeOf = (at: number | null | undefined) => (at ? new Date(at * 1000) : null);
+export const timeOf = (at: number | null | undefined) => (at ? new Date(at * 1000) : null);
 const help = () => { const email = supportEmail(); return email ? ` Write to ${email} if it stays like this.` : ""; };
 /** For a `catch`: what Stripe does not know is undefined, and everything else stays an error. */
 const nothing = (error: unknown): undefined => { if (!isMissing(error)) throw error; };
+
+/** What members can make us ask Stripe without changing anything. When one of them asks without end, Stripe turns all of us away. */
+const asks = new Limiter(30, 60, 5_000);
+export const mayAsk = (key: string) => asks.allow(key);
+const notAgain = (workspaceId: string) => { if (!mayAsk(workspaceId)) throw new Error("That was asked a lot of times just now. Wait a minute, then try again."); };
 
 const PAID = "The payment has come through, so this plan runs. You can still cancel it for the end of its period.";
 
@@ -129,6 +134,22 @@ export async function refreshSubscription(workspaceId: string, ended?: string): 
 async function settle(workspaceId: string): Promise<void> {
   try { const found = await look(workspaceId); if (found) await voidLeftovers(found); }
   catch (error) { console.error(`[frondsight] could not look at the plan of ${workspaceId} after a change:`, error instanceof Error ? printable(error.message) : error); }
+}
+
+/** What a page can do without, it waits for no longer than this. */
+export const inTime = <T>(work: Promise<T>): Promise<T | undefined> => Promise.race([work, new Promise<undefined>(resolve => { setTimeout(resolve, 5_000, undefined); })]);
+/**
+ * For the page of a workspace, before it shows anything. It asks Stripe when somebody comes back from there, with `from=stripe`
+ * in the address, when a purchase was begun and may be paid by now, and when the period that we know of is over. It never
+ * throws, and the page opens in any case.
+ */
+export async function refreshForPage(workspaceId: string, from?: unknown): Promise<void> {
+  if (!billingReady() || !isUuid(workspaceId)) return;
+  try {
+    const row = await one(`select 1 from frondsight.billing where workspace_id = $1 and customer_id is not null
+      and ($2 or checkout_id is not null or (status = any($3) and coalesce(cancel_at, period_end) < now()))`, [workspaceId, from === "stripe", RUNS]);
+    if (row && mayAsk(`page ${workspaceId}`)) await inTime(refreshSubscription(workspaceId));
+  } catch (error) { console.error(`[frondsight] could not look at the plan of ${workspaceId} for its page:`, error instanceof Error ? printable(error.message) : error); }
 }
 
 /**
@@ -234,15 +255,13 @@ export async function startCheckout(workspaceId: string, planId: PlanId, interva
     if (found?.unknown && lives(found.row)) throw unclear();
     if (runs(found?.counts)) throw new Error("This workspace has a plan already. Change that one, so that nobody pays twice.");
     if (owes(found?.counts)) throw new Error("A payment for the plan of this workspace is still open. Pay it, or end the plan first.");
-    const free = freeUntil(workspace, plan), price = await priceOf(plan, interval);
-    // Stripe lets nobody wait for longer than two years.
-    if (free > seconds() + 700 * 24 * HOUR) throw new Error("This workspace has as much as this plan for free, so there is nothing to pay.");
+    const price = await priceOf(plan, interval), first = firstPayment(workspace, plan);
+    if (first === "never") throw new Error("This workspace has as much as this plan for free, so there is nothing to pay.");
 
     const customer = await customerFor(workspaceId, found?.row.customer_id, email);
     const checkout = await stripe.post("/v1/checkout/sessions", {
       mode: "subscription", customer, client_reference_id: workspaceId, metadata: { workspace: workspaceId }, line_items: [{ price: price.id, quantity: 1 }], success_url: back(workspaceId), cancel_url: back(workspaceId),
-      // Stripe takes nothing that is less than two days away. Whoever buys on the last two days pays at once.
-      subscription_data: { metadata: { workspace: workspaceId }, trial_end: free > seconds() + 48 * HOUR + 600 ? free : undefined },
+      subscription_data: { metadata: { workspace: workspaceId }, trial_end: first ? first.getTime() / 1000 : undefined },
       ...taxed(), ...(billingSettings().tax === "automatic" ? { customer_update: { name: "auto", address: "auto" } } : {}),
     });
     // Whoever is not in here cannot be ended by the next one, so nobody gets the address before it is stored.
@@ -255,10 +274,15 @@ export function taxed(): Params {
   const { tax } = billingSettings();
   return tax === "managed" ? { managed_payments: { enabled: true } } : tax === "automatic" ? { automatic_tax: { enabled: true }, tax_id_collection: { enabled: true }, billing_address_collection: "required" } : {};
 }
-/** Until when somebody has at least this plan for nothing, in seconds: the end of the trial, or of a gift that is as large. What they buy starts then. */
-function freeUntil(workspace: Workspace, plan: Plan): number {
+/**
+ * When somebody who buys this plan now pays for the first time: when the trial ends, or a gift that is as large as the plan.
+ * Null is at once, also in the last two days before that, because Stripe takes no day that is so close. "never" is a gift
+ * without an end, or for longer than the two years for which Stripe lets anybody wait.
+ */
+export function firstPayment(workspace: Pick<Workspace, "trial_ends_at" | "gift_plan" | "gift_until">, plan: Plan, now = new Date()): Date | null | "never" {
   const gift = planById(workspace.gift_plan), given = gift && gift.events >= plan.events ? workspace.gift_until?.getTime() ?? Infinity : 0;
-  return Math.floor(Math.max(workspace.trial_ends_at?.getTime() ?? 0, given) / 1000);
+  const free = Math.floor(Math.max(workspace.trial_ends_at?.getTime() ?? 0, given) / 1000) * 1000, wait = (free - now.getTime()) / 1000 / HOUR;
+  return wait > 700 * 24 ? "never" : wait > 48.2 ? new Date(free) : null;
 }
 /** Receipts go to whoever buys. A customer who was deleted at Stripe cannot buy any more, so there has to be a new one. */
 async function customerFor(workspaceId: string, known: string | null | undefined, email: string): Promise<string> {
@@ -270,6 +294,7 @@ async function customerFor(workspaceId: string, known: string | null | undefined
 
 /** The address of Stripe's own page about invoices, the way of paying and cancelling. */
 export async function openPortal(workspaceId: string): Promise<string> {
+  notAgain(workspaceId);
   return inWords(async () => {
     const row = isUuid(workspaceId) ? await one<BillingRow>("select customer_id from frondsight.billing where workspace_id = $1 and customer_id is not null", [workspaceId]) : undefined;
     if (!row) throw new Error("Nothing was bought for this workspace yet, so there are no invoices.");
@@ -288,11 +313,21 @@ export const isOurs = (settings: any): boolean => settings.metadata?.frondsight 
 
 /** What a change of plan costs, in cents, as Stripe works it out. */
 export interface Change {
+  /** Of all amounts in here, such as "EUR". */ currency: string;
   /** The price at Stripe that was seen. */ price: string;
   /** Charged now, with tax and after what is left of the old plan. Below zero it becomes credit for the next payments. */ due: number;
   /** What it costs from the next period on, with tax. */ then: number; /** The start of that period. */ from: Date | null; prorationDate: number;
-  /** The tax that is in the two amounts. */ dueTax: number; thenTax: number;
-  /** What this month has too much of for the new plan. */ warning?: string;
+  /** The tax in what is settled now, and in what every later period costs. */ dueTax: number; thenTax: number;
+  /** Credit from before that is taken off now. */ credit: number;
+  /** What this month has too much of for the new plan. */ warning?: string; /** For somebody who pays in a currency of their own. */ converted?: string;
+}
+/** The tax in an invoice, and the credit from before that pays for a part of it. */
+export const taxIn = (invoice: any): number => invoice.total - (invoice.total_excluding_tax ?? invoice.total);
+export const creditIn = (invoice: any): number => Math.max(0, Math.min(-(invoice.starting_balance ?? 0), invoice.total));
+/** With Stripe as the seller, buyers can pay in their own currency, and only Stripe knows the rate. Its invoices stay in ours. */
+export function convertedAt(sub: any): string | undefined {
+  const theirs = sub.presentment_details?.presentment_currency;
+  return theirs && theirs !== sub.items.data[0].price.currency ? `You pay in ${theirs.toUpperCase()}, and Stripe converts the amount when it charges you.` : undefined;
 }
 
 /** The plan as Stripe has it right now, and the price that somebody wants instead. Throws why it cannot be changed. */
@@ -311,6 +346,7 @@ async function changing(workspaceId: string, plan: Plan, interval: Interval) {
 
 export async function previewChange(workspaceId: string, planId: PlanId, interval: Interval): Promise<Change> {
   const plan = chosen(planId, interval);
+  notAgain(workspaceId);
   return inWords(async () => {
     const { sub, item, price, trial, items, anchor } = await changing(workspaceId, plan, interval);
     if (price.id === item.price.id) throw new Error("That is the plan you have already.");
@@ -318,10 +354,10 @@ export async function previewChange(workspaceId: string, planId: PlanId, interva
     const ask = (how: object) => stripe.post("/v1/invoices/create_preview", { customer: idOf(sub.customer), subscription: sub.id, subscription_details: { items, ...anchor, ...how } });
     // The second one leaves out what is settled between the two plans, and that is what every later period costs.
     const [now, later] = await Promise.all([trial ? undefined : ask({ proration_behavior: "always_invoice", proration_date: prorationDate }), ask({ proration_behavior: "none" })]);
-    const tax = (invoice: any) => (invoice ? invoice.total - (invoice.total_excluding_tax ?? invoice.total) : 0), ends = later.lines.data.map((line: any) => line.period.end);
+    const ends = later.lines.data.map((line: any) => line.period.end);
     return {
-      price: price.id, due: !now ? 0 : now.total < 0 ? now.total : now.amount_due, then: later.total, from: timeOf(anchor ? Math.max(...ends) : item.current_period_end), prorationDate,
-      dueTax: tax(now), thenTax: tax(later), warning: await tooSmall(workspaceId, plan),
+      price: price.id, currency: later.currency.toUpperCase(), due: !now ? 0 : now.total < 0 ? now.total : now.amount_due, then: later.total, from: timeOf(anchor ? Math.max(...ends) : item.current_period_end), prorationDate,
+      dueTax: now ? taxIn(now) : 0, thenTax: taxIn(later), credit: now ? creditIn(now) : 0, warning: await tooSmall(workspaceId, plan), converted: convertedAt(sub),
     };
   });
 }

@@ -47,8 +47,9 @@ const unlike = (is: any, should: object, at = ""): string[] => Object.entries(sh
 
 /** Looks at everything, and gives back how much of it is wrong in the end. */
 async function goThrough(say: Say, repairs: boolean): Promise<number> {
-  const url = publicUrl(), { tax, webhookSecret } = billingSettings();
+  const url = publicUrl(), { key, tax, webhookSecret } = billingSettings();
   if (!url) throw new Error("Set PUBLIC_URL first. Stripe has to know where this service is.");
+  if (!key) throw new Error("Set BILLING_STRIPE_KEY first, to the secret key of your Stripe account or to a restricted one.");
   await checkKey(repairs);
   let wrong = 0;
   /** `wrong` is empty for what is right, and undefined for what is missing. */

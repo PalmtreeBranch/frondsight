@@ -318,7 +318,10 @@ export class FakeBilling {
     if (old && p.transfer_lookup_key !== "true") throw new Refusal(400, `A price (\`${old.id}\`) already uses that lookup key.`, undefined, "lookup_key");
     if (old) old.lookup_key = null;
     const id = next("price");
-    this.prices.set(id, { id, object: "price", active: true, created: seconds(), currency: p.currency, unit_amount: Number(p.unit_amount), product: p.product, type: "recurring", recurring: { interval: p.recurring.interval, interval_count: 1, usage_type: "licensed" }, tax_behavior: p.tax_behavior ?? "unspecified", lookup_key: p.lookup_key ?? null, nickname: p.nickname ?? null, metadata: p.metadata ?? {} });
+    this.prices.set(id, {
+      id, object: "price", active: true, created: seconds(), currency: p.currency, unit_amount: Number(p.unit_amount), product: p.product, type: "recurring", recurring: { interval: p.recurring.interval, interval_count: 1, usage_type: "licensed" },
+      tax_behavior: p.tax_behavior ?? "unspecified", lookup_key: p.lookup_key ?? null, nickname: p.nickname ?? null, metadata: p.metadata ?? {},
+    });
     return this.prices.get(id);
   }
   private update(object: any, p: any) {
@@ -359,7 +362,15 @@ export class FakeBilling {
     ["POST", /^\/v1\/invoices\/create_preview$/, PREVIEW, p => this.preview(p)],
     ["POST", /^\/v1\/invoices\/(\w+)\/void$/, "", (_, id) => this.void(id)],
     ["GET", /^\/v1\/billing_portal\/configurations$/, `active is_default ${PAGE}`, p => this.page(this.portals, p, ["active"])],
-    ["POST", /^\/v1\/billing_portal\/configurations$/, PORTAL, p => { if (!p.features) throw new Refusal(400, "Missing required param: features.", "parameter_missing", "features"); const id = next("bpc"); this.portals.set(id, { id, object: "billing_portal.configuration", active: true, is_default: false, created: seconds(), name: null, metadata: {}, business_profile: { headline: null, privacy_policy_url: null, terms_of_service_url: null }, features: { customer_update: { enabled: false, allowed_updates: [] }, invoice_history: { enabled: false }, payment_method_update: { enabled: false }, subscription_cancel: { enabled: false, mode: "at_period_end" }, subscription_update: { enabled: false }, subscription_pause: { enabled: false } } }); return this.update(this.portals.get(id), p); }],
+    ["POST", /^\/v1\/billing_portal\/configurations$/, PORTAL, p => {
+      if (!p.features) throw new Refusal(400, "Missing required param: features.", "parameter_missing", "features");
+      const id = next("bpc"), no = { enabled: false };
+      this.portals.set(id, {
+        id, object: "billing_portal.configuration", active: true, is_default: false, created: seconds(), name: null, metadata: {}, business_profile: { headline: null, privacy_policy_url: null, terms_of_service_url: null },
+        features: { customer_update: { ...no, allowed_updates: [] }, invoice_history: { ...no }, payment_method_update: { ...no }, subscription_cancel: { ...no, mode: "at_period_end" }, subscription_update: { ...no }, subscription_pause: { ...no } },
+      });
+      return this.update(this.portals.get(id), p);
+    }],
     ["POST", /^\/v1\/billing_portal\/configurations\/(\w+)$/, `active ${PORTAL}`, (p, id) => this.update(get(this.portals, "configuration", id), p)],
     ["POST", /^\/v1\/billing_portal\/sessions$/, "customer configuration return_url", p => this.portalSession(p)],
     ["GET", /^\/v1\/webhook_endpoints$/, PAGE, p => this.page(this.endpoints, p)],
@@ -385,7 +396,7 @@ export class FakeBilling {
   private show(object: any, expand: string[] = []): any {
     if (object?.object === "list") return { ...object, data: object.data.map((item: any) => this.show(item, expand.map(path => path.replace(/^data\./, "")))) };
     const { wants: _, ...shown } = structuredClone(object);
-    if (shown.object === "subscription") { for (const item of shown.items.data) item.price = structuredClone(this.prices.get(item.price)); if (expand.includes("latest_invoice") && shown.latest_invoice) shown.latest_invoice = structuredClone(this.invoices.get(shown.latest_invoice)); }
+    if (shown.object === "subscription") { for (const item of [...shown.items.data, ...(shown.pending_update?.subscription_items ?? [])]) item.price = structuredClone(this.prices.get(item.price)); if (expand.includes("latest_invoice") && shown.latest_invoice) shown.latest_invoice = structuredClone(this.invoices.get(shown.latest_invoice)); }
     return shown;
   }
 

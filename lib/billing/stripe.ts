@@ -40,7 +40,7 @@ const hide = (text: string) => text.replace(/\b[a-z]{2}_(?:live|test)_[A-Za-z0-9
 
 async function request(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}): Promise<any> {
   const { key, address } = billingSettings(), text = form(params), what = `${method} ${path}`;
-  if (!key) throw new Error("BILLING_STRIPE_KEY is not set.");
+  if (!key) throw new StripeError("BILLING_STRIPE_KEY is not set.", 401);
   const headers: Record<string, string> = {
     authorization: `Bearer ${key}`, "stripe-version": VERSION, "user-agent": "FrondSight",
     // The second try sends the same one, so that Stripe never does twice what is meant once.
