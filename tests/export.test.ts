@@ -1,18 +1,17 @@
-import { afterAll, beforeEach, expect, it, vi } from "vitest";
-import { from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { afterAll, beforeEach, expect, it } from "vitest";
+import { signedIn, type Browser } from "./signed-in.ts";
+import { from, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { GET } from "../app/api/app/[site]/export/route.ts";
 import { tx } from "../lib/core/db.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { saveSubscription } from "../lib/ingest/subscriptions.ts";
 
-const signedIn = vi.hoisted(() => ({ now: true }));
-vi.mock("../lib/auth/session.ts", () => ({ currentMember: async () => (signedIn.now ? { id: 1, role: "viewer" } : null) }));
-const { GET } = await import("../app/api/app/[site]/export/route.ts");
-
-beforeEach(async () => { signedIn.now = true; await reset(); });
+let me: Browser;
+beforeEach(async () => { await reset(); me = await signedIn(await makeMember("vic@example.com", "viewer")); });
 afterAll(stop);
 const DAY = 86_400_000, ago = (days: number) => new Date(Date.now() - days * DAY);
-const get = async (query: string, site = "s1") => { const response = await GET(new Request(`http://localhost/api/app/${site}/export?${query}`), { params: Promise.resolve({ site }) }); return { status: response.status, name: response.headers.get("content-disposition"), text: await response.text() }; };
+const get = async (query: string, site = "s1", who = me) => { const response = await who.ask(GET, `/api/app/${site}/export?${query}`, { site }); return { status: response.status, name: response.headers.get("content-disposition"), text: await response.text() }; };
 const rowsOf = (text: string) => text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
 
 async function shop() {
@@ -65,6 +64,5 @@ it("says no to a stranger, and says what is missing", async () => {
   expect(await get("report=nothing")).toMatchObject({ status: 404, text: expect.stringContaining("There is no such table.") });
   expect((await get("report=alert&id=9e107d9d-372b-4b6a-8f3a-000000000000")).status).toBe(404);
   expect((await get("report=sources", "other")).status).toBe(404);
-  signedIn.now = false;
-  expect(await get("report=accounts")).toMatchObject({ status: 401, text: expect.not.stringContaining("Created") });
+  expect(await get("report=accounts", "s1", await signedIn())).toMatchObject({ status: 401, text: expect.not.stringContaining("Created") });
 });

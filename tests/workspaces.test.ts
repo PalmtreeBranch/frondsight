@@ -1,11 +1,12 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { form, signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { charge, FakeStripe } from "./fake-stripe.ts";
 import { addMember, changePassword, createSite, removeMember, setRole } from "../app/actions/site.ts";
 import { setUp } from "../app/actions/auth.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
-import { currentMember, requireMember, startSession } from "../lib/auth/session.ts";
+import { currentMember, requireMember } from "../lib/auth/session.ts";
 import { tx } from "../lib/core/db.ts";
 import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
@@ -17,24 +18,19 @@ import { standing } from "../lib/workspace/standing.ts";
 import { adminsOf, checkParty, checkWorkspaceName, homeWorkspace, makeWorkspace, workspaceById, type Party } from "../lib/workspace/workspaces.ts";
 import { demo } from "../scripts/demo.ts";
 
-const browser = vi.hoisted(() => ({ cookies: new Map<string, string>() }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }), cookies: async () => ({ get: (name: string) => (browser.cookies.has(name) ? { value: browser.cookies.get(name) } : undefined), set: (name: string, value: string) => { browser.cookies.set(name, value); }, delete: (name: string) => { browser.cookies.delete(name); } }) }));
-vi.mock("next/cache", () => ({ refresh: () => {} }));
-
 let off = () => {};
-beforeEach(async () => { await reset(); browser.cookies.clear(); });
+beforeEach(reset);
 afterEach(() => { off(); off = () => {}; });
 afterAll(stop);
 const service = (over: Record<string, string | undefined> = {}) => { off = hostedOn(over); };
-const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [name, value] of Object.entries(fields)) data.set(name, value); return data; };
-/** Where an action leads, or what it answers. */
-const answer = async (work: Promise<unknown>) => { try { return await work; } catch (error) { const [kind, , where] = String((error as { digest?: string }).digest).split(";"); if (kind !== "NEXT_REDIRECT") throw error; return where; } };
 const refused = (error: string) => ({ ok: false, error });
 const count = async (table: string) => (await sql(`select count(*) as n from frondsight.${table}`))[0].n as number;
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 
 describe("an install of one's own", () => {
-  const start = (email = "ann@example.com") => answer(setUp(null, form({ email, password: "a long password" })));
+  let ann: Browser;
+  beforeEach(async () => { ann = await signedIn(); });
+  const start = (email = "ann@example.com", who = ann) => who.run(() => setUp(null, form({ email, password: "a long password" })));
   const people = () => sql("select m.email, p.role from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id order by m.email");
 
   it("has one workspace, whoever needs it first and however many at once", async () => {
@@ -44,40 +40,38 @@ describe("an install of one's own", () => {
   it("makes its first member an admin there, also after the demo", async () => {
     await demo(); expect(await start()).toBe("/");
     expect(await count("workspaces")).toBe(1); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }]);
-    expect(await currentMember()).toMatchObject({ email: "ann@example.com", role: "admin" });
-    expect((await sitesFor((await currentMember())!.id)).map(site => [site.id, site.role])).toEqual([["demo", "admin"]]);
+    const me = await ann.run(currentMember); expect(me).toMatchObject({ email: "ann@example.com", role: "admin" });
+    expect((await sitesFor(me.id)).map(site => [site.id, site.role])).toEqual([["demo", "admin"]]);
   });
   it("lets only one of two become its first admin, whatever else begins at the same time", async () => {
-    const answers = await Promise.all([start("ann@example.com"), start("bo@example.com"), demo(), homeWorkspace()]);
+    const answers = await Promise.all([start("ann@example.com"), start("bo@example.com", await signedIn()), demo(), homeWorkspace()]);
     expect(answers.slice(0, 2)).toContain("/"); expect(answers.slice(0, 2)).toContainEqual(refused("This install already has an admin. Sign in instead."));
     expect([await count("workspaces"), await count("members"), (await people()).length]).toEqual([1, 1, 1]);
   });
   it("keeps its people and sites together", async () => {
     await start();
-    expect(await answer(createSite(null, form({ name: "Shop", currency: "SEK" })))).toMatch(/^\/shop-/);
-    const added = await addMember(form({ email: "Vic@Example.com", role: "viewer" }));
+    expect(await ann.run(() => createSite(null, form({ name: "Shop", currency: "SEK" })))).toMatch(/^\/shop-/);
+    const added = await ann.run(() => addMember(form({ email: "Vic@Example.com", role: "viewer" })));
     expect(added).toMatchObject({ ok: true, email: "vic@example.com" }); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }, { email: "vic@example.com", role: "viewer" }]);
     const [{ session_epoch, password_hash }] = await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'");
-    expect(await addMember(form({ email: "vic@example.com", role: "admin" }))).toEqual(refused("This person already has access."));
+    expect(await ann.run(() => addMember(form({ email: "vic@example.com", role: "admin" })))).toEqual(refused("This person already has access."));
     expect(await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'")).toEqual([{ session_epoch, password_hash }]);
     const [{ id }] = await sql("select id from frondsight.members where email = 'vic@example.com'");
-    expect(await setRole(id, "admin")).toEqual({ ok: true }); expect((await people())[1].role).toBe("admin");
+    expect(await ann.run(() => setRole(id, "admin"))).toEqual({ ok: true }); expect((await people())[1].role).toBe("admin");
     expect((await sitesFor(id)).map(site => site.role)).toEqual(["admin"]);
-    expect(await removeMember(id)).toEqual({ ok: true }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
+    expect(await ann.run(() => removeMember(id))).toEqual({ ok: true }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
   });
   it("gives a place to somebody whom version 0.2 added without one", async () => {
     await start(); await sql("insert into frondsight.members (email, password_hash, role) values ('old@example.com', 'x', 'admin')");
-    expect(await addMember(form({ email: "old@example.com", role: "viewer" }))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
+    expect(await ann.run(() => addMember(form({ email: "old@example.com", role: "viewer" })))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
   });
   it("asks for the password before it changes it", async () => {
-    await start();
-    expect(await changePassword(form({ current: "a wrong password", next: "another long password" }))).toEqual(refused("The current password is wrong."));
-    expect(await changePassword(form({ current: "x".repeat(300), next: "another long password" }))).toEqual(refused("The current password is wrong."));
-    const before = browser.cookies.get("frondsight_session")!;
-    expect(await changePassword(form({ current: "a long password", next: "another long password" }))).toEqual({ ok: true });
-    expect(await currentMember()).toMatchObject({ email: "ann@example.com" });
+    await start(); const change = (current: string) => ann.run(() => changePassword(form({ current, next: "another long password" }))), phone = await signedIn(); for (const [name, value] of ann.cookies) phone.cookies.set(name, value);
+    expect(await change("a wrong password")).toEqual(refused("The current password is wrong."));
+    expect(await change("x".repeat(300))).toEqual(refused("The current password is wrong.")); expect(await phone.run(currentMember)).toMatchObject({ email: "ann@example.com" });
+    expect(await change("a long password")).toEqual({ ok: true });
     // The session of every other device ends.
-    browser.cookies.set("frondsight_session", before); expect(await currentMember()).toBeUndefined();
+    expect(await ann.run(currentMember)).toMatchObject({ email: "ann@example.com" }); expect(await phone.run(currentMember)).toBeUndefined();
   });
   it("refuses what only a service has, and to show several workspaces to one team", async () => {
     await expect(tx(db => makeWorkspace(db, { memberId: NOBODY, email: "jo@example.com", party: { company: "Acme", country: "Sweden", acceptedBy: "Jo" } }))).rejects.toThrow("This install does not offer that.");
@@ -150,47 +144,48 @@ describe("a new workspace", () => {
 });
 
 describe("the way in", () => {
+  const site = (who: Browser, ...given: Parameters<typeof openSite>) => who.run(() => openSite(...given)), workspace = (who: Browser, ...given: Parameters<typeof openWorkspace>) => who.run(() => openWorkspace(...given));
   const JUNK = ["nothing", "", "s1' or true", NOBODY, "x".repeat(10_000), undefined, null, 7, {}, ["s1"]] as string[], noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.";
   beforeEach(() => service());
 
   it("says the same to a stranger as about something that never was", async () => {
-    const jo = await makeMember("jo@example.com", "admin", await workspaceIn("active")), sam = await makeMember("sam@example.com", "admin", await workspaceIn("active")); await makeSite("s1", { workspace_id: jo.workspace }); await startSession(sam);
-    for (const id of ["s1", ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(openSite(id, role, options)).rejects.toThrow(noSite);
-    for (const id of [jo.workspace, ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(openWorkspace(id, role, options)).rejects.toThrow(noWorkspace);
+    const jo = await makeMember("jo@example.com", "admin", await workspaceIn("active")), sam = await makeMember("sam@example.com", "admin", await workspaceIn("active")), [owner, stranger] = [await signedIn(jo), await signedIn(sam)]; await makeSite("s1", { workspace_id: jo.workspace });
+    for (const id of ["s1", ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(site(stranger, id, role, options)).rejects.toThrow(noSite);
+    for (const id of [jo.workspace, ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(workspace(stranger, id, role, options)).rejects.toThrow(noWorkspace);
     expect([await siteFor(sam.id, "s1"), await workspaceFor(sam.id, jo.workspace), await sitesFor(sam.id), (await workspacesFor(sam.id)).map(row => row.id)]).toEqual([undefined, undefined, [], [sam.workspace]]);
-    await startSession(jo); expect((await openSite("s1", "admin")).site.id).toBe("s1"); expect((await openWorkspace(jo.workspace, "admin")).workspace.id).toBe(jo.workspace);
+    expect((await site(owner, "s1", "admin")).site.id).toBe("s1"); expect((await workspace(owner, jo.workspace, "admin")).workspace.id).toBe(jo.workspace);
   });
   it("goes by the role in the workspace at hand, as it is right now", async () => {
-    const [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })], jo = await makeMember("jo@example.com", "admin", one); await makeMember("jo@example.com", "viewer", two);
-    await makeSite("s1", { workspace_id: one }); await makeSite("s2", { workspace_id: two }); await startSession(jo);
+    const [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })], jo = await makeMember("jo@example.com", "admin", one), me = await signedIn(jo); await makeMember("jo@example.com", "viewer", two);
+    await makeSite("s1", { workspace_id: one }); await makeSite("s2", { workspace_id: two });
     expect((await sitesFor(jo.id)).map(site => [site.id, site.workspace, site.role])).toEqual([["s1", "One", "admin"], ["s2", "Two", "viewer"]]); expect((await workspacesFor(jo.id)).map(row => [row.name, row.role, row.sites])).toEqual([["One", "admin", 1], ["Two", "viewer", 1]]);
-    expect([(await openSite("s1", "admin")).member.role, (await openSite("s2")).member.role, (await openWorkspace(two)).member.role]).toEqual(["admin", "viewer", "viewer"]);
-    await expect(openSite("s2", "admin")).rejects.toThrow("Only an admin can do this."); await expect(openWorkspace(two, "admin")).rejects.toThrow("Only an admin can do this.");
-    await sql("update frondsight.workspace_members set role = 'viewer' where workspace_id = $1", [one]); await expect(openSite("s1", "admin")).rejects.toThrow("Only an admin can do this.");
-    await sql("delete from frondsight.workspace_members where workspace_id = $1", [one]); await expect(openSite("s1")).rejects.toThrow(noSite); expect((await openSite("s2")).site.id).toBe("s2");
+    expect([(await site(me, "s1", "admin")).member.role, (await site(me, "s2")).member.role, (await workspace(me, two)).member.role]).toEqual(["admin", "viewer", "viewer"]);
+    await expect(site(me, "s2", "admin")).rejects.toThrow("Only an admin can do this."); await expect(workspace(me, two, "admin")).rejects.toThrow("Only an admin can do this.");
+    await sql("update frondsight.workspace_members set role = 'viewer' where workspace_id = $1", [one]); await expect(site(me, "s1", "admin")).rejects.toThrow("Only an admin can do this.");
+    await sql("delete from frondsight.workspace_members where workspace_id = $1", [one]); await expect(site(me, "s1")).rejects.toThrow(noSite); expect((await site(me, "s2")).site.id).toBe("s2");
     // Being an admin somewhere opens nothing that asks for an admin of the install.
-    await sql("update frondsight.workspace_members set role = 'admin'"); expect((await currentMember())!.role).toBe("viewer"); await expect(requireMember("admin")).rejects.toThrow("Only an admin can do this.");
+    await sql("update frondsight.workspace_members set role = 'admin'"); expect((await me.run(currentMember)).role).toBe("viewer"); await expect(me.run(() => requireMember("admin"))).rejects.toThrow("Only an admin can do this.");
   });
   it("is shut while a workspace is locked, except for what still has to be possible, and for good once it is closed", async () => {
-    const jo = await makeMember("jo@example.com", "admin", null); await startSession(jo); const texts: Record<string, RegExp> = { ended: /^The trial of this workspace has ended\./, new: /^This workspace has no plan yet\./, suspended: /^This workspace is suspended\./ };
+    const jo = await signedIn(await makeMember("jo@example.com", "admin", null)); const texts: Record<string, RegExp> = { ended: /^The trial of this workspace has ended\./, new: /^This workspace has no plan yet\./, suspended: /^This workspace is suspended\./ };
     for (const [state, text] of Object.entries(texts)) {
       const id = await workspaceIn(state as "ended"); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id });
-      await expect(openSite(state)).rejects.toThrow(text); await expect(openWorkspace(id)).rejects.toThrow(text); expect((await openSite(state, undefined, { locked: "fine" })).site.id).toBe(state); expect((await openWorkspace(id, undefined, { locked: "fine" })).workspace.id).toBe(id);
+      await expect(site(jo, state)).rejects.toThrow(text); await expect(workspace(jo, id)).rejects.toThrow(text); expect((await site(jo, state, undefined, { locked: "fine" })).site.id).toBe(state); expect((await workspace(jo, id, undefined, { locked: "fine" })).workspace.id).toBe(id);
       // Whoever may not do it at all reads that first.
-      await expect(openSite(state, "admin")).rejects.toThrow("Only an admin can do this.");
+      await expect(site(jo, state, "admin")).rejects.toThrow("Only an admin can do this.");
     }
-    for (const state of ["open", "trial", "active", "past_due"] as const) { const id = await workspaceIn(state); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id }); expect((await openSite(state)).site.id).toBe(state); }
-    const closed = await workspaceIn("active"); await makeMember("jo@example.com", "admin", closed); await makeSite("closed", { workspace_id: closed }); await openSite("closed"); await sql("update frondsight.workspaces set closed_at = now() where id = $1", [closed]);
-    await expect(openSite("closed", undefined, { locked: "fine" })).rejects.toThrow(noSite); await expect(openWorkspace(closed, undefined, { locked: "fine" })).rejects.toThrow(noWorkspace);
+    for (const state of ["open", "trial", "active", "past_due"] as const) { const id = await workspaceIn(state); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id }); expect((await site(jo, state)).site.id).toBe(state); }
+    const closed = await workspaceIn("active"); await makeMember("jo@example.com", "admin", closed); await makeSite("closed", { workspace_id: closed }); await site(jo, "closed"); await sql("update frondsight.workspaces set closed_at = now() where id = $1", [closed]);
+    await expect(site(jo, "closed", undefined, { locked: "fine" })).rejects.toThrow(noSite); await expect(workspace(jo, closed, undefined, { locked: "fine" })).rejects.toThrow(noWorkspace);
   });
   it("leads whoever is not signed in to the right door", async () => {
-    await makeSite(); for (const work of [openSite("s1"), openWorkspace(NOBODY)]) expect(await answer(work)).toBe("/login");
-    await reset(); expect(await answer(openSite("s1"))).toBe("/login");
-    off(); off = () => {}; expect(await answer(openSite("s1"))).toBe("/setup");
+    const nobody = await signedIn(); await makeSite(); expect(await site(nobody, "s1")).toBe("/login"); expect(await workspace(nobody, NOBODY)).toBe("/login");
+    await reset(); expect(await site(nobody, "s1")).toBe("/login");
+    off(); off = () => {}; expect(await site(nobody, "s1")).toBe("/setup");
   });
   it("is open for the whole team on an install of one's own, whatever stands in the columns of a service", async () => {
-    off(); off = () => {}; const jo = await makeMember("jo@example.com", "viewer"); await makeSite(); await sql("update frondsight.workspaces set suspended_at = now(), trial_ends_at = now() - interval '90 days'"); await startSession(jo);
-    expect((await openSite("s1")).member.role).toBe("viewer"); await expect(openSite("s1", "admin")).rejects.toThrow("Only an admin can do this."); await expect(openSite("s2")).rejects.toThrow(noSite);
+    off(); off = () => {}; const jo = await signedIn(await makeMember("jo@example.com", "viewer")); await makeSite(); await sql("update frondsight.workspaces set suspended_at = now(), trial_ends_at = now() - interval '90 days'");
+    expect((await site(jo, "s1")).member.role).toBe("viewer"); await expect(site(jo, "s1", "admin")).rejects.toThrow("Only an admin can do this."); await expect(site(jo, "s2")).rejects.toThrow(noSite);
   });
   it("tells the two kinds of install apart", () => {
     expect(() => onlyHosted()).not.toThrow(); expect(() => onlySelfHosted()).toThrow("This install does not offer that."); off(); off = () => {}; expect(() => onlyHosted()).toThrow("This install does not offer that."); expect(() => onlySelfHosted()).not.toThrow();
