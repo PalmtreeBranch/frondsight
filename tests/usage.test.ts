@@ -519,7 +519,7 @@ describe("what was turned away", () => {
   });
   it("keeps the reports open, unlike a plan that has ended", async () => {
     for (const [state, text] of [["ended", "The trial of this workspace has ended. Its reports open as soon as an admin chooses a plan."], ["suspended", "This workspace is suspended. Write to support@example.com to sort it out."]] as const) { await reset(); expect(await (await open(state)).read("get_overview")).toEqual({ status: 402, retry: null, body: { error: text } }); }
-    await reset(); const { workspace, read } = await open("active"); await used(workspace, now, { events: 9 * M, refused: 5 }); expect((await read("get_overview")).status).toBe(200); expect((await read("nothing")).status).toBe(404); expect((await read("get_overview", "range=week")).status).toBe(400);
+    await reset(); const { workspace, read } = await open("active"); await used(workspace, now, { events: 9 * M, refused: 5 }); expect((await read("get_overview")).status).toBe(200); expect((await read("nothing")).status).toBe(404); expect((await read("get_overview", "range=nonsense")).status).toBe(400);
   });
   it("is something else than a report that has to wait", async () => {
     const { workspace, read } = await open("active"); vi.spyOn(reportByName("get_live")!, "run").mockRejectedValueOnce(new Busy()); expect(await read("get_live")).toEqual({ status: 503, retry: "5", body: { error: "There is a lot going on right now. Try again in a few seconds." } });

@@ -290,6 +290,6 @@ const every: Report[] = [
 ];
 
 /** Every report of a period says from which of its days something is missing. */
-export const reports = every.map((report): Report => (report.input.properties.range ? { ...report, run: async (site, args) => { const answer = await report.run(site, args) as object; return { ...await gapOf(site, rangeOf(site, args)), ...answer }; } } : report));
+export const reports = every.map((report): Report => (report.input.properties.range ? { ...report, run: async (site, args) => { const answer = await report.run(site, args) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer }; } } : report));
 
 export const reportByName = (name: string) => reports.find(report => report.name === name);
