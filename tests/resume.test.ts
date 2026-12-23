@@ -9,12 +9,14 @@ import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
 import { changeSource, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
-import { awaited, inTurn } from "../lib/sync/connection.ts";
+import { awaited, inTurn, type Reader } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
+import { Fault } from "../lib/sync/faults.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
 import { parseMapping, startFrom, startOf, type Mapping } from "../lib/sync/mapping.ts";
 import { Enough, fullDays } from "../lib/sync/reading.ts";
+import { pages } from "../lib/sync/rows.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
 import { askForRead, listSources, sourceStatus } from "../lib/sync/status.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
@@ -100,6 +102,11 @@ describe("a read that stops at the end of a page", () => {
     expect(await readSource(turns)).toMatchObject({ events: 0, subscriptions: 0, leads: 0 });
     expect(await known("s2")).toEqual(found);
   }, 90_000);
+
+  it("takes no more rows than it asked for, whatever the other side sends", async () => {
+    const reader = { read: async () => Array.from({ length: 1_001 }, (_, i) => ({ __id: String(i), __cursor: null })) } as unknown as Reader;
+    await expect(pages(reader, only("logs").events![0], new Map(), [], [], null).next()).rejects.toThrow(Fault);
+  });
 
   it("knows the end of a table also when its last page was full", async () => {
     await makeSite(); await fill({ notes: 2_000, logs: 1_000 });
@@ -424,8 +431,16 @@ describe("the database of a customer", () => {
     const id = await give(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] })); await read(id); expect(await events()).toBe(6);
     const plain = await give(only("notes")); expect((await read(plain)).warnings).toEqual([expect.stringMatching(/^notes: rows from before 20\d\d-\d\d-\d\d are left out, because this site keeps its events for 12 months\.$/)]);
     expect([await events(), await refused()]).toEqual([9, {}]);
+    // What reports about money need stays as well, so it comes in whatever its age.
+    expect(await read(await give(parseMapping({ events: [{ ...LINES.events[0], event: "subscription_started" }] })))).toMatchObject({ events: 6, warnings: [] });
     // An install of your own reads all of them, as it always did.
     back(); expect(await readSource(await connect(only("notes")))).toMatchObject({ events: 6, warnings: [] });
+  });
+
+  it("is broken off three minutes after its turn is over, wherever it is then", async () => {
+    await begin(); await fill({ orgs: 10 }); const id = await give(only("orgs"));
+    expect((await readSource(id, -180_000)).error).toMatch(/^The database took too long to answer/); expect(await listed()).toMatchObject({ doing: "failed", last_ok_at: null });
+    expect(await read(id)).toMatchObject({ warnings: [] }); expect(await listed()).toMatchObject({ doing: "read" });
   });
 
   it("makes room for somebody who waits in front of a screen", async () => {
