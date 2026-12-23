@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { Agent, createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, from, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
@@ -16,6 +18,7 @@ import { gapsIn, gapText, whatIsMissing } from "../lib/usage/gaps.ts";
 import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written, type From } from "../lib/usage/meter.ts";
 import { pool, tx, type Queryable } from "../lib/core/db.ts";
 import { Busy } from "../lib/core/gate.ts";
+import { rememberPeers } from "../lib/core/peer.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
@@ -310,6 +313,15 @@ describe("the script at the door of a hosted install", () => {
     const workspace = await open("active"); expect(await post(view())).toBe("202 ok"); expect(later).toHaveLength(1); expect(await sql("select * from frondsight.usage")).toEqual([]);
     await later[0](); expect(await sql("select events, browser from frondsight.usage")).toEqual([{ events: 1, browser: 1 }]); await expectCounted(workspace);
     off(); off = () => {}; expect(await post(view())).toBe("202 ok"); expect(later).toHaveLength(1);
+  });
+  it("can stop although a proxy goes on sending over the connections that are open, or it would be ended with counts in memory", async () => {
+    rememberPeers(); let seen = 0; const over = Promise.withResolvers<void>(), agent = new Agent({ keepAlive: true, maxSockets: 3 });
+    // It is told to stop while it works on a request, so at least this connection stays.
+    const server = createServer((_, answer) => { if (++seen === 10) server.close(() => over.resolve()); setTimeout(() => answer.end(), 5); }); await new Promise<void>(done => server.listen(0, "127.0.0.1", done)); const { port } = server.address() as AddressInfo;
+    const send = () => new Promise<boolean>(done => request({ port, host: "127.0.0.1", agent }, answer => answer.resume().on("end", () => done(true))).on("error", () => done(false)).end());
+    await Promise.all([1, 2, 3].map(async () => { for (let i = 0; i < 200 && (await send()); i++); })); await over.promise; agent.destroy();
+    // Each of the three had one more to send.
+    expect(seen).toBeLessThanOrEqual(13);
   });
   it("answers as always when it takes nothing in, so nobody can read there how a customer stands", async () => {
     const all: [workspace: string, name: string][] = [[await open("ended", { ended_at: inDays(-30) }), "ended"]];
