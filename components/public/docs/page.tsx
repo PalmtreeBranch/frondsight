@@ -10,6 +10,7 @@ import { tryingOf, type Trying } from "@/lib/docs/trying.ts";
 import { operator } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
+import { reader } from "../signed-in.ts";
 import { Structured } from "../structured";
 import { Blocks, Say, saying, type Around } from "./blocks";
 import styles from "./docs.module.css";
@@ -18,8 +19,9 @@ import { reading, type Reading } from "./reading.ts";
 import { Search } from "./search";
 import { Try } from "./try";
 
-export function sheetMetadata(path: string): Metadata {
-  const one = library().all.get(path) ?? notFound(), said = publicMetadata(`/docs/${path}`, one.title, one.description);
+/** Whoever has to sign in first hears nothing before that, not even a title: which chapters there are says which version runs. */
+export async function sheetMetadata(path: string): Promise<Metadata> {
+  await reader(); const one = library().all.get(path) ?? notFound(), said = publicMetadata(`/docs/${path}`, one.title, one.description);
   return { ...said, ...(said.alternates && { alternates: { ...said.alternates, types: { "text/markdown": `/docs/${path}.md` } } }) };
 }
 

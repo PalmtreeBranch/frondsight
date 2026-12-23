@@ -5,6 +5,7 @@ import { releases, type Release } from "@/lib/docs/news.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { VERSION } from "@/lib/version.ts";
 import { publicMetadata } from "../metadata.ts";
+import { reader } from "../signed-in.ts";
 import { Blocks, type Around } from "./blocks";
 import styles from "./docs.module.css";
 import { reading } from "./reading.ts";
@@ -13,7 +14,8 @@ import { SawNews } from "./saw-news";
 /** Feed readers find the feed by this line in the head. An install of one's own has none, because a reader cannot sign in. */
 const withFeed = (metadata: Metadata): Metadata => (hosted() ? { ...metadata, alternates: { ...metadata.alternates, types: { "application/atom+xml": [{ url: "/news/feed.xml", title: "What is new in FrondSight" }] } } } : metadata);
 export const newsMetadata = () => withFeed(publicMetadata("/news", "What is new", "Every version of FrondSight with what it brought: new reports, new ways to connect what you have, and what was put right."));
-export const releaseMetadata = (version: string) => { const one = releases().find(release => release.version === version) ?? notFound(); return withFeed(publicMetadata(`/news/${version}`, `What is new in ${version}`, one.about)); };
+/** Asks who reads it first, as the page does: which versions there are says which one runs. */
+export const releaseMetadata = async (version: string) => { await reader(); const one = releases().find(release => release.version === version) ?? notFound(); return withFeed(publicMetadata(`/news/${version}`, `What is new in ${version}`, one.about)); };
 
 /** Links in the list of changes are written from where that file stands. */
 const FROM = "../CHANGELOG";

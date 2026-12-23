@@ -12,4 +12,4 @@ export const visitor = cache(async (): Promise<Member | undefined> => {
 });
 export const signedIn = async (): Promise<boolean> => !!(await visitor());
 /** Who reads the documentation and what is new: everybody on a service. On an install of one's own whoever is signed in, and all others are led to the sign-in and back. */
-export const reader = (): Promise<Member | undefined> => (hosted() ? visitor() : requireMember());
+export const reader = cache((): Promise<Member | undefined> => (hosted() ? visitor() : requireMember()));

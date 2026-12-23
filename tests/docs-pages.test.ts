@@ -8,7 +8,7 @@ import DocsLayout from "../app/(public)/docs/layout.tsx";
 import DocsHome from "../app/(public)/docs/page.tsx";
 import Chapter, { generateMetadata } from "../app/(public)/docs/[...path]/page.tsx";
 import News from "../app/(public)/news/page.tsx";
-import Version from "../app/(public)/news/[version]/page.tsx";
+import Version, { generateMetadata as versionMetadata } from "../app/(public)/news/[version]/page.tsx";
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
@@ -151,8 +151,12 @@ describe("the pages", () => {
     off(); off = () => {}; await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]);
   }, 60_000);
   it("may be listed once strangers can sign up", async () => {
-    const robots = async () => (await generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })).robots;
-    off = hostedOn(); expect(await robots()).toEqual({ index: true, follow: true }); off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); expect(await robots()).toBeUndefined(); off(); off = () => {}; expect(await robots()).toBeUndefined();
+    await reset(); await makeMember(); const said = (browser: Browser) => browser.run(() => generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })), stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
+    off = hostedOn(); expect((await said(stranger)).robots).toEqual({ index: true, follow: true }); off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); expect((await said(stranger)).robots).toBeUndefined(); off(); off = () => {}; expect((await said(member)).robots).toBeUndefined();
+  });
+  it("do not even say what they are called to somebody who has to sign in first", async () => {
+    await reset(); await makeMember(); const stranger = await signedIn(), chapter = (path: string) => stranger.run(() => generateMetadata({ params: Promise.resolve({ path: [path] }) })), version = (number: string) => stranger.run(() => versionMetadata({ params: Promise.resolve({ version: number }) }));
+    for (const said of [await chapter("attribution"), await chapter("there-is-none"), await version(VERSION), await version("9.9.9")]) expect(said).toBe("/login");
   });
 });
 
