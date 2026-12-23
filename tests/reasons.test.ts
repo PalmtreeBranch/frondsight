@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tx } from "../lib/core/db.ts";
+import { readAgain as askAgain } from "../lib/payments/again.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { forget } from "../lib/ingest/erase.ts";
 import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, stripeState } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
-import { readStripe } from "../lib/stripe/run.ts";
+import { readStripe, stripeDue } from "../lib/stripe/run.ts";
 import { storing } from "../lib/usage/meter.ts";
 import { charge, customer, dispute, event, FakeStripe, invoice, price, refund, seconds, subscription } from "./fake-stripe.ts";
 import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -180,6 +181,16 @@ describe("reading everything once more", () => {
     await readAgain();
     expect(await reasons()).toEqual({ [first.id]: "new", [second.id]: "renewal", [shop.lists.get("/v1/refunds")![0].id]: "renewal" }); expect((await sql("select count(*) as n from frondsight.events"))[0].n).toBe(events - 1);
     expect((await lines()).every(({ of }) => of === `st:${sub.id}`)).toBe(true); expect((await sql("select again_at, stage from frondsight.stripe_connections"))[0]).toEqual({ again_at: null, stage: null });
+  });
+
+  it("begins when somebody asks for it, once an hour and not while it is read", async () => {
+    const { bill } = buyer(40), [first] = [bill(40, "subscription_create"), bill(10, "subscription_cycle")]; await expect(askAgain("s1", "stripe")).rejects.toThrow("Stripe is not connected."); await expect(askAgain("s2", "stripe")).rejects.toThrow("This site no longer exists."); await expect(askAgain("s1", "Stripe")).rejects.toThrow("There is no payment provider by that name.");
+    await connect(); await expect(askAgain("s1", "stripe")).rejects.toThrow("Everything from Stripe is being read right now. It can be read again once that is done."); await read();
+    // The usual turn asks only for news, and takes no notice of a payment that lost its reason.
+    await sql("update frondsight.events set props = props - 'reason'"); await asItIs(); await read(); expect((await reasons())[first.id]).toBeNull(); expect(await stripeDue("s1")).toBe(false);
+    await askAgain("s1", "stripe"); expect(await stripeDue("s1")).toBe(true); expect(await stripeState("s1")).toMatchObject({ waiting: true }); await read(); expect(Object.values(await reasons())).toEqual(["new", "renewal"]); expect(await stripeState("s1")).toMatchObject({ stage: null, again: false, payments: 2 });
+    await expect(askAgain("s1", "stripe")).rejects.toThrow(/^Everything from Stripe was read again within the last hour\. The next time is possible at \d\d:\d\d\.$/); await read(); await expect(askAgain("s1", "stripe")).rejects.toThrow("within the last hour");
+    vi.setSystemTime(new Date(NOW.getTime() + 61 * 60_000)); await askAgain("s1", "stripe"); await askAgain("s1", "stripe"); await read(); expect(Object.values(await reasons())).toEqual(["new", "renewal"]);
   });
 
   it("lets what is new come in meanwhile", async () => {

@@ -82,8 +82,8 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
       `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()), null)
        on conflict (site_id, provider) do update set name = excluded.name, key_enc = excluded.key_enc, key_end = excluded.key_end, key_until = excluded.key_until, settings = excluded.settings, test = excluded.test, without = excluded.without, created_by = excluded.created_by,
          connected_at = greatest(date_trunc('milliseconds', now()), c.connected_at + interval '1 millisecond'), asked_at = null, error = null,
-         ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}', again_at = null"}${more ? ", again_at = now()" : ""}`,
-      [site.id, provider.id, checked.name, encrypt(link.key), link.key.slice(-4), checked.until, secret ? encrypt(secret) : null, JSON.stringify({ ...link.settings, ...made?.settings }), link.test, checked.without, JSON.stringify(counts), by]);
+         ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}', again_at = null"}${more ? ", again_at = $13" : ""}`,
+      [site.id, provider.id, checked.name, encrypt(link.key), link.key.slice(-4), checked.until, secret ? encrypt(secret) : null, JSON.stringify({ ...link.settings, ...made?.settings }), link.test, checked.without, JSON.stringify(counts), by, ...(more ? [new Date()] : [])]);
   }, { slow: true, together: true });
   await runSoon(PAYMENTS, site.id);
 }

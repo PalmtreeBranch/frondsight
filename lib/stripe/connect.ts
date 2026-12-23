@@ -89,7 +89,7 @@ async function connect(site: Site, key: string, stripe: StripeClient): Promise<v
     await db.query(
       `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, null)
        on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
-         ${same ? `, counts = c.counts - '{failed,tried}'::text[]${more ? ", again_at = now()" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null"}`,
+         ${same ? `, counts = c.counts - '{failed,tried}'::text[]${more ? ", again_at = excluded.heard_at" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null"}`,
       [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now())]);
   }, { slow: true, together: true });
 }
