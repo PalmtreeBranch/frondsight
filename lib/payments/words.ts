@@ -1,0 +1,20 @@
+/** What is said about payments in more than one place: in the settings, on the page about revenue, and to an assistant. */
+import { count, money } from "../format.ts";
+import { PROVIDERS, type Provider } from "./names.ts";
+import type { Found, Sums } from "./twice.ts";
+
+const and = new Intl.ListFormat("en");
+/** "Stripe and Polar" */
+export const named = (providers: readonly string[]): string => and.format(providers.map(name => PROVIDERS[name as Provider] ?? name));
+/** "Stripe's", and "Dodo Payments'" */
+export const whose = (provider: Provider): string => { const name = PROVIDERS[provider]; return `${name}${name.endsWith("s") ? "'" : "'s"}`; };
+/** "EUR 686 and USD 40". What comes to nothing, or to less, is left out. */
+export const sums = (amounts: Sums): string => and.format(Object.entries(amounts).filter(([, amount]) => amount >= .005).map(([currency, amount]) => money(amount, currency)));
+/** Where the shop tells of its own payments. */
+export const ownPlaces = (own: readonly string[]): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : "your server and your database");
+
+/** Payments that count twice, in two sentences. */
+export function twiceWords({ payments, own, providers, amounts }: Pick<Found, "payments" | "own" | "providers" | "amounts">): { title: string; text: string } {
+  const sum = sums(amounts);
+  return { title: `${payments === 1 ? "One payment" : `${count(payments)} payments`} came from ${ownPlaces(own)} and from ${named(providers)}`, text: sum ? `Both are counted, so revenue is ${sum} too high.` : "Both are counted." };
+}

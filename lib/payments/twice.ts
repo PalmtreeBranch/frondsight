@@ -12,9 +12,9 @@ import { linkCustomer } from "../stripe/owner.ts";
 import { storing } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { round, whoIs } from "./common.ts";
-import { TWICE } from "./names.ts";
+import { TWICE, type Provider } from "./names.ts";
 import { standsIn, tieCustomer } from "./owner.ts";
-import { leftOut, OWN, TOLD } from "./own.ts";
+import { leftOut, OWN } from "./own.ts";
 import { DAY, LOOKING, LOOKS, MARKS, numberIn, pairsOf, REACH, wordsOf, type Half, type Pair } from "./pairs.ts";
 
 /** How many days the daily look goes back, how many of the shop's own payments it takes at once, and how many of the provider's may stand around them. */
@@ -60,7 +60,7 @@ export interface Found {
   /** When it began, and how many days it went back. */ at: string; days: number;
   /** Payments that count twice right now, and by how much the revenue is too high for that. A refund that is there twice as well makes it less. */ payments: number; amounts: Sums;
   /** Who tells of them. */ providers: string[]; own: Mine["source"][]; /** The newest pairs, by the ids of their events. */ some: [own: string, theirs: string][];
-  /** Payments that only the shop told of, although a provider was connected, and what they came to. */ alone: number; aloneAmounts: Sums;
+  /** Payments that only the shop told of, although a provider was connected, and what they came to. While only the provider's count, those that nobody counts because of that. */ alone: number; aloneAmounts: Sums;
 }
 interface Scan extends Found {
   /** It goes through everything since the first day and takes amounts off. */ whole: boolean; since: string | null; after: Place | null;
@@ -75,9 +75,9 @@ interface State {
   /** What is under way: taking them off, or putting everything back. */ work?: "off" | "back"; scan?: Scan; found?: Found;
   /** A provider has told of everything since the first day in the meantime, so there is more to take off. */ later?: boolean;
 }
-interface Row { once: boolean; told: boolean; reading: boolean; state: State | null }
+interface Row { once: boolean; told: Provider[]; reading: boolean; state: State | null }
 const rowOf = (siteId: string) => one<Row>(
-  `select s.own_payments = 'leave' as once, ${TOLD} as told, exists (select 1 from frondsight.stripe_connections c where c.site_id = s.id and c.stage is not null and c.error is null union all select 1 from frondsight.payment_connections c where c.site_id = s.id and c.stage is not null and c.error is null) as reading, c.state from frondsight.sites s left join frondsight.chores c on c.site_id = s.id and c.id = '${TWICE}' where s.id = $1`, [siteId]);
+  `select s.own_payments = 'leave' as once, array(select 'stripe' where s.stripe_secret_enc is not null or exists (select 1 from frondsight.stripe_connections c where c.site_id = s.id) union all (select c.provider from frondsight.payment_connections c where c.site_id = s.id order by c.connected_at)) as told, exists (select 1 from frondsight.stripe_connections c where c.site_id = s.id and c.stage is not null and c.error is null union all select 1 from frondsight.payment_connections c where c.site_id = s.id and c.stage is not null and c.error is null) as reading, c.state from frondsight.sites s left join frondsight.chores c on c.site_id = s.id and c.id = '${TWICE}' where s.id = $1`, [siteId]);
 /** Since when the site has payments of a provider, and until when each of them was read. Without a key a message comes at once. */
 const toldOf = async (siteId: string, now: Date): Promise<Scan["told"]> => {
   const [first] = await ask<{ ts: Date }>(siteId, `select e.ts from frondsight.events e where e.site_id = $1 and ${PAID} order by e.ts limit 1`, [siteId]), read = await one<{ at: Date | null }>("select min(coalesce(ok_at, connected_at)) as at from (select ok_at, connected_at from frondsight.stripe_connections where site_id = $1 union all select ok_at, connected_at from frondsight.payment_connections where site_id = $1) c", [siteId]);
@@ -142,11 +142,11 @@ async function step(site: Site, { state: known, once, reading }: Row, now: Date)
   const used = new Set(scan.used.map(([id]) => id)), others = page.length ? await named(site.id, page, new Set(theirs.flatMap(({ words }) => words))) : [];
   const pairs = pairsOf(page, [...new Map([...theirs, ...others].filter(({ id }) => !used.has(id)).map(item => [item.id, item])).values()]), paired = new Set(pairs.map(({ own }) => own));
   const together = pairs.filter(since(state.apart)), here = together.filter(({ own }) => own.counts !== null), twice = here.filter(({ own, theirs }) => !own.excluded && !theirs.excluded), bought = twice.filter(({ own }) => own.amount > 0);
-  const [from, to] = scan.told ?? [0, 0], alone = reading ? [] : page.filter(item => !paired.has(item) && !item.excluded && item.amount > 0 && item.at >= from && item.at < to), oldest = page.at(-1);
+  const [from, to] = scan.told ?? [0, 0], alone = reading ? [] : page.filter(item => !paired.has(item) && !item.excluded && item.amount > 0 && item.at >= from && item.at < to && (!once || item.counts === null)), oldest = page.at(-1);
   const next: Scan = {
     ...scan, after: oldest ? [oldest.place, oldest.id] : scan.after, used: oldest ? [...scan.used, ...pairs.map(({ theirs: { id, at } }): [string, number] => [id, at])].filter(([, at]) => at <= oldest.at + REACH) : [],
     payments: scan.payments + bought.length, amounts: add(scan.amounts, twice.map(({ own }) => [own.counts, own.into])), providers: [...new Set([...scan.providers, ...twice.map(({ theirs }) => theirs.source)])], own: [...new Set([...scan.own, ...twice.map(({ own }) => own.source)])],
-    some: [...scan.some, ...bought.map(({ own, theirs }): [string, string] => [own.id, theirs.id])].slice(0, 5), alone: scan.alone + alone.length, aloneAmounts: add(scan.aloneAmounts, alone.map(({ counts, into, amount, currency }) => (counts === null ? [amount, currency] : [counts, into]))),
+    some: [...scan.some, ...bought.toSorted((a, b) => b.own.at - a.own.at).map(({ own, theirs }): [string, string] => [own.id, theirs.id])].slice(0, 5), alone: scan.alone + alone.length, aloneAmounts: add(scan.aloneAmounts, alone.map(({ counts, into, amount, currency }) => (counts === null ? [amount, currency] : [counts, into]))),
   };
   await save(site, state, async db => {
     if (off && here.length) await takeOff(db, site.id, here.map(({ own }) => own.id));
@@ -201,7 +201,7 @@ export const toldAll = (siteId: string) => sql(`insert into frondsight.chores as
 export interface Example { at: Date; amount: number; currency: string; account: string | null; name: string; own: Mine["source"]; provider: string; theirName: string; theirAt: Date }
 /** What the page shows. */
 export interface Twice {
-  once: boolean; /** A provider tells of payments, so there can be some that count twice. */ told: boolean; /** Amounts are being taken off or put back. */ working: "off" | "back" | null; /** How many amounts of the shop's own are left out. */ out: number;
+  once: boolean; /** Who tells of payments now. Without anybody, those of the shop's own count. */ told: Provider[]; /** Amounts are being taken off or put back. */ working: "off" | "back" | null; /** How many amounts of the shop's own are left out. */ out: number;
   /** Null as long as nobody has looked. */ found: Found | null; some: Example[];
 }
 export async function twiceOf(siteId: string): Promise<Twice> {
@@ -212,9 +212,15 @@ export async function twiceOf(siteId: string): Promise<Twice> {
   ]);
   const by = new Map(events.map(event => [event.id as string, event]));
   return {
-    once: row?.once ?? false, told: row?.told ?? false, working: state.work ?? null, out: n, found: state.found ?? null,
+    once: row?.once ?? false, told: row?.told ?? [], working: state.work ?? null, out: n, found: state.found ?? null,
     some: some.flatMap(([mine, other]) => { const a = by.get(mine), b = by.get(other); return a && b ? [{ at: a.ts, amount: a.amount, currency: a.currency, account: a.account_id, name: a.name, own: a.source, provider: b.source, theirName: b.name, theirAt: b.ts }] : []; }),
   };
+}
+
+/** What counts twice right now, for whoever shows revenue. Null when nothing does, or as long as nobody has looked. */
+export async function doubled(siteId: string): Promise<Found | null> {
+  const found = (await one<{ found: Found | null }>(`select state -> 'found' as found from frondsight.chores where id = '${TWICE}' and site_id = $1`, [siteId]))?.found;
+  return found?.payments ? found : null;
 }
 
 /** The sites that are looked at. One where somebody has said something, or where payments count twice, keeps its line after the last connection is gone. The payments are still there then. */

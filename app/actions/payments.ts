@@ -8,6 +8,7 @@ import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret } from "@/lib/payments/connect.ts";
+import { areDifferent, countBoth, countOnce } from "@/lib/payments/twice.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
@@ -51,3 +52,8 @@ export const linkProvider = async (siteId: string, provider: string, form: FormD
 export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await askProviderSoon(site.id, provider); refresh(); });
 export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });
 export const saveProviderSecret = async (siteId: string, provider: string, form: FormData) => run(async () => { const { site } = await openSite(siteId, "admin"); await saveHookSecret(site.id, provider, word(form.get("secret"), 400)); refresh(); });
+
+/** A payment that one's own server or database tells of as well. Whoever may connect a provider says which of the two counts, and it can be taken back. */
+export const countOnlyTheirs = async (siteId: string, past: boolean) => run(async () => { const { site } = await openSite(siteId, "share"); await countOnce(site, past === true); refresh(); });
+export const countBothAgain = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "share"); await countBoth(site); refresh(); });
+export const keepBoth = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "share"); await areDifferent(site); refresh(); });

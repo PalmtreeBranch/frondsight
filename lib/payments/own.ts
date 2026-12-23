@@ -11,7 +11,7 @@ export const isOwn = (source: string): boolean => source === "server" || source 
 /** An amount that was left out. It is never one that somebody forgot to send: that has nothing beside it either. */
 export const leftOut = (row: string) => `(${row}.revenue is null and ${row}.was is not null)`;
 /** Whether a provider tells of the payments of the site `s`, with a key or with messages. */
-export const TOLD = `(s.stripe_secret_enc is not null or exists (select 1 from frondsight.stripe_connections c where c.site_id = s.id) or exists (select 1 from frondsight.payment_connections c where c.site_id = s.id))`;
+const TOLD = `(s.stripe_secret_enc is not null or exists (select 1 from frondsight.stripe_connections c where c.site_id = s.id) or exists (select 1 from frondsight.payment_connections c where c.site_id = s.id))`;
 
 export interface OwnPayments {
   /** Somebody said that only the provider's count. */ once: boolean;

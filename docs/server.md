@@ -21,6 +21,8 @@ await analytics.flush(); // before a serverless function returns
 
 `url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
 
+Leave the amount out when Stripe or another [payment provider](payments.md) is connected. The same payment from both [counts twice](attribution.md#counted-twice).
+
 `track` returns at once and sends in the background, 20 events at a time or every two seconds. If FrondSight is down, your app carries on, up to 10,000 events wait, and `onError` is called. Without a key every call does nothing, which suits tests and local work.
 
 ## Any other language
@@ -36,7 +38,7 @@ curl https://analytics.example.com/api/v1/events \
 | `event` | Required. Lowercase words with underscores work best. |
 | `accountId`, `userId` | Ids from your database. One of them is required. |
 | `props` | Text, numbers, true or false. |
-| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). |
+| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). Leave the amount out when Stripe or another payment provider is connected. The same payment from both counts twice. |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
 | `visit` | `frondsight.visit` from the page. |

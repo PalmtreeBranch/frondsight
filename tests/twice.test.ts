@@ -96,7 +96,7 @@ describe("on a site", () => {
     await told({ dedupe: "st:in_1MtHbELkdIwHu7", revenue: 49, ts: inDays(-3), accountId: "acme" });
     expect(await total()).toEqual({ n: 2, sum: 98 });
     // It is told, and nothing changes by itself.
-    expect(await seen()).toMatchObject({ once: false, told: true, out: 0, working: null, found: { payments: 1, amounts: { EUR: 49 }, providers: ["stripe"], own: ["server"], alone: 0 }, some: [{ amount: 49, currency: "EUR", account: "acme", own: "server", provider: "stripe" }] });
+    expect(await seen()).toMatchObject({ once: false, told: ["stripe"], out: 0, working: null, found: { payments: 1, amounts: { EUR: 49 }, providers: ["stripe"], own: ["server"], alone: 0 }, some: [{ amount: 49, currency: "EUR", account: "acme", own: "server", provider: "stripe" }] });
     expect(await total()).toEqual({ n: 2, sum: 98 });
 
     await countOnce(await site(), true);
@@ -153,6 +153,10 @@ describe("on a site", () => {
     }
     const before = await sql("select dedupe_key, revenue::text, currency, was::text, was_currency from frondsight.events order by dedupe_key"), sum = await total();
     const { found } = await seen(); expect(found!.payments).toBe(3);
+    // The page shows the newest ones first, however close the two halves of each are.
+    for (const [index, id] of ["in_7MtHbELkdIwHu7", "in_8MtHbELkdIwHu7", "in_9MtHbELkdIwHu7"].entries()) { const ts = inDays(-index - 1); await send(paid(id, 7, ts)); await told({ dedupe: `st:${id}`, revenue: 7, ts: new Date(ts.getTime() - (index === 1 ? 1 : 900)), accountId: "acme" }); }
+    const { some } = await seen(); expect(some.map(row => row.at.getTime())).toEqual(some.map(row => row.at.getTime()).toSorted((a, b) => b - a)); expect(some).toHaveLength(5);
+    await sql("delete from frondsight.events where was is null and revenue = 7 or was = 7"); await seen();
     await countOnce(await site(), true); const once = await total(); expect(once.n).toBe(4);
     expect(Object.values(found!.amounts).reduce((all, amount) => all + amount, 0)).toBeCloseTo(sum.sum - once.sum, 3);
     await countBoth(await site()); expect(await sql("select dedupe_key, revenue::text, currency, was::text, was_currency from frondsight.events order by dedupe_key")).toEqual(before);
@@ -200,9 +204,9 @@ describe("on a site", () => {
   it("still says so after the provider is gone, and then the shop's own count again", async () => {
     await makeSite("s1", { currency: "EUR" }); await insert("payment_connections", { site_id: "s1", provider: "polar", key_end: "7890", connected_at: inDays(-100), ok_at: new Date() });
     await send(paid("1", 49, inDays(-3))); await told({ dedupe: "po:2f1a0c1e-0000-4000-8000-000000000001", source: "polar", revenue: 49, ts: inDays(-3), accountId: "acme" });
-    expect(await seen()).toMatchObject({ told: true, found: { payments: 1, providers: ["polar"] } });
+    expect(await seen()).toMatchObject({ told: ["polar"], found: { payments: 1, providers: ["polar"] } });
     await disconnectProvider("s1", "polar"); await runChores("quick", { chores: [chore], fresh: true });
-    expect(await seen()).toMatchObject({ told: false, found: { payments: 1 } });
+    expect(await seen()).toMatchObject({ told: [], found: { payments: 1 } });
     await countOnce(await site(), true); expect(await total()).toEqual({ n: 1, sum: 49 });
     await send(paid("2", 20, inDays(-1))); expect(await total()).toEqual({ n: 2, sum: 69 });
   });
