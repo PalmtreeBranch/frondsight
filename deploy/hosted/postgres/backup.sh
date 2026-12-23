@@ -1,6 +1,6 @@
 #!/bin/bash
 # The backups. Without a word this stays, and makes one every night at BACKUP_HOUR (UTC), a whole one every week, and one at once
-# when a night was missed. "now" makes one by hand, "check" tries the way to the storage.
+# when a night was missed or the database was started again. "now" makes one by hand, "check" tries the way to the storage.
 set -uo pipefail
 if ! [[ "${BACKUP_DAYS:-}" =~ ^[0-9]{1,4}$ ]] || ((10#$BACKUP_DAYS < 9)); then echo "BACKUP_DAYS is \"${BACKUP_DAYS:-}\". It has to be a number of days, and 9 or more, because a whole backup is made once a week." >&2; exit 1; fi
 if ! [[ "${BACKUP_HOUR:-}" =~ ^[0-9]{1,2}$ ]] || ((10#$BACKUP_HOUR > 23)); then echo "BACKUP_HOUR is \"${BACKUP_HOUR:-}\". It has to be an hour of the day in UTC, from 0 to 23." >&2; exit 1; fi
@@ -17,10 +17,11 @@ create temp view made as select b->>'type' as type, to_timestamp((b#>>'{timestam
 $(cat)
 SQL
 }
-# Which kind is due now, if any. A night begins at BACKUP_HOUR.
+# Which kind is due now, if any. A night begins at BACKUP_HOUR. Another storage always comes with a start of the database. What was
+# written before that can be missing in this one, and no restore gets over a gap, so only a backup from after it counts.
 due() {
   ask -v hour="$BACKUP_HOUR" <<'SQL'
-select case when whole is null then 'full' when last >= night and same then null when whole < night - interval '6 days 12 hours' then 'full' else 'incr' end
+select case when whole is null then 'full' when last >= greatest(night, pg_postmaster_start_time()) and same then null when whole < night - interval '6 days 12 hours' then 'full' else 'incr' end
 from (select max(began) as last, max(began) filter (where type = 'full') as whole, bool_or(life = left(pg_walfile_name(pg_current_wal_lsn()), 8)) as same from made) m,
   (select date_trunc('day', now() - :hour * interval '1 hour', 'utc') + :hour * interval '1 hour' as night) n
 SQL

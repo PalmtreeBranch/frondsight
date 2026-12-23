@@ -284,7 +284,7 @@ Some of this comes switched on, or is offered as a good thing. Here it does harm
 
 ## Backups
 
-Every night the database is copied to the storage, once a week as a whole and on the other days what has changed. In between, everything that is written goes there too, after five minutes at the latest. So a restore can go back to any moment of the last weeks, and when the server is lost, at most five minutes are lost with it. The backups are encrypted before they leave the server. After `BACKUP_DAYS` what was deleted is gone from them as well.
+The database is copied to the storage every night, and once more each time after it was started: once a week as a whole, and otherwise what has changed. In between, everything that is written goes there too, after five minutes at the latest. So a restore can go back to any moment of the last weeks, and when the server is lost, at most five minutes are lost with it. The backups are encrypted before they leave the server. After `BACKUP_DAYS` what was deleted is gone from them as well.
 
 `./service.sh status` lists them. `./service.sh backup` makes one now.
 
@@ -503,10 +503,12 @@ The sender, the storage and the server can change, and nothing is lost when it g
 ### Another storage for the backups
 
 1. Make the new bucket, and a key that opens nothing else.
-2. Run `./service.sh setup storage`. When the new one works and you say yes, the service starts again with it, and requests wait for some seconds. A whole backup begins there at once.
+2. Run `./service.sh setup storage`. When the new one works and you say yes, the service starts again with it, and requests wait for some seconds. A backup begins there at once.
 3. When `./service.sh status` shows that backup, try it with `./service.sh rehearse`.
 4. Make a new copy of `.env`. Keep the one before it as well, with the day on it, because only that one opens the old storage.
 5. After as many days as `BACKUP_DAYS` says, delete the old bucket, its key and that old copy. Not earlier, because only there is a moment from before the change. And not later, because what customers have deleted has to be gone by then.
+
+Should you have to go back to a moment from before the change, take the old storage once more: run `./service.sh setup storage` with the address, the key and the secret from the old copy of `.env`. When `./service.sh status` shows a new backup there, [go back to that moment](#back-to-an-earlier-moment) as always. Then `./service.sh setup storage` brings the new one back.
 
 ### Another server
 

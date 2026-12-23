@@ -267,7 +267,7 @@ reach() {
   local first; first=$(backups info --output=json | grep -oE '"stop":[0-9]+' | cut -d: -f2 | sort -n | head -1)
   [ -n "$first" ] || { backups info >&2; fail "" "There is no backup in the storage that could be brought back."; }
   [ -n "$1" ] || return 0
-  (($(seconds "$1") > first)) || fail "The first backup is from $(date -u -d "@$first" '+%F %T') UTC. What was before cannot be brought back."
+  (($(seconds "$1") > first)) || fail "The first backup in this storage is from $(date -u -d "@$first" '+%F %T') UTC, so what was before cannot be brought back from it." "When the backups went to another storage before, docs/service.md says how to go back, under \"Another storage for the backups\"."
   (($(seconds "$1") < $(date +%s))) || fail "$(read_as "$1") has not come yet."
 }
 # Puts the files of the database back as they were at a moment, or at the last one there is, and waits until it answers. After
