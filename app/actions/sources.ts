@@ -36,7 +36,7 @@ export const lookAtSource = async (siteId: string, id: string | null, where: str
   if (!id) await roomFor("databases", site.id);
   const place = await placeIn(site.id, known, where);
   await onlyOnce(site.id, place, known);
-  const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(place, site), sentNames(site.id), listSources(site.id), one("select 1 from frondsight.stripe_connections where site_id = $1", [site.id]), id ? undefined : formerMapping(site.id, place)]);
+  const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(place, site), sentNames(site.id), listSources(site.id), one("select 1 from frondsight.stripe_connections where site_id = $1 union all select 1 from frondsight.payment_connections where site_id = $1 limit 1", [site.id]), id ? undefined : formerMapping(site.id, place)]);
   // A second database can bring the same event as the first.
   const others = sources.filter(source => source.id !== known).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));
   return { ...found, former, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!stripe || !!site.stripe_secret_enc, stripeKey: !!stripe } };

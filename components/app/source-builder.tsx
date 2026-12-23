@@ -72,8 +72,8 @@ function unfinished(draft: Draft): string | undefined {
 }
 const about = (rows: number | null) => (rows === null ? undefined : `about ${count(rows)} ${rows === 1 ? "row" : "rows"}`);
 const EMPTY = "This table is still empty.", WHY = {
-  events: { sent: "This event already arrives in another way, and would count twice.", logged: "A log in this database already has this event, and it would count twice.", stripe: "Stripe already sends your payments, and they would count twice.", unsure: "Which of these rows are paid is not clear. Say it under Change, then tick this.", empty: EMPTY, large: "Over five million rows, so the first read takes a long time." },
-  subscriptions: { prices: "No column says what they cost. Write it down under Change.", unsure: "Tick this if they are paid again and again, such as every month.", stripe: "Stripe already tells about its own. Tick this if these are others, such as the ones you invoice yourself.", empty: EMPTY }, leads: { empty: EMPTY },
+  events: { sent: "This event already arrives in another way, and would count twice.", logged: "A log in this database already has this event, and it would count twice.", stripe: "A payment provider already sends your payments, and they would count twice.", unsure: "Which of these rows are paid is not clear. Say it under Change, then tick this.", empty: EMPTY, large: "Over five million rows, so the first read takes a long time." },
+  subscriptions: { prices: "No column says what they cost. Write it down under Change.", unsure: "Tick this if they are paid again and again, such as every month.", stripe: "A payment provider already tells about its own. Tick this if these are others, such as the ones you invoice yourself.", empty: EMPTY }, leads: { empty: EMPTY },
 } satisfies Record<string, Partial<Record<Note, string>>>;
 
 /** Who the customers are, and what is worth knowing about each of them. */
