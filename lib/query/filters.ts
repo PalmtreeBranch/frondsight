@@ -1,6 +1,7 @@
 import type { Params } from "../core/db.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { tidyTag } from "../links.ts";
+import { fromProvider } from "../payments/names.ts";
 
 /** The visit carried no such value, for example no campaign. */
 export const NONE = "(none)";
@@ -66,8 +67,8 @@ export function readFilters(input: URLSearchParams | Record<string, unknown>): F
 /** The filters one by one, in the order in which they are offered. */
 export const testsOf = (filters: Filters): FilterTest[] => NAMES.flatMap(({ name, key, test }) => { const value = filters[name]; return value === undefined ? [] : [{ name, key, test, values: Array.isArray(value) ? value : [value] }]; });
 
-/** Something somebody did. A renewal that Stripe collects by itself says nothing about whether the product is used. */
-export const isActivity = (alias: string) => `${alias}.source <> 'stripe' and ${alias}.name not in ('${LIFECYCLE.join("', '")}')`;
+/** Something somebody did. A renewal that a payment provider collects by itself says nothing about whether the product is used. */
+export const isActivity = (alias: string) => `not ${fromProvider(alias)} and ${alias}.name not in ('${LIFECYCLE.join("', '")}')`;
 /** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
 export const notExcluded = (alias: string) => `not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded)`;
 

@@ -16,13 +16,13 @@ const about = (id: string, title: string, ...items: Parameters<typeof points>) =
 export function dpa({ who, party, at, changed }: Given): Text {
   const f = facts(), paid = billingReady(), mail = mailTo(who.email), us = who.subprocessors;
   const terms = { text: "terms of service", to: "/terms" }, privacy = { text: "Privacy", to: "/privacy" }, companies = { text: "Annex IV", to: "#annex-4" }, measures = { text: "Annex III", to: "#annex-3" };
-  const stripe = "Stripe takes the payments for our plans, and gets nothing from your sites for that. Your own Stripe account is a contract between you and Stripe.";
+  const stripe = "Stripe takes the payments for our plans, and gets nothing from your sites for that. Your own account at Stripe, or at another payment provider that you connect, is a contract between you and that company.";
   const signed = party ? `accepted online by ${party.acceptedBy} on ${day(at)}` : "accepted online on the day of signing up";
   return {
     title: "Data processing agreement",
     blocks: [
       say`This agreement is between ${who.name}, which runs this service, and ${party ? party.company : "the company that accepts it when it signs up"}. It belongs to the ${terms}. It is from ${changed}.`,
-      "It is about personal data that we handle for you: what your sites, your servers, your database and your Stripe account tell us about your visitors and customers. In the clauses you are the controller, and we are the processor.",
+      "It is about personal data that we handle for you: what your sites, your servers, your database and your payment providers tell us about your visitors and customers. In the clauses you are the controller, and we are the processor.",
       "The clauses are the standard contractual clauses of the European Commission for controllers and processors, from its Implementing Decision (EU) 2021/915 of 4 June 2021, word for word. Four annexes fill them in: who we both are, what we handle, how we protect it, and which companies help us.",
     ],
     parts: [
@@ -62,19 +62,19 @@ export function dpa({ who, party, at, changed }: Given): Text {
             Accounts: "The id that you give a customer, the properties that you send with it, when it was made, when it was seen first and last, how it found you (the site or the campaign, and the page where it arrived), and whether you leave it out of your reports.",
             People: "The id that you give a person, the account that they belong to, the properties that you send, and when they were seen first and last.",
             Leads: "An id, the kind, the time, the page, a status, properties that you choose, how it found you (the site or the campaign, and the page where it arrived), and the visit, the person and the account that it belongs to.",
-            "From your Stripe account": "Payments, refunds and subscriptions: amounts, currencies, times, the names of plans and products, how often and how many, discounts, the status, whether a payment was the first one, a renewal or a change, and the ids of the customer, the payment and the subscription. Which customer at Stripe is which account of yours. What else Stripe sends along, such as names and email addresses, is not stored.",
+            "From your payment providers": "If you connect Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify: payments, refunds and subscriptions: amounts, currencies, times, the names of plans and products, how often and how many, discounts, the status, whether a payment was the first one, a renewal or a change, and the ids of the customer, the payment and the subscription. Which customer there is which account of yours. What else they send along, such as names and email addresses, is not stored.",
             "From your own database": "The columns that you pick, stored as events, accounts, leads or subscriptions. While you set it up, we also read the names of tables and columns and some values, to suggest what fits and to show you a row. Those are not stored.",
             "Ad spend": "Days, channel, campaign and amount. There is nothing about people in it.",
             Alerts: "Which rule went off, when, and for which account. The words of a message to a channel, a program or a device, until it has arrived or a day of tries is over. That it was sent, and where to, for 90 days.",
             "Marks of what you erased": "A hash of each erased id, so that the same person does not come back with the next event or the next read of your database.",
-            "What you set up": "Names of sites, campaigns, links, funnels and rules, how your database and Stripe are read, and what went wrong there last. Domains that send something and are not on your list. There is nothing about people in it unless you write it there.",
+            "What you set up": "Names of sites, campaigns, links, funnels and rules, how your database and your payment providers are read, and what went wrong there last. Domains that send something and are not on your list. There is nothing about people in it unless you write it there.",
             "In memory only": "The IP address, which is also looked up in a file on our own server, the text with which a browser describes itself, the time zone and the width of the window. They are used to work out the id for the day, the place and the kind of device, and to turn away floods. They are not stored.",
           }),
           say`What we keep about the people who sign in to FrondSight for you, we keep in our own responsibility. It stands on the page ${privacy}.`),
         part("sensitive", "Sensitive data processed (if applicable) and applied restrictions or safeguards that fully take into consideration the nature of the data and the risks involved, such as for instance strict purpose limitation, access restrictions (including access only for staff having followed specialised training), keeping a record of access to the data, restrictions for onward transfers or additional security measures",
           say`None. The service is not made for such data, and the ${terms} ask you to send none. There are no safeguards for it beyond those in ${measures}. If some arrives by mistake, erase it in the app or write to ${mail}.`),
         part("nature", "Nature of the processing",
-          `We collect data from your sites, servers, database and Stripe account, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in. We send the alerts and summaries that you switch on. We ${who.backupDays ? "back the data up, and delete it" : "delete the data"} when its time is over.`),
+          `We collect data from your sites, servers, database and payment providers, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in. We send the alerts and summaries that you switch on. We ${who.backupDays ? "back the data up, and delete it" : "delete the data"} when its time is over.`),
         part("purpose", "Purpose(s) for which the personal data is processed on behalf of the controller",
           "To show you how your sites and products are found, used and paid for. We use the data for nothing else. We do not tie it to the data of other customers, show nobody advertising because of it, and do not sell it."),
         part("duration", "Duration of the processing",
@@ -90,15 +90,15 @@ export function dpa({ who, party, at, changed }: Given): Text {
       annex("III", "Technical and organisational measures including technical and organisational measures to ensure the security of the data", [], [
         about("ids", "Ids in place of names, and encryption",
           "The daily id of a visitor is a hash of the site, the IP address and the browser with a random value. That value is new every day, is deleted after two days and is in no backup. Without it the id cannot be worked out again from an address.",
-          "Everybody reaches the service over HTTPS. We read your database and your Stripe account over encrypted connections only.",
-          "The address of your database, your Stripe key, the secret of your Stripe webhook, and the addresses of your channels, programs and devices for messages are encrypted before they are stored (AES-256-GCM). The key for that is kept outside of the database.",
+          "Everybody reaches the service over HTTPS. We read your database and your payment providers over encrypted connections only.",
+          "The address of your database, the keys of your payment providers, the secrets of their webhooks, and the addresses of your channels, programs and devices for messages are encrypted before they are stored (AES-256-GCM). The key for that is kept outside of the database.",
           "Passwords are stored as scrypt hashes. API keys, links in mails and the tokens of connected apps are stored as SHA-256 hashes."),
         about("access", "Who gets at the data",
           "Everybody signs in with an email address and a password of at least 10 characters. The number of tries is limited, and a new password ends all other sessions.",
           "People see only the workspaces that they are in. Every page, every action and every answer checks that anew.",
           "Admins can change things, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",
-          "We take data over from your database as a user without rights of its own to change anything there, in transactions that can only read. At Stripe we can only look things up: the code has no way to change anything."),
+          "We take data over from your database as a user without rights of its own to change anything there, in transactions that can only read. At your payment providers we look up payments and subscriptions, and the code has no way to change any of them. When you connect Creem or Shopify, it adds the address to which they send their messages, and it takes that away when you disconnect."),
         about("running", `Keeping it running${who.backupDays ? ", and bringing it back" : ""}`,
           who.backupDays ? "There is a full backup every week and a partial one every day. Backups are encrypted and kept apart from the server." : NO_BACKUPS,
           who.backupDays > 0 && "When we have to go back to a backup, we delete again what you deleted or erased since, before anybody gets in.",
@@ -108,7 +108,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "IP addresses and the full text with which a browser describes itself are not stored. Of what stands after the question mark in the address of a page, only campaign tags and the kind of ad click are kept.",
           "A browser that sends the signal Global Privacy Control never gets an id that stays.",
           "Properties are left out when they look like an email address or a phone number, have a name such as email or message, or are longer than 200 characters. An id that looks like an email address or a phone number is refused. Ids in the paths of pages are replaced. This is a safety net and not a guarantee.",
-          "Names, email addresses and card details are not taken over from Stripe. From your database we store only the columns that you pick.",
+          "Names, email addresses and card details are not taken over from your payment providers. From your database we store only the columns that you pick.",
           `Visits and events are deleted after the time that you choose, and after ${many(HISTORY_MONTHS, "month")} at the latest.`,
           "The server keeps no list of the requests it answers. Its error logs hold no IP addresses, and new lines push out the old ones."),
         about("checked", "How this is checked",

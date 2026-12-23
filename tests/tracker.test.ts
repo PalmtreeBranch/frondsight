@@ -135,6 +135,8 @@ describe("the script on a website", () => {
     expect(buy.a.href).toBe(`https://buy.stripe.com/abc?prefilled_promo_code=X&client_reference_id=${page.window.frondsight.visit}`);
     expect(page.window.frondsight.visit).toBe(`fs_visit_${page.sent[0].k}`); expect(other.a.href).toBe("https://other.example/pay");
     const own = link("https://buy.stripe.com/abc?client_reference_id=org7"); page.fire("click", own.event); expect(own.a.href).toMatch(/=org7$/);
+    const polar = link("https://buy.polar.sh/polar_cl_x?discount_code=X"); page.fire("click", polar.event); expect(polar.a.href).toBe(`https://buy.polar.sh/polar_cl_x?discount_code=X&reference_id=${page.window.frondsight.visit}`);
+    const near = link("https://buy.polar.sh.example/x"); page.fire("click", near.event); expect(near.a.href).toBe("https://buy.polar.sh.example/x");
     const plain = link("https://buy.stripe.com/abc"); open("https://shop.example/").fire("click", plain.event); expect(plain.a.href).toBe("https://buy.stripe.com/abc");
   });
   it("counts clicks only of the kinds that were named", () => {

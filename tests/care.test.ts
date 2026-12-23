@@ -636,7 +636,7 @@ describe("deleting", () => {
   });
   it("leaves the people when a person deleted the workspace, and everything until its day has come", async () => {
     const mine = await full({ ended_at: before(3) }), there = await all(mine.ids); await closeWorkspace(mine.workspace); box.letters.length = 0; const closed = (await sql("select closed_at from frondsight.workspaces"))[0].closed_at as Date;
-    await care(after(6.99, closed)); const { workspaces, sources, stripe_connections, ...rest } = await all(mine.ids), { workspaces: a, sources: b, stripe_connections: c, ...then } = there; expect(rest).toEqual(then); expect([workspaces, sources, stripe_connections]).not.toEqual([a, b, c]); expect(box.letters).toEqual([]);
+    await care(after(6.99, closed)); const { workspaces, sources, stripe_connections, payment_connections, ...rest } = await all(mine.ids), { workspaces: a, sources: b, stripe_connections: c, payment_connections: d, ...then } = there; expect(rest).toEqual(then); expect([workspaces, sources, stripe_connections, payment_connections]).not.toEqual([a, b, c, d]); expect(box.letters).toEqual([]);
     await care(after(7, closed)); expect(await traces([mine.workspace, ...mine.sites])).toEqual([]); expect(await sql("select id, alone_since from frondsight.members")).toEqual([{ id: mine.member, alone_since: after(7, closed) }]);
     expect(box.letters[0].text).toContain("Your own account here stays. Once it has been in no workspace for 90 days, it is deleted.");
   });
@@ -662,7 +662,7 @@ describe("deleting", () => {
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
     // They go by their ids, so the one that cannot go is the first of the two.
     const [stuck, fine] = [await full(), await full()].sort((a, b) => (a.workspace < b.workspace ? -1 : 1)); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
-    await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything() }); expect(await count("events")).toBe(2);
+    await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything(), payment_connections: expect.anything() }); expect(await count("events")).toBe(2);
     expect(await count("workspaces", `id = '${stuck.workspace}' and delete_after <= '${NOW.toISOString()}'`)).toBe(1);
     // After a day somebody has to look.
     expect(await count("operator_notes", "key like 'undeleted%'")).toBe(0); await care(after(1)); expect((await sql("select text from frondsight.operator_notes where key like 'undeleted%'")).map(note => note.text)).toEqual([`The workspace ${stuck.workspace} should have been deleted on 2027-03-05, and that does not work. The log says why.`]);

@@ -122,9 +122,11 @@ The last one is for a call to a number that stands only in one ad. When the call
 
 ## Stripe
 
-**Settings → Stripe** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that.
+**Settings → Payments** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that.
 
 A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works with an install on your own computer.
+
+For Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify, read [Payments from other providers](payments.md).
 
 If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
 

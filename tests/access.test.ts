@@ -48,7 +48,7 @@ async function fill(id: string, workspace: string, email: string) {
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
-    hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
+    paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
     funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }),
   };
 }
@@ -83,6 +83,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveLink: site => growth.saveLink(site, { name: "Taken", url: "https://acme.com/", tags: { utm_source: "taken" } as never }), deleteLink: (site, of) => growth.deleteLink(site, of.link), previewSpend: site => growth.previewSpend(site, paste, defaults), importSpend: site => growth.importSpend(site, paste, defaults), addSpend: site => growth.addSpend(site, row, true), removeSpend: site => growth.removeSpend(site, { channel: "Email", source: "newsletter", campaign: "Spring" }),
   nameCampaign: site => growth.nameCampaign(site, "1200001", "Taken"), saveChannelRules: site => growth.saveChannelRules(site, []), leadAccounts: site => growth.leadAccounts(site), tieLead: site => growth.tieLead(site, "lead", "acme"), removeLead: site => growth.removeLead(site, "lead"),
   addAddress: site => hooks.addAddress(site, form({ name: "Taken", address: "https://hooks.example.com/in" })), saveAddress: (site, of) => hooks.saveAddress(site, of.hook, form({ name: "Taken" })), switchAddress: (site, of) => hooks.switchAddress(site, of.hook, false), testAddress: (site, of) => hooks.testAddress(site, of.hook), newSecretFor: (site, of) => hooks.newSecretFor(site, of.hook), removeAddress: (site, of) => hooks.removeAddress(site, of.hook),
+  linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
   makeBotKey: site => bots.makeBotKey(site), saveBots: site => bots.saveBots(site, { off: ["gptbot"], hidden: true }),
   askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
@@ -123,7 +124,7 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite"];
+    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));

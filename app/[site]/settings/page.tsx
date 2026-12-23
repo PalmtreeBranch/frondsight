@@ -14,6 +14,7 @@ import { DatabaseSettings } from "@/components/settings/database";
 import { Keys, type KeyRow } from "@/components/settings/keys";
 import { NotificationSettings } from "@/components/settings/notifications";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
+import { OtherPayments } from "@/components/settings/payments";
 import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
@@ -32,7 +33,7 @@ import { known } from "@/lib/query/known.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Stripe" }, { value: "bots", label: "Bots" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "bots", label: "Bots" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 /** What somebody who can only read has any use for. */
 const FOR_VIEWERS = ["team", "install", "claude"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
@@ -48,7 +49,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
-    {tab === "stripe" && <StripeSettings site={site} member={member} />}
+    {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <NotificationSettings site={site} member={member} />}

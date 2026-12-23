@@ -1003,4 +1003,11 @@ alter table frondsight.imports add column days datemultirange, add column rows i
   add column secret_enc text, add column state jsonb not null default '{}', add column error text, drop column file_name;
 `,
   },
+  {
+    id: "014_other_payments",
+    sql: /* sql */ `
+-- When a provider said last how a subscription is. Messages come in any order, and older news never replaces newer.
+alter table frondsight.subscriptions add column told_at timestamptz;
+`,
+  },
 ];

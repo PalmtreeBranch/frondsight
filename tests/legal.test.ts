@@ -244,13 +244,13 @@ test("the front page and the agreement name the same things about a visit", () =
 const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   // What customers send us about their visitors and customers.
   sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign hostname country region city lat lon device browser os"],
-  events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency dedupe_key"],
+  events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency was_currency dedupe_key"],
   accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id"],
   users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
   leads: ["dpa", "Leads: An id, the kind, the time", "site_id id source at kind kind_key visitor_id session_id user_id account_id path status props channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path campaign_id told"],
-  subscriptions: ["dpa", "From your Stripe account: Payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told"],
-  subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly plan how"],
-  stripe_customers: ["dpa", "Which customer at Stripe is which account of yours", "site_id customer_id account_id made_by"],
+  subscriptions: ["dpa", "From your payment providers: If you connect Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify: payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told was_monthly was_currency told_at"],
+  subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly was_monthly was_currency plan how"],
+  stripe_customers: ["dpa", "Which customer there is which account of yours", "site_id customer_id account_id made_by"],
   spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
@@ -265,6 +265,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
+  payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
   sites: ["privacy", "whether you get alerts and summaries", "id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
@@ -375,6 +376,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("de81fa082ef1af22b5b0571c85d6fff0e32633aad350c52282c4789429c092ae");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("2bd79db3a6aa49c93e83c501d34f0e194966700c469d894cf5d191168a3e17cc");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

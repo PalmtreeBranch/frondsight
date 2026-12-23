@@ -6,7 +6,7 @@ Four pages answer this. The **Overview** is the short answer: under the visitors
 
 1. [The script](tracking.md) on your website, which notes where each visit came from.
 2. The account behind the visit. `identify` after sign-in is enough. If accounts are made on your server, [send the visit along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
-3. The payments, from [Stripe](server.md#stripe), [your database](database.md) or an [event with an amount](server.md).
+3. The payments, from [Stripe](server.md#stripe) or [another provider](payments.md), [your database](database.md) or an [event with an amount](server.md).
 
 If your signup form already stores campaign tags in your own database, map those columns under `attribution`. Then accounts from before FrondSight have a source too.
 

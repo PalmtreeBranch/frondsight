@@ -1,8 +1,9 @@
 import { BOT_CHORES } from "./bots.ts";
 import { messages } from "./messages.ts";
+import { payments } from "./payments.ts";
 import { places } from "./places.ts";
 import { tidy } from "./tidy.ts";
 import type { Chore } from "./types.ts";
 
 /** All small work in the background. Each belongs to a part of the product, and this is the only place that knows them all. */
-export const CHORES: Chore[] = [tidy, places, messages, ...BOT_CHORES];
+export const CHORES: Chore[] = [tidy, places, messages, payments, ...BOT_CHORES];

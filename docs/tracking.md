@@ -34,7 +34,7 @@ Your server passes it on:
 analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit });
 ```
 
-For Stripe there is no code to write. With `data-payments` on the script tag, links to `buy.stripe.com` carry the visit by themselves. Give any other link to a payment page the attribute `data-frondsight-pay`. For a pricing table, set its `client-reference-id` to `frondsight.visit`.
+For Stripe and Polar there is no code to write. With `data-payments` on the script tag, links to `buy.stripe.com` and `buy.polar.sh` carry the visit by themselves. [Other providers](payments.md#how-a-payment-finds-its-visit) take it along in the checkout. Give any other link to a payment page the attribute `data-frondsight-pay`. For a pricing table, set its `client-reference-id` to `frondsight.visit`.
 
 ## Leads
 
@@ -94,7 +94,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | --- | --- |
 | `data-site` | The site id. Required. |
 | `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
-| `data-payments="true"` | Ties Stripe payment links to the visit. |
+| `data-payments="true"` | Ties payment links of Stripe and Polar to the visit. |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |

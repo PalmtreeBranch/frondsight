@@ -4,3 +4,5 @@ export type Provider = keyof typeof PROVIDERS;
 export const isProvider = (value: unknown): value is Provider => typeof value === "string" && Object.hasOwn(PROVIDERS, value);
 /** Written out, so that Postgres can see that an index for payments fits. With a value in its place it cannot. */
 export const fromProvider = (alias: string) => `${alias}.source in (${Object.keys(PROVIDERS).map(name => `'${name}'`).join(", ")})`;
+/** The chore that reads all of them but Stripe. It stands here, because the files that need it lead to each other. */
+export const PAYMENTS = "payments";

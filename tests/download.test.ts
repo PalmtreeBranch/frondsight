@@ -98,6 +98,8 @@ describe("what is in the files", () => {
     databases: ["address_enc", "url_env", "last_started_at", "last_ok_at", "last_error", "warnings", "version", "full_at", "wanted_at"], sent_alerts: ["dedupe", "attempts", "last_error", "tried_at"],
     // People, and places with a secret.
     alerts: ["to_whom"], notes: ["member_id"], note_sources: ["secret_enc", "created_by", "state"], imports: ["secret_enc", "created_by", "state"], segments: ["created_by"],
+    // Only says which news is the newer one.
+    subscriptions: ["told_at"],
   };
   const tableOf = (file: string) => (file === "settings" ? "sites" : FILLED[file][0]);
   it("is every table that belongs to a site, and every column of it", async () => {

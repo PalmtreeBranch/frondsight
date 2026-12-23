@@ -3,7 +3,7 @@
  * URLs are scrubbed here before they are sent, and once more on the server.
  *
  * On the script tag: data-site is required. data-track="leads outbound downloads forms" counts those by themselves,
- * data-payments marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to
+ * data-payments marks payment links of Stripe and Polar, data-hash reads routes such as #/orders, data-auto="false" leaves page views to
  * you, and data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out,
  * ?frondsight=count brings it back.
  *
@@ -151,11 +151,13 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
       else if (way && wants("leads")) lead(way[1] ? "Email" : "Phone");
     }
     if (!link || !/^https?:$/.test(link.protocol)) return;
-    if (on("payments") && (link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
-      const url = new URL(link.href);
-      if (!url.searchParams.has("client_reference_id") || url.searchParams.get("client_reference_id")!.startsWith("fs_visit_")) { url.searchParams.set("client_reference_id", aid || visit); link.href = url.href; }
+    const polar = link.hostname === "buy.polar.sh";
+    if (on("payments") && (polar || link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
+      const url = new URL(link.href), given = url.searchParams, name = (polar ? "" : "client_") + "reference_id";
+      // An id of the shop's own stays.
+      if (/^(fs_visit_|$)/.test(given.get(name) || "")) { given.set(name, aid || visit); link.href = url.href; }
     }
-    const file = /[^/]*\.(pdf|zip|docx?|xlsx?|pptx?|csv|dmg|exe|msi|pkg|apk|mp3|mp4|mov|txt|rar|7z|gz|epub|ics)$/i.exec(link.pathname);
+    const file = /[^/]*\.(pdf|zip|docx?|xlsx?|pptx?|csv|dmg|exe|msi|pkg|apk|mp[34]|mov|txt|rar|7z|gz|epub|ics)$/i.exec(link.pathname);
     if (file && wants("downloads")) send("file_downloaded", { file: scrub(file[0]), type: file[1].toLowerCase() });
     else if (link.hostname !== location.hostname && wants("outbound")) send("outbound_link_clicked", { to: link.hostname });
   };

@@ -26,7 +26,7 @@ export const openWorkspace = async (id: string): Promise<WorkspaceRow | undefine
 /** A read that is running, from a database or from Stripe, notices that something changed and stops at its next page. */
 async function stopReads(db: Queryable, sites: string[]) {
   await db.query("update frondsight.sources set version = version + 1 where site_id = any($1)", [sites]);
-  await db.query("update frondsight.stripe_connections set connected_at = greatest(date_trunc('milliseconds', now()), connected_at + interval '1 millisecond') where site_id = any($1)", [sites]);
+  for (const table of ["stripe_connections", "payment_connections"]) await db.query(`update frondsight.${table} set connected_at = greatest(date_trunc('milliseconds', now()), connected_at + interval '1 millisecond') where site_id = any($1)`, [sites]);
 }
 
 /**

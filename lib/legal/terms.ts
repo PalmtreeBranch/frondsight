@@ -79,7 +79,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         "When a trial or a plan is over and no other one begins, this happens:",
         lines({
           "At once": "The reports close for everybody. Admins can still choose a plan, download the data and delete it. We go on collecting, so nothing is missing if you come back soon.",
-          [`After ${many(COLLECT_DAYS, "day")}`]: "We stop collecting. What your sites and your servers send from then on is turned away, and we no longer read your database and your Stripe account.",
+          [`After ${many(COLLECT_DAYS, "day")}`]: "We stop collecting. What your sites and your servers send from then on is turned away, and we no longer read your database and your payment providers.",
           [`After ${many(KEEP_DAYS, "day")}`]: `We delete the workspace with all its sites and their data. We write to the admins at least ${many(WARN_DAYS, "day")} before.`,
           ...(who.backupDays && { [`At most ${many(who.backupDays, "day")} after that`]: "The data is gone from our backups too." }),
         }),
@@ -88,12 +88,12 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("moving", "Taking your data with you",
         `${f.export}${paid ? " The download also works while the reports are closed." : ""} Download what you want to keep before you delete a site or the workspace, because it is closed from then on.`,
-        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers in Stripe, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, saved filters, names of events, notes, where notes come from, bots that fetched your pages, visits left out, imports, imported figures, how your own database is read, and the settings of the site.",
+        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers at payment providers, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, saved filters, names of events, notes, where notes come from, bots that fetched your pages, visits left out, imports, imported figures, how your own database is read, and the settings of the site.",
         "Two things are not in them: what is secret, such as keys and the address of your database, and what only the service itself needs, such as how far a table was read, how many events were counted, and the marks of what you erased.",
         "Moving to another service costs nothing here, and you do not have to tell us before."),
 
       part("data", "Your data",
-        "What your sites, your servers, your database and your Stripe account tell us stays yours. We use it to provide the service to you, and for nothing else. We do not sell it, and no other customer sees it.",
+        "What your sites, your servers, your database and your payment providers tell us stays yours. We use it to provide the service to you, and for nothing else. We do not sell it, and no other customer sees it.",
         "You decide what is sent. So you see to it that you may send it, that the people it is about are told, and that they have agreed where the law asks for that.",
         `Send ids and no names. Leave out email addresses, phone numbers, free text, and anything about health, beliefs or other things that the law protects specially. ${f.mistakes}`,
         f.history,
