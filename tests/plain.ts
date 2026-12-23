@@ -1,5 +1,6 @@
 import { insert, makeSite, sql } from "./helpers.ts";
 import type { Site } from "../lib/core/sites.ts";
+import { DIMENSIONS, FILTER_KEYS, filterName, filtersOfTests, testsFor, type FilterKey, type Filters } from "../lib/query/filters.ts";
 import { sourceName } from "../lib/services.ts";
 
 /**
@@ -59,10 +60,10 @@ export async function makeWorld({ seed = 7, visits: count = 150, days = 40, now 
     await happened({ ts: ago(roll() * days), name, source: revenue === null ? "server" : "stripe", visitor_id: null, session_id: null, ...who, path: null, revenue, currency: revenue === null ? null : "SEK", props });
   }
   for (let i = 0; i < 8; i++) {
-    const account = one(accounts), at = ago(roll() * days), short = i % 4 === 3, monthly = i % 3 === 2 ? 0 : 90, ended = short ? new Date(+at + DAY / 2) : null, sub: Subscription = { id: `sub${i}`, account_id: i === 1 ? null : account.id, status: short ? "ended" : "active", ended_at: ended, changes: [{ at, monthly, how: "start" }] };
+    const account = one(accounts), at = ago(roll() * days), short = i % 4 === 3, monthly = i % 3 === 2 ? 0 : 90, ended = short ? new Date(+at + DAY / 2) : null, sub: Subscription = { id: `sub${i}`, account_id: i === 1 ? null : account.id, status: short ? "ended" : "active", ended_at: ended, changes: [{ at, monthly, how: "start" }, ...(ended ? [{ at: ended, monthly: 0, how: "seen" }] : [])] };
     subscriptions.push(sub);
     await insert("subscriptions", { site_id: "s1", id: sub.id, source: "stripe", account_id: sub.account_id, status: sub.status, currency: "SEK", monthly, started_at: at, ended_at: ended, props: "{}" });
-    await insert("subscription_changes", { site_id: "s1", subscription_id: sub.id, at, monthly, how: "start" });
+    for (const change of sub.changes) await insert("subscription_changes", { site_id: "s1", subscription_id: sub.id, ...change });
   }
   await sql("analyze frondsight.sessions, frondsight.events, frondsight.accounts, frondsight.users");
   return { site, now, visits, events, accounts, users, leads, subscriptions };
@@ -134,8 +135,15 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
   const unknown = ({ test }: Wanted) => test === "not" || test === "hasnt";
   const ofAccount = (account: Account, item: Wanted) => (people(item.key) ? person({ account: account.id, user: null, visitor: null }, item) : item.key === "page" || item.key === "event" ? unknown(item) : field(account, item));
   return {
-    excluded, whoSaid, person, visit: (visit: Visit, wanted: Wanted[]) => !excluded(visit.account_id) && wanted.every(item => ofVisit(visit, item)),
+    excluded, whoSaid, person, said, visit: (visit: Visit, wanted: Wanted[]) => !excluded(visit.account_id) && wanted.every(item => ofVisit(visit, item)),
     account: (account: Account, wanted: Wanted[]) => !account.excluded && wanted.every(item => ofAccount(account, item)),
+    /** Something that belongs to an account, or to nobody. */
+    linked: (id: string | null, wanted: Wanted[]) => (id === null ? wanted.every(item => unknown(item) && item.key !== "visits" && !item.key.startsWith("account:")) : !excluded(id) && wanted.every(item => ofAccount(accountOf.get(id)!, item))),
+    /** A user by their account, and by their first visit when they have none. */
+    user: (user: User, wanted: Wanted[]) => {
+      const account = user.account_id ? accountOf.get(user.account_id)! : undefined, first = visits.filter(visit => visit.user_id === user.id).sort((a, b) => +a.started_at - +b.started_at)[0];
+      return !account?.excluded && wanted.every(item => (people(item.key) ? person({ account: user.account_id, user: user.id, visitor: null }, item) : account ? ofAccount(account, item) : first ? ofVisit(first, item) : unknown(item)));
+    },
     event: (event: Happened, wanted: Wanted[]) => {
       const visit = event.session_id ? visitOf.get(event.session_id) : undefined, account = event.account_id ? accountOf.get(event.account_id) : undefined;
       return !excluded(event.account_id) && wanted.every(item => (people(item.key) ? person(whoSaid(visit ?? event), item) : visit ? ofVisit(visit, item) : account ? ofAccount(account, item) : unknown(item)));
@@ -146,3 +154,23 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
   };
 }
 export type Judge = ReturnType<typeof judge>;
+
+/** What is worth asking a field: values that are there, one that is not, signs that mean something elsewhere, nothing at all, and two at once. */
+function values(world: World, key: string): string[][] {
+  if (key === "reached") return [["demo_booked"], ["paid"], ["renewed"], ["refunded"], ["trial_started"], ["signed_up"], ["lead"], ["report_made", "call"], ["invoice_paid"], ["nobody_did_this"], ["paid", "signup"]];
+  if (key === "visits") return [["1"], ["3"], ["2", "4"], ["1000"]];
+  if (key.startsWith("account:")) return [["Pro"], ["50%_o'ff\\"], ["(none)"], ["Pro", "(none)"], ["x"], ["5", "true"], ["o"], ["%"]];
+  const odd = [["%"], ["_"], ["'"], ["\\"], ["nothing like it"]];
+  if (key === "page" || key === "entry" || key === "exit") return [["/"], ["/blog"], ["/blog/*"], ["/blog*"], ["/*"], ["/50%"], ["/a_b"], ["/it's", "/back\\slash"], ["BLOG"], ...(key === "page" ? [] : [["(none)"]]), ...odd];
+  if (key === "event") return [["signup"], ["call", "report_made"], ["invoice_paid"], ["paid"], ["a"], ["PAID"], ...odd];
+  if (key === "region") return [["SE:Stockholm"], ["stockholm"], ["US:Illinois", "(none)"], ["(none)"], ["ill"], ["SE:stockholm"], ...odd];
+  if (key === "city") return [["US:Illinois:Springfield"], ["Springfield"], ["MC::Monaco"], ["(none)"], ["SPRING", "ON"], ["SE:Stockholm:Solna", "berlin"], ...odd];
+  const column = DIMENSIONS[key as keyof typeof DIMENSIONS].column, there = column ? [...new Set(world.visits.flatMap(visit => (visit as unknown as Record<string, string | null>)[column] ?? []))] : ["Google", "X", "newsletter", "somewhere.example"];
+  return [...there.map(value => [value]), ["(none)"], [there[0], "(none)"], there.slice(0, 2), ...(key === "utm_campaign" ? [["123456789"], ["123456789", "autumn"]] : []), ...odd];
+}
+export const KEYS = [...FILTER_KEYS, "account:plan", "account:seats", "account:vip", "account:__proto__", "account:plan.not", "account:missing"] as FilterKey[];
+/** Every field with every way to compare and everything that is worth asking. */
+export const singles = (world: World): Wanted[] => KEYS.flatMap(key => testsFor(key).flatMap(test => values(world, key).map(list => ({ key, test, values: test === "least" || test === "most" ? list.slice(0, 1) : list }) as Wanted)));
+export const filtersOf = (wanted: Wanted[]): Filters => filtersOfTests(wanted.map(({ key, test, values }) => ({ name: filterName(key as FilterKey, test), values })));
+/** The nth mixture of up to three of them, the same every time. */
+export function mixed(all: Wanted[], n: number, most = 3): Wanted[] { return [...new Map(Array.from({ length: most }, (_, i) => all[(n * 7919 + i * 104_729) % all.length]).map(item => [`${item.key} ${item.test}`, item])).values()]; }

@@ -3,7 +3,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import { isActivity } from "./filters.ts";
+import { accountSql, isActivity, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
 
 export interface AccountRow {
@@ -22,10 +22,10 @@ const STATUS: Record<AccountStatus, string> = {
 const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
 
 /** The accounts of one page are chosen first, and only those are looked up in the events. */
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: AccountRow[]; total: number }> {
-  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50 } = options;
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters } = {}): Promise<{ rows: AccountRow[]; total: number }> {
+  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {} } = options;
   const which = (params: Params) => {
-    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status]];
+    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status], ...accountSql(params, site.id, filters)];
     if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
     return where.join(" and ");
   };
@@ -46,8 +46,9 @@ export async function listAccounts(site: Site, options: { search?: string; statu
   return { rows, total };
 }
 
-export async function accountCounts(site: Site): Promise<Record<AccountStatus, number>> {
-  const row = await askOne(site.id, `select ${Object.entries(STATUS).map(([key, test]) => `count(*) filter (where ${test}) as "${key}"`).join(", ")} from frondsight.accounts a where site_id = $1`, [site.id]);
+export async function accountCounts(site: Site, filters: Filters = {}): Promise<Record<AccountStatus, number>> {
+  const params = new Params(), where = [`a.site_id = ${params.add(site.id)}`, ...accountSql(params, site.id, filters)].join(" and ");
+  const row = await askOne(site.id, `select ${Object.entries(STATUS).map(([key, test]) => `count(*) filter (where ${test}) as "${key}"`).join(", ")} from frondsight.accounts a where ${where}`, params.values);
   return row as Record<AccountStatus, number>;
 }
 

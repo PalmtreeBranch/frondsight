@@ -320,10 +320,12 @@ export function sessionWhere(params: Params, siteId: string, from: Date, to: Dat
 }
 
 const accountPasses = (params: Params, alias: string, item: FilterTest) => (isDimension(item.key) ? rowPasses(params, alias, item as FilterTest & { key: Dimension }, "account") : passes(params, null, item));
+const all = (list: string[]) => list.map(test => `coalesce(${test}, false)`).join(" and ");
+/** The filters about the visit and those about the person, which are asked of different things. */
+function apart(filters: Filters): { visit: FilterTest[]; people: FilterTest[] } { const tests = testsOf(filters); return { visit: tests.filter(({ key }) => !isPeople(key)), people: tests.filter(({ key }) => isPeople(key)) }; }
 /** Whether an event passes, for a row of events called `alias`: by its visit, else by what its account took along, else by nothing. */
 export function eventSql(params: Params, siteId: string, filters: Filters, alias = "e"): string[] {
-  const tests = testsOf(filters), visit = tests.filter(({ key }) => !isPeople(key)), people = tests.filter(({ key }) => isPeople(key)), site = siteIn(params, siteId);
-  const all = (list: string[]) => list.map(test => `coalesce(${test}, false)`).join(" and ");
+  const { visit, people } = apart(filters), site = siteIn(params, siteId);
   return [
     ...(visit.length ? [`coalesce((select ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))} from frondsight.sessions v where v.site_id = ${alias}.site_id and v.id = ${alias}.session_id),
       (select ${all(visit.map(item => accountPasses(params, "b", item)))} from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id), ${visit.every(({ test }) => leaves(test))})`] : []),
@@ -339,5 +341,16 @@ export function eventsWhere(params: Params, siteId: string, from: Date, to: Date
 export function accountSql(params: Params, siteId: string, filters: Filters, alias = "a"): string[] {
   const site = siteIn(params, siteId);
   return testsOf(filters).map(item => { const prop = propOf(item.key); return prop !== null ? passes(params, `${alias}.props ->> ${params.add(prop)}`, item) : isPeople(item.key) ? personPasses(params, site, filters, item, `'a:' || ${alias}.id`) : accountPasses(params, alias, item); });
+}
+/** The same where the row of the account can be missing, because something hangs on none, such as a subscription. Nobody knows then where it came from, or who it is. */
+export const linkedSql = (params: Params, siteId: string, filters: Filters, alias = "a"): string[] => (Object.keys(filters).length ? [`case when ${alias}.id is null then ${testsOf(filters).every(({ key, test }) => leaves(test) && key !== "visits" && propOf(key) === null)} else ${all(accountSql(params, siteId, filters, alias))} end`] : []);
+/** One test for each filter, for a row of users called `alias`: by their account, and by their first visit when they have none. */
+export function userSql(params: Params, siteId: string, filters: Filters, alias = "u"): string[] {
+  const { visit, people } = apart(filters), site = siteIn(params, siteId);
+  return [
+    ...(visit.length ? [`coalesce((select ${all(visit.map(item => accountPasses(params, "b", item)))} from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id),
+      (select ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))} from (select v.* from frondsight.sessions v where v.site_id = ${alias}.site_id and v.user_id = ${alias}.id order by v.started_at, v.id limit 1) v), ${visit.every(({ test }) => leaves(test))})`] : []),
+    ...people.map(item => personPasses(params, site, filters, item, `coalesce('a:' || ${alias}.account_id, 'u:' || ${alias}.id)`)),
+  ];
 }
 export const accountsWhere = (params: Params, siteId: string, filters: Filters, alias = "a"): string => [`${alias}.site_id = ${params.add(siteId)}`, `not ${alias}.excluded`, ...accountSql(params, siteId, filters, alias)].join(" and ");
