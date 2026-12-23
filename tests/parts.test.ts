@@ -8,7 +8,7 @@ import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, missedEvents } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe } from "../lib/stripe/run.ts";
-import { charge, customer as customer2, dispute, event as event2, FakeStripe, invoice, price, refund, session, subscription } from "./fake-stripe.ts";
+import { charge, customer as customer2, dispute, event as event2, FakeStripe, invoice, price, refund, session, shopAt, subscription } from "./fake-stripe.ts";
 import { hostedOn, inDays, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
 import { written } from "../lib/usage/meter.ts";
@@ -118,23 +118,8 @@ it("names the events that a webhook misses, once payments have come in without t
 const DAY = 86_400, iso = (at: number) => new Date(at * 1000).toISOString();
 /** Every way in which money comes in and goes back, in two currencies, and all that a webhook tells of it. */
 function shopFor(stripe: FakeStripe) {
-  const told: any[] = [], tell = (type: string, object: any, at: number, before?: any) => told.push(event2(type, object, at * 1000, before)), monthly = price(5_000), yearly = price(90_000, { recurring: { interval: "year" } }), start = AT - 95 * DAY;
-  const [ann, bo, eve, kim] = [0, 1, 2, 3].map(day => stripe.add("/v1/customers", customer2(iso(start - DAY + day), {}))), plan = (whose: any, of: any, at: number, more = {}) => stripe.add("/v1/subscriptions", subscription(whose, [[of]], iso(at), more));
-  /** A payment, with the charge that Stripe lists. */
-  const paid = (amount: number, at: number, whose: any, more: any = {}) => {
-    const made = stripe.add("/v1/charges", charge(amount, iso(at), { customer: whose?.id ?? null, ...more }));
-    tell("payment_intent.succeeded", { id: made.payment_intent, object: "payment_intent", amount, amount_received: amount, created: at - 9, currency: made.currency, customer: made.customer, latest_charge: made.id, metadata: made.metadata, status: "succeeded" }, at);
-    return made;
-  };
-  const billed = (of: any, amount: number, at: number, why: string, parts: [number, number][] = [[amount, at]], currency = "sek") => {
-    const whose = { id: of.customer }, payments = amount ? parts.map(([part, when]) => ({ part, when, by: paid(part, when, whose, { currency }).payment_intent as string })) : [], end = at + 30 * DAY;
-    const made = stripe.add("/v1/invoices", invoice({ ...of, currency }, [{ amount, from: iso(at), to: iso(end), price: of.items.data[0].price }], { billing_reason: why, paid_at: iso(at) })), { payments: _hidden, ...seen } = made;
-    made.payments.data = payments.map(({ part, when, by }) => ({ id: `inpay_${by}`, object: "invoice_payment", amount_paid: part, amount_requested: part, created: when, currency, invoice: made.id, is_default: true, status: "paid", payment: { type: "payment_intent", payment_intent: by }, status_transitions: { canceled_at: null, paid_at: when } }));
-    for (const part of made.payments.data) tell("invoice_payment.paid", part, part.status_transitions.paid_at);
-    tell("invoice.paid", seen, at); return made;
-  };
-  const gave = (made: any, amount: number, at: number) => { const before = made.amount_refunded; made.amount_refunded += amount; stripe.add("/v1/refunds", refund(made, amount, iso(at))); tell("charge.refunded", made, at, { amount_refunded: before }); };
-  const chargeOf = (bill: any, part = 0) => stripe.lists.get("/v1/charges")!.find(made => made.payment_intent === bill.payments.data[part].payment.payment_intent);
+  const { told, tell, plan, paid, billed, gave, chargeOf } = shopAt(stripe), monthly = price(5_000), yearly = price(90_000, { recurring: { interval: "year" } }), start = AT - 95 * DAY;
+  const [ann, bo, eve, kim] = [0, 1, 2, 3].map(day => stripe.add("/v1/customers", customer2(iso(start - DAY + day), {})));
   // Two months of one subscription. Part of the second one goes back, in two steps.
   const one = plan(ann, monthly, start); billed(one, 5_000, start, "subscription_create"); const second = billed(one, 5_000, start + 31 * DAY, "subscription_cycle"); gave(chargeOf(second), 1_500, start + 32 * DAY); gave(chargeOf(second), 500, start + 33 * DAY);
   // A trial, and then a year that is paid in two parts, of which a bank takes one back.

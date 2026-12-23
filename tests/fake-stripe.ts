@@ -140,7 +140,8 @@ export function brokenIn(object: any, share = UNKIND.length): any[] {
 /* The things in it, in the shape of version 2026-12-16. */
 
 let counter = 0;
-const next = (prefix: string) => `${prefix}_${String(++counter).padStart(6, "0")}`;
+/** As long as the real ones, so that they are known as the numbers of payments. */
+const next = (prefix: string) => `${prefix}_${String(++counter).padStart(14, "0")}`;
 export const seconds = (date: Date | string | number) => Math.floor(new Date(date).getTime() / 1000);
 
 export const price = (amount: number | null, more: any = {}): any => ({ id: next("price"), object: "price", active: true, billing_scheme: "per_unit", created: seconds("2025-01-01"), currency: "sek", product: next("prod"), type: "recurring", tiers_mode: null, transform_quantity: null,
@@ -180,3 +181,28 @@ export const session = (created: string, more: any = {}): any =>
   ({ id: next("cs_live"), object: "checkout.session", amount_total: 0, client_reference_id: null, created: seconds(created), currency: "sek", customer: null, customer_details: { email: "anna.svensson@example.com", name: "Anna Svensson" }, invoice: null, livemode: true, metadata: {}, mode: "payment", payment_intent: null, payment_status: "paid", status: "complete", subscription: null, ...more });
 export const event = (type: string, object: any, created: string | number | Date, before?: any): any =>
   ({ id: next("evt"), object: "event", api_version: "2024-06-20", created: seconds(created), livemode: true, type, data: { object: copy(object), ...(before ? { previous_attributes: before } : {}) } });
+
+/**
+ * A shop whose past stands in the lists that a key reads, and in `told` as the messages that a webhook sends. An invoice in such a
+ * message does not say with which payment it was paid, as at Stripe since 2025. Every `at` is in seconds.
+ */
+export function shopAt(stripe: FakeStripe) {
+  const told: any[] = [], iso = (at: number) => new Date(at * 1000).toISOString(), tell = (type: string, object: any, at: number, before?: any) => { told.push(event(type, object, at * 1000, before)); };
+  const plan = (whose: any, of: any, at: number, more = {}) => stripe.add("/v1/subscriptions", subscription(whose, [[of]], iso(at), more));
+  /** A payment, with the charge that Stripe lists. */
+  const paid = (amount: number, at: number, whose: any, more: any = {}) => {
+    const made = stripe.add("/v1/charges", charge(amount, iso(at), { customer: whose?.id ?? null, ...more }));
+    tell("payment_intent.succeeded", { id: made.payment_intent, object: "payment_intent", amount, amount_received: amount, created: at - 9, currency: made.currency, customer: made.customer, latest_charge: made.id, metadata: made.metadata, status: "succeeded" }, at);
+    return made;
+  };
+  const billed = (of: any, amount: number, at: number, why: string, parts: [number, number][] = [[amount, at]], currency = "sek") => {
+    const whose = { id: of.customer }, payments = amount ? parts.map(([part, when]) => ({ part, when, by: paid(part, when, whose, { currency }).payment_intent as string })) : [], end = at + 30 * 86_400;
+    const made = stripe.add("/v1/invoices", invoice({ ...of, currency }, [{ amount, from: iso(at), to: iso(end), price: of.items.data[0].price }], { billing_reason: why, paid_at: iso(at) })), { payments: _hidden, ...seen } = made;
+    made.payments.data = payments.map(({ part, when, by }) => ({ id: `inpay_${by}`, object: "invoice_payment", amount_paid: part, amount_requested: part, created: when, currency, invoice: made.id, is_default: true, status: "paid", payment: { type: "payment_intent", payment_intent: by }, status_transitions: { canceled_at: null, paid_at: when } }));
+    for (const part of made.payments.data) tell("invoice_payment.paid", part, part.status_transitions.paid_at);
+    tell("invoice.paid", seen, at); return made;
+  };
+  const gave = (made: any, amount: number, at: number) => { const before = made.amount_refunded; made.amount_refunded += amount; stripe.add("/v1/refunds", refund(made, amount, iso(at))); tell("charge.refunded", made, at, { amount_refunded: before }); };
+  const chargeOf = (bill: any, part = 0) => stripe.lists.get("/v1/charges")!.find(made => made.payment_intent === bill.payments.data[part].payment.payment_intent);
+  return { told, tell, plan, paid, billed, gave, chargeOf };
+}
