@@ -39,11 +39,19 @@ export const isActivity = (alias: string) => `${alias}.source <> 'stripe' and ${
 /** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
 export const notExcluded = (alias: string) => `not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded)`;
 
-/** One test per filter, for a row of sessions called `alias`. */
-export const filterSql = (params: Params, filters: Filters, alias = "s"): string[] => (Object.entries(filters) as [FilterKey, string][]).map(([key, value]) =>
-  key === "page" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = '$pageview' and f.path = ${params.add(value)})`
-    : key === "event" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = ${params.add(value)})`
-      : value === "(none)" ? `${alias}.${DIMENSIONS[key].column} is null` : `${alias}.${DIMENSIONS[key].column} = ${params.add(value)}`);
+/**
+ * For the events in visits that began at `from` or later. Nothing in a visit is older than the visit, so everything before can
+ * stay unread. Only a lead can bring an older time of its own.
+ */
+export const eventsSince = (alias: string, from: string, leads: boolean) => (leads ? `(${alias}.ts >= ${from} or ${alias}.name = 'lead')` : `${alias}.ts >= ${from}`);
 
-export const sessionWhere = (params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string =>
-  [`${alias}.site_id = ${params.add(siteId)}`, `${alias}.started_at >= ${params.add(from)}`, `${alias}.started_at < ${params.add(to)}`, notExcluded(alias), ...filterSql(params, filters, alias)].join(" and ");
+/** One test per filter, for a row of sessions called `alias`. `from` is the parameter that says since when they began, if that is asked for too. */
+export const filterSql = (params: Params, filters: Filters, alias = "s", from?: string): string[] => (Object.entries(filters) as [FilterKey, string][]).map(([key, value]) => {
+  if (key !== "page" && key !== "event") return value === "(none)" ? `${alias}.${DIMENSIONS[key].column} is null` : `${alias}.${DIMENSIONS[key].column} = ${params.add(value)}`;
+  return `exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id and ${key === "page" ? "f.name = '$pageview' and f.path" : "f.name"} = ${params.add(value)}${from ? ` and ${eventsSince("f", from, value === "lead")}` : ""})`;
+});
+
+export function sessionWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string {
+  const site = params.add(siteId), start = params.add(from), end = params.add(to);
+  return [`${alias}.site_id = ${site}`, `${alias}.started_at >= ${start}`, `${alias}.started_at < ${end}`, notExcluded(alias), ...filterSql(params, filters, alias, start)].join(" and ");
+}

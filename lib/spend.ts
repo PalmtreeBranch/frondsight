@@ -1,10 +1,11 @@
-import { sql, tx } from "./core/db.ts";
+import { sql, tx, type Queryable } from "./core/db.ts";
 import { hosted } from "./core/env.ts";
-import { sortSpend } from "./core/rules.ts";
-import { siteById } from "./core/sites.ts";
-import { cleanCampaignId, learnNames, nameCampaign, roomForNames } from "./ingest/campaign.ts";
+import { sorted, sortSpend, unsort, type Note } from "./core/rules.ts";
+import { siteById, type Site } from "./core/sites.ts";
+import { cleanCampaignId, learnNames, nameCampaign, nameCosts, roomForNames, spread, tagsOf } from "./ingest/campaign.ts";
 import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
 import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
+import { alone } from "./query/ask.ts";
 import { sizeOf, storing, tallyRoom } from "./usage/meter.ts";
 
 /**
@@ -191,8 +192,9 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
   for (let i = 0; i < unique.length; i += 1_000) parts.push(toJson(unique.slice(i, i + 1_000)));
   // A cost is no event, but it takes up room. What it replaces gives its room back.
   const room = hosted() ? `returning ${sizeOf("spend", "s")} as bytes` : "";
-  const renamed = await storing(site, async db => {
-    await roomForNames(db, siteId, [...titles.keys()]);
+  const ids = [...titles.keys()], note = await alone(siteId, () => storing(site, async db => {
+    const tags = await tagsOf(db, siteId, ids);
+    await roomForNames(db, siteId, ids);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
     let grown = 0;
     const write = async (sign: 1 | -1, text: string, part: string) => { for (const { bytes } of (await db.query(`${text} ${room}`, [siteId, part])).rows) grown += sign * bytes; };
@@ -205,20 +207,34 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
       `insert into frondsight.spend as s (site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount, external_id)
        select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, part);
     tallyRoom(db, grown);
-    const changed = await learnNames(db, siteId, titles);
-    await sortSpend(db, siteId, site.channel_rules);
-    return changed;
-  }, { slow: true });
-  return { saved: unique.length, sort: renamed && asksForName(site.channel_rules) };
+    return named(db, site, await learnNames(db, siteId, titles, tags));
+  }, { slow: true }));
+  return { saved: unique.length, sort: await carryOver(site, ids, note) };
 }
-const asksForName = (rules: ChannelRule[]) => rules.some(rule => rule.field === "utm_campaign");
+
+type Sorted = Pick<Site, "id" | "channel_rules">;
+/** The costs follow a name at once. The visits can be many, so there is a note that they do not yet. */
+async function named(db: Queryable, site: Sorted, changed: boolean): Promise<Note | undefined> {
+  await nameCosts(db, site.id);
+  await sortSpend(db, site.id, site.channel_rules);
+  return changed ? unsort(db, site.id) : undefined;
+}
+/** Brings the names to the visits, the customers and the leads. Says whether the rules have to be applied after that. */
+async function carryOver(site: Sorted, ids: string[], note: Note | undefined): Promise<boolean> {
+  const renamed = await spread(site.id, ids), sort = (renamed && site.channel_rules.some(rule => rule.field === "utm_campaign")) || note?.alone === false;
+  if (note && !sort) await sorted(site.id, note);
+  return sort;
+}
 
 /** Gives a campaign that is known by a number a name of your own, or takes it back. `sort` as above. */
 export async function renameCampaign(siteId: string, id: string, name: string | null): Promise<{ sort: boolean }> {
   const site = await siteById(siteId, true);
   if (!site) return { sort: false };
-  const renamed = await tx(async db => { await roomForNames(db, siteId, [id]); const changed = await nameCampaign(db, siteId, id, name); await sortSpend(db, siteId, site.channel_rules); return changed; }, { slow: true });
-  return { sort: renamed && asksForName(site.channel_rules) };
+  const note = await alone(siteId, () => tx(async db => {
+    if (name !== null) await roomForNames(db, siteId, [id]);
+    return named(db, site, await nameCampaign(db, siteId, id, name));
+  }, { slow: true }));
+  return { sort: await carryOver(site, [id], note) };
 }
 
 /** Without an amount, there was too much to add up. */

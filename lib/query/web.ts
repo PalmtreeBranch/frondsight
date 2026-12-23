@@ -1,6 +1,7 @@
-import { Params, sql } from "../core/db.ts";
+import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { DIMENSIONS, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
+import { ask } from "./ask.ts";
+import { DIMENSIONS, eventsSince, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface WebTotals { visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number }
@@ -13,7 +14,7 @@ const totalsSql = (where: string) => `
 
 async function totals(site: Site, from: Date, to: Date, filters: Filters): Promise<WebTotals> {
   const params = new Params();
-  return (await sql<WebTotals>(totalsSql(sessionWhere(params, site.id, from, to, filters)), params.values))[0];
+  return (await ask<WebTotals>(site.id, totalsSql(sessionWhere(params, site.id, from, to, filters)), params.values))[0];
 }
 
 export interface SeriesPoint { at: string; visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number }
@@ -23,7 +24,7 @@ async function series(site: Site, from: Date, to: Date, bucket: Range["bucket"],
   const params = new Params();
   const where = sessionWhere(params, site.id, from, to, filters);
   const tz = params.add(site.timezone), start = params.add(from), end = params.add(to);
-  return sql<SeriesPoint>(`
+  return ask<SeriesPoint>(site.id, `
     with slots as (select generate_series(date_trunc('${bucket}', ${start}::timestamptz at time zone ${tz}), date_trunc('${bucket}', (${end}::timestamptz - interval '1 second') at time zone ${tz}), interval '1 ${bucket}') as slot),
     data as (
       select date_trunc('${bucket}', s.started_at at time zone ${tz}) as slot, count(distinct s.visitor_id) as visitors, count(*) as visits, sum(s.pageviews) as pageviews,
@@ -52,20 +53,20 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
   const params = new Params();
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   if (key === "page" || key === "event") {
-    const rows = await sql<{ value: string; visitors: number; extra: number; total: number }>(`
+    const rows = await ask<{ value: string; visitors: number; extra: number; total: number }>(site.id, `
       with base as (select s.id, s.visitor_id from frondsight.sessions s where ${where}),
       -- One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
       each as (select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor_id, count(*) as times from base join frondsight.events e on e.session_id = base.id
-        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} group by 1, 2)
+        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} and ${eventsSince("e", params.add(range.from), key === "event")} group by 1, 2)
       select value, count(*) as visitors, sum(times) as extra, (select count(distinct visitor_id) from base) as total from each group by 1 order by 2 desc, 3 desc, 1 limit ${params.add(limit)}`, params.values);
     return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
   }
-  const column = DIMENSIONS[key].column;
+  const column = `s.${DIMENSIONS[key].column}`;
   const optional = ["referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].includes(key);
-  const rows = await sql<{ value: string; visitors: number; total: number }>(`
-    with base as (select s.visitor_id, s.${column} as value from frondsight.sessions s where ${where})
-    select coalesce(value, '(none)') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total
-    from base ${optional ? "where value is not null" : ""} group by 1 order by 2 desc, 1 limit ${params.add(limit)}`, params.values);
+  const rows = await ask<{ value: string; visitors: number; total: number }>(site.id, `
+    with each as (select ${optional ? column : `coalesce(${column}, '(none)')`} as value, s.visitor_id from frondsight.sessions s where ${where} group by 1, 2)
+    select value, count(*) as visitors, (select count(distinct visitor_id) from each) as total
+    from each ${optional ? "where value is not null" : ""} group by 1 order by 2 desc, 1 limit ${params.add(limit)}`, params.values);
   return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
 }
 
@@ -76,11 +77,11 @@ export interface LiveSnapshot {
 
 export async function live(site: Site): Promise<LiveSnapshot> {
   const [current, minutes, events] = await Promise.all([
-    sql<{ visitor_id: string; exit_path: string; channel: string; country: string | null }>(
+    ask<{ visitor_id: string; exit_path: string; channel: string; country: string | null }>(site.id,
       `select distinct on (visitor_id) visitor_id, exit_path, channel, country from frondsight.sessions s where site_id = $1 and last_at > now() - interval '5 minutes' and ${notExcluded("s")} order by visitor_id, last_at desc`, [site.id]),
-    sql<{ ago: number; n: number }>(
+    ask<{ ago: number; n: number }>(site.id,
       `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(*) as n from frondsight.events e where e.site_id = $1 and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.name = '$pageview' and ${notExcluded("e")} group by 1`, [site.id]),
-    sql(
+    ask(site.id,
       `select e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.account_id as "accountId", a.props as "accountProps"
        from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
        where e.site_id = $1 and e.ts > now() - interval '24 hours' and e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit 40`, [site.id]),

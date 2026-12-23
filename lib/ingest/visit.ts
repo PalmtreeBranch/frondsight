@@ -20,7 +20,7 @@ export interface Visit { sessionId: string; visitorId: string; accountId: string
 const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId"`;
 
 export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await db.query(
-  `select ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.id = e.session_id where e.site_id = $1 and e.dedupe_key = $2`, [siteId, `b:${key}`])).rows[0] ?? null;
+  `select ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = $2`, [siteId, `b:${key}`])).rows[0] ?? null;
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 
