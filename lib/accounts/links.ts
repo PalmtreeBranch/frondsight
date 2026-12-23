@@ -2,7 +2,7 @@ import { LINK_HOURS, RESET_HOURS } from "../billing/plans.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { randomToken, sha256 } from "../core/secret.ts";
-import { clientIp } from "../ingest/client.ts";
+import { guardedIp } from "../ingest/client.ts";
 import { addressGroup, limits } from "../ingest/ratelimit.ts";
 import { NOT_OFFERED } from "../workspace/workspaces.ts";
 
@@ -25,7 +25,7 @@ export const dead = (kind: keyof typeof DEAD) => new Error(DEAD[kind]);
 /** Stands at the beginning of everything in this folder that an install for one team does not have. */
 export function mustBeHosted(): void { if (!hosted()) throw new Error(NOT_OFFERED); }
 /** Limits count the address somebody comes from. */
-export const network = (headers: Headers) => addressGroup(clientIp(headers));
+export const network = (headers: Headers) => addressGroup(guardedIp(headers));
 export const TOO_MANY = "Too many tries. Wait a minute and try again.";
 /** Nobody guesses 32 random bytes, but every password that is set costs work. */
 export function countTry(headers: Headers): void { if (!limits.link.allow(network(headers))) throw new Error(TOO_MANY); }

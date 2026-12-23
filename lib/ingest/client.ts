@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { numberEnv } from "../core/env.ts";
+import { hosted, numberEnv } from "../core/env.ts";
 import { PEER_HEADER, peersKnown } from "../core/peer.ts";
 import { isCloudflare } from "./cloudflare.ts";
 
@@ -57,18 +57,23 @@ const PRIVATE = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[0
 export const isPrivate = (ip: string) => PRIVATE.test(ip.replace(/^::ffff:(?=\d)/i, ""));
 let warned = false;
 
+const named = (headers: Headers) => { const own = process.env.CLIENT_IP_HEADER?.trim() ?? ""; return /^[a-z0-9-]+$/i.test(own) ? plainIp(headers.get(own)) : null; };
+
 /**
  * The visitor's address. CLIENT_IP_HEADER names a header that your proxy always overwrites. Cloudflare has such a header,
- * and it counts by itself when the request came from one of Cloudflare's own addresses. Nobody else can use it.
+ * and it counts by itself when the request came from one of Cloudflare's own addresses. The programs that anybody can run
+ * there come from the same addresses. They carry `cf-worker`, which they cannot take away.
  */
 export function clientIp(headers: Headers): string {
-  const own = process.env.CLIENT_IP_HEADER?.trim();
-  if (own) { const ip = /^[a-z0-9-]+$/i.test(own) ? plainIp(headers.get(own)) : null; if (ip) return ip; }
+  const own = named(headers); if (own) return own;
   const ip = throughProxies(headers);
-  return (isCloudflare(ip) && plainIp(headers.get("cf-connecting-ip"))) || ip;
+  return (!headers.has("cf-worker") && isCloudflare(ip) && plainIp(headers.get("cf-connecting-ip"))) || ip;
 }
+/** The same for the limits that guard an account. A service stands behind Cloudflare only when CLIENT_IP_HEADER says so, so there nobody is believed because of where they come from. */
+export const guardedIp = (headers: Headers): string => (hosted() ? named(headers) ?? throughProxies(headers) : clientIp(headers));
 
-const forwarded = (headers: Headers) => (headers.get("x-forwarded-for") || "").slice(0, 2_000).split(",").map(part => part.trim()).filter(Boolean);
+/** The end is what counts: every proxy adds what it saw behind whatever a visitor wrote, however long that is. */
+const forwarded = (headers: Headers) => (headers.get("x-forwarded-for") || "").slice(-2_000).split(",").map(part => part.trim()).filter(Boolean);
 
 /**
  * A visitor can write anything into X-Forwarded-For, so only the entries added by your own proxies count: TRUSTED_PROXY_HOPS
