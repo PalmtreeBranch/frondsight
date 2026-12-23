@@ -5,10 +5,10 @@ import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { dedupeId } from "../ingest/event.ts";
 import { linkCustomers } from "../stripe/owner.ts";
-import { refusal, storing, tally, type Refusal } from "../usage/meter.ts";
+import { refusal, storing, tally } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Placed, Reader } from "./connection.ts";
-import { leaveOut, type Days, type Left } from "./left.ts";
+import { leaveOut, noRoom, type Days, type Left } from "./left.ts";
 import { cursorColumns, type Kind, type Line, type Mapping } from "./mapping.ts";
 import { accountOf, countRows, PAGE, pages, relationOf, short } from "./rows.ts";
 
@@ -27,13 +27,8 @@ export interface Reading { reader: Reader; site: Site; source: Source; warnings:
 
 /** The mapping was changed or removed while it was being read. Whoever changed it starts a new read. */
 export class Changed extends Error {}
-/** The read had its share, and the next one goes on right here. */
+/** The read had its share, or nothing more is taken in for now. A later one goes on right here. */
 export class Enough extends Error {}
-/** Nothing more is taken in for now. The text is for the customer. */
-export class NoRoom extends Error {
-  readonly reason: Refusal["reason"];
-  constructor({ reason, text }: Refusal) { super(text); this.reason = reason; }
-}
 
 /** Each page is stored only while the mapping is still the one it was read with. First in the transaction, like whoever changes it. */
 export async function hold(db: Queryable, source: Source) {
@@ -54,11 +49,8 @@ const MINUTE = 60_000;
 /** A row that was committed late can still turn up before a place that is only minutes old. Behind a date in the future nothing is waited for. */
 const settled = ({ cursor_ts, updated_at }: Reached) => { const ago = updated_at.getTime() - Date.parse(cursor_ts!); return !(ago < 5 * MINUTE && ago > -10 * MINUTE); };
 
-/** Asked before every page. Subscriptions and accounts go on beyond a full month as far as payments do, because a wrong sum of what comes in every month is worse than none. */
-export async function room(site: Site, kind: Kind) {
-  const no = await refusal(site, kind === "events" || kind === "leads" ? "database" : "payments");
-  if (no) throw new NoRoom(no);
-}
+/** Asked before every page. */
+export async function room(site: Site, kind: Kind) { if (await noRoom(site, kind)) throw new Enough(); }
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 /** Before this day, a hosted site keeps nothing of what `dropOldData` would take away again. */
 export function keptSince(site: Site, now: Date): Date | null {
@@ -72,7 +64,7 @@ export async function fullDays(site: Site, dates: Date[]): Promise<Set<string>> 
   const full = new Set<string>();
   if (hosted()) for (const day of new Set(dates.map(dayOf))) {
     const no = await refusal(site, "database", new Date(day));
-    if (no && no.reason !== "full") throw new NoRoom(no);
+    if (no && no.reason !== "full") throw new Enough();
     if (no) full.add(day);
   }
   return full;

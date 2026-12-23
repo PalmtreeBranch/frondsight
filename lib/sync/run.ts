@@ -11,9 +11,10 @@ import { setAttribution } from "../ingest/origin.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Place } from "./address.ts";
 import { awaited, explain, locate, openSource, type Reader } from "./connection.ts";
+import { noRoom } from "./left.ts";
 import { cursorColumns, lineKey, linesOf, parseMapping, type Line, type Mapping } from "./mapping.ts";
 import { accountReader, eventReader, leadReader, type Copied, type LeadRow } from "./readers.ts";
-import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, NoRoom, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
+import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
 import { columnTypes, countLost, lostRows } from "./rows.ts";
 import { ASKED, askForRead, UNFINISHED } from "./status.ts";
 import { syncSubscriptions } from "./subscriptions.ts";
@@ -51,8 +52,10 @@ export async function syncSoon(sourceId: string): Promise<void> {
 const SOURCE = `select s.*, ${ASKED} as asked, s.last_started_at is not null and s.last_error is null and ${UNFINISHED} as goes_on from frondsight.sources s where s.id = $1`;
 
 async function run(sourceId: string, forMs: number): Promise<SyncResult> {
-  const source = await one<Source>(SOURCE, [sourceId]), news = nothing();
-  if (!source) return { ...news, warnings: [], skipped: true };
+  const source = await one<Source>(SOURCE, [sourceId]), site = source && await siteById(source.site_id, true), news = nothing();
+  if (!source || !site) return { ...news, warnings: [], skipped: true };
+  // Where the month is full, what stopped are the events. Accounts and subscriptions still go on, so every read begins with those.
+  if (source.goes_on && await noRoom(site, "events")) source.goes_on = false;
   await sql("update frondsight.sources set last_started_at = now() where id = $1", [sourceId]);
   const warnings = new Set<string>(source.goes_on ? source.warnings : []), began = Date.now();
   /** Whoever changed the source in the meantime does not hear what this read came upon. */
@@ -60,19 +63,17 @@ async function run(sourceId: string, forMs: number): Promise<SyncResult> {
     await sql(`update frondsight.sources set ${change} last_error = $4, warnings = $3 where id = $1 and version = $2`, [sourceId, source.version, JSON.stringify([...warnings]), error ?? null]);
     return { ...news, warnings: [...warnings], ...(error === undefined ? {} : { error }) };
   };
-  let place: Place, mapping: Mapping, reader: Reader | undefined;
+  let place: Place, mapping: Mapping, reader: Reader | undefined, line: Line | undefined;
   // Both say in words what is wrong.
   try { place = locate(source); mapping = parseMapping(source.mapping); } catch (error) { return end((error as Error).message); }
   try {
-    const site = await siteById(source.site_id, true);
-    if (!site) throw new Changed();
     const growth = new Growth(), todo = await linesToRead(source, site, mapping);
     // Where nothing would be taken in, the database of a customer is left alone too.
-    await room(site, todo[0]?.kind ?? "accounts");
+    line = todo[0]; await room(site, line?.kind ?? "accounts");
     const from = reader = await openSource(place, ONE, hosted() ? began + forMs + TO_END : undefined);
     const reading: Reading = { reader, site, source, warnings, news, growth, enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
-    for (const [i, line] of todo.entries()) {
-      if (i && reading.enough()) { await tx(async db => { await hold(db, source); await open(db, source.id, [line.stream.name]); }); throw new Enough(); }
+    for (line of todo) {
+      if (line !== todo[0] && reading.enough()) throw new Enough();
       switch (line.kind) {
         case "accounts": await syncAccounts(reading, line); break;
         case "subscriptions": await syncSubscriptions(reading, line); break;
@@ -87,9 +88,8 @@ async function run(sourceId: string, forMs: number): Promise<SyncResult> {
     return await end(undefined, "last_ok_at = now(),");
   } catch (error) {
     if (error instanceof Changed) return { ...news, warnings: [], skipped: true };
-    if (error instanceof Enough) return end();
-    // What can still be read is read, the rest waits where it is, and nothing is wrong with the database. A workspace that takes in nothing at all has no read until it does again.
-    if (error instanceof NoRoom) { warnings.add(error.message); return end(undefined, error.reason === "full" ? "last_ok_at = now()," : "last_started_at = null,"); }
+    // Nothing is wrong, but the round is not complete either, so the alerts wait. It goes on with this line at the latest.
+    if (error instanceof Enough) { const name = line?.stream.name; if (name) await tx(db => open(db, source.id, [name])); return end(); }
     return end(explain(error, place));
   } finally { await reader?.end(); }
 }

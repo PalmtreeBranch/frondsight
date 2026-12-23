@@ -1,4 +1,10 @@
-/** Rows for which there was no room, because their month was full. Only a hosted install has such months. */
+/** Whether there is room, and the rows for which there was none, because their month was full. Only a hosted install has such months. */
+import type { Site } from "../core/sites.ts";
+import { refusal } from "../usage/meter.ts";
+import type { Kind } from "./mapping.ts";
+
+/** Why nothing more is taken in of such a line for now. Subscriptions and accounts go on beyond a full month as far as payments do, because a wrong sum of what comes in every month is worse than none. */
+export const noRoom = (site: Pick<Site, "id" | "workspace_id">, kind: Kind) => refusal(site, kind === "events" || kind === "leads" ? "database" : "payments");
 
 /** So many of them, by the day they happened in UTC. */
 export type Days = Record<string, number>;

@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { admin, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
 import { at, front, leave, network } from "./strangers.ts";
+import { staleSource } from "../lib/alerts/rules.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
@@ -183,6 +184,8 @@ describe("the database of a customer", () => {
 
   /** So many notes on each of these days, one after the other. */
   const notesOn = (days: Date[], each: number) => sql(`insert into turns.notes select coalesce((select max(id) from turns.notes), 0) + (d.n - 1) * $2::int + i, 'o1', 'new', date_trunc('day', d.at::timestamptz at time zone 'UTC') at time zone 'UTC' + i * interval '1 second', null from unnest($1::timestamptz[]) with ordinality d(at, n) cross join generate_series(1, $2::int) i`, [days, each]);
+  /** So many notes that are written down right now. */
+  const notesNow = (n: number) => sql("insert into turns.notes select coalesce((select max(id) from turns.notes), 0) + i, 'o1', 'new', now(), null from generate_series(1, $1::int) i", [n]);
   const day = (date: Date) => date.toISOString().slice(0, 10), LAST_YEAR = [-400, -390, -380, -370, -360].map(inDays);
 
   it("leaves out what has no more room, says how much, and counts it once however often it is read", async () => {
@@ -258,13 +261,38 @@ describe("the database of a customer", () => {
 
   it("stops where the month that runs now is full, without knocking again, and goes on once there is room", async () => {
     await begin(100); await notesOn([new Date(Date.now() - 86_400_000)], 1); await admin("insert into turns.notes select i, 'o1', 'new', date_trunc('month', now() at time zone 'UTC') at time zone 'UTC' + i * interval '1 millisecond', null from generate_series(100, 2599) i");
-    const id = await give(only("orgs", "notes")); await fill({ orgs: 10 });
-    expect(await read(id)).toMatchObject({ events: 1_000, warnings: [expect.stringMatching(/^This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 /)] });
-    expect(await listed()).toMatchObject({ doing: "read", last_error: null, last_ok_at: expect.any(Date) }); expect(await refused()).toEqual({});
-    // Accounts go on beyond that, so the database is still asked for those.
-    await admin("insert into turns.orgs values (99, 'late', 'pro', now())"); await read(id); expect(await sql("select 1 from frondsight.accounts where id = 'late'")).toHaveLength(1);
-    const place = (await placesOf(id)).notes; expect(place.cursor_id).toEqual(expect.any(String)); expect(await events()).toBe(1_000);
-    await larger(1_000_000); expect(await read(id)).toMatchObject({ events: 1_501, warnings: [] }); expect(await events()).toBe(2_501);
+    const id = await give(only("orgs", "notes")); await fill({ orgs: 10 }); await admin("update turns.orgs set owner = 'jo@example.com' where id = 1");
+    const why = expect.stringMatching(/^This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 /);
+    expect(await read(id)).toMatchObject({ events: 1_000 }); expect(await refused()).toEqual({});
+    expect(await listed()).toMatchObject({ doing: "stopped", last_error: null, last_ok_at: null, warnings: [why, expect.stringMatching(/^orgs: some account ids look like personal data/)] });
+    // Accounts go on beyond that, so the database is still asked for those, from the top every time.
+    await admin("update turns.orgs set owner = null where id = 1; insert into turns.orgs values (99, 'late', 'pro', now())"); await read(id); expect(await sql("select 1 from frondsight.accounts where id = 'late'")).toHaveLength(1);
+    const place = (await placesOf(id)).notes; expect(place.cursor_id).toEqual(expect.any(String)); expect(await events()).toBe(1_000); expect(await listed()).toMatchObject({ doing: "stopped", warnings: [why] });
+    // It says so as soon as there is room, and not only after the next read.
+    await larger(1_000_000); expect(await listed()).toMatchObject({ doing: "reading", warnings: [] });
+    expect(await read(id)).toMatchObject({ events: 1_501 }); expect(await events()).toBe(2_501); expect(await listed()).toMatchObject({ doing: "read", warnings: [] });
+  });
+
+  it("is out of date while its events wait for room, so no alert takes them for missing", async () => {
+    await begin(100); await notesNow(400);
+    const id = await give(only("orgs", "notes")); await read(id); expect(await staleSource("s1")).toBeNull();
+    const [{ at: before }] = await sql("update frondsight.sources set last_ok_at = now() - interval '3 hours' returning last_ok_at as at");
+    await read(id); expect(await listed()).toMatchObject({ doing: "stopped", last_ok_at: before }); expect(await staleSource("s1")).toBe("Shop");
+    // Accounts alone are read to their end all the same.
+    await sql("update frondsight.sources set mapping = $1", [JSON.stringify(only("orgs"))]); await fill({ orgs: 1_100 });
+    await page(id); expect(await listed()).toMatchObject({ doing: "reading", warnings: [] }); await read(id); expect(await listed()).toMatchObject({ doing: "read" }); expect(await staleSource("s1")).toBeNull();
+    // In turns it stays out of date until the last one is through.
+    await sql("update frondsight.sources set mapping = $1, last_ok_at = now() - interval '3 hours'", [JSON.stringify(only("orgs", "notes"))]); await larger(1_000_000); await notesNow(1_100);
+    await page(id); await page(id); expect(await staleSource("s1")).toBe("Shop"); await read(id); expect(await staleSource("s1")).toBeNull(); expect(await events()).toBe(1_500);
+  });
+
+  it("goes on with the line that found no room, though a later one had stopped before", async () => {
+    await begin(100); await fill({ notes: 5, asks: 5 });
+    const id = await give(only("notes", "asks")); await read(id);
+    // The round makes a stop in front of the leads, and by then the month is full.
+    await notesNow(400); await page(id); expect(await placesOf(id)).toMatchObject({ notes: { cursor_id: null }, asks: { cursor_id: "" } });
+    await notesNow(1); await read(id); expect(await listed()).toMatchObject({ doing: "stopped" });
+    await larger(1_000_000); expect(await read(id)).toMatchObject({ events: 1 }); expect(await listed()).toMatchObject({ doing: "read" });
   });
 
   it("does not open the database at all where nothing could be stored", async () => {
@@ -273,9 +301,8 @@ describe("the database of a customer", () => {
     await sql("update turns.notes set created_at = now() - interval '1 second'"); await read(id); expect(seen.opened).toHaveLength(1);
     await read(id); expect(seen.opened).toHaveLength(1); expect((await listed()).warnings[0]).toMatch(/until 1 /);
     await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Test'"); forgetStanding(site.workspace_id);
-    expect((await readSource(id)).warnings).toEqual(["This workspace is suspended, so nothing is taken in."]); expect(seen.opened).toHaveLength(1);
-    // It waits for its turn, as if it had not begun, and what it knew before is kept.
-    expect(await listed()).toMatchObject({ doing: "waiting", last_started_at: null, last_error: null });
+    await read(id); expect(seen.opened).toHaveLength(1); expect(await listed()).toMatchObject({ doing: "stopped", last_error: null, warnings: ["This workspace is suspended, so nothing is taken in."] });
+    await expect(askForRead("s1", id)).rejects.toThrow("This workspace is suspended, so nothing is taken in."); expect((await sourceOf(id)).wanted_at).toBeNull();
     await sql("update frondsight.workspaces set suspended_at = null, suspended_for = null"); await larger(1_000_000);
     expect(await read(id)).toMatchObject({ events: 500 });
   });
@@ -340,7 +367,7 @@ describe("the database of a customer", () => {
     await begin(); const { address_enc } = await sourceOf(await give()), [source] = await listSources("s1");
     expect(source).toMatchObject({ url_env: "", address: `${username}@db.example.com:5432${pathname}`, doing: "waiting" });
     expect(JSON.stringify(source)).not.toContain(address_enc); expect(Object.keys(source)).not.toContain("address_enc");
-    await sql("update frondsight.sources set address_enc = 'v1:nonsense'"); expect((await listSources("s1"))[0].address).toBeNull();
+    for (const stored of ["v1:nonsense", encrypt("nonsense")]) { await sql("update frondsight.sources set address_enc = $1", [stored]); expect((await listed()).address).toBeNull(); }
   });
 });
 
