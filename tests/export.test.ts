@@ -71,7 +71,9 @@ describe("on a service", () => {
   let off = () => {}, jo: Browser, sam: Browser;
   /** Asks without reading the file, which keeps its place in line. */
   const ask = (who: Browser, site: string, signal?: AbortSignal) => who.ask(GET, `/api/app/${site}/export?report=accounts`, { site }, { signal });
-  const waits = async (answer: Promise<Response>) => (await Promise.race([answer, new Promise(resolve => setTimeout(resolve, 150))])) === undefined;
+  const moment = () => new Promise<void>(resolve => setImmediate(resolve)), pool = () => (globalThis as unknown as { __frondsightPool: { idleCount: number; totalCount: number; waitingCount: number } }).__frondsightPool;
+  /** Whether somebody stands in line: they have no answer, although nobody asks the database anything. */
+  const waits = async (answer: Promise<Response>) => { for (let quiet = 0; quiet < 10; await moment()) quiet = pool().waitingCount || pool().idleCount < pool().totalCount ? 0 : quiet + 1; return (await Promise.race([answer, moment()])) === undefined; };
   beforeEach(async () => {
     off = hostedOn(); const [one, two] = [await makeMember("jo@example.com"), await makeMember("sam@example.com")]; [jo, sam] = [await signedIn(one), await signedIn(two)];
     await makeSite("s1", { workspace_id: one.workspace }); await makeSite("s2", { workspace_id: two.workspace }); await sql("insert into frondsight.accounts (site_id, id, props) select s, 'a' || n, jsonb_build_object('name', 'Räksmörgås ' || n) from unnest(array['s1', 's2']) s, generate_series(1, 4000) n");
@@ -97,8 +99,8 @@ describe("on a service", () => {
     await (await ask(jo, "s1")).body!.cancel(); expect((await (await ask(jo, "s1")).text()).length).toBeGreaterThan(130_000);
   });
   it("waits a minute for somebody who does not fetch it, and no longer", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const first = await ask(jo, "s1"), second = ask(sam, "s2"); let done = false; second.then(() => { done = true; });
-    await vi.advanceTimersByTimeAsync(55_000); expect(done).toBe(false); await vi.advanceTimersByTimeAsync(5_000); vi.useRealTimers(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const first = await ask(jo, "s1"), second = ask(sam, "s2"); expect(await waits(second)).toBe(true);
+    await vi.advanceTimersByTimeAsync(55_000); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(5_000); vi.useRealTimers(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
     // Whoever is slow still gets all of it.
     expect(rowsOf(await first.text())).toHaveLength(4_001);
   });
