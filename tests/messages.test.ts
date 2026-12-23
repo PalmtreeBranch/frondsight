@@ -70,6 +70,14 @@ describe("where messages go besides Slack and mail", () => {
     expect(await evaluateAlerts(site)).toMatchObject({ delivered: 1 }); await sendDue(async () => {}); expect(discord.seen).toHaveLength(1); expect(box.letters).toEqual([]);
     await sql("update frondsight.hooks set enabled = false"); expect(await places()).toBe('"Team" is switched off under Settings, Notifications.'); await sql("update frondsight.hooks set enabled = true, last_at = null"); expect(await places()).toBe('"Team" has not taken a test yet. Send one under Settings, Notifications.');
   });
+  it("leads from a test to a page that is there, also when nothing has happened yet that it could be about", async () => {
+    const { site, jo, discord, program } = await shop(), browser = push.browser(), done = { event: "call" }; await addDevice(jo.id, { address: browser.address, userAgent: UA });
+    for (const [kind, config] of [["event", { event: done }], ["payment", { which: "all" }], ["trial", { what: "ends" }], ["stuck", { after: "created", until: done, hours: 24 }], ["quiet", { event: "any", days: 7 }]] as const) {
+      for (const list of [discord.seen, program.came, browser.shown, box.letters]) list.length = 0;
+      expect((await testRule(site, { kind, config, body: "{{account}}: {{link}}" })).map(({ ok }) => ok), kind).toEqual([true, true, true, true]);
+      const all = JSON.stringify([discord.seen, program.came, browser.shown, box.letters]); expect(all, kind).toContain("acct_1024"); expect(all, kind).toContain("https://stats.example.com/s1"); expect(all, kind).not.toContain("/accounts/");
+    }
+  });
   it("sends the summary of a week to chats and programs, and wakes no phone for it", async () => {
     const { site, jo, discord, program } = await shop(), browser = push.browser(); await addDevice(jo.id, { address: browser.address, userAgent: UA });
     expect(await tellSite(pool(), site, await waysOf(site, "weekly"), { kind: "weekly", key: "weekly:1", about: { type: "summary.week", path: "/s1", message: { subject: "Shop: last week", intro: "12 visitors.", lines: [] } } })).toBe(3); await sendDue(async () => {}); expect(box.letters).toHaveLength(1);

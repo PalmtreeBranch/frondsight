@@ -86,11 +86,12 @@ async function sayNow(site: Site, id: string, rule: Parsed, now: Date): Promise<
   const home = `/${encodeURIComponent(site.id)}`, example = rule.kind === "broken" ? { subject: `${site.name}: Stripe can no longer be read`, lines: ["Payments and subscriptions from Stripe no longer come in. The key was revoked. Make a new one and paste it in the settings."], path: `${home}/settings?tab=stripe` } : { subject: `${site.name}: Many made-up visits at once`, lines: ["9,000 visits came in ten minutes, and nearly all of them look made up."], path: home };
   return { said: sayRaised(site, head, rule.kind, example, now), real: false, from: "With a made-up example." };
 }
-/** The fields that somebody uses in an example that has nothing for them. */
-function complete(said: Said, words: string): Said {
+/** The fields that somebody uses in an example that has nothing for them. Nobody has its account, so whatever would lead to that leads to the site. */
+function complete(site: Site, said: Said, words: string): Said {
   const asked = [...words.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(([, name]) => name), properties = { ...said.properties }, more: Record<string, unknown> = {};
   for (const name of asked) if (name.startsWith("property:")) { const key = name.slice(9).trim(); properties[key] ??= `[${key}]`; } else if (Object.hasOwn(EXAMPLES, name) && !Object.hasOwn(said, name)) more[name] = EXAMPLES[name as keyof typeof EXAMPLES];
-  return { ...more, ...said, properties };
+  const { facts, lines } = said, home = `/${encodeURIComponent(site.id)}`, there = (address: string) => address.replace(`${home}/accounts/${EXAMPLES.account}`, home);
+  return { ...more, ...said, properties, path: there(said.path), ...(lines && { lines: lines.map(line => (line.url ? { ...line, url: there(line.url) } : line)) }), ...(typeof facts?.link === "string" && { facts: { ...facts, link: there(facts.link) } }) };
 }
 const checked = (value: unknown, what: "subject" | "text"): { words: string | null; problem?: string } => { try { return { words: checkWords(value, what) || null }; } catch (error) { return { words: null, problem: (error as Error).message }; } };
 
@@ -101,7 +102,7 @@ export async function previewRule(site: Site, rule: Parsed, given: Pick<Given, "
     looksAtAccounts(rule) ? countMatches(site.id, rule).then(accounts => ({ accounts })) : happens(rule) ? oftenOf(site, rule).then(often => ({ often })) : rule.kind === "traffic" ? trafficNow(site, now).then(traffic => ({ traffic })) : rule.kind === "likely" ? likelyNow(site).then(likely => ({ likely })) : {},
     sayNow(site, "", rule, now),
   ]);
-  const said = found.real ? found.said : complete(found.said, `${subject} ${body}`);
+  const said = found.real ? found.said : complete(site, found.said, `${subject} ${body}`);
   const { note } = lay(site, { rule: rule.name, kind: rule.kind, events: 1, about: said, subject, body }, { credit: await creditFor(subject, body, said), named: await hasOthers(site) });
   return {
     ...figures, ...(wrong || problem ? { problems: { ...(wrong ? { subject: wrong } : {}), ...(problem ? { body: problem } : {}) } } : {}),
@@ -115,5 +116,5 @@ export async function testRule(site: Site, given: Given, { share = true }: { sha
   if (!places.length) throw new Error(none);
   if (!limits.connect.allow(limitKey(site))) throw new Error("That was a lot of tests. Wait a minute, then try again.");
   const found = await sayNow(site, "", rule, now);
-  return sendOnce(site, places, { rule: rule.name, kind: rule.kind, about: found.real ? found.said : complete(found.said, `${rule.subject} ${rule.body}`), subject: rule.subject, body: rule.body });
+  return sendOnce(site, places, { rule: rule.name, kind: rule.kind, about: found.real ? found.said : complete(site, found.said, `${rule.subject} ${rule.body}`), subject: rule.subject, body: rule.body });
 }
