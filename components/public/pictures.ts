@@ -23,7 +23,13 @@ export const way: { day: number; title: string; detail?: string }[] = [
   { day: 8, title: "Signed up" },
   { day: 25, title: "First payment", detail: "EUR 49" },
 ];
-/** The message of one Monday. */
+/** What an alert says when one account of the demo goes quiet. */
+export const alert = {
+  subject: "Gone quiet: 1 account",
+  intro: "No activity for 7 days.",
+  lines: ["Business (649084b6), since 13 Dec, 09:13"],
+};
+/** The message of one Monday, without what it says about alerts. */
 export const monday = {
   intro: "What happened last week, Monday to Sunday.",
   lines: [
@@ -34,7 +40,5 @@ export const monday = {
     "EUR 1,391 in revenue, EUR 2,598 the week before. Most came from Organic search (EUR 717)",
     "EUR 5,772 in recurring revenue a month, EUR 187 more than a week earlier. 4 new",
     "Signup to first real call: 6 of 15 finished. 5 have not reached \"Website imported\"",
-    "Stuck before connecting a number: 65 accounts right now",
-    "Gone quiet: 178 accounts right now",
   ],
 };

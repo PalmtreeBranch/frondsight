@@ -21,7 +21,7 @@ const { dropOldSalts } = await import("../lib/ingest/identity.ts");
 const { migrations } = await import("../lib/core/migrations.ts");
 afterAll(stop);
 let off = () => {};
-afterEach(() => { off(); off = () => {}; vi.resetModules(); vi.doUnmock("../lib/billing/plans.ts"); });
+afterEach(() => { off(); off = () => {}; vi.resetModules(); for (const file of ["../lib/billing/plans.ts", "../lib/workspace/caps.ts"]) vi.doUnmock(file); });
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
 
 const NAMES: TextName[] = ["terms", "privacy", "dpa"];
@@ -188,9 +188,10 @@ test("every number comes from what enforces it", async () => {
   const before = Object.fromEntries(NAMES.map(name => [name, all(name, { legalText })])), saidBefore = Object.values(facts());
   vi.resetModules();
   vi.doMock("../lib/billing/plans.ts", async original => ({ ...(await original<object>()), ...odd, plans: others }));
+  vi.doMock("../lib/workspace/caps.ts", async original => ({ ...(await original<object>()), PER_WORKSPACE: { sites: 61, people: 62, databases: 13, alerts: 230 }, IN_TRIAL: { databases: 3, alerts: 24 }, PER_SITE: { databases: 7, alerts: 56 } }));
   const changed = await import("../lib/legal/texts.ts"), said = Object.values((await import("../lib/legal/facts.ts")).facts());
   // Amounts of money, and numbers with a unit behind them. "After 60" stands without one, right behind days.
-  const AMOUNTS = /€[\d,.]*\d|(?:\b\d[\d,]*|\b(?:one|two|three|four|five|ten|eleven|twelve)) (?:days?|months?|hours?|years?|weeks?|minutes?|times|events?|sites|people|characters|properties|kB)\b|(?:after|for) \d+(?=[.,])/g, fixed = new Set<string>();
+  const AMOUNTS = /€[\d,.]*\d|(?:\b\d[\d,]*|\b(?:one|two|three|four|five|ten|eleven|twelve)) (?:days?|months?|hours?|years?|weeks?|minutes?|times|events?|sites|people|databases|alerts|characters|properties|kB)\b|\d+(?= and \d+ for one site)|\d+(?= for one site)|(?:after|for) \d+(?=[.,])/g, fixed = new Set<string>();
   const compare = (was: string[], is: string[], where: string) => {
     expect(is.length, where).toBe(was.length);
     was.forEach((text, i) => { const [a, b] = [text, is[i]].map(text => text.match(AMOUNTS) ?? []); expect(b.length, text).toBe(a.length); a.forEach((amount, n) => { if (amount === b[n]) fixed.add(amount); }); });
@@ -198,12 +199,11 @@ test("every number comes from what enforces it", async () => {
   for (const name of NAMES) compare(before[name], all(name, changed), name);
   compare(saidBefore, said, "facts");
   // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
-  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "50 people", "50 sites", "90 days", "one day", "one year", "twelve months", "two days"]);
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
 });
 
 test("the numbers that stand in other files are the ones we name", async () => {
   const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-  expect(read("lib/workspace/caps.ts")).toMatch(/PER_WORKSPACE = \{ sites: 50, people: 50,/);
   // A month is full by size as well. The meter has the number since the commit "Count what is stored where it is written".
   const room = /EVENT_BYTES = ([\d_]+)/.exec(read("lib/usage/meter.ts"))?.[1];
   if (room) expect(Number(room.replaceAll("_", ""))).toBe(EVENT_KB * 1_000);
@@ -221,6 +221,12 @@ test("the numbers that stand in other files are the ones we name", async () => {
   expect(new Set(plans.map(plan => plan.year / plan.month)).size).toBe(1);
   service();
   expect(facts().yearly).toBe("A year costs as much as ten months.");
+});
+
+test("the front page and the agreement name the same things about a visit", () => {
+  service();
+  const visits = /^Visits: .*$/m.exec(plainText(legalText("dpa")!))![0], { visit } = facts();
+  for (const kept of [/\btime\b/, /\bpages?\b/, /\bcame from\b/, /\bcampaign\b/, /\bthe kind of ad click\b/, /\bcountry\b/, /\bdevice\b/, /\bbrowser\b/, /\bsystem\b/, /\bperson\b/, /\baccount\b/, /\bonce your site says who is signed in\b/i]) { expect(visits).toMatch(kept); expect(visit).toMatch(kept); }
 });
 
 /** Where people read about each table that keeps something about them, the words there, and all its columns. */
@@ -344,6 +350,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("29c11af85216fc32787a3a74637ae3914088670f1f4dcba2196749cb25070fba");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("d280e91e623791802749b50ec38868d60d74b0ff1eacce0748ebaf26eb8f8aaf");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

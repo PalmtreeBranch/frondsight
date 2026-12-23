@@ -17,18 +17,18 @@ export function Offer({ heading: Heading, id, title, lead, more }: { heading: "h
     <Heading id={id}>{title}</Heading>
     {lead && <p className={styles.lead}>{lead}</p>}
     <Prices />
-    <div className={styles.terms}><Start beside={billingReady()} />{billingReady() && <p>{fact.vat} {fact.yearly} {more}</p>}</div>
+    <div className={styles.terms}><Start beside={billingReady() || Heading === "h1"} />{billingReady() && <p>{fact.vat} {fact.yearly} {more}</p>}</div>
     <div className={styles.own}><Own>Or run it yourself</Own><p>{fact.selfhost} <a href={REPOSITORY}>Get the source code</a></p></div>
   </div></section>;
 }
 
-/** The way in, and what trying it costs. While something is still missing it says so, because a button that leads to an error is worse. Beside the prices it does not name one. */
+/** The way in, and what trying it costs. While something is still missing it says so, because a button that leads to an error is worse. `beside` the prices, or below a heading that says there are none, it does not name them again. */
 export function Start({ beside }: { beside?: boolean }) {
-  const { trial, price } = facts(), email = supportEmail();
+  const { trial, price } = facts(), email = supportEmail(), note = [trial, beside ? "" : price].filter(Boolean).join(" ");
   if (!signupOpen()) return <p className={styles.note}>You cannot sign up here yet.{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
   return <div className={styles.start}>
     <LinkButton plain size="md" href="/signup">{trial ? "Start a free trial" : "Create an account"}</LinkButton>
-    <p className={styles.note}>{[trial, beside ? "" : price].filter(Boolean).join(" ")}</p>
+    {note && <p className={styles.note}>{note}</p>}
   </div>;
 }
 

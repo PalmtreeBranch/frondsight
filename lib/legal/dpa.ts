@@ -103,7 +103,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           who.backupDays ? "There is a full backup every week and a partial one every day. Backups are encrypted and kept apart from the server." : NO_BACKUPS,
           who.backupDays > 0 && "When we have to go back to a backup, we delete again what you deleted or erased since, before anybody gets in.",
           `The server tells us when the disk fills up${who.backupDays ? ", and when a backup is late" : ""}.`,
-          "Limits for each address and each customer keep one of them from slowing down all the others."),
+          "Limits for each IP address and each customer keep one of them from slowing down all the others."),
         about("less", "Keeping little, and only for a time",
           "IP addresses and the full text with which a browser describes itself are not stored. Of what stands after the question mark in the address of a page, only campaign tags and the kind of ad click are kept.",
           "A browser that sends the signal Global Privacy Control never gets an id that stays.",

@@ -6,6 +6,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { isWords, type Block, type Item, type Part, type Words } from "@/lib/legal/shape.ts";
 import { legalText, NOT_READY, type TextName } from "@/lib/legal/texts.ts";
 import styles from "./legal.module.css";
+import { publicMetadata } from "./metadata.ts";
 
 const ABOUT: Record<TextName, string> = {
   terms: "The contract for FrondSight as a service: what you get, what it costs, and how to leave.",
@@ -13,11 +14,11 @@ const ABOUT: Record<TextName, string> = {
   dpa: "The agreement between controller and processor, with the standard contractual clauses of the European Commission.",
 };
 
-/** Search engines may list a text once it is complete. Without `HOSTED` there is no such page. */
+/** Without `HOSTED` there is no such page. */
 export function legalMetadata(name: TextName): Metadata {
   if (!hosted()) notFound();
   const text = legalText(name);
-  return text ? { title: text.title, description: ABOUT[name], robots: { index: true, follow: true } } : { title: "Not ready yet" };
+  return text ? publicMetadata(`/${name}`, text.title, ABOUT[name]) : { title: "Not ready yet" };
 }
 
 /** One of the legal texts with its contents. It is made from the same parts as the plain text that is stored with an agreement. */

@@ -1,5 +1,6 @@
 import { CEILING, CLOSE_DAYS, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, PAST_DUE_DAYS, plans, TRIAL_DAYS, TRIAL_EVENTS } from "../billing/plans.ts";
 import { billingReady, billingSettings, operator, ownSite, supportEmail } from "../operator.ts";
+import { IN_TRIAL, PER_SITE, PER_WORKSPACE } from "../workspace/caps.ts";
 
 const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 /** A small number as a word, as in "three times". */
@@ -27,7 +28,8 @@ export function facts() {
     trial: withPlans(`You can try everything for ${many(TRIAL_DAYS, "day")}. No card is needed.`),
     trialEnds: withPlans("Nothing is charged after the trial unless you have chosen a plan."),
     trialOnce: withPlans("Everybody gets one trial. A second workspace needs a plan from the start."),
-    trialRoom: withPlans(`The trial takes in up to ${many(TRIAL_EVENTS, "event")} a month, and as many from before it.`),
+    trialRoom: withPlans(`The trial takes in up to ${many(TRIAL_EVENTS, "event")} a month, and as many from before it. It has room for ${many(IN_TRIAL.databases, "database")} and ${many(IN_TRIAL.alerts, "alert")}. A plan has room for ${many(PER_WORKSPACE.databases, "database")} and ${many(PER_WORKSPACE.alerts, "alert")}, with at most ${PER_SITE.databases} and ${PER_SITE.alerts} for one site.`),
+    trialPlan: withPlans("If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."),
 
     // What it costs, and who sells it.
     price: paid ? `Plans start at €${plans[0].month} a month.` : "There are no plans here, and nothing to pay.",
@@ -48,10 +50,10 @@ export function facts() {
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
-    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner. Accounts, people, leads, subscriptions and ad spend take from that room too.`),
-    slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one address."),
+    size: withPlans(`A month is also full when what is stored for it takes up ${EVENT_KB} kB for each event of ${word(CEILING)} times your plan. Accounts, people, leads, subscriptions and ad spend count towards that too.`),
+    slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one IP address, such as a large office."),
     gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),
-    room: "A workspace has room for 50 sites and 50 people.",
+    room: `A workspace has room for ${many(PER_WORKSPACE.sites, "site")} and ${PER_WORKSPACE.people} people.`,
     people: "Everybody in a workspace sees all of its sites.",
 
     // Keeping, leaving and deleting.
@@ -65,14 +67,23 @@ export function facts() {
 
     changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
+    // What is seen of a visitor. Annex II in dpa.ts names the same things in full.
+    visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the device, the browser and the operating system. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
+    // Only the visit of a signup is credited without an agreed id. When lib/ingest/visit.ts credits its whole day, these two say that.
+    ties: "One more line of yours says who is signed in, and ties a customer to that visit. When a visitor agreed to be remembered, to all their earlier visits too.",
+    cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser. Without that, whoever comes back on another day counts as new, and only the visit in which somebody signs up is credited.",
+
     // Privacy.
     region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",
     companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
-    cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser.",
     address: "An IP address is used to work out an id for one day. It is not stored with your data.",
     mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
     pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
+
+    // What reaches you without looking.
+    alerts: "Say once what counts as stuck and what as quiet, and FrondSight tells you in Slack or by email when an account gets there. You are told once, and not again every morning.",
+    summary: "Switch on the summary, and on Mondays you get the week in a few sentences.",
 
     // Where the numbers come from.
     database: "You can connect your own Postgres database. We read the columns that you pick, over an encrypted connection, with a user that can only read.",

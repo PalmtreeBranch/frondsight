@@ -39,9 +39,10 @@
 .quiet h2, .station.quiet > .text { grid-column: 1 / span 6; }
 .quiet .letter { grid-column: 7 / -1; grid-row: 1 / span 2; }
 .quiet::before { bottom: auto; height: calc(100% - 40px); background: linear-gradient(var(--border-strong) 0 0) top / 100% calc(clamp(72px, 9vw, 128px) + 1.4rem) no-repeat, repeating-linear-gradient(var(--border-strong) 0 var(--stem), transparent 0 10px); }
+.letter { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
 .letter blockquote { display: grid; gap: 16px; margin: 0; padding: clamp(20px, 2.5vw, 32px); }
+.letter strong { display: block; font-weight: 500; }
 .letter ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.letter figcaption { margin-top: 16px; }
 
 .connect { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px clamp(24px, 6vw, 80px); padding-block: clamp(64px, 8vw, 112px); border-top: 1px solid var(--border); }
 .connect dl > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 4px 24px; padding-block: 20px; border-top: 1px solid var(--border); }

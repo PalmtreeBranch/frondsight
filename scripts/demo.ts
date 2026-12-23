@@ -88,7 +88,8 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const told of toldBy({ ...sub, source: "stripe", currency: "EUR" }, past, now)) event(told.at.getTime(), told.name, "stripe", { account: sub.accountId!, props: told.props });
   };
 
-  const plans = { Starter: 49, Pro: 129, Business: 349 }, total = 260;
+  /** What each plan costs. A twelfth of a year is a whole number too, or the rounded amounts in a report would not add up. */
+  const plans = { Starter: { month: 49, year: 480 }, Pro: { month: 129, year: 1260 }, Business: { month: 349, year: 3420 } }, total = 260;
   for (let n = 0; n < total; n++) {
     const account = uuid(), user = uuid(), from = pick(sources), country = pick(countries), start = now.getTime() - (between(0, 1) ** 1.35) * 172 * day - 2 * 3_600_000;
     const good = ({ Referral: .14, Email: .16, Podcast: .2, "AI assistants": .08, "Paid search": -.1, "Paid social": -.2 } as Record<string, number>)[from.channel] ?? 0;
@@ -124,9 +125,9 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
         if (chance(.4)) visit(t + 3 * 3_600_000, { channel: "Direct" }, appPages, 2 + Math.floor(random() * 4), who);
         if (chance(.05)) event(t + 4 * 3_600_000, "report_exported", "browser", { user, account, props: { format: "pdf" } });
       }
-      // Two weeks for free from the day it goes live. After that every month, or ten months at once for a whole year.
-      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => (yearly ? Math.round(plans[plan] * 10 / 12 * 10_000) / 10_000 : plans[plan]);
-      const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan] * (yearly ? 10 : 1), props: { plan, interval, customer: customerId } }); };
+      // Two weeks for free from the day it goes live. After that every month, or a whole year at once for less.
+      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => plans[plan][interval] / (yearly ? 12 : 1);
+      const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan][interval], props: { plan, interval, customer: customerId } }); };
       const trialEnds = at + 14 * day, stays = chance(.8 + good), over = Math.min(stays ? at + lifetime : trialEnds, lifetime < 14 * day ? trialEnds : Infinity), began = { id: `sub_demo${n}`, accountId: account, customerId, startedAt: new Date(at), trialEndsAt: new Date(trialEnds), props: { interval } };
       const facts: Fact[] = [{ at: began.startedAt, monthly: 0, plan, how: "start" }], tell = (when: number, monthly: number) => facts.push({ at: new Date(when), monthly, plan, how: "seen" });
       if (over > trialEnds) {
