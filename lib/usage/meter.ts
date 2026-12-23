@@ -21,7 +21,7 @@ const ROW = 100;
 /** The columns that can be long. None of them is changed behind the back of `tally`, such as the ids that a visit gets later, or the sum would drift away from what is there. */
 const LONG = {
   events: ["name", "path", "hostname", "props"], leads: ["id", "kind", "path", "status", "props"], accounts: ["id", "props", "trusted_keys"], users: ["id", "account_id", "props"],
-  subscriptions: ["id", "customer_id", "plan", "props", "lasting"], subscription_changes: ["subscription_id", "plan"],
+  subscriptions: ["id", "customer_id", "plan", "props", "lasting"], subscription_changes: ["subscription_id", "plan"], spend: ["auto_channel", "utm_source", "title", "campaign_id", "external_id"],
 };
 export type Measured = keyof typeof LONG;
 /** About how many bytes a row takes, in SQL. */
