@@ -149,10 +149,10 @@ async function messageFor({ member_id, timezone, sites }: Due, now: Date, days: 
   const signs = await Promise.all(mine.map(async site => ((await standing(site.workspace_id)).reports ? await lastSign(site.id) : null))), quiet = now.getTime() - Math.max(...signs.map(sign => sign?.getTime() ?? 0)) - NOTHING * DAY;
   return quiet > 0 && quiet <= DAY ? lastWords(mine) : null;
 }
-async function send({ member_id, email, way }: Pick<Due, "member_id" | "email" | "way">, { mail, phone, little }: ReturnType<typeof wordsOf>): Promise<Delivered> {
+async function send({ member_id, email, way }: Pick<Due, "member_id" | "email" | "way">, { mail, phone, little }: ReturnType<typeof wordsOf>, asked?: boolean): Promise<Delivered> {
   if (way === "phone") { const closed = await wayClosed(member_id, way); return closed ? { state: "refused", why: closed } : tellDevices(member_id, phone, little, { ttl: 6 * 3_600 }); }
   const why = `You get this because you asked for the numbers of every morning. You can change that or end it in your account (${publicUrl()}/account).`;
-  return mailOnce(email, { ...mail, why, stop: stopMorningLink(member_id, email) });
+  return mailOnce(email, { ...mail, why, stop: stopMorningLink(member_id, email) }, asked);
 }
 
 /** The message of this morning for everybody whose hour has come. Says whether somebody is left when `signal` ends it. */
@@ -191,6 +191,6 @@ export async function morningNow(memberId: string, now = new Date()): Promise<vo
   const message = await messageFor(row, now, new Map());
   if (message === "gone") throw new Error("You cannot open any of these sites any more. Choose others.");
   if (!message) throw new Error("Nothing was counted at these sites on their last day, so there is nothing to send yet.");
-  const went = await send(row, message);
+  const went = await send(row, message, true);
   if (went.state !== "sent") throw new Error(went.why);
 }

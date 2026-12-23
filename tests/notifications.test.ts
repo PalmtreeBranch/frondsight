@@ -69,6 +69,19 @@ describe("a mail about a site", () => {
     try { service({ SMTP_URL: `smtp://127.0.0.1:${(dead.address() as AddressInfo).port}` }); expect(await send(site)).toEqual([{ name: "Slack", ok: true }, { name: "jo@example.com", ok: false, why: "The mail could not be sent." }]); expect(slack.seen).toHaveLength(1); }
     finally { dead.close(); }
   });
+  it("waits for a mail server that says nothing once, and not again for every site", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let asked = 0; const dumb = createServer(socket => { asked++; socket.on("error", () => {}); }), slack = chats.slack(); await new Promise<void>(resolve => dumb.listen(0, "127.0.0.1", resolve));
+    try {
+      service({ SMTP_URL: `smtp://127.0.0.1:${(dumb.address() as AddressInfo).port}/?greetingTimeout=400` }); const { workspace, site, people: [jo] } = await shop(["jo"]), SITES = 13;
+      for (let n = 0; n < SITES; n++) { await makeSite(`t${n}`, { workspace_id: workspace, slack_webhook_enc: encrypt(slack.url) }); for (const place of [`mail:${jo.id}`, "slack"]) await insert("sent", { site_id: `t${n}`, kind: "message", key: "k", place, about: JSON.stringify({ type: "message", path: `/t${n}`, message }) }); }
+      // Six sites have their turn at the same time, and none of those after them waits.
+      await sendDue(async () => {}); expect(slack.seen).toHaveLength(SITES); expect(asked).toBeGreaterThan(0); expect(asked).toBeLessThanOrEqual(6);
+      const waiting = async () => (await sent()).filter(row => row.waits).map(row => row.last_error), again = async () => { await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(async () => {}); }; expect(await waiting()).toEqual(Array(SITES).fill("The mail could not be sent."));
+      // Whoever presses a button gets a real try. The others ask again a minute later, and another server at once.
+      const before = asked; await again(); expect(asked).toBe(before); expect(await send(site)).toEqual([{ name: "jo@example.com", ok: false, why: "The mail could not be sent." }]); expect(asked).toBe(before + 1); vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 }); await again(); expect(asked).toBeGreaterThan(before); service(); await again(); expect(await waiting()).toEqual([]); expect(box.letters).toHaveLength(SITES);
+    } finally { vi.useRealTimers(); dumb.close(); }
+  });
   it("counts for all sites of a workspace together", async () => {
     const { workspace, site } = await shop(["jo"]), second = await makeSite("s2", { workspace_id: workspace, alert_emails: ["jo@example.com"] }), full = [{ name: "jo@example.com", ok: false, why: "This workspace has sent as many messages by mail as it can in a day." }];
     limits.alertMail.allow(workspace, 499);
