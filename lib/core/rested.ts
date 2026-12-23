@@ -25,7 +25,8 @@ export function askFirst(pool: pg.Pool): pg.Pool {
       // While it is out of the pool nobody else listens, and an error that nobody listens to ends the process.
       const deaf = () => {};
       client.on("error", deaf);
-      if (rest.losses === losses && await client.query({ text: "select 1", query_timeout: WORD } as pg.QueryConfig).then(() => true, () => false)) { client.off("error", deaf); return client; }
+      const ask = async () => { await client.query({ text: "select 1", query_timeout: WORD } as pg.QueryConfig); return true; };
+      if (rest.losses === losses && await ask().catch(() => false)) { client.off("error", deaf); return client; }
       if (rest.losses === losses) losses++;
       client.release(true);
       cut(client as unknown as pg.Client);
