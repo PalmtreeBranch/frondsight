@@ -208,6 +208,13 @@ describe("the past on a hosted install", () => {
     await connect(); expect(await counted()).toBe(0); expect((await stored()).customers).toEqual([]); await through(); expect(await counted()).toBeGreaterThan(100);
     await expect(connectStripe("s1", TEST, quick)).rejects.toThrow(/sandbox, and this site already has real payments/); await disconnectStripe("s1"); await expect(connectStripe("s1", TEST, quick)).rejects.toThrow(/sandbox/); await counted();
   });
+  it("counts the room that customers take who never pay, or an account full of them would cost nothing", async () => {
+    shop.add("/v1/customers", ...Array.from({ length: 120 }, (_, index) => customer("2026-01-02", { account_id: `acc_${index}` }))); const bytes = async () => (await counted(), Number((await sql("select coalesce(sum(bytes), 0) as bytes from frondsight.usage"))[0].bytes));
+    await connect(); await through(); const once = await bytes(); expect(once).toBeGreaterThan(120 * 100); await disconnectStripe("s1"); await connect(); await through(); expect(await bytes()).toBe(once);
+    const [one] = shop.lists.get("/v1/customers")!; await recordStripe((await siteById("s1", true))!, event("customer.updated", { ...one, metadata: { account_id: "a-much-longer-name-of-an-account" } }, "2026-12-03")); expect(await bytes()).toBeGreaterThan(once);
+    // Stripe tells of a new customer several times at the same moment, and each of these is the first to write it down.
+    const site = (await siteById("s1", true))!, fresh = customer("2026-12-04", { account_id: "acc_new" }); await Promise.all(Array.from({ length: 6 }, () => recordStripe(site, event("customer.updated", fresh, "2026-12-04")))); await bytes();
+  });
   it("puts what a webhook said about refunds right, and counts each of them once", async () => {
     const site = (await siteById("s1", true))!, paid = shop.add("/v1/charges", charge(9_000, "2026-12-01")), told = (id: string, total: number, before: number) => recordStripe(site, { ...event("charge.refunded", { ...paid, amount_refunded: total }, "2026-12-05", { amount_refunded: before }), id });
     await told("evt_back1", 1_000, 0); await told("evt_back2", 3_000, 1_000); await told("evt_back2", 3_000, 1_000); expect(await counted()).toBe(2);

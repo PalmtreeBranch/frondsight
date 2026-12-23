@@ -47,7 +47,14 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
  */
 export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}) {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id;
-  if (before !== accountId || (link.made_by && !database)) await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do update set account_id = excluded.account_id, made_by = excluded.made_by", [siteId, customer, accountId, database]);
+  if (before !== accountId || (link.made_by && !database)) {
+    const { rows } = await db.query(link
+      ? `update frondsight.stripe_customers c set account_id = $3, made_by = $4 where c.site_id = $1 and c.customer_id = $2 returning ${grown("stripe_customers", "c", "before.customer_id = c.customer_id")}`
+      : `insert into frondsight.stripe_customers as c (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do nothing returning ${sizeOf("stripe_customers", "c")} as grown`, [siteId, customer, accountId, database]);
+    // Somebody else has just written the same customer down. Its room counts once, so it is looked at again.
+    if (!rows.length) return linkCustomer(db, siteId, customer, accountId, { corrected, database });
+    tallyRoom(db, rows[0].grown);
+  }
   // Payments can arrive before the event that says whose they are.
   const old = corrected && before && before !== accountId ? before : null;
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);

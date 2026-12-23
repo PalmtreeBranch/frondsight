@@ -178,7 +178,7 @@ export async function removeSource(siteId: string, id: string, forget = false): 
     const all = [lineKey(id)], removed = await takeOut(db, siteId, { subscriptions: all, leads: forget ? all : [], events: forget ? all : [] });
     await dropPlaces(db, id, null);
     if (forget) {
-      await db.query("delete from frondsight.stripe_customers where site_id = $1 and made_by = $2", [siteId, id]);
+      tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and made_by = $2 returning ${sizeOf("stripe_customers")} as bytes`, [siteId, id])).rows.reduce((sum, row) => sum + row.bytes, 0));
       const other = ["events", "sessions", "stripe_customers", "subscriptions", "leads"].map(table => `and not exists (select 1 from frondsight.${table} o where o.site_id = $1 and o.account_id = x.id)`).join(" ");
       const accounts = await drop(db, "accounts", `x.site_id = $1 and x.made_by = $2 ${other}`, [siteId, id]);
       if (accounts.length) await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = any($2)", [siteId, accounts]);

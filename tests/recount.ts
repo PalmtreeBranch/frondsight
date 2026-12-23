@@ -6,7 +6,7 @@ import { sql } from "./helpers.ts";
 export async function recount(workspace: string) {
   const [found] = await sql<{ events: number; browser: number; bytes: number }>(`select count(*) as events, count(*) filter (where e.source = 'browser') as browser, coalesce(sum(${sizeOf("events", "e")}), 0) as bytes
     from frondsight.events e join frondsight.sites s on s.id = e.site_id where s.workspace_id = $1`, [workspace]);
-  for (const table of ["leads", "accounts", "users", "subscriptions", "subscription_changes"] as Measured[])
+  for (const table of ["leads", "accounts", "users", "subscriptions", "subscription_changes", "stripe_customers"] as Measured[])
     found.bytes += (await sql<{ bytes: number }>(`select coalesce(sum(${sizeOf(table, "x")}), 0) as bytes from frondsight.${table} x join frondsight.sites s on s.id = x.site_id where s.workspace_id = $1`, [workspace]))[0].bytes;
   return found;
 }
