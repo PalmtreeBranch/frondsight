@@ -27,6 +27,8 @@ async function readFile(file: File): Promise<string> {
 interface Preview { problems: string[]; notes: string[]; ask: SpendTable["ask"] | null; doubled: Doubled[]; count: number; total: number; first: Spend[]; from: string; to: string }
 const MOST = 900_000, ROWS = "rows", ELSEWHERE = "elsewhere";
 const WHERE = [{ value: ROWS, label: "The rows say it" }, ...AD_PLATFORMS.map(({ value, label }) => ({ value, label })), { value: ELSEWHERE, label: "Somewhere else" }];
+/** A date needs 154px in a browser. Two of them stand under each other where a phone has no room for both. */
+const DAYS = { gridTemplateColumns: "repeat(auto-fit, minmax(156px, 1fr))" };
 const daysOf = (row: { from: string; to: string }) => (row.from === row.to ? row.from : `${row.from} to ${row.to}`);
 const written = (day: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(day));
 
@@ -50,7 +52,7 @@ export function SpendImport({ siteId, currency, channels, today }: { siteId: str
   return <div className={cx(ui.card, ui.form)}>
     <div className={ui.fields}>
       <Select label="Where are the costs from?" value={defaults.where} options={WHERE} onValueChange={where => change({ where })} />
-      <div className={ui.pair} style={{ alignItems: "start" }}><Input label="First day" description="For rows without dates." type="date" max={today} value={defaults.from} onChange={event => change({ from: event.target.value })} /><Input label="Last day" type="date" max={today} min={defaults.from} value={defaults.to} onChange={event => change({ to: event.target.value })} /></div>
+      <div className={ui.pair} style={{ ...DAYS, alignItems: "start" }}><Input label="First day" description="For rows without dates." type="date" max={today} value={defaults.from} onChange={event => change({ from: event.target.value })} /><Input label="Last day" type="date" max={today} min={defaults.from} value={defaults.to} onChange={event => change({ to: event.target.value })} /></div>
       {elsewhere && <><Input label="Channel" list="spend-channels" value={defaults.channel} onChange={event => change({ channel: event.target.value })} placeholder="Podcast" /><Input label="Source" value={defaults.source} onChange={event => change({ source: event.target.value })} placeholder="podcast-x" description="The same as utm_source in your links." autoCapitalize="none" autoComplete="off" /></>}
     </div>
     <datalist id="spend-channels">{channels.map(name => <option key={name} value={name} />)}</datalist>
@@ -83,7 +85,7 @@ export function SpendForm({ siteId, currency, channels, today }: { siteId: strin
     }}>
       <datalist id="hand-channels">{channels.map(name => <option key={name} value={name} />)}</datalist>
       <Input label={`Amount in ${currency}`} name="amount" inputMode="decimal" required placeholder="1200" autoComplete="off" />
-      <div className={ui.pair}><Input label="First day" type="date" name="from" required max={today} defaultValue={today} /><Input label="Last day" type="date" name="to" max={today} defaultValue={today} /></div>
+      <div className={ui.pair} style={DAYS}><Input label="First day" type="date" name="from" required max={today} defaultValue={today} /><Input label="Last day" type="date" name="to" max={today} defaultValue={today} /></div>
       <Input label="Channel" name="channel" list="hand-channels" required placeholder="Paid search" />
       <Input label="Source" name="source" placeholder="google" description="The same as utm_source in your links." autoCapitalize="none" autoComplete="off" />
       <Input label="Campaign" name="campaign" placeholder="spring-launch" description="The same as utm_campaign in your links." autoCapitalize="none" autoComplete="off" />
