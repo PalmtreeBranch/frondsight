@@ -1,7 +1,7 @@
 import { several } from "../format.ts";
 import { sql } from "../core/db.ts";
 import { tellOperator } from "../operator-notes.ts";
-import { MOST, tend } from "../domain/certificate.ts";
+import { COST, MOST, tend } from "../domain/certificate.ts";
 import { target } from "../domain/name.ts";
 import type { Chore } from "./types.ts";
 
@@ -30,9 +30,9 @@ export const names: Chore = {
 
 /** What whoever runs this has to hear of. The same is told once a day. */
 async function watch() {
-  const [now] = await sql<{ tries: number; missed: number; ending: number }>(`select coalesce(sum(1 + misses) filter (where asked_at > now() - interval '3 hours'), 0)::int as tries, count(*) filter (where waits = 'rest' and asked_at > now() - interval '3 hours') as missed,
-    count(*) filter (where certificate_until between now() and now() + interval '14 days' and state = 'good' and gone_at is null and error is null) as ending from frondsight.site_names`), day = new Date().toISOString().slice(0, 10);
-  if (now.tries >= MOST / 2) await tellOperator(`names many ${day}`, `Customers added many names of their own at once: ${now.tries} certificates were asked for within three hours. The authority gives 300, and here the next one waits after ${MOST}. If that is no rush of new customers, look who it is.`);
+  const [now] = await sql<{ tries: number; missed: number; ending: number }>(`select coalesce(sum(${COST}) filter (where asked_at > now() - interval '3 hours'), 0)::int as tries, count(*) filter (where waits = 'rest' and asked_at > now() - interval '3 hours') as missed,
+    count(*) filter (where certificate_until between now() and now() + interval '14 days' and state = 'good' and gone_at is null and error is null) as ending from frondsight.site_names n`), day = new Date().toISOString().slice(0, 10);
+  if (now.tries >= MOST / 2) await tellOperator(`names many ${day}`, `Customers added many names of their own at once. Their certificates took ${now.tries} orders within three hours, where one that fails counts for four. The authority takes 300, and here the next one waits after ${MOST}. If that is no rush of new customers, look who it is.`);
   if (now.missed >= 3) await tellOperator(`names missed ${day}`, `${several(now.missed, "certificate")} for names of customers did not come within three hours. When it is always the same for all of them, something is wrong on this server: see "Names of customers" in docs/service.md.`);
   if (now.ending) await tellOperator(`names ending ${day}`, `${several(now.ending, "certificate")} for names of customers ${now.ending === 1 ? "ends" : "end"} within 14 days. Caddy should have a new one long before. See "Names of customers" in docs/service.md.`);
 }

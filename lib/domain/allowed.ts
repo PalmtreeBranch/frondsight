@@ -10,12 +10,16 @@ interface Memory { names: Set<string>; /** When it was read. Null when something
 const holder = globalThis as unknown as { __frondsightAllowed?: Memory };
 const memory = () => (holder.__frondsightAllowed ??= { names: new Set(), at: null, changes: 0 });
 
-/** For so many minutes after a name was let through we say yes to a new certificate. */
-export const OPEN = 10;
+/**
+ * For so many seconds after a name was let through, Caddy may begin to get its certificate. What has begun goes on without
+ * asking again, for three minutes at most. When this is longer than that, one that failed begins anew each time that somebody
+ * connects, and the authority wants no more than five that fail in an hour.
+ */
+export const OPEN = 90;
 /** Only names that have a certificate, or that were let through just now (certificate.ts). So names that somebody made up get none, and neither does one that failed before its time. */
 const ALLOWED = `select n.name from frondsight.site_names n join frondsight.sites s on s.id = n.site_id join frondsight.workspaces w on w.id = s.workspace_id
   where n.gone_at is null and n.state <> 'waiting' and n.good_until > now() and s.closed_at is null and w.closed_at is null and w.suspended_at is null
-    and (n.certificate_until > now() or n.asked_at > now() - interval '${OPEN} minutes' and n.waits is null)`;
+    and (n.certificate_until > now() or n.asked_at > now() - interval '${OPEN} seconds' and n.waits is null)`;
 
 async function read(known: Memory): Promise<void> {
   const { changes } = known;

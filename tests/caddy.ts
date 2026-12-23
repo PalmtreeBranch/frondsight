@@ -22,10 +22,10 @@ export class MadeUpCaddy {
   private held = new Map<string, Certificate>();
   /** What was asked, and what was ordered. */
   asked: string[] = []; ordered: string[] = [];
-  /** For how many days the next certificate is good, or null when the authority refuses. `slow` is how long it takes, in milliseconds. */
+  /** For how many days the next certificate is good, or null when the authority refuses. Then Caddy goes on trying for three minutes, which is until `giveUp()` here. `slow` is how long it takes, in milliseconds. */
   days: number | null = 90; slow = 0;
   port = 0;
-  private under = new Map<string, Promise<boolean>>();
+  private under = new Map<string, Promise<boolean>>(); private hopeless: (() => void)[] = [];
   private readonly sockets = new Set<Socket>();
   /** Shows the certificates that are there, behind the door that looks at the name. */
   private readonly inside = createSecureServer({ SNICallback: (name, done) => { const { cert, key } = this.held.get(name)!; done(null, createSecureContext({ cert, key })); } }, line => { line.on("error", () => {}); line.end("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"); });
@@ -41,7 +41,9 @@ export class MadeUpCaddy {
     return caddy;
   }
   /** As if it had an empty disk and had just begun. Whatever is still on its way comes too late. */
-  forget() { this.held = new Map(); this.under = new Map(); this.asked = []; this.ordered = []; this.days = 90; this.slow = 0; }
+  forget() { this.giveUp(); this.held = new Map(); this.under = new Map(); this.asked = []; this.ordered = []; this.days = 90; this.slow = 0; }
+  /** What the authority refuses ends now. */
+  giveUp() { for (const end of this.hopeless.splice(0)) end(); }
   async close() { for (const socket of this.sockets) socket.destroy(); await Promise.all([this.door, this.inside].map(server => new Promise(resolve => server.close(resolve)))); }
 
   private keep(socket: Socket) { this.sockets.add(socket); return socket.on("close", () => this.sockets.delete(socket)).on("error", () => {}); }
@@ -61,7 +63,7 @@ export class MadeUpCaddy {
     if (!(await this.ask(name))) return false;
     this.ordered.push(name);
     await wait(this.slow);
-    if (this.days === null) return false;
+    if (this.days === null) { await new Promise<void>(done => this.hopeless.push(done)); return false; }
     held.set(name, certificate([name], { by: this.authority, days: this.days }));
     return true;
   }

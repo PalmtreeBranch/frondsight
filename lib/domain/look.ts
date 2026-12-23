@@ -68,29 +68,38 @@ export function hostOf(server: string): string | undefined {
 }
 
 const NOTHING = new Set(["ENODATA", "ENOTFOUND", "EBADNAME"]);
-/** Nothing there is an answer too. Everything else means that nobody answered. */
-const ask = async <T>(question: Promise<T[]>): Promise<T[]> => { try { return await question; } catch (error) { if (NOTHING.has((error as { code?: string })?.code ?? "")) return []; throw error; } };
-/** At most 1.5 and then 3 seconds for a question. */
-const resolver = (servers?: string[]) => { const made = new Resolver({ timeout: 1_500, tries: 2 }), own = servers ?? (tried().dns ? [tried().dns!] : undefined); if (own) made.setServers(own); return made; };
+/** The questions of one look. When its time is up they end with it, and no further one is asked. */
+class Round {
+  private readonly made: Resolver[] = [];
+  private over = false;
+  /** At most 1.5 and then 3 seconds for a question. */
+  server(servers = tried().dns ? [tried().dns!] : undefined): Resolver { const one = new Resolver({ timeout: 1_500, tries: 2 }); if (servers) one.setServers(servers); this.made.push(one); return one; }
+  /** Nothing there is an answer too. Everything else means that nobody answered. */
+  async ask<T>(question: () => Promise<T[]>): Promise<T[]> {
+    if (this.over) throw new Error("late");
+    try { return await question(); } catch (error) { if (NOTHING.has((error as { code?: string })?.code ?? "")) return []; throw error; }
+  }
+  end() { this.over = true; for (const one of this.made) one.cancel(); }
+}
 /** An IPv6 address needs brackets only when a port follows. */
 const serverAt = (ip: string) => tried().server?.(ip) ?? ip;
 
 /** The domain that a record for this name belongs in, with its name servers. */
-async function homeOf(name: string, usual: Resolver): Promise<{ zone?: string; at?: string; ips: string[] }> {
+async function homeOf(name: string, usual: Resolver, round: Round): Promise<{ zone?: string; at?: string; ips: string[] }> {
   for (let zone = name.slice(name.indexOf(".") + 1); zone.includes("."); zone = zone.slice(zone.indexOf(".") + 1)) {
-    const [alias, hosts] = await Promise.all([ask(usual.resolveCname(zone)), ask(usual.resolveNs(zone))]);
+    const [alias, hosts] = await Promise.all([round.ask(() => usual.resolveCname(zone)), round.ask(() => usual.resolveNs(zone))]);
     // An alias has no name servers of its own. These are of whoever it leads to.
     if (alias.length || !hosts.length) continue;
-    const ips = (await Promise.all(hosts.slice(0, 4).map(host => ask(usual.resolve4(host)).catch(() => [])))).flat().filter(ip => isPublicAddress(ip) || !!tried().server?.(ip));
+    const ips = (await Promise.all(hosts.slice(0, 4).map(host => round.ask(() => usual.resolve4(host)).catch(() => [])))).flat().filter(ip => isPublicAddress(ip) || !!tried().server?.(ip));
     return { zone, at: hosts.map(hostOf).find(Boolean), ips: [...new Set(ips)].slice(0, 4) };
   }
   return { ips: [] };
 }
 
 /** The closest rules about certificates. An authority follows an alias, so those of our own name count for whoever points to it. */
-async function rulesFor(name: string, usual: Resolver): Promise<string[] | null> {
+async function rulesFor(name: string, usual: Resolver, round: Round): Promise<string[] | null> {
   for (let at = name; at.includes("."); at = at.slice(at.indexOf(".") + 1)) {
-    const set = await ask<CaaRecord>(usual.resolveCaa(at));
+    const zone = at, set = await round.ask<CaaRecord>(() => usual.resolveCaa(zone));
     // Rules that only say where to complain, or only speak of names with a star, keep nobody out.
     if (set.length) { const only = set.flatMap(entry => (entry.issue === undefined ? [] : [entry.issue])); return only.length ? only : null; }
   }
@@ -101,28 +110,28 @@ async function rulesFor(name: string, usual: Resolver): Promise<string[] | null>
 export const proofName = (name: string) => `_frondsight.${name}`;
 export const proofOf = (siteId: string, name: string) => `frondsight=${hmac(`${siteId} ${name}`, "name of a site").slice(0, 32)}`;
 
-async function lookUp(name: string): Promise<Found> {
-  const usual = resolver(), { zone, at, ips } = await homeOf(name, usual).catch(() => ({ ips: [] as string[], zone: undefined, at: undefined })), theirs = ips.map(ip => resolver([serverAt(ip)]));
+async function lookUp(name: string, round: Round): Promise<Found> {
+  const usual = round.server(), { zone, at, ips } = await homeOf(name, usual, round).catch(() => ({ ips: [] as string[], zone: undefined, at: undefined })), theirs = ips.map(ip => round.server([serverAt(ip)]));
   const view = async (from: Resolver): Promise<Answers> => {
-    const cname = await ask(from.resolveCname(name)), follow = cname.length ? usual : from;
-    const [a, aaaa] = await Promise.all([ask(follow.resolve4(name)), ask(follow.resolve6(name))]);
+    const cname = await round.ask(() => from.resolveCname(name)), follow = cname.length ? usual : from;
+    const [a, aaaa] = await Promise.all([round.ask(() => follow.resolve4(name)), round.ask(() => follow.resolve6(name))]);
     return { cname, a, aaaa };
   };
-  const text = async (from: Resolver) => (await ask(from.resolveTxt(proofName(name)))).map(parts => parts.join("").trim());
+  const text = async (from: Resolver) => (await round.ask(() => from.resolveTxt(proofName(name)))).map(parts => parts.join("").trim());
   const told = (await Promise.all(theirs.map(from => Promise.all([view(from), text(from)]).catch(() => null)))).filter(one => one !== null);
   // Name servers that cannot be reached from here, or that do not know a domain further down: then the usual way counts.
   if (!told.length) told.push(await Promise.all([view(usual), text(usual)]));
-  return { views: told.map(([answers]) => answers), caa: await rulesFor(name, usual).catch(() => null), text: [...new Set(told.flatMap(([, found]) => found))], ...(zone ? { zone } : {}), ...(at ? { at } : {}) };
+  return { views: told.map(([answers]) => answers), caa: await rulesFor(name, usual, round).catch(() => null), text: [...new Set(told.flatMap(([, found]) => found))], ...(zone ? { zone } : {}), ...(at ? { at } : {}) };
 }
 
 /** For how long the addresses of our own name are remembered. */
 const KEPT = 60_000;
 const holder = globalThis as unknown as { __frondsightTarget?: { name: string; until: number; ours: Ours } };
 /** Where our own name leads, for those whose provider turns the alias into an address. */
-async function here(target: string): Promise<Ours> {
+async function here(target: string, round: Round): Promise<Ours> {
   const kept = holder.__frondsightTarget;
   if (kept?.name === target && kept.until > Date.now()) return kept.ours;
-  const usual = resolver(), [a, aaaa] = await Promise.all([ask(usual.resolve4(target)).catch(() => []), ask(usual.resolve6(target)).catch(() => [])]), ours = { target, a, aaaa };
+  const usual = round.server(), [a, aaaa] = await Promise.all([round.ask(() => usual.resolve4(target)).catch(() => []), round.ask(() => usual.resolve6(target)).catch(() => [])]), ours = { target, a, aaaa };
   if (a.length || aaaa.length) holder.__frondsightTarget = { name: target, until: Date.now() + KEPT, ours };
   return ours;
 }
@@ -131,11 +140,11 @@ export interface Look { /** "silent" when nobody answered. That says nothing abo
 /** Looks where a name leads. At most `limit` milliseconds, and it never throws. */
 export async function lookAt(name: string, target: string, limit = 10_000): Promise<Look> {
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, stop) => { timer = setTimeout(() => stop(new Error("late")), limit); });
+  const round = new Round(), late = new Promise<never>((_, stop) => { timer = setTimeout(() => stop(new Error("late")), limit); });
   try {
-    const [found, ours] = await Promise.race([Promise.all([lookUp(name), here(target)]), late]), { state, seen } = judge(found, ours);
+    const [found, ours] = await Promise.race([Promise.all([lookUp(name, round), here(target, round)]), late]), { state, seen } = judge(found, ours);
     // Some forms want only what comes before the domain, and make "stats.example.com.example.com" of a whole name.
-    if (state === "missing" && found.zone && (await Promise.race([ask(resolver().resolveCname(`${name}.${found.zone}`)).catch(() => []), late])).some(to => plain(to) === ours.target)) return { state: "doubled", seen, text: found.text };
+    if (state === "missing" && found.zone && (await Promise.race([round.ask(() => round.server().resolveCname(`${name}.${found.zone}`)).catch(() => []), late])).some(to => plain(to) === ours.target)) return { state: "doubled", seen, text: found.text };
     return { state, seen, text: found.text };
-  } catch { return { state: "silent", seen: {}, text: [] }; } finally { clearTimeout(timer); late.catch(() => {}); }
+  } catch { return { state: "silent", seen: {}, text: [] }; } finally { clearTimeout(timer); late.catch(() => {}); round.end(); }
 }

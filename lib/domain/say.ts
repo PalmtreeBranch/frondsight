@@ -24,12 +24,12 @@ function obstacle({ name, state, error, found }: Known, target: string): { fact:
     case "caa": return { fact: `The CAA records of your domain allow certificates from ${found.only?.length ? among(found.only) : "nobody"} only. Ours come from ${AUTHORITY}.`, way: `Add one more CAA record with 0 issue "${AUTHORITY}".` };
     case "uneven": return { fact: "Some of your name servers know the record, and some do not.", way: "Right after a change that passes by itself." };
     case "silent": return { fact: `The name servers of ${found.zone ?? name} did not answer.`, way: "We ask again by ourselves." };
-    case "proof": return { fact: `${name} leads to us.`, way: "One more record shows that this name is yours. Make it beside the first one." };
+    case "proof": return { fact: `${name} leads to FrondSight.`, way: "One more record shows that this name is yours. Make it beside the first one." };
     case "moved": return { fact: `Somebody showed with a record in your domain that ${name} is theirs, so it belongs to another site now.`, way: "If that was nobody you know, look who can change the records of your domain." };
     case null: return { fact: "", way: "" };
   }
 }
-const LOST = "The script cannot load there, so visits are missing.", MEANWHILE = "Until then, use the tag with our address.";
+const LOST = "The script cannot load there, so visits are missing.", MEANWHILE = "Until then, use the tag that Settings, Tracking shows.";
 
 /** `waiting` for the record, for the `certificate`, or `ready`. `broken` when it stopped leading here. */
 export type Stage = "waiting" | "certificate" | "ready" | "broken" | "removed";
@@ -45,17 +45,19 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
   const cname: NameRecord = { type: "CNAME", name: shortName(name, found), whole: name, value: target }, whose: NameRecord = { type: "TXT", name: shortName(proofName(name), found), whole: proofName(name), value: proofOf(row.site_id, name) };
   const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" ? [] : error === "proof" ? [cname, whose] : [cname], at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again });
   if (row.gone_at) return view("removed", error === "moved" ? against : `Removed. Its place is free again on ${day(new Date(row.gone_at.getTime() + 7 * DAY))}.`);
-  if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to us.`}${row.again ? "" : " We looked for a week and stopped. Press Check when the record is there."}`);
+  if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);
-  if (until) return view("ready", row.seen_at ? `Visits arrive through ${name}.` : `${name} is ready. Replace the tag on your site, and visits arrive through it.`,
+  if (until) return view("ready", !row.seen_at ? `${name} is ready. Replace the tag on your site, and visits arrive through it.` : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`,
     error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < 14 * DAY ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "");
   if (error) return view("certificate", against);
-  if (row.waits === "room") return view("certificate", `${name} leads to us. Many names are waiting for a certificate right now. Yours comes by itself, in three hours at the latest.`);
-  if (row.waits === "rest") return view("certificate", `${name} leads to us, but the certificate did not come. ${row.again ? `We try again ${row.again.getTime() - now.getTime() < DAY / 2 ? `at ${clock(row.again, timezone)}` : `on ${dateTime(row.again, timezone)}`}` : "We try again by ourselves"}, and your old tag goes on counting until then.`);
-  return view("certificate", `${name} leads to us. The certificate is on its way, which takes a minute at most.`);
+  if (row.waits === "room") return view("certificate", `${name} leads to FrondSight. There were many new certificates just now, so this one waits for its turn. It comes by itself, in three hours at the latest.`);
+  if (row.waits === "rest") return view("certificate", `${name} leads to FrondSight, but the certificate did not come. ${row.again ? `We try again ${row.again.getTime() - now.getTime() < DAY / 2 ? `at ${clock(row.again, timezone)}` : `on ${dateTime(row.again, timezone)}`}` : "We try again by ourselves"}, and your old tag goes on counting until then.`);
+  return view("certificate", `${name} leads to FrondSight. The certificate is on its way, ${row.asked_at && now.getTime() - row.asked_at.getTime() > 90_000 ? "and takes longer than usual. There is nothing for you to do" : "which takes a minute at most"}.`);
 }
 
 /** The words for a name that stopped leading here, for whoever gets the messages of the site. */
-export const lossOf = (row: Known, target: string) => { const { fact, way } = obstacle(row, target); return { subject: `${row.name} does not lead to us any more`, lines: [fact, LOST, way, MEANWHILE] }; };
+export const lossOf = (row: Known, target: string) => { const { fact, way } = obstacle(row, target); return { subject: `${row.name} does not lead to FrondSight any more`, lines: [fact, LOST, way, MEANWHILE] }; };
+/** It worked, and its certificate got lost. */
+export const bareOf = (row: Known, again: Date, timezone: string) => ({ subject: `${row.name} has no certificate right now`, lines: [LOST, `It leads to FrondSight as it should, but a new certificate did not come. We try again on ${dateTime(again, timezone)} and go on until it is there.`, MEANWHILE] });
 export const movedOf = (row: Known, target: string) => { const { fact, way } = obstacle({ ...row, error: "moved" }, target); return { subject: `${row.name} is set up for another site now`, lines: [fact, way] }; };
-export const endingOf = (row: Known, until: Date, target: string) => { const { fact, way } = obstacle(row, target); return { subject: `The certificate of ${row.name} ends soon`, lines: [`It ends on ${date(until, "UTC")}, and a new one has not come. After that, browsers load nothing from ${row.name}, and visits are missing.`, ...(row.error === "caa" ? [fact, way] : ["If it does not come in time, use the tag with our address."])] }; };
+export const endingOf = (row: Known, until: Date, target: string) => { const { fact, way } = obstacle(row, target); return { subject: `The certificate of ${row.name} ends soon`, lines: [`It ends on ${date(until, "UTC")}, and a new one has not come. After that, browsers load nothing from ${row.name}, and visits are missing.`, ...(row.error === "caa" ? [fact, way] : [`If it does not come in time, use the tag that Settings, Tracking shows by then.`])] }; };

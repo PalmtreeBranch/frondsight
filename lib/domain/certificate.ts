@@ -4,11 +4,11 @@ import { tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { siteById } from "../core/sites.ts";
 import { standing } from "../workspace/standing.ts";
-import { forgetAllowed, OPEN } from "./allowed.ts";
+import { forgetAllowed } from "./allowed.ts";
 import { tried } from "./look.ts";
-import { target } from "./name.ts";
+import { ownHost, target } from "./name.ts";
 import { after, DAY, HOUR, look, MINUTE, nameOf, pageOf, put, type NameRow } from "./names.ts";
-import { endingOf } from "./say.ts";
+import { bareOf, endingOf } from "./say.ts";
 
 /**
  * Caddy asks for the certificate of a name when somebody connects with it for the first time. So this server connects first,
@@ -32,19 +32,24 @@ export async function certificateOf(name: string, goal: string, limit: number): 
   return found.state === "away" && !caddy ? shake(name, goal, 443, limit) : found;
 }
 
-/** Tries in three hours. The authority gives 300, and the rest is for a Caddy that lost its disk. Workspaces that do not pay get none from the second half. */
-export const MOST = 100;
-/** After one that did not come: an hour, then two, then four, and a day at most. The authority wants no more than five that fail in an hour, and one try of Caddy can cost four. */
+/** Orders in three hours. The authority takes 300, and the rest is for a Caddy that lost its disk. Workspaces that do not pay get none from the second half. */
+export const MOST = 200;
+/** What the tries for a name have cost lately. Caddy tries twice and in two ways, so one that failed is up to four orders with a check that failed in each. */
+export const COST = "1 + 4 * least(n.misses, 2)";
+/** By then, one that was begun has ended, however it went. */
+const OVER = 5 * MINUTE;
+/** After one that did not come: an hour, then two, then four, and a day at most. */
 const rest = (misses: number) => Math.min(DAY, HOUR * 2 ** Math.min(misses - 1, 10));
 
-/** Lets Caddy get a new certificate for a name, if there is room. It is counted in one place, so many at once never get more than there are. One that failed counts for as many as it took. */
+/** Lets Caddy get a new certificate for a name, if there is room. It is counted in one place, so many at once never get more than there are. One workspace of many gets a fifth of what there is, and a twentieth while it does not pay. */
 async function letThrough(row: NameRow, now: Date): Promise<boolean> {
   const rested = row.waits === "rest" && row.asked_at ? after(row.asked_at, rest(row.misses)) : now;
   if (rested > now) { await put(row, { try_at: rested }); return false; }
   const pays = !hosted() || ["active", "past_due", "open"].includes((await standing(row.workspace_id)).state);
   const room = await tx(async db => {
     await db.query("select pg_advisory_xact_lock(718203992)");
-    const { n } = (await db.query("select coalesce(sum(1 + misses), 0)::int as n from frondsight.site_names where asked_at > now() - interval '3 hours'")).rows[0], room = n < (pays ? MOST : MOST / 2);
+    const { all, own } = (await db.query(`select coalesce(sum(${COST}), 0)::int as all, coalesce(sum(${COST}) filter (where s.workspace_id = $1), 0)::int as own from frondsight.site_names n join frondsight.sites s on s.id = n.site_id where n.asked_at > now() - interval '3 hours'`, [row.workspace_id])).rows[0];
+    const room = all < (pays ? MOST : MOST / 2) && (!hosted() || own < MOST / (pays ? 5 : 20));
     await put(row, room ? { asked_at: now, waits: null, certificate_until: null } : { waits: "room", try_at: after(now, 5 * MINUTE) }, db);
     return room;
   });
@@ -60,20 +65,29 @@ export async function certify(siteId: string, name: string, limit: number): Prom
   const has = !!row.certificate_until && row.certificate_until > now, underWay = !row.certificate_until && !!row.asked_at && !row.waits;
   if (!has && !underWay && !(await letThrough(row, now))) return;
   let found = await certificateOf(name, goal, limit);
-  // The process that Caddy asks may not have known a moment ago that it was let through.
-  for (let tries = 0; found.state === "refused" && tries < 3 && Date.now() - began < limit - 4_000; tries++) { await pause(3_000); found = await certificateOf(name, goal, limit - (Date.now() - began)); }
+  // The process that Caddy asks may hear a few seconds later than this one that it was let through.
+  for (let tries = 0; !has && !underWay && found.state === "refused" && tries < 3 && Date.now() - began < limit - 4_000; tries++) { await pause(3_000); found = await certificateOf(name, goal, limit - (Date.now() - began)); }
   if (found.state === "ready") {
     await put(row, { certificate_until: found.until, waits: null, misses: 0, ...(has ? {} : { try_at: after(now, DAY) }) });
     // Caddy begins a month before the end, so by now something is in its way.
     if (found.until.getTime() - began < 7 * DAY) { const site = await siteById(siteId); if (site) await raise(site, "broken", { key: `name:${name}:ends:${found.until.toISOString().slice(0, 10)}`, ...endingOf(row, found.until, goal), path: pageOf(siteId) }); }
     return;
   }
-  // Nobody answered yet, or nobody was there to ask. For a new one that is a miss once Caddy may not go on.
-  if ((found.state === "late" || found.state === "away") && !(underWay && began - row.asked_at!.getTime() > (OPEN - 1) * MINUTE)) return;
-  // One that has a certificate and does not show it right now keeps its date, and is looked at again tomorrow.
-  if (has) return;
-  await put(row, { certificate_until: null, asked_at: now, waits: "rest", misses: row.misses + 1, try_at: after(now, rest(row.misses + 1)) });
+  if (has) {
+    // Caddy should have it. When Caddy is well and does not show it ten minutes later either, it is lost, and the name gets a new one in its turn.
+    if (found.state === "away" || !["ready", "refused"].includes((await certificateOf(ownHost() || goal, goal, 2_000)).state)) return;
+    await put(row, row.misses ? { certificate_until: null, asked_at: null, waits: "room", misses: 0, try_at: now } : { misses: 1, try_at: after(now, 10 * MINUTE) });
+    return forgetAllowed();
+  }
+  // Nobody was there, so nothing has begun.
+  if (found.state === "away" && !underWay) return put(row, { asked_at: row.asked_at, waits: row.waits, try_at: after(now, MINUTE) });
+  // It is on its way. Whether it failed shows only when its time is over, because until then Caddy tries again by itself.
+  if (!underWay || began - row.asked_at!.getTime() < OVER) return;
+  const again = after(now, rest(row.misses + 1));
+  await put(row, { certificate_until: null, asked_at: now, waits: "rest", misses: row.misses + 1, try_at: again });
   forgetAllowed();
+  // Visits came through it, so by now some are missing.
+  if (row.seen_at) { const site = await siteById(siteId); if (site) await raise(site, "broken", { key: `name:${name}:bare:${now.toISOString().slice(0, 10)}`, ...bareOf(row, again, site.timezone), path: pageOf(siteId) }); }
 }
 
 /** Everything that can be done for a name right now. */

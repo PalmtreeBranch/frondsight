@@ -19,10 +19,18 @@ let told = false;
 export function target(): string {
   const said = process.env.OWN_DOMAIN_TARGET?.trim() ?? "";
   if (/^(?:off|none|no|false|0)$/i.test(said)) return "";
-  const name = said ? bare(said) : hosted() && publicUrl().startsWith("https://") ? new URL(publicUrl()).hostname : "";
+  const name = said ? bare(said) : hosted() && publicUrl().startsWith("https://") ? ownHost() : "";
   if (!name || findable(name)) return name;
   if (said && !told) { told = true; console.warn("[frondsight] OWN_DOMAIN_TARGET is not a name such as names.example.com, so nobody can use a name of their own."); }
   return "";
+}
+
+/** The host of this install's own address, or "" when nobody said it. */
+export const ownHost = () => (publicUrl() ? new URL(publicUrl()).hostname : "");
+/** Whether a site already gets the script from below its own domain, where one of a customer's own would change nothing: stats.example.com for example.com and app.example.com. */
+export function isNear(host: string, hostnames: readonly string[]): boolean {
+  const parts = host.split("."), home = parts.length > 2 && !/^(?:ac|co|com|edu|gov|ne|net|or|org)\.[a-z]{2}$/.test(parts.slice(1).join(".")) ? parts.slice(1).join(".") : host;
+  return hostnames.some(name => under(bare(name).replace(/^\*\./, ""), home));
 }
 
 /** Whoever has a site at one of these cannot make a record there. */
@@ -47,7 +55,7 @@ export function proposal(hostnames: readonly string[]): string {
  * and what to take instead. Whether the name is theirs is another question, and look.ts asks it.
  */
 export function readName(text: string, hostnames: readonly string[] = []): string {
-  const such = proposal(hostnames) || "stats.example.com", raw = String(text ?? "").trim(), ours = [target(), publicUrl() && new URL(publicUrl()).hostname].filter(Boolean);
+  const such = proposal(hostnames) || "stats.example.com", raw = String(text ?? "").trim(), ours = [target(), ownHost()].filter(Boolean);
   if (raw.length > 1_000) throw new Error(`This name is too long. Take a shorter one, such as ${such}.`);
   const typed = bare(raw);
   if (isIP(raw) || isIP(typed) || typed.startsWith("[")) throw new Error(`This is the address of a server. It has to be a name, such as ${such}.`);

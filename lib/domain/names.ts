@@ -5,7 +5,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { forgetAllowed } from "./allowed.ts";
 import { lookAt, proofOf, type Look, type Seen, type State } from "./look.ts";
-import { readName, target } from "./name.ts";
+import { ownHost, readName, target } from "./name.ts";
 import { lossOf, movedOf } from "./say.ts";
 
 /**
@@ -17,7 +17,7 @@ export interface NameRow {
   site_id: string; workspace_id: string; name: string;
   /** It is `waiting`, and belongs to nobody, until it is known to lead here and to be theirs. */ state: "waiting" | "good" | "lost";
   /** What the last look had against it. "proof" means that nobody knows whose it is, and "moved" that it is somebody else's. */ error: Exclude<State, "good"> | "silent" | "proof" | "moved" | null; found: Seen;
-  /** Until then Caddy gets a yes for it. */ good_until: Date | null; /** The last visit through it. */ seen_at: Date | null; /** A look saw that it did not lead here. */ absent_at: Date | null;
+  /** The last look that got an answer. */ checked_at: Date | null; /** Until then Caddy gets a yes for it. */ good_until: Date | null; /** The last visit through it. */ seen_at: Date | null; /** A look saw that it did not lead here. */ absent_at: Date | null;
   /** All about its certificate: see certificate.ts. These follow the name when it moves to another site. */ certificate_until: Date | null; asked_at: Date | null; waits: "room" | "rest" | null; misses: number;
   /** When it was taken away. It stays on the list for a week. */ gone_at: Date | null; created_at: Date;
   /** When it is looked at next. Null when nobody does that by itself any more. */ again: Date | null; /** The site or its workspace is closed. */ closed: boolean;
@@ -66,6 +66,9 @@ export async function removeName(siteId: string, name: string): Promise<void> {
   await sql("update frondsight.site_names set gone_at = now() where site_id = $1 and name = $2 and gone_at is null", [siteId, name]);
   forgetAllowed();
 }
+
+/** Somebody asks for a name that nobody looked at any more, so it is looked at for another week. */
+export const wake = (siteId: string, name: string) => sql("update frondsight.site_names set created_at = now(), try_at = now() where site_id = $1 and name = $2 and gone_at is null and state = 'waiting' and try_at = 'infinity'", [siteId, name]);
 
 /**
  * Whether a name that leads here is theirs. A record that was made after they entered the name shows it. One that was there
@@ -140,10 +143,14 @@ export async function tagOrigin(siteId: string, ours: string): Promise<string> {
 }
 
 const holder = globalThis as unknown as { __frondsightThrough?: Map<string, number> };
-/** Notes that a visit came through a name, a few times in an hour. `host` is what the browser asked for. */
-export function noteName(siteId: string, host: string | null, now = Date.now()): void {
-  const name = host?.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, ""), noted = (holder.__frondsightThrough ??= new Map()), key = `${siteId} ${name}`;
-  if (!name || name.length > 253 || !target() || now - (noted.get(key) ?? 0) < 10 * MINUTE) return;
+/** Notes that a visit came through a name, a few times in an hour. `host` is what the browser asked for, and `text` is what it sent. */
+export function noteName(host: string | null, text: string, now = Date.now()): void {
+  const name = host?.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  // Nearly every visit comes to our own address, and there is nothing to do for it.
+  if (!name || name.length > 253 || name === ownHost() || !target()) return;
+  let siteId: unknown; try { siteId = (JSON.parse(text) as { s?: unknown } | null)?.s; } catch { return; }
+  const noted = (holder.__frondsightThrough ??= new Map()), key = `${siteId} ${name}`;
+  if (typeof siteId !== "string" || siteId.length > 200 || now - (noted.get(key) ?? 0) < 10 * MINUTE) return;
   noted.delete(key); noted.set(key, now);
   if (noted.size > 10_000) noted.delete(noted.keys().next().value!);
   sql("update frondsight.site_names set seen_at = now() where site_id = $1 and name = $2 and gone_at is null and state <> 'waiting'", [siteId, name]).catch(error => console.error("[frondsight] could not note a visit through a name:", error instanceof Error ? error.message : error));

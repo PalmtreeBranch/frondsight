@@ -118,6 +118,8 @@ describe("Where a name leads", () => {
   it("nobody can say when no name server answers, and it never takes longer than it may", async () => {
     dns.set("x.acme.com", { silent: true });
     const began = performance.now(); expect(await lookAt("x.acme.com", GOAL, 300)).toEqual({ state: "silent", seen: {}, text: [] }); expect(performance.now() - began).toBeLessThan(1_400);
+    // Nor does it go on asking behind anybody's back.
+    const { length } = dns.asked; await new Promise(resolve => setTimeout(resolve, 2_000)); expect(dns.asked).toHaveLength(length);
   });
   it("knows who runs the domain, so nobody has to search for it", () => {
     expect(["Ada.NS.Cloudflare.com.", "ns-12.awsdns-34.co.uk", "ns01.domaincontrol.com", "ns1.example.org", "evil-cloudflare.com"].map(hostOf)).toEqual(["Cloudflare", "Amazon Route 53", "GoDaddy", undefined, undefined]);
@@ -127,7 +129,7 @@ describe("Where a name leads", () => {
 describe("A new name", () => {
   it("waits for the record, gets its certificate, and then the tag loads from it", async () => {
     const site = await customer("a");
-    expect(await addName(site, jo, "Stats.Acme.com")).toBe("stats.acme.com"); expect((await view(site))!).toMatchObject({ stage: "waiting", says: "We look whether stats.acme.com leads to us." });
+    expect(await addName(site, jo, "Stats.Acme.com")).toBe("stats.acme.com"); expect((await view(site))!).toMatchObject({ stage: "waiting", says: "We look whether stats.acme.com leads to FrondSight." });
     await tend(site.id, "stats.acme.com", 8_000);
     expect((await view(site))!).toMatchObject({ stage: "waiting", says: expect.stringContaining("There is no record for stats.acme.com yet."), at: "Cloudflare", records: [{ type: "CNAME", name: "stats", whole: "stats.acme.com", value: GOAL }] });
     // Nobody has shown anything yet, so Caddy gets nothing for it.
@@ -166,7 +168,7 @@ describe("Whose a name is", () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await removeName(a.id, "stats.acme.com");
     expect(await isAllowed("stats.acme.com")).toBe(false);
     await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
-    expect((await view(b))!).toMatchObject({ stage: "waiting", says: "stats.acme.com leads to us. One more record shows that this name is yours. Make it beside the first one.", records: [{ type: "CNAME" }, { type: "TXT", name: "_frondsight.stats", whole: "_frondsight.stats.acme.com", value: proofOf("b", "stats.acme.com") }] });
+    expect((await view(b))!).toMatchObject({ stage: "waiting", says: "stats.acme.com leads to FrondSight. One more record shows that this name is yours. Make it beside the first one.", records: [{ type: "CNAME" }, { type: "TXT", name: "_frondsight.stats", whole: "_frondsight.stats.acme.com", value: proofOf("b", "stats.acme.com") }] });
     // Neither when the first one is long forgotten, nor when it is entered once more.
     await earlier(8 * DAY); await chore.run(null, { state: {}, now: new Date(), signal: new AbortController().signal }); expect(await namesOf(a.id)).toEqual([]);
     await removeName(b.id, "stats.acme.com"); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(await isAllowed("stats.acme.com")).toBe(false);
@@ -175,7 +177,7 @@ describe("Whose a name is", () => {
   it("whoever shows it with a record gets it from the one who has it, with its certificate, and that one hears of it", async () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
     // The answer is the same as for a name that nobody has. Somebody else's proof is none.
-    expect((await view(b))!.says).toBe("stats.acme.com leads to us. One more record shows that this name is yours. Make it beside the first one."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(box.letters).toHaveLength(0);
+    expect((await view(b))!.says).toBe("stats.acme.com leads to FrondSight. One more record shows that this name is yours. Make it beside the first one."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(box.letters).toHaveLength(0);
     prove(b); await tend(b.id, "stats.acme.com", 8_000);
     expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await tagOrigin(a.id, OURS)).toBe(OURS);
     expect((await view(a))!).toMatchObject({ stage: "removed", says: expect.stringContaining("it belongs to another site now"), records: [] });
@@ -212,28 +214,55 @@ describe("Whose a name is", () => {
 });
 
 describe("Certificates", () => {
-  it("one that did not come is not asked for again until an hour later, then two, whatever anybody does", async () => {
-    const site = await customer("a"); caddy.days = null; await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 5_000);
-    expect((await view(site))!).toMatchObject({ stage: "certificate", says: expect.stringMatching(/did not come\. We try again at \d\d:\d\d, and your old tag goes on counting until then\.$/) }); expect(await isAllowed("stats.acme.com")).toBe(false);
-    const { length } = caddy.ordered; await tend(site.id, "stats.acme.com", 5_000); await removeName(site.id, "stats.acme.com"); await addName(site, jo, "stats.acme.com"); await tend(site.id, "stats.acme.com", 5_000); expect(caddy.ordered).toHaveLength(length); expect((await nameOf(site.id, "stats.acme.com"))!.misses).toBe(1);
-    await earlier(61 * MINUTE); await tend(site.id, "stats.acme.com", 5_000); expect(caddy.ordered.length).toBeGreaterThan(length); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ misses: 2, waits: "rest" });
-    await earlier(61 * MINUTE); caddy.days = 90; await tend(site.id, "stats.acme.com", 5_000); expect((await view(site))!.stage).toBe("certificate");
-    await earlier(60 * MINUTE); await tend(site.id, "stats.acme.com", 5_000); expect((await view(site))!.stage).toBe("ready"); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ misses: 0, waits: null });
+  it("one that did not come costs one try, and the next is an hour later, then two, whatever anybody does", async () => {
+    const site = await customer("a"), name = "stats.acme.com", go = () => certify(site.id, name, 200), says = async () => (await view(site))!.says; caddy.days = null; await addName(site, jo, name); await look(site.id, name); lead(name); await look(site.id, name);
+    await go(); expect(await says()).toBe("stats.acme.com leads to FrondSight. The certificate is on its way, which takes a minute at most."); await go(); expect(caddy.ordered).toHaveLength(1);
+    // Nobody who connects from now on begins it anew, neither while Caddy goes on trying nor after it has given up.
+    await earlier(91_000); expect(await isAllowed(name)).toBe(false); await go(); caddy.giveUp(); await go(); expect(await says()).toContain("takes longer than usual. There is nothing for you to do."); expect(caddy.ordered).toHaveLength(1);
+    await earlier(4 * MINUTE); await go(); expect(await says()).toMatch(/did not come\. We try again at \d\d:\d\d, and your old tag goes on counting until then\.$/);
+    await go(); await removeName(site.id, name); await addName(site, jo, name); await tend(site.id, name, 2_000); expect(caddy.ordered).toHaveLength(1); expect((await nameOf(site.id, name))!.misses).toBe(1);
+    await earlier(61 * MINUTE); await go(); expect(caddy.ordered).toHaveLength(2); caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 2, waits: "rest" });
+    await earlier(61 * MINUTE); caddy.days = 90; await go(); expect((await view(site))!.stage).toBe("certificate");
+    await earlier(60 * MINUTE); await tend(site.id, name, 5_000); expect((await view(site))!.stage).toBe("ready"); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 0, waits: null }); expect(box.letters).toEqual([]);
   });
-  it("an authority that takes its time is waited for, but not for ever", async () => {
-    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); caddy.slow = 60_000; await tend(site.id, "stats.acme.com", 2_000);
-    expect((await view(site))!.says).toBe("stats.acme.com leads to us. The certificate is on its way, which takes a minute at most."); await certify(site.id, "stats.acme.com", 200); expect(caddy.ordered).toHaveLength(1);
-    await earlier(10 * MINUTE); await certify(site.id, "stats.acme.com", 200); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ misses: 1, waits: "rest" });
+  it("one that takes its time is waited for", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); caddy.slow = 1_500; await tend(site.id, "stats.acme.com", 100); expect((await view(site))!.stage).toBe("ready");
+    const other = await customer("b"); caddy.slow = 60_000; await addName(other, jo, "stats.b.com"); await look(other.id, "stats.b.com"); lead("stats.b.com"); await look(other.id, "stats.b.com"); await certify(other.id, "stats.b.com", 200); expect((await view(other, "stats.b.com"))!.stage).toBe("certificate");
+  });
+  it("where nobody is there to get it, nothing has begun, so it is asked for as soon as somebody is", async () => {
+    const site = await customer("a"), here = world.__frondsightNames; await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com");
+    try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await tend(site.id, "stats.acme.com", 2_000); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ asked_at: null, waits: null, misses: 0 }); } finally { world.__frondsightNames = here; }
+    await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
+  });
+  it("one that Caddy lost is not called ready for long, and comes back in its turn", async () => {
+    const site = await customer("a"), row = async () => (await nameOf(site.id, "stats.acme.com"))!, here = world.__frondsightNames, go = () => tend(site.id, "stats.acme.com", 2_000); await ready(site); noteName("stats.acme.com", '{"s":"a"}'); await expect.poll(async () => (await row()).seen_at).not.toBeNull();
+    // A Caddy that is away for a while has lost nothing.
+    try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await go(); await go(); } finally { world.__frondsightNames = here; } expect((await row())).toMatchObject({ misses: 0, certificate_until: expect.any(Date) });
+    caddy.forget(); caddy.days = null; await go(); expect((await row())).toMatchObject({ misses: 1, certificate_until: expect.any(Date) }); expect((await row()).again!.getTime() - Date.now()).toBeLessThan(11 * MINUTE);
+    await go(); expect((await row())).toMatchObject({ misses: 0, waits: "room", certificate_until: null }); expect(await tagOrigin(site.id, OURS)).toBe(OURS); caddy.giveUp(); await go(); expect((await view(site))!.stage).toBe("certificate"); expect(box.letters).toEqual([]);
+    // Only now is anything missing for longer than a few minutes.
+    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s);
+    await earlier(61 * MINUTE); caddy.days = 90; await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("many at once wait for their turn, and those who pay come first", async () => {
     const paying = await customer("a"), trying = await customer("b", { workspace_id: await workspaceIn("trial") }), crowd = await makeSite("crowd", { workspace_id: await workspaceIn("active") });
     const fill = (n: number) => sql("insert into frondsight.site_names (site_id, name, state, asked_at, certificate_until, good_until, try_at) select 'crowd', 'n' || i || '.crowd.com', 'good', now(), now() + interval '90 days', now() + interval '14 days', 'infinity' from generate_series(1, $1::int) i on conflict do nothing", [n]);
     const enter = async (site: Site, name: string) => { await addName(site, jo, name); await look(site.id, name); lead(name); await tend(site.id, name, 8_000); return (await view(site, name))!; };
-    await fill(MOST / 2); expect((await enter(trying, "stats.b.com"))).toMatchObject({ stage: "certificate", says: "stats.b.com leads to us. Many names are waiting for a certificate right now. Yours comes by itself, in three hours at the latest." }); expect((await enter(paying, "stats.a.com")).stage).toBe("ready");
+    await fill(MOST / 2); expect((await enter(trying, "stats.b.com"))).toMatchObject({ stage: "certificate", says: "stats.b.com leads to FrondSight. There were many new certificates just now, so this one waits for its turn. It comes by itself, in three hours at the latest." }); expect((await enter(paying, "stats.a.com")).stage).toBe("ready");
     await fill(MOST); expect((await enter(paying, "two.a.com")).stage).toBe("certificate"); expect(caddy.ordered).toEqual(["stats.a.com"]);
-    // One that failed again and again counts for as often as it was tried.
-    await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where site_id = $1", [crowd.id]); await sql("update frondsight.site_names set asked_at = now(), misses = $1, waits = 'rest' where name = 'n1.crowd.com'", [MOST]); await tend(paying.id, "two.a.com", 8_000); expect((await view(paying, "two.a.com"))!.stage).toBe("certificate");
-    await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where name = 'n1.crowd.com'"); await tend(paying.id, "two.a.com", 8_000); await tend(trying.id, "stats.b.com", 8_000); expect([(await view(paying, "two.a.com"))!.stage, (await view(trying, "stats.b.com"))!.stage]).toEqual(["ready", "ready"]);
+    // One that failed counts for what it took, not for one.
+    await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where site_id = $1", [crowd.id]); await sql("update frondsight.site_names set asked_at = now(), misses = 1, waits = 'rest' where site_id = $1 and name in (select 'n' || i || '.crowd.com' from generate_series(1, $2::int) i)", [crowd.id, MOST / 5]); await tend(paying.id, "two.a.com", 8_000); expect((await view(paying, "two.a.com"))!.stage).toBe("certificate");
+    await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where site_id = $1", [crowd.id]); await tend(paying.id, "two.a.com", 8_000); await tend(trying.id, "stats.b.com", 8_000); expect([(await view(paying, "two.a.com"))!.stage, (await view(trying, "stats.b.com"))!.stage]).toEqual(["ready", "ready"]);
+  });
+  it("one customer cannot take what is there for all", async () => {
+    const site = await customer("a"), other = await customer("b"), enter = async (of: Site, name: string) => { await addName(of, jo, name); await look(of.id, name); lead(name); await tend(of.id, name, 8_000); return (await view(of, name))!.stage; };
+    const failed = (n: number, workspace: unknown, id: string) => makeSite(id, { workspace_id: workspace }).then(() => sql("insert into frondsight.site_names (site_id, name, state, asked_at, waits, misses, good_until, try_at) select $2, 'n' || i || '.' || $2 || '.com', 'good', now(), 'rest', 1, now() + interval '14 days', 'infinity' from generate_series(1, $1::int) i", [n, id]));
+    await failed(8, site.workspace_id, "more"); expect(await enter(site, "stats.a.com")).toBe("certificate"); expect(await enter(other, "stats.b.com")).toBe("ready"); expect(caddy.ordered).toEqual(["stats.b.com"]);
+    // Who tries it out has room for three that work, and not for one after another that fails.
+    const trying = await customer("c", { workspace_id: await workspaceIn("trial") }); expect([await enter(trying, "a.c.com"), await enter(trying, "b.c.com"), await enter(trying, "c.c.com")]).toEqual(["ready", "ready", "ready"]);
+    const failing = await customer("d", { workspace_id: await workspaceIn("trial") }); await failed(2, failing.workspace_id, "fails"); expect(await enter(failing, "stats.d.com")).toBe("certificate");
+    // On an install of one's own there is nobody else.
+    const undo = hostedOn({ HOSTED: undefined, OWN_DOMAIN_TARGET: GOAL }); try { await tend(site.id, "stats.a.com", 8_000); expect((await view(site, "stats.a.com"))!.stage).toBe("ready"); } finally { undo(); }
   });
   it("one that ends although it should have been renewed is told, once", async () => {
     const site = await customer("a"); caddy.days = 5; await ready(site); await tend(site.id, "stats.acme.com", 8_000);
@@ -274,8 +303,8 @@ describe("A name that was ready", () => {
     // Once can be chance.
     expect((await view(site))!).toMatchObject({ stage: "ready", warning: "There is no record for stats.acme.com any more. Put the record back." }); expect(box.letters).toHaveLength(0);
     await earlier(11 * MINUTE); await look(site.id, "stats.acme.com"); await look(site.id, "stats.acme.com");
-    expect((await view(site))!).toMatchObject({ stage: "broken", says: "There is no record for stats.acme.com any more. The script cannot load there, so visits are missing. Put the record back. Until then, use the tag with our address." });
-    expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com does not lead to us any more"]); expect(box.letters[0].text).toContain("https://stats.example.com/a/settings?tab=domain"); expect(await tagOrigin(site.id, OURS)).toBe(OURS);
+    expect((await view(site))!).toMatchObject({ stage: "broken", says: "There is no record for stats.acme.com any more. The script cannot load there, so visits are missing. Put the record back. Until then, use the tag that Settings, Tracking shows." });
+    expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com does not lead to FrondSight any more"]); expect(box.letters[0].text).toContain("https://stats.example.com/a/settings?tab=domain"); expect(await tagOrigin(site.id, OURS)).toBe(OURS);
     await earlier(12 * DAY); await look(site.id, "stats.acme.com"); expect(await isAllowed("stats.acme.com")).toBe(true); expect((await nameOf(site.id, "stats.acme.com"))!.again!.getTime() - Date.now()).toBeLessThan(2 * HOUR);
     await earlier(3 * DAY); await look(site.id, "stats.acme.com"); expect(await isAllowed("stats.acme.com")).toBe(false); expect((await nameOf(site.id, "stats.acme.com"))!.again!.getTime() - Date.now()).toBeGreaterThan(20 * HOUR);
     lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready"); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com"); expect(box.letters).toHaveLength(1);
@@ -286,7 +315,7 @@ describe("A name that was ready", () => {
     await earlier(2 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!.stage).toBe("broken"); expect(box.letters).toHaveLength(1);
   });
   it("may go through a proxy of its own as long as visits come through it", async () => {
-    const site = await customer("a"); await ready(site); noteName("a", "Stats.Acme.com:443"); noteName("a", "stats.nobody.com"); noteName("a", null);
+    const site = await customer("a"); await ready(site); for (const host of ["stats.nobody.com", null, "stats.example.com", "Stats.Acme.com:443"]) noteName(host, '{"s":"a"}'); noteName("stats.acme.com", "nothing");
     await vi.waitFor(async () => expect((await view(site))!.says).toBe("Visits arrive through stats.acme.com.")); dns.set("stats.acme.com", { a: ["104.20.23.154"] });
     await look(site.id, "stats.acme.com"); await earlier(HOUR); await look(site.id, "stats.acme.com"); expect((await view(site))!).toMatchObject({ stage: "ready", warning: "" });
     await earlier(2 * DAY); await look(site.id, "stats.acme.com"); await earlier(HOUR); await look(site.id, "stats.acme.com"); expect((await view(site))!).toMatchObject({ stage: "broken", says: expect.stringContaining("Cloudflare's proxy") });
@@ -317,8 +346,8 @@ describe("In the background", () => {
     await makeSite("crowd", { workspace_id: await workspaceIn("active") }); const add = (n: number, extra: string) => sql(`insert into frondsight.site_names (site_id, name, state, good_until, try_at, asked_at, waits, certificate_until) select 'crowd', $2 || i || '.crowd.com', 'good', now() + interval '14 days', 'infinity', ${extra} from generate_series(1, $1::int) i`, [n, extra.length]);
     const notes = async () => (await sql<{ key: string; text: string }>("select key, text from frondsight.operator_notes order by key")).map(({ key, text }) => `${key.replace(/ \d{4}-.*$/, "")}: ${text}`);
     await run(); expect(await notes()).toEqual([]);
-    await add(3, "now(), 'rest', null"); await add(48, "now(), null, now() + interval '90 days'"); await add(1, "now() - interval '1 day', null, now() + interval '3 days'"); await run(); await run();
-    expect(await notes()).toEqual([expect.stringMatching(/^names ending: 1 certificate for names of customers ends within 14 days\./), expect.stringMatching(/^names many: .+ 51 certificates/), expect.stringMatching(/^names missed: 3 certificates/)]);
+    await add(3, "now(), 'rest', null"); await sql("update frondsight.site_names set misses = 1 where waits = 'rest'"); await add(85, "now(), null, now() + interval '90 days'"); await add(1, "now() - interval '1 day', null, now() + interval '3 days'"); await run(); await run();
+    expect(await notes()).toEqual([expect.stringMatching(/^names ending: 1 certificate for names of customers ends within 14 days\./), expect.stringMatching(/^names many: .+ took 100 orders within three hours, where one that fails counts for four\..+ waits after 200\./), expect.stringMatching(/^names missed: 3 certificates/)]);
   });
   it("does nothing at all where no names are taken", async () => { const undo = hostedOn({ OWN_DOMAIN_TARGET: "off" }); try { await customer("a"); expect(await run()).toEqual({}); expect(dns.asked).toEqual([]); } finally { undo(); } });
 });
