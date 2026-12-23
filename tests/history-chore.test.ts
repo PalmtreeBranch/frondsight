@@ -27,7 +27,7 @@ describe("the background work for imports", () => {
     expect(await due()).toEqual(["s1"]);
     for (let i = 0; (await due()).length; i++) { expect(i).toBeLessThan(20); await run(); }
     expect(await store.listImports(site)).toMatchObject([{ id, status: "ready", untold: false }]);
-    expect(told).toEqual([["s1", `import:${id}:ready:${TODAY}`, { subject: "Acme shop: your history from DataFast is in", lines: ["The numbers from DataFast (example.com) are complete: 20 September 2026 to 1 October 2026. They stand in the reports before the first day that FrondSight counted itself."], go: "settings" }]]);
+    expect(told).toEqual([["s1", `import:${id}:ready:${TODAY}`, { subject: "Acme shop: your history from DataFast is in", lines: ["The numbers from DataFast (example.com) are in: 20 September 2026 to 1 October 2026. They stand in the reports before the first day that FrondSight counted itself."], go: "settings" }]]);
     await run();
     expect(told).toHaveLength(1);
   });
@@ -45,7 +45,7 @@ describe("the background work for imports", () => {
     expect(await due()).toEqual(["s1"]);
     say = { status: 403, body: { error: { message: "no" } } };
     await run();
-    expect(told).toEqual([["s1", `import:${id}:stopped:${TODAY}`, { subject: "Acme shop: the import from DataFast has stopped", lines: ["This key may not read that at DataFast. It needs the permission analytics:read for this website, and a plan with their API.", "What came from DataFast (example.com) so far is kept. Open the settings and go on, or take it back."], go: "settings" }]]);
+    expect(told).toEqual([["s1", `import:${id}:stopped:${TODAY}`, { subject: "Acme shop: the import from DataFast has stopped", lines: ["This key may not read that at DataFast. It needs the permission analytics:read for this website, and a plan with their API.", "What came from DataFast (example.com) so far is kept. Open the settings and go on, or take it back.", "When nobody does anything for 30 days, it is taken back by itself."], go: "settings" }]]);
     expect(await due()).toEqual([]);
     say = undefined;
     await store.tryAgain(site, id);

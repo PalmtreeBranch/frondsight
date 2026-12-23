@@ -59,9 +59,11 @@ export function sumsBy(visits: Visit[], by: (visit: Visit) => string[]): Record<
   return out;
 }
 
-export interface DatafastWorld { visits: Visit[]; key?: string; website?: string; domain?: string; timezone?: string; /** Questions a minute. */ limit?: number; /** Whoever fits a filter once is in it with all of their visits. */ byPerson?: boolean; /** Comes before every answer. */ first?: (asked: Asked) => Said | undefined; /** What else the account knows, for `/admin/`. */ admin?: Record<string, unknown> }
+/** Somebody who has paid, as the list of visitors has them. `days` are the ones they were there on. */
+export interface Buyer { id: string; days: string[]; first?: string | null; acquisition: Record<string, string | null> }
+export interface DatafastWorld { visits: Visit[]; customers?: Buyer[]; key?: string; website?: string; domain?: string; timezone?: string; /** Questions a minute. */ limit?: number; /** Whoever fits a filter once is in it with all of their visits. */ byPerson?: boolean; /** Comes before every answer. */ first?: (asked: Asked) => Said | undefined; /** What else the account knows, for `/admin/`. A path that is not there is one that the key has no right for. */ admin?: Record<string, object | ((asked: Asked) => Said)> }
 /** DataFast as its documents describe it. */
-export function datafastWorld({ visits, key = "dft" + "_abcdefgh12345678", website = "665f0b3c4d2e1a0012345678", domain = "example.com", timezone = "America/New_York", limit = Infinity, byPerson = false, first, admin = {} }: DatafastWorld) {
+export function datafastWorld({ visits, key = "dft" + "_abcdefgh12345678", website = "665f0b3c4d2e1a0012345678", domain = "example.com", timezone = "America/New_York", limit = Infinity, byPerson = false, first, admin = {}, customers = [] }: DatafastWorld) {
   let left = limit, turn = 0, reset = Math.floor(Date.now() / 1_000) + 60;
   const failed = (status: number, message: string): Said => ({ status, body: { status: "error", error: { code: status, message } } });
   const FIELDS: Record<string, (visit: Visit) => string[]> = {
@@ -76,11 +78,19 @@ export function datafastWorld({ visits, key = "dft" + "_abcdefgh12345678", websi
     if (left <= 0) return { status: 429, headers: { "x-ratelimit-limit": String(limit), "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) }, body: { error: "Too many requests", message: "Rate limit exceeded...", limit, remaining: 0, reset } };
     left--;
     const rate: Record<string, string> = limit === Infinity ? {} : { "x-ratelimit-limit": String(limit), "x-ratelimit-remaining": String(left), "x-ratelimit-reset": String(reset) }, good = (body: object): Said => ({ headers: rate, body: { status: "success", ...body } });
-    if (path.startsWith("/api/v1/admin/")) { const there = admin[path.slice("/api/v1/admin".length)]; return there === undefined ? failed(403, "Missing permission") : good(there as object); }
+    if (path.startsWith("/api/v1/admin/")) { const there = admin[path.slice("/api/v1/admin".length)]; return there === undefined ? failed(403, "Missing permission") : typeof there === "function" ? there(asked) : good(there); }
     if (key.startsWith("dft_") ? query.get("websiteId") !== website : query.has("websiteId")) return failed(404, "Website not found");
     const name = path.slice("/api/v1/analytics/".length), start = query.get("startAt"), end = query.get("endAt");
     if (name === "metadata") return good({ data: [{ domain, timezone, name: "Example", logo: null, kpiColorScheme: "orange", kpi: "signup", currency: "USD" }] });
     if (!start !== !end) return failed(400, "startAt and endAt must be provided together");
+    if (path === "/api/v1/visitors") {
+      const size = Number(query.get("limit") ?? 100), offset = Number(query.get("offset") ?? 0), there = customers.map(one => ({ ...one, last: one.days.filter(day => day >= start! && day <= end!).sort().at(-1) })).filter(({ last }) => last).sort((a, b) => (a.last! < b.last! ? 1 : a.last! > b.last! ? -1 : a.id < b.id ? -1 : 1));
+      if (size > 250 || query.get("isCustomer") !== "true") return failed(400, "Unsupported query parameter");
+      return good({ data: there.slice(offset, offset + size).map(({ id, last, days, first, acquisition }) => ({
+        visitorId: id, lastSeenAt: `${last}T12:00:00Z`, visitorFirstSeenAt: first === undefined ? `${[...days].sort()[0]}T09:20:00Z` : first, visitorSessionNumber: days.length, visitorType: days.length > 1 ? "returning" : "new", currentUrl: "example.com/secret-page",
+        identity: { country: "US", region: "CA", city: "San Francisco", browser: "Chrome", os: "Mac OS", device: "desktop" }, acquisition,
+      })), pagination: { limit: size, offset, total: there.length, hasMore: offset + size < there.length } });
+    }
     let some = visits.filter(({ day }) => !start || (day >= start && day <= end!));
     for (const [filter, text] of query) {
       if (!filter.startsWith("filter_")) continue;

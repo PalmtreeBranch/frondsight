@@ -6,9 +6,10 @@ import { printable } from "../operator-notes.ts";
 import { datafast } from "./datafast.ts";
 import { google } from "./google.ts";
 import type { Look } from "./look.ts";
-import { isPause, Pause, type Asking, type Choice, type Given, type Read, type Reader } from "./reader.ts";
+import { customersStep } from "./moving.ts";
+import { isPause, Pause, plainly, type Asking, type Choice, type Given, type Read, type Reader } from "./reader.ts";
 import { SOURCES, type Days, type Source } from "./rows.ts";
-import { beginImport, daysOf, finishImport, giveKey, keepAnswer, noteTrouble, settleDays, takeBack, type Progress, type Stored } from "./store.ts";
+import { beginImport, daysOf, finishImport, giveKey, keepAnswer, keepCustomers, noteTrouble, settleDays, takeBack, type KeepCustomers, type Progress, type Stored } from "./store.ts";
 
 /**
  * Imports from a tool that is asked with the customer's own key: what a page shows before anything is stored, and the reading
@@ -19,12 +20,6 @@ export type ByKey = keyof typeof READERS;
 export const isByKey = (value: unknown): value is ByKey => typeof value === "string" && Object.hasOwn(READERS, value);
 
 const asking = (site: Site, now: Date, signal?: AbortSignal): Asking => ({ timezone: site.timezone, now, signal, memory: new Map() });
-/** What a page can show when a reader has to stop. In the background it would go on by itself, but here somebody waits. */
-function plainly(error: unknown, source: ByKey): Error {
-  if (!isPause(error)) return error as Error;
-  const again = error.minutes === null ? "" : error.minutes > 30 ? " Try again in an hour or so." : " Try again in a few minutes.";
-  return new Error(error.message ? `${error.message}${again}` : `${SOURCES[source]} wants us to wait a little before we ask more. Try again in a minute.`);
-}
 
 export type Found = { /** The key is good for several websites, and one has to be chosen. `text` says why the list is empty. */ choices: Choice[]; text: string | null } | { look: Look };
 /** What there is over there, before anything is stored. It takes up to half a minute, and throws a sentence for the page. */
@@ -43,11 +38,15 @@ export async function lookByKey(site: Site, source: ByKey, given: Given, { now =
 
 /** From an address or a form nobody knows, so a mark is only taken when it looks like one. */
 const isMark = (value: unknown): value is string => typeof value === "string" && /^[\w.-]{1,140}$/.test(value);
-/** Seals the key and lets the background work begin. `days` and `take` are the ones of the plan that the page showed, `mark` and `timezone` those of the look. */
-export async function startReading(site: Site, { source, given, days, mark, timezone, take, by }: { source: ByKey; given: Given; days: Days; mark: string; timezone?: string | null; take?: number[]; by?: string | null }, now = new Date()): Promise<{ id: number; days: Days }> {
+/**
+ * Seals the key and lets the background work begin. `days` and `take` are the ones of the plan that the page showed, `mark` and
+ * `timezone` those of the look. With `customers` it asks DataFast first where they came from, and `importChore` has to know who
+ * stores that.
+ */
+export async function startReading(site: Site, { source, given, days, mark, timezone, take, by, customers }: { source: ByKey; given: Given; days: Days; mark: string; timezone?: string | null; take?: number[]; by?: string | null; customers?: boolean }, now = new Date()): Promise<{ id: number; days: Days }> {
   const reader: Reader = READERS[source], key = reader.keyOf(given);
   if (reader.isOpen(key) || !isMark(mark) || !mark.startsWith(`${source}.`)) throw new Error("Look at what there is first, and then bring it in.");
-  const { id, days: mine } = await beginImport(site, { source, days, mark, timezone, take, by, secret: encrypt(key), state: { name: mark.slice(source.length + 1) } }, now);
+  const { id, days: mine } = await beginImport(site, { source, days, mark, timezone, take, by, secret: encrypt(key), state: { name: mark.slice(source.length + 1), ...(customers && source === "datafast" ? { customers: {} } : {}) } }, now);
   return { id, days: mine };
 }
 /** Another key for an import that has stopped, because the first one was deleted or had too few rights. It has to be for the same website. */
@@ -72,7 +71,7 @@ export type Outcome = "ready" | "waiting" | "stopped" | "more" | "gone";
  * Goes on with an import for a while, wherever it is: reads with a key, makes the last sums, or takes it back. Two that do so at
  * the same moment ask twice, and only one of them stores what it heard. It holds no connection to the database while it asks.
  */
-export async function goOn(site: Site, id: number, { forMs = 15_000, clock = () => new Date(), signal }: { forMs?: number; clock?: () => Date; signal?: AbortSignal } = {}): Promise<Outcome> {
+export async function goOn(site: Site, id: number, { forMs = 15_000, clock = () => new Date(), signal, keep }: { forMs?: number; clock?: () => Date; signal?: AbortSignal; /** Stores customers that come along. */ keep?: KeepCustomers } = {}): Promise<Outcome> {
   const until = performance.now() + forMs, left = () => Math.max(0, until - performance.now()), at = asking(site, clock(), signal);
   for (;;) {
     const there = await stored(site, id);
@@ -83,9 +82,16 @@ export async function goOn(site: Site, id: number, { forMs = 15_000, clock = () 
     // Its pieces come from a page, so there is nothing to ask.
     if (!there.secret_enc || !isByKey(there.source)) return "waiting";
     if (there.state.wait) { if (Date.parse(there.state.wait) > clock().getTime()) return "waiting"; } else if (there.error) return "stopped";
-    const key = decrypt(there.secret_enc), stop = async (text: string | null, wait?: Date): Promise<Outcome> => { await noteTrouble(site, id, text, wait); return wait ? "waiting" : "stopped"; };
+    const key = decrypt(there.secret_enc), stop = async (text: string | null, wait?: Date): Promise<Outcome> => { await noteTrouble(site, id, text, wait, clock()); return wait ? "waiting" : "stopped"; };
     if (key === null) return stop("The key of this import cannot be read any more, because APP_SECRET of this server has changed. Paste the key once more.");
     try {
+      if (there.state.customers) {
+        if (!keep) throw new Error("Customers come along with this import, and nobody has said who stores them");
+        const step = await customersStep(key, at, there.state.customers.at);
+        await keepCustomers(site, id, step?.rows ?? [], step?.cursor, { from: there.state.step ?? 0, keep, note: step ? undefined : `${SOURCES[there.source]} did not understand the question for your customers, so where they came from is missing.` });
+        if (signal?.aborted || !left()) return "more";
+        continue;
+      }
       const { lines, cursor, done, of, whole, open, drop, full, notes = [] }: Read = await (READERS[there.source] as Reader).next(key, { ...at, days: daysOf(there), cursor: there.state.cursor ?? null, until });
       const state: Progress = { cursor, done, of, ...(whole ? { whole, open: open ?? [] } : {}), ...(notes.length ? { notes: [...new Set([...(there.state.notes ?? []), ...notes])].slice(0, 30) } : {}) };
       if (await keepAnswer(site, id, lines, state, { from: there.state.step ?? 0, drop }) && full) await settleDays(site, id, ...full);

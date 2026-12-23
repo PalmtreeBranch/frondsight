@@ -12,6 +12,7 @@ import { standingOf, WORKSPACE } from "../workspace/standing.ts";
 import { placeOf, rowFor, tidy, type Row } from "./clean.ts";
 import type { Opened } from "./files.ts";
 import { lookThrough, type Look } from "./look.ts";
+import type { Came } from "./origins.ts";
 import { linesIn, piecesOf } from "./pieces.ts";
 import { allowed, dayText, planOf, type Choice, type Held, type Plan, type There } from "./plan.ts";
 import { Pause } from "./reader.ts";
@@ -22,6 +23,10 @@ import { COUNTS, DAY_ROWS, each, howMany, joined, KINDS, moveDay, shared, shares
  * counts until all are there: then the days are settled while the row of the site is locked, so no day ever counts twice.
  */
 const ROOM = { workspace: 1_000_000, trial: 200_000 }, IMPORTS = 50, UNFINISHED = 5;
+/** An import that has stopped waits so many days for somebody. Then it counts with what is there, or goes when not one day is whole, and its key goes with it. */
+export const PATIENCE = 30;
+/** So many questions a minute a service takes from us, more or less. */
+const PACE: Partial<Record<Source, number>> = { datafast: 55 };
 
 /** What an import keeps for itself. Nothing in it comes out of the file. */
 export interface Progress {
@@ -35,7 +40,9 @@ export interface Progress {
   /** From this day on everything is there, except the lists that it is reading just now. So it can count as it is when the key ends. */ whole?: string; open?: Kind[];
   /** What it left out, in sentences, and the day from which on there was room. */ notes?: string[]; room?: string;
   /** What the website is called over there. */ name?: string;
+  /** Where customers came from is asked for first: how far that is, and how many have come along. */ customers?: { at?: unknown }; people?: number;
   /** It is ready or has stopped, and nobody has been told yet. */ tell?: true;
+  /** Since when it has been standing still, and that nobody but the time let it count. */ stopped?: string; alone?: true;
 }
 export interface Stored { id: number; site_id: string; source: Source; first_day: string; last_day: string; days: string | null; ready: boolean; pieces: number[]; rows: number; timezone: string | null; secret_enc: string | null; state: Progress; error: string | null; created_at: Date }
 
@@ -95,17 +102,21 @@ export interface Import {
   days: Days; rows: number; timezone: string | null;
   /** Of a reader with a key: how far it is from 0 to 1, until when it waits, what went wrong last, and what it left out. An error without a time to wait for needs a person. */
   byKey: boolean; done: number | null; waits: string | null; error: string | null; notes: string[];
+  /** The same in questions, and how many minutes are left when nothing gets in the way. */ asked: { done: number; of: number; minutes: number | null } | null;
+  /** When nobody does anything about the error, it ends at this moment by itself: it counts with what is there when that is `enough`, and goes when it is not. */ ends: string | null;
+  /** How many customers came along with their sources. */ customers: number | null;
   /** Whether it can count with what is there by now. */ enough: boolean; /** It is ready or has stopped, and no mail has gone out about it yet. */ untold: boolean;
   at: Date;
 }
 /** Everything that was brought in, the newest first, without our own sums. */
 export async function listImports(site: Site): Promise<Import[]> {
   return (await importsOf(site, (text, values) => ask(site.id, text, values))).filter(({ source }) => source !== "own").map(one => {
-    const { state } = one, status = state.leaving ? "leaving" : one.ready ? "ready" : state.all === undefined ? "arriving" : "settling";
+    const { state } = one, status = state.leaving ? "leaving" : one.ready ? "ready" : state.all === undefined ? "arriving" : "settling", { done = 0, of = 0 } = status === "arriving" ? state : {}, pace = PACE[one.source];
     return {
       id: one.id, source: one.source, name: SOURCES[one.source], about: state.name ?? null, status, days: daysOf(one), rows: one.rows, timezone: one.timezone,
-      byKey: !!one.secret_enc, done: status === "arriving" && state.of ? Math.min(1, (state.done ?? 0) / state.of) : null, waits: state.wait ?? null, error: one.error,
+      byKey: !!one.secret_enc, done: of ? Math.min(1, done / of) : null, asked: of ? { done, of, minutes: pace ? Math.ceil(Math.max(0, of - done) / pace) : null } : null, waits: state.wait ?? null, error: one.error,
       notes: [...(state.notes ?? []), ...(state.room ? [`There was room from ${dayText(state.room)} on.`] : [])], enough: status === "arriving" && !!state.whole, untold: !!state.tell, at: one.created_at,
+      ends: state.stopped ? new Date(Date.parse(state.stopped) + PATIENCE * 86_400_000).toISOString() : null, customers: state.people ?? null,
     };
   });
 }
@@ -132,7 +143,7 @@ export async function beginImport(site: Site, { source, days, mark, take = [], b
     if (!mine.length) throw new Error("There is no day left to bring in. FrondSight has all of them, or another import has.");
     const same = open.find(one => one.state.mark === mark && one.source === source && !one.secret_enc === !secret);
     if (same && rangesOf(daysOf(same)) === text) {
-      await db.query("update frondsight.imports set state = (state - '{wait,tries,tell}'::text[]) || $2, error = null, secret_enc = coalesce($3, secret_enc) where id = $1", [same.id, JSON.stringify({ take }), secret ?? null]);
+      await db.query("update frondsight.imports set state = (state - '{wait,tries,tell,stopped}'::text[]) || $2, error = null, secret_enc = coalesce($3, secret_enc) where id = $1", [same.id, JSON.stringify({ take, ...(state.customers && !same.state.customers && same.state.people === undefined ? { customers: {} } : {}) }), secret ?? null]);
       return { id: same.id, days: mine, pieces: same.pieces };
     }
     // The same file for other days begins anew.
@@ -209,25 +220,36 @@ export async function keepAnswer(site: Site, id: number, lines: Line[], { cursor
     const one = await holdImport(db, site, id);
     if (!one || one.ready || one.state.leaving || one.state.all !== undefined || (one.state.step ?? 0) !== from) return false;
     const rows = await add(db, site, one, lines), { rowCount } = drop.length ? await db.query("delete from frondsight.imported where import_id = $1 and kind = any($2)", [id, drop]) : { rowCount: 0 };
-    await db.query("update frondsight.imports set state = (state - '{wait,tries,whole,open}'::text[]) || $2, rows = rows + $3, error = null where id = $1", [id, JSON.stringify({ ...state, step: from + 1, ...(cursor === undefined ? { all: 0 } : { cursor }) }), rows - rowCount!]);
+    await db.query("update frondsight.imports set state = (state - '{wait,tries,whole,open,stopped}'::text[]) || $2, rows = rows + $3, error = null where id = $1", [id, JSON.stringify({ ...state, step: from + 1, ...(cursor === undefined ? { all: 0 } : { cursor }) }), rows - rowCount!]);
     if (rows) await makeFit(db, site, one);
     return true;
   });
 }
+/** Stores some customers in the transaction that is given, and says how many of them were not there yet. The first word about a customer counts. */
+export type KeepCustomers = (db: Queryable, site: Site, rows: Came[]) => Promise<number>;
+/** The same for customers that a reader brought along, together with where it goes on. Without `at` they were the last ones. */
+export const keepCustomers = (site: Site, id: number, rows: Came[], at: unknown, { from = 0, keep, note: said }: { from?: number; keep: KeepCustomers; /** What the page has to say about it. */ note?: string }): Promise<boolean> => tx(async db => {
+  const one = await holdImport(db, site, id);
+  if (!one || one.ready || one.state.leaving || !one.state.customers || (one.state.step ?? 0) !== from) return false;
+  const people = (one.state.people ?? 0) + (rows.length ? await keep(db, site, rows) : 0);
+  await db.query("update frondsight.imports set state = (state - '{wait,tries,customers,stopped}'::text[]) || $2, error = null where id = $1", [id, JSON.stringify({ step: from + 1, people, ...(at === undefined ? {} : { customers: { at } }), ...(said ? { notes: [...(one.state.notes ?? []), said] } : {}) })]);
+  return true;
+});
 /** Notes why a reader stopped: until a moment, or until somebody does something about it, who has to be told then. Without a text nothing is wrong, and it only waits. */
-export const noteTrouble = (site: Site, id: number, error: string | null, wait?: Date) => tx(db => db.query("update frondsight.imports set error = $3, state = (state - 'wait') || $4 || case when $3::text is null then '{}' else jsonb_build_object('tries', coalesce((state->>'tries')::integer, 0) + 1) end where id = $1 and site_id = $2 and not ready and not state ? 'leaving'", [id, site.id, error?.slice(0, 500) ?? null, JSON.stringify(wait ? { wait: wait.toISOString() } : { tell: true })]));
+export const noteTrouble = (site: Site, id: number, error: string | null, wait?: Date, now = new Date()) => tx(db => db.query("update frondsight.imports set error = $3, state = (state - 'wait') || $4 || case when $3::text is null then '{}' else jsonb_build_object('tries', coalesce((state->>'tries')::integer, 0) + 1) end where id = $1 and site_id = $2 and not ready and not state ? 'leaving'", [id, site.id, error?.slice(0, 500) ?? null, JSON.stringify(wait ? { wait: wait.toISOString() } : { tell: true, stopped: now.toISOString() })]));
 /** Somebody has been told that it is ready or has stopped. */
 export const toldOf = (site: Site, id: number) => tx(db => db.query("update frondsight.imports set state = state - 'tell' where id = $1 and site_id = $2", [id, site.id]));
 /** Asks again at once, after somebody changed something at the other end. */
-export const tryAgain = (site: Site, id: number) => tx(db => db.query("update frondsight.imports set error = null, state = state - '{wait,tries,tell}'::text[] where id = $1 and site_id = $2 and not ready", [id, site.id]));
+export const tryAgain = (site: Site, id: number) => tx(db => db.query("update frondsight.imports set error = null, state = state - '{wait,tries,tell,stopped}'::text[] where id = $1 and site_id = $2 and not ready", [id, site.id]));
 /** Another key in place of the first one, sealed. `newKey` asks before whether it is for the same website. */
-export const giveKey = (site: Site, id: number, secret: string) => tx(db => db.query("update frondsight.imports set secret_enc = $3, error = null, state = state - '{wait,tries,tell}'::text[] where id = $1 and site_id = $2 and not ready and secret_enc is not null", [id, site.id, secret]));
+export const giveKey = (site: Site, id: number, secret: string) => tx(db => db.query("update frondsight.imports set secret_enc = $3, error = null, state = state - '{wait,tries,tell,stopped}'::text[] where id = $1 and site_id = $2 and not ready and secret_enc is not null", [id, site.id, secret]));
 
 /**
  * Lets an import count with what a reader has brought so far, for when the key ended in the middle. Days and lists that are not
- * whole go. After it `finishImport` does the rest. It throws when nothing is whole yet.
+ * whole go. After it `finishImport` does the rest. It throws when nothing is whole yet. `alone` is for the background, when
+ * nobody has cared for it long enough, and then a mail says so.
  */
-export async function countAsIs(site: Site, id: number): Promise<void> {
+export async function countAsIs(site: Site, id: number, alone = false): Promise<void> {
   await tx(async db => {
     const one = await holdImport(db, site, id);
     if (!one || one.state.leaving) throw new Error(GONE);
@@ -235,7 +257,7 @@ export async function countAsIs(site: Site, id: number): Promise<void> {
     if (!one.state.whole) throw new Error("Not one day of this import is complete yet, so nothing of it can count.");
     await cutTo(db, one, one.state.whole);
     const { rowCount } = one.state.open?.length ? await db.query("delete from frondsight.imported where import_id = $1 and kind = any($2)", [id, one.state.open]) : { rowCount: 0 };
-    await db.query("update frondsight.imports set secret_enc = null, error = null, rows = rows - $2, state = (state - '{wait,tries,cursor,whole,open,tell}'::text[]) || '{\"all\": 0}' where id = $1", [id, rowCount]);
+    await db.query("update frondsight.imports set secret_enc = null, error = null, rows = rows - $2, state = (state - '{wait,tries,cursor,whole,open,tell,stopped}'::text[]) || $3 where id = $1", [id, rowCount, JSON.stringify({ all: 0, ...(alone ? { alone, notes: [...(one.state.notes ?? []), `It stood still for ${PATIENCE} days, so what was there by then counts.`] } : {}) })]);
   });
 }
 
@@ -327,7 +349,7 @@ async function letCount(site: Site, id: number, now: Date): Promise<Finish> {
     for (const other of taken) await setDays(db, other.id, without(there.imports.find(({ id }) => id === other.id)!.days, days));
     await setDays(db, id, days);
     // Days that another import has by now come back to this one when that one goes.
-    await db.query("update frondsight.imports set ready = true, secret_enc = null, error = null, state = (state - '{mark,take,all,settled,cursor,done,of,step,wait,tries,whole,open}'::text[]) || $2 where id = $1", [id, JSON.stringify({ wants: wanted, ...(one.secret_enc ? { tell: true } : {}) })]);
+    await db.query("update frondsight.imports set ready = true, secret_enc = null, error = null, state = (state - '{mark,take,all,settled,cursor,done,of,step,wait,tries,whole,open,customers,stopped,alone}'::text[]) || $2 where id = $1", [id, JSON.stringify({ wants: wanted, ...(one.secret_enc || one.state.alone ? { tell: true } : {}) })]);
     return { ready: true as const, days, lost: without(wanted, days), rows: one.rows };
   });
   forgetKept(site.id);

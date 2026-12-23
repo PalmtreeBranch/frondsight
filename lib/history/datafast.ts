@@ -14,17 +14,21 @@ import { each, isDay, moveDay, shared, type Days, type Kind, type Line } from ".
 const WHO = "DataFast", API = "https://datafa.st/api/v1", HOSTS = ["datafa.st"], MOST = 1_000;
 
 interface Key { key: string; website?: string }
+const WHERE = "It stands in the address of your dashboard at DataFast, after /dashboard/.";
+/** A key for one website does not say which one that is, and some questions want to know. */
+export const NO_ID = `This key does not say which website it is for. Give the id of the website as well. ${WHERE}`;
 function keyOf({ key, website = "" }: Given): string {
   const text = key.trim(), id = website.trim();
   if (!/^dft?_[\w-]{8,300}$/.test(text)) throw new Error("This is not a key of DataFast. It begins with dft_ or df_, and you make it in DataFast under Account settings, API.");
-  if (id && !/^[\w-]{6,64}$/.test(id)) throw new Error("This is not the id of a website at DataFast.");
+  if (id && (!/^[\w-]{6,64}$/.test(id) || id.startsWith("dfid_"))) throw new Error(`This is not the id of a website at DataFast. ${WHERE}`);
   return JSON.stringify({ key: text, ...(id ? { website: id } : {}) } satisfies Key);
 }
 /** A key for the whole account has to say which website it means. */
 const forAccount = (key: string) => key.startsWith("dft_");
 
-/** What an answer that is no answer means. `right` is what the key would need. */
-function problemOf(answer: Answer, right: string): Error {
+/** What an answer that is no answer means. `right` is what the key would need, and `what` can be left out of an import when it has not got it. */
+function problemOf(answer: Answer, right: string, what?: string): Error {
+  if (answer.status === 403 && what) return new Pause(`The token may not read ${what}. Tick ${right} at DataFast, or go on without them.`);
   if (answer.status === 401) return new Pause("DataFast does not accept this key any more. Make a new one in DataFast, and paste it here.");
   if (answer.status === 403) return new Pause(`This key may not read that at DataFast. It needs the permission ${right} for this website, and a plan with their API.`);
   if (answer.status === 404) return new Pause("DataFast does not know this website. It was deleted, or the key belongs to another one.");
@@ -51,9 +55,9 @@ function noteRate({ memory }: Pick<Asking, "memory">, answer: Answer) {
   memory.set("rate", { left: before?.until === until ? Math.min(before.left, left) : left, until, most: number("x-ratelimit-limit") || 60 } satisfies Rate);
 }
 /** One question. With `doubtful`, null comes back when they do not understand it, because one odd value must not hold up everything else. */
-export function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, more?: { right?: string }): Promise<Record<string, any>>;
-export function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, more: { right?: string; doubtful: true }): Promise<Record<string, any> | null>;
-export async function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, { right = "analytics:read", doubtful = false }: { right?: string; doubtful?: boolean } = {}): Promise<Record<string, any> | null> {
+export function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, more?: { right?: string; what?: string }): Promise<Record<string, any>>;
+export function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, more: { right?: string; what?: string; doubtful: true }): Promise<Record<string, any> | null>;
+export async function askDatafast(secret: string, path: string, params: Record<string, string | number>, at: Pick<Asking, "memory" | "signal">, { right = "analytics:read", what, doubtful = false }: { right?: string; what?: string; doubtful?: boolean } = {}): Promise<Record<string, any> | null> {
   const { key, website }: Key = JSON.parse(secret);
   hasRoom(at, 1);
   const query = new URLSearchParams([...Object.entries(params).map(([name, value]) => [name, String(value)]), ...(forAccount(key) && website && !path.startsWith("/admin/") ? [["websiteId", website]] : [])]);
@@ -61,7 +65,9 @@ export async function askDatafast(secret: string, path: string, params: Record<s
   noteRate(at, answer);
   if (answer.status === 429) throw new Pause("", minutesTo(rateOf(at)!.until));
   if (doubtful && answer.status === 400) return null;
-  if (!answer.ok) throw problemOf(answer, right);
+  // A key for one website is refused everything about another one, and has every right for its own.
+  if (path.startsWith("/admin/") && !forAccount(key) && [403, 404].includes(answer.status)) throw new Pause(`This key belongs to another website than the one with this id. ${WHERE}`);
+  if (!answer.ok) throw problemOf(answer, right, what);
   const said = objectIn(WHO, answer);
   if (said.status !== undefined && said.status !== "success") throw new Pause(`DataFast did not understand the question. ${wordsOf(said.error?.message ?? said.message)}`.trim());
   return said;
@@ -78,7 +84,7 @@ type Three = [visitors: number, visits: number, pageviews: number];
 type Series = Map<string, Three>;
 interface Span { first: string; last: string }
 const span = (days: Days): Span => ({ first: days[0][0], last: days.at(-1)![1] });
-const within = ({ first, last }: Span, timezone: string) => ({ startAt: first, endAt: last, timezone });
+export const within = ({ first, last }: Span, timezone: string) => ({ startAt: first, endAt: last, timezone });
 /** A moment as a day over there. It stands as midnight with a Z behind it, whatever the time zone. */
 const dayOf = (text: unknown, timezone: string): string | null => {
   if (typeof text !== "string") return null;
@@ -142,10 +148,10 @@ function wordFor(list: List, value: unknown): string | null {
 /** The tags of a visit over there: ours, and three that do the work of a source. */
 const THEIRS = [...TAGS, "ref", "source", "via"] as const;
 type Tags = Partial<Record<(typeof THEIRS)[number], string>>;
-const tagsOf = (campaign: any): Tags => Object.fromEntries(THEIRS.flatMap(tag => (typeof campaign?.[tag] === "string" && campaign[tag].trim() ? [[tag, campaign[tag].trim()]] : [])));
+export const tagsOf = (campaign: any): Tags => Object.fromEntries(THEIRS.flatMap(tag => (typeof campaign?.[tag] === "string" && campaign[tag].trim() ? [[tag, campaign[tag].trim()]] : [])));
 /** Whether everybody who has `more` also has `less`, and something else besides. */
 const isWithin = (more: Tags, less: Tags) => Object.keys(more).length > Object.keys(less).length && Object.entries(less).every(([tag, value]) => more[tag as Tag] === value);
-const tagLine = ({ ref, source, via, ...tags }: Tags): Partial<Line> => ({ ...tags, utm_source: tags.utm_source ?? source ?? ref ?? via });
+export const tagLine = ({ ref, source, via, ...tags }: Tags): Partial<Line> => ({ ...tags, utm_source: tags.utm_source ?? source ?? ref ?? via });
 /** What is left of a day when parts of it are taken away. Who came with a tag and without one stands in both, so there is at least one person for the visits that are left, and at most one for each. */
 function less(all: Three, parts: (Three | undefined)[]): Three | null {
   const [visitors, visits, pageviews] = all.map((n, i) => Math.max(0, n - parts.reduce((sum, part) => sum + (part?.[i] ?? 0), 0)));
@@ -311,7 +317,7 @@ const markFor = (domain: string) => `datafast.${domain}`;
 const markOf: Reader["markOf"] = async (key, at) => markFor(await domainOf(key, at));
 
 /** Long before DataFast began, because its customers can have brought their history there as well. */
-const FIRST = "2015-01-01";
+export const FIRST = "2015-01-01";
 async function look(key: string, at: Asking): Promise<Look> {
   const yesterday = moveDay(isoDate(at.now, at.timezone), -1), domain = await domainOf(key, at), nothing = () => new Error("There is nothing at DataFast yet for this website.");
   // By months first, because nobody knows when it began, and a day takes a row of the answer.

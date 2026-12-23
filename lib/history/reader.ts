@@ -1,6 +1,6 @@
 import { callOut, OutsideProblem, type Answer, type Call } from "../core/outside.ts";
 import type { Look } from "./look.ts";
-import type { Days, Kind, Line } from "./rows.ts";
+import { SOURCES, type Days, type Kind, type Line, type Source } from "./rows.ts";
 
 /**
  * What every reader has in common that asks another tool with the customer's own key. It asks for a while, gives back what it
@@ -46,6 +46,12 @@ export class Pause extends Error {
 }
 /** Pages and routes each have a copy of this file, so `instanceof` knows only half of them. */
 export const isPause = (error: unknown): error is Pause => (error as { name?: unknown } | null | undefined)?.name === "Pause";
+/** What a page can show when a reader has to stop. In the background it would go on by itself, but here somebody waits. */
+export function plainly(error: unknown, source: Source): Error {
+  if (!isPause(error)) return error as Error;
+  const again = error.minutes === null ? "" : error.minutes > 30 ? " Try again in an hour or so." : " Try again in a few minutes.";
+  return new Error(error.message ? `${error.message}${again}` : `${SOURCES[source]} wants us to wait a little before we ask more. Try again in a minute.`);
+}
 
 /** One call to an address that stands in our own code. Whatever goes wrong on the way passes by itself. */
 export async function askOutside(who: string, address: string, hosts: readonly string[], call: Omit<Call, "ours" | "hosts">): Promise<Answer> {
