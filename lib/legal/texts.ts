@@ -1,8 +1,27 @@
 import { operator } from "../operator.ts";
 import type { Party } from "../workspace/workspaces.ts";
+import { dpa } from "./dpa.ts";
+import { privacy } from "./privacy.ts";
+import { day, plainText, type Text } from "./shape.ts";
+import { terms } from "./terms.ts";
 
-/** The full terms and the data processing agreement as plain text, which is what the pages show and what `agreements` keeps. Stub: the public pages write them. */
-export function legalTexts(party?: Party): { terms: string; dpa: string } {
-  const between = `Between ${operator()?.name ?? "the operator of this service"} and ${party ? [party.company, party.number, party.address, party.country].filter(Boolean).join(", ") : "the customer"}.`;
-  return { terms: `Terms of service. ${between}`, dpa: `Data processing agreement. ${between}` };
+/**
+ * When the words last changed. Whoever changes one raises it, and customers hear about a change of the terms or the
+ * agreement `NOTICE_DAYS` before it counts. tests/legal.test.ts fails when the words and this day do not fit together.
+ */
+export const CHANGED = "2026-12-23";
+const texts = { terms, privacy, dpa };
+export type TextName = keyof typeof texts;
+export const NOT_READY = "The terms of this service are not ready yet, because the server does not know who runs it.";
+
+/** One of the texts, for a page. Undefined as long as nobody has said who runs this service: a wrong name would be worse than none. */
+export function legalText(name: TextName, party?: Party, at = new Date()): Text | undefined {
+  const who = operator();
+  return who ? texts[name]({ who, party, at, changed: day(new Date(CHANGED)) }) : undefined;
+}
+
+/** The full terms and the data processing agreement as plain text, with the same words as on the pages. `agreements` keeps them. */
+export function legalTexts(party?: Party, at = new Date()): { terms: string; dpa: string } {
+  const plain = (name: TextName) => { const text = legalText(name, party, at); if (!text) throw new Error(NOT_READY); return plainText(text); };
+  return { terms: plain("terms"), dpa: plain("dpa") };
 }
