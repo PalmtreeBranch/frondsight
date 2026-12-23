@@ -22,13 +22,24 @@ import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { signal } from "./signals.ts";
-import { claimVisits, visitKey, visitOf, visitsOf } from "./visit.ts";
+import { claimVisits, goOn, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
-/** The visit that is going on. For somebody who is signed in also what is known of them, which always gives a row. */
-const RUNNING = `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
-       where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`;
-const SIGNED_IN = `select r.*, ${KNOWN} from (values (1)) as one (n) ${looking("$4")} left join lateral (${RUNNING}) r on true`;
+/** What brought a visit. */
+const CAME = ["referrer_host", "utm_source", "utm_medium", "utm_campaign", "click_id"] as const, COLUMNS = `id, visitor_id, user_id, account_id, ${CAME.join(", ")}, ended`;
+const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3`, LAST = "order by last_at desc limit 1";
+/** The last visit under these ids. */
+const RUNNING = `select ${COLUMNS} ${VISITS} ${LAST}`;
+/** Whether a visit is that of the user or the account who is signed in, $4 and $5. */
+const THEIRS = "coalesce(user_id = $4, account_id = $5, false) and (account_id <> $5) is not true";
+/** The same for somebody who is signed in, with the last one of their own when that is another one, and what is known of them. It always gives a row. */
+const SIGNED_IN = `select v.*, to_jsonb(o) as own, ${KNOWN} from (values (1)) as one (n) ${looking("$4")}
+       left join lateral (select ${COLUMNS}, ${THEIRS} as theirs ${VISITS} ${LAST}) v on true
+       left join lateral (select ${COLUMNS} ${VISITS} and ${THEIRS} and not v.theirs ${LAST}) o on true`;
+/** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing. */
+const SIGN_OUT = `update frondsight.sessions set ended = true, last_at = greatest(last_at, $3) where site_id = $1 and id = (
+       select id ${VISITS} and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
+type Running = Record<"id" | "visitor_id", string> & Record<"user_id" | "account_id" | (typeof CAME)[number], string | null> & { ended: boolean };
 /** About how many bytes a visit takes. The room of its events is large enough for it, so it counts only where no event comes along. */
 const VISIT = 500;
 
@@ -42,6 +53,8 @@ export interface BrowserHit {
   vn?: number;
   /** With "$identify": what is said about the user. `p` is about the account. */
   up?: unknown;
+  /** 1 on a page view before which the page said "reset". Later than that, "$reset" comes on its own, with the `uid` and `aid` of the one who was signed in when the page still knows. */
+  end?: number;
 }
 
 export type HitResult = "ok" | "bot" | "host" | "invalid";
@@ -49,8 +62,8 @@ export type HitAnswer = HitResult | "unknown-site" | "site-full" | "busy";
 
 const hitOf = (text: string): (BrowserHit & { s: string }) | undefined => { const hit = parse(text); return hit && typeof hit === "object" && typeof hit.s === "string" && hit.s.length <= 80 ? hit : undefined; };
 const lastingId = (vid: unknown) => (typeof vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(vid) ? `p${vid}` : null);
-/** Who somebody is, and that a page is still open, is worth knowing but no event. */
-const isEvent = (name: string) => name !== "$ping" && name !== "$identify";
+/** Who somebody is, that they signed out, and that a page is still open, is worth knowing but no event. */
+const isEvent = (name: string) => name !== "$ping" && name !== "$identify" && name !== "$reset";
 
 /** What the script sent, as it came, and what it is answered. With many customers it waits for its turn first. */
 export async function takeHit(text: string, headers: Headers): Promise<HitAnswer> {
@@ -155,24 +168,36 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
-    if (name === "$identify" && !userId && !named) return;
+    if ((name === "$identify" || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return;
+    // Two beacons from one page can arrive together; without the lock each would open a session.
+    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
+    if (name === "$reset") { await alone(); await db.query(SIGN_OUT, [site.id, known, now, userId, named]); return; }
     const campaign = await campaignOf(db, site.id, cleanCampaign(given.uc), cleanCampaignId(given.ui));
     const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: campaign.name, clickId });
     const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: campaign.name, referrer_host: outside, landing_path: path }) ?? autoChannel;
 
-    // Two beacons from one page can arrive together; without the lock each would open a session.
-    await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
-    const found = (await db.query(userId ? SIGNED_IN : RUNNING, [site.id, known, now, ...(userId ? [userId] : [])])).rows[0], running = found?.id ? found : undefined;
+    await alone();
+    const signedIn = userId || named, found = (await db.query(signedIn ? SIGNED_IN : RUNNING, [site.id, known, now, ...(signedIn ? [userId, named] : [])])).rows[0];
+    const isOther = (visit: Running, account: string | null) => !!((account && visit.account_id && visit.account_id !== account) || (userId && visit.user_id && visit.user_id !== userId));
+    let running: Running | undefined = found?.id ? found : undefined;
+    // A colleague can have the same id for the day. Each of them goes on with a visit of their own.
+    if (found?.own && isOther(running!, named)) running = found.own;
+    // Whoever signed out left the visit behind. What follows is another one, until the same person signs in again.
+    else if (running?.ended && !found.theirs) running = undefined;
+    else if (running && hit.end === 1 && !signedIn && (running.user_id || running.account_id)) { await db.query(SIGN_OUT, [site.id, [running.visitor_id], now, running.user_id, running.account_id]); running = undefined; }
+    // Many pages say "reset" at every load, and a moment later who is there. So whoever signs in again without having come from anywhere goes on where they were.
+    else if (found?.own?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, found.own.id); running = found.own; }
+
     let accountId: string | null = named ?? found?.home ?? null;
     // Somebody who was an account by themself until now is in one from here on. That is no other person.
-    const alone: string | null = userId ? (found.alone ? userId : null) : running?.account_id ?? null;
-    if (named && alone && named !== alone) {
-      if (!(await join(db, site.id, alone, named, false))) { if (userId) accountId = alone; }
-      else if (running?.account_id === alone) running.account_id = named;
+    const single: string | null = userId ? (found.alone ? userId : null) : running?.account_id ?? null;
+    if (named && single && named !== single) {
+      if (!(await join(db, site.id, single, named, false))) { if (userId) accountId = single; }
+      else if (running?.account_id === single) running.account_id = named;
     }
     // The page may have named the account before. Else the user is one, where people do not share accounts.
     if (userId && !accountId) accountId = ((running?.user_id ?? userId) === userId && running?.account_id) || itself(site, userId, found);
-    const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
+    const otherPerson = running && isOther(running, accountId);
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
     const session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
@@ -203,7 +228,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
       await db.query(
-        `update frondsight.sessions set last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
+        `update frondsight.sessions set ended = false, last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
            user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }

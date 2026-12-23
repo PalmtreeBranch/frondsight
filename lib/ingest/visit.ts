@@ -35,6 +35,15 @@ export const visitOf = async (db: Queryable, siteId: string, key: string): Promi
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 
+/** Puts a visit into the one that it goes on with. */
+export async function goOn(db: Queryable, siteId: string, id: string, into: string) {
+  await db.query(`update frondsight.sessions s set last_at = greatest(s.last_at, v.last_at), pageviews = s.pageviews + v.pageviews, custom_events = s.custom_events + v.custom_events, exit_path = v.exit_path
+    from frondsight.sessions v where s.site_id = $1 and s.id = $3 and v.site_id = $1 and v.id = $2`, [siteId, id, into]);
+  await db.query("update frondsight.events e set session_id = s.id, channel = s.channel from frondsight.sessions s where e.site_id = $1 and e.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
+  await db.query("update frondsight.leads set session_id = $3 where site_id = $1 and session_id = $2", [siteId, id, into]);
+  await db.query("delete from frondsight.sessions where site_id = $1 and id = $2", [siteId, id]);
+}
+
 /** Credits an account with the visit that led to it. The visit keeps its owner when it already has one. `named` is for a payment, which says so itself. */
 export async function linkVisit(db: Queryable, siteId: string, key: string, accountId: string, userId: string | null = null, named = false) {
   const visit = await visitOf(db, siteId, key);

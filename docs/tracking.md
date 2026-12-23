@@ -20,6 +20,8 @@ frondsight("reset"); // on sign-out
 
 This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, `userId` alone is enough. [How the two belong together](server.md#accounts-and-users).
 
+`reset` ends the visit, so whoever uses the browser next begins one of their own. It does nothing for people who are not signed in, and when the same person signs in again right away, their visit goes on. So your code can say `reset` at every page load until it knows who is there.
+
 ## Tie a signup or a payment to its visit
 
 If accounts are made on your server, or people pay before they sign in, send the visit along. The script keeps its name in `frondsight.visit`:

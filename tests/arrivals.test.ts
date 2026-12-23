@@ -490,3 +490,68 @@ describe("an event for a visit", () => {
     expect(await sql("select account_id from frondsight.users where id = 'u1'")).toEqual([{ account_id: "acme" }]);
   });
 });
+
+describe("signing out", () => {
+  const AD = { u: "https://shop.example/pricing", us: "google", um: "cpc", uc: "spring" };
+  const visits = async (columns = "user_id, pageviews, ended, channel") => sql(`select ${columns} from frondsight.sessions order by started_at, last_at`);
+
+  it("ends the visit, and what follows is another one with a source of its own", async () => {
+    const site = await makeSite(), shared = browser(site);
+    await shared("10:00", "$pageview", AD); await shared("10:05", "$identify", { uid: "u1" }); await shared("10:06", "$pageview", { uid: "u1" });
+    await shared("10:10", "$reset", { uid: "u1" });
+    expect(await visits("user_id, ended, last_at, custom_events")).toEqual([{ user_id: "u1", ended: true, last_at: at("2026-12-01T10:10:00Z"), custom_events: 0 }]);
+    // The page for signing in belongs to nobody, and then to the one who comes next. A late sign of life opens nothing again.
+    await shared("10:11", "$pageview", { r: "https://shop.example/app" }); await shared("10:11", "$ping", { uid: "u1" }); await shared("10:12", "$identify", { uid: "u2" }); await shared("10:13", "$pageview", { uid: "u2" });
+    expect(await visits()).toEqual([{ user_id: "u1", pageviews: 2, ended: true, channel: "Paid search" }, { user_id: "u2", pageviews: 2, ended: false, channel: "Direct" }]);
+    expect(await account("u2")).toMatchObject({ channel: null }); expect(await sql("select name from frondsight.events where starts_with(name, '$') and name <> '$pageview'")).toEqual([]);
+  });
+
+  it("is told with the next page when that is loaded anew, and holds without knowing who it was", async () => {
+    const site = await makeSite(), shared = browser(site);
+    await shared("10:00", "$pageview", AD); await shared("10:05", "$identify", { uid: "u1", aid: "a1" });
+    await shared("10:10", "$pageview", { end: 1 }); await shared("10:11", "$pageview", { end: 1 }); await shared("10:12");
+    expect(await visits()).toEqual([{ user_id: "u1", pageviews: 1, ended: true, channel: "Paid search" }, { user_id: null, pageviews: 3, ended: false, channel: "Direct" }]);
+    // Without the page view it ends the visit of whoever was there last.
+    await shared("10:20", "$identify", { aid: "a2" }); await shared("10:21", "$reset"); await shared("10:22");
+    expect(await visits("account_id, ended")).toEqual([{ account_id: "a1", ended: true }, { account_id: "a2", ended: true }, { account_id: null, ended: false }]);
+  });
+
+  it("changes nothing for strangers, at however many pages it is said", async () => {
+    const site = await makeSite(), stranger = browser(site);
+    await stranger("10:00", "$pageview", { ...AD, end: 1 });
+    for (const minute of [1, 2, 3]) { await stranger(`10:0${minute}`, "$pageview", { end: 1 }); await stranger(`10:0${minute}`, "$reset"); }
+    expect(await visits()).toEqual([{ user_id: null, pageviews: 4, ended: false, channel: "Paid search" }]);
+    // Nobody there at all.
+    await browser(site, { ip: "9.9.9.9" })("10:00", "$reset"); await browser(site, { ip: "9.9.9.9" })("10:00", "$reset", { uid: "jo@example.com" }); expect(await visits("id")).toHaveLength(1);
+  });
+
+  it("is no end when the page says a moment later that the same person is there", async () => {
+    const site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", "$identify", { uid: "u1" });
+    // Every page of the app says reset while it loads, and then who is there.
+    for (const minute of [6, 7, 8]) { await laptop(`10:0${minute}`, "$pageview", { end: 1, u: `https://shop.example/app/${minute}x` }); await laptop(`10:0${minute}`, "opened", {}); await laptop(`10:0${minute}`, "$identify", { uid: "u1", u: `https://shop.example/app/${minute}x` }); }
+    expect(await visits("user_id, account_id, pageviews, custom_events, ended, channel, exit_path")).toEqual([{ user_id: "u1", account_id: "u1", pageviews: 4, custom_events: 3, ended: false, channel: "Paid search", exit_path: "/app/8x" }]);
+    expect(await sql("select distinct channel, session_id = (select id from frondsight.sessions) as here from frondsight.events")).toEqual([{ channel: "Paid search", here: true }]);
+    // The same when the script was there before, and with only an account.
+    await phone("10:00", "$pageview", AD); await phone("10:01", "$identify", { aid: "a1" }); for (const minute of [2, 3]) { await phone(`10:0${minute}`); await phone(`10:0${minute}`, "$reset"); await phone(`10:0${minute}`, "$identify", { aid: "a1" }); }
+    expect((await visits("account_id, pageviews, ended")).filter(row => row.account_id === "a1")).toEqual([{ account_id: "a1", pageviews: 3, ended: false }]);
+  });
+
+  it("leaves a new ad its visit, also when the same person comes back over it", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", "$identify", { uid: "u1" });
+    await laptop("10:10", "$pageview", { us: "newsletter", um: "email", end: 1 }); await laptop("10:10", "$identify", { uid: "u1" });
+    expect(await visits()).toEqual([{ user_id: "u1", pageviews: 1, ended: true, channel: "Paid search" }, { user_id: "u1", pageviews: 1, ended: false, channel: "Email" }]);
+  });
+
+  it("does not mix up colleagues who have the same id for the day", async () => {
+    const site = await makeSite(), office = browser(site);
+    await office("10:00", "$pageview", AD); await office("10:01", "$identify", { uid: "u1", aid: "a1" }); await office("10:02", "$pageview", { uid: "u2", aid: "a1" });
+    // They work side by side. Each has one visit, however often they take turns.
+    for (const minute of [3, 5, 7]) { await office(`10:0${minute}`, "$pageview", { uid: "u1", aid: "a1" }); await office(`10:0${minute + 1}`, "$pageview", { uid: "u2", aid: "a1" }); }
+    expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 4 }, { user_id: "u2", pageviews: 4 }]);
+    // One of them signs out, and that is not the one who was active last.
+    await office("10:10", "$reset", { uid: "u1", aid: "a1" }); expect(await visits("user_id, ended")).toEqual([{ user_id: "u1", ended: true }, { user_id: "u2", ended: false }]);
+    await office("10:11", "$pageview", { uid: "u2", aid: "a1" }); expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 4 }, { user_id: "u2", pageviews: 5 }]);
+  });
+});
