@@ -271,6 +271,12 @@ describe("Certificates", () => {
     const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); caddy.slow = 1_500; await tend(site.id, "stats.acme.com", 100); expect((await view(site))!.stage).toBe("ready");
     const other = await customer("b"); caddy.slow = 60_000; await addName(other, jo, "stats.b.com"); await look(other.id, "stats.b.com"); lead("stats.b.com"); await look(other.id, "stats.b.com"); await certify(other.id, "stats.b.com", 200); expect((await view(other, "stats.b.com"))!.stage).toBe("certificate");
   });
+  it("one that browsers do not trust is none", async () => {
+    const site = await customer("a"), here = world.__frondsightNames; await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com");
+    // Without the made-up authority among those that are known, its certificate is what a Caddy with one of its own would show.
+    try { world.__frondsightNames = { ...here, ca: undefined }; await tend(site.id, "stats.acme.com", 2_000); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect((await view(site))!.stage).toBe("certificate"); expect(await tagOrigin(site.id, OURS)).toBe(OURS); } finally { world.__frondsightNames = here; }
+    await tend(site.id, "stats.acme.com", 2_000); expect((await view(site))!.stage).toBe("ready"); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com");
+  });
   it("where nobody is there to get it, nothing has begun, so it is asked for as soon as somebody is", async () => {
     const site = await customer("a"), here = world.__frondsightNames; await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com");
     try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await tend(site.id, "stats.acme.com", 2_000); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ asked_at: null, waits: null, misses: 0 });
