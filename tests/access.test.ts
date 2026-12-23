@@ -9,6 +9,7 @@ import * as delivery from "../app/actions/delivery.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
+import * as plan from "../app/actions/plan.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
 import Login from "../app/login/page.tsx";
@@ -65,6 +66,8 @@ const stand = async ({ workspace }: Home, change: string) => { await sql(`update
 const lock = async (home: Home) => { await sql("delete from frondsight.billing where workspace_id = $1", [home.workspace]); await stand(home, "ended_at = now()"); };
 
 const quiet = { name: "Taken", kind: "quiet", config: { event: { event: "order" }, days: 9 } }, input = { name: "Taken", url_env: "SOURCE_MAIN_URL", mapping: "{}" }, row = { from: "2026-12-01", to: "", channel: "Email", source: "newsletter", campaign: "Spring", amount: "7" }, paste = "Day,Campaign,Amount\n2026-12-01,Spring,7", defaults = { channel: "Email", source: "newsletter" } as never;
+/** Everything that can be done about the plan of a workspace. */
+const PLAN = Object.fromEntries(Object.entries(plan).map(([name, act]) => [name, (workspace: string) => (act as (...given: unknown[]) => unknown)(workspace, "growth", "month", {})]));
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
@@ -131,7 +134,7 @@ describe("an action about a site", () => {
 
 describe("an action about a workspace", () => {
   beforeEach(service);
-  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })) };
+  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })), ...PLAN };
 
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
@@ -267,6 +270,9 @@ describe("a workspace that asks for too much", () => {
 describe("an install of one's own", () => {
   beforeEach(async () => { ours = await fill("ours", await homeWorkspace(), "ann@example.com"); [ann, vic, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("vic@example.com", "viewer")), signedIn()]); });
 
+  it("has no plan, and nothing to do about one", async () => {
+    expect(Object.keys(PLAN)).toHaveLength(6); for (const who of [ann, vic, nobody]) for (const [name, act] of Object.entries(PLAN)) expect(await who.run(() => act(ours.workspace)), name).toEqual(refused("This install does not offer that."));
+  });
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
     const before = await everything(ours); for (const name of Object.keys(ACTIONS)) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
     for (const act of [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))]) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
