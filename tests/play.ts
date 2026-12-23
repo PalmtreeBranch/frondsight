@@ -38,8 +38,9 @@ process.env.TEST_DATABASE_URL = DATABASE.href;
 
 const APP = `http://localhost:${PORT}`, HERE = `http://localhost:${PORT + 1}`;
 const mailbox = await openMailbox(), billing = new FakeBilling(), way = await front();
-/** What a customer finds who wants a name of their own: one that leads here, one that leads elsewhere, one behind Cloudflare, and no record for any other. */
-const TARGET = "names.example.net", names = await NameServer.open({ [TARGET]: { a: ["203.0.113.11"], caa: [["issue", "letsencrypt.org"]] }, "acme.com": { ns: ["ada.ns.cloudflare.com"] }, "stats.acme.com": { cname: TARGET }, "visits.acme.com": { cname: TARGET }, "shop.acme.com": { cname: "shops.example.org" }, "shops.example.org": { a: ["198.51.100.7"] }, "cloud.acme.com": { a: ["104.16.1.1"] } });
+/** What a customer finds who wants a name of their own. The record for one with "stats" comes while they wait, as if they had just made it. */
+const TARGET = "names.example.net", names = await NameServer.open({ [TARGET]: { a: ["203.0.113.11"], caa: [["issue", "letsencrypt.org"]] }, "acme.com": { ns: ["ada.ns.cloudflare.com"] }, "example.com": { ns: ["ns1.example.net"] }, "visits.acme.com": { cname: TARGET }, "shop.acme.com": { cname: "shops.example.org" }, "shops.example.org": { a: ["198.51.100.7"] }, "cloud.acme.com": { a: ["104.16.1.1"] } });
+const making = setInterval(() => { for (const name of new Set(names.asked.splice(0).flatMap(asked => /^cname (stats\..+)$/.exec(asked)?.[1] ?? []))) setTimeout(() => names.set(name, { cname: TARGET }), 15_000).unref(); }, 1000);
 const caddy = await MadeUpCaddy.open(name => fetch(`http://127.0.0.1:${PORT}/internal/ask?domain=${name}`).then(answer => answer.ok, () => false));
 /** Every setting of a service. The app gets these and none of yours. */
 const SETTINGS: Record<string, string> = {
@@ -133,7 +134,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   say("text/html", page("Workspaces", `<p>The password of everybody is <b>${PASSWORD}</b>. A click on an address signs you in as that person. What a workspace pays goes to a made-up Stripe, where you can also let a card fail or a month pass.</p><table><tr><th>Workspace<th>Stands as<th>Admins<th>Viewers<th>Sites</tr>${(await look()).map(({ name, about, state, plan, address, payments, sites, admins, viewers }) =>
     `<tr><td>${link(address, name)}<br><small>${safe(about)}</small><td>${state}${plan ? `, ${plan}` : ""}${payments ? `<br>${link(payments, "Its payments")}` : ""}<td>${admins.map(email => signIn(email, address)).join("<br>")}<td>${viewers.map(email => signIn(email, address)).join("<br>")}<td>${sites.map(site => link(site, site.slice(APP.length))).join("<br>")}</tr>`).join("")}</table>
     <h2>What a customer can connect</h2><p>A database, with a user who can only read:<br><code>${safe(CONNECT.reader)}</code></p><p>The same one with a user who could change data. The app does not keep that one, and gives you SQL that makes another user:<br><code>${safe(CONNECT.owner)}</code></p>
-    <form method="post" action="/sql"><p>Run that SQL in the database of the customer:<br><textarea name="sql"></textarea><br><button>Run</button></p></form><p>A Stripe account, by its key:<br><code>${CONNECT.stripe}</code></p><p>A name of their own, under Custom domain in the settings: <code>stats.acme.com</code> leads here, <code>shop.acme.com</code> leads elsewhere, <code>cloud.acme.com</code> goes through Cloudflare, and no other has a record yet.</p>`));
+    <form method="post" action="/sql"><p>Run that SQL in the database of the customer:<br><textarea name="sql"></textarea><br><button>Run</button></p></form><p>A Stripe account, by its key:<br><code>${CONNECT.stripe}</code></p><p>A name of their own, under Custom domain in the settings: for one that begins with <code>stats.</code>, the record comes a quarter of a minute after you have added it. <code>shop.acme.com</code> leads elsewhere, <code>cloud.acme.com</code> goes through Cloudflare, <code>visits.acme.com</code> belongs to the workspace Active, and no other has a record.</p>`));
 }
 const desk = createServer((request, response) => { answer(request, response).catch(error => { console.error(error); response.writeHead(500).end(String(error)); }); });
 await new Promise<void>(resolve => desk.listen(PORT + 1, "127.0.0.1", resolve));
@@ -147,7 +148,7 @@ let stopping = false;
 async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
-  clearInterval(saving); app.kill(); desk.closeAllConnections(); desk.close();
+  clearInterval(saving); clearInterval(making); app.kill(); desk.closeAllConnections(); desk.close();
   await (app.exitCode === null && app.signalCode === null && new Promise(resolve => app.on("exit", resolve)));
   await remember().catch(console.error);
   await Promise.allSettled([mailbox.close(), names.close(), caddy.close(), billing.stop(), stripe?.stop(), leave(), pool().end()]);
