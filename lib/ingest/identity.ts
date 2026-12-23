@@ -142,3 +142,19 @@ export async function creditAnew(db: Queryable, siteId: string, accounts: string
   const { rows } = await db.query(`update frondsight.accounts set ${NO_SOURCE} where site_id = $1 and id = any($2) and attributed_by = 'day' returning id`, [siteId, accounts]);
   if (rows.length) await attributeAccounts(db, siteId, rows.map(row => row.id), { named: true });
 }
+
+const SOURCE = [...ORIGIN, "attributed_by", ...BROUGHT] as const;
+export type Source = Record<(typeof SOURCE)[number], string | null> & { began: Date | null };
+/** Where an account came from, for when all that is its own goes to another one. */
+export const sourceOf = async (db: Queryable, siteId: string, accountId: string): Promise<Source | null> =>
+  (await db.query(`select ${SOURCE.join(", ")}, coalesce(created_at, first_seen_at) as began from frondsight.accounts where site_id = $1 and id = $2 and channel is not null`, [siteId, accountId])).rows[0] ?? null;
+/**
+ * The account that has everything of the other one by now looks for its source among the visits of both. When they tell nothing,
+ * such as after they were deleted, it takes over what the other one knew. An account that is older than that began without it.
+ */
+export async function inherit(db: Queryable, siteId: string, accountId: string, source: Source | null) {
+  await attributeAccounts(db, siteId, accountId, { named: !!source });
+  if (source) await db.query(
+    `update frondsight.accounts set (${SOURCE.join(", ")}) = (${SOURCE.map((_, i) => `$${i + 4}`).join(", ")})
+     where site_id = $1 and id = $2 and channel is null and (created_at is null or $3::timestamptz is null or created_at > $3::timestamptz - interval '1 day')`, [siteId, accountId, source.began, ...SOURCE.map(name => source[name])]);
+}
