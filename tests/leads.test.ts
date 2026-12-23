@@ -4,10 +4,10 @@ import { tx } from "../lib/core/db.ts";
 import { applyRules, saveRules } from "../lib/core/rules.ts";
 import { dropOldData } from "../lib/core/scheduler.ts";
 import { siteById } from "../lib/core/sites.ts";
-import { nameCampaign } from "../lib/ingest/campaign.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
+import { renameCampaign } from "../lib/spend.ts";
 import { moveAccount } from "../lib/stripe/owner.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { createFrondSight } from "../sdk/frondsight.mjs";
@@ -162,7 +162,7 @@ describe("what happens to leads afterwards", () => {
   it("follows your channel rules and the names of your campaigns", async () => {
     await told("1", { attribution: { utm_source: "podcast-x", utm_campaign: "21837465910" } }); expect((await leads())[0].channel).toBe("Other campaign");
     await saveRules("s1", [{ field: "utm_source", op: "is", value: "podcast-x", channel: "Podcast" }]); await applyRules("s1");
-    await tx(db => nameCampaign(db, "s1", "21837465910", "spring"));
+    await renameCampaign("s1", "21837465910", "spring");
     expect((await leads())[0].channel).toBe("Podcast"); expect((await events())[0].channel).toBe("Podcast"); expect((await sql("select utm_campaign from frondsight.leads"))[0].utm_campaign).toBe("spring");
     site = (await siteById("s1", true))!; await told("2", { attribution: { utm_source: "podcast-x", utm_campaign: "21837465910" } });
     expect((await leads())[1].channel).toBe("Podcast"); expect((await sql("select distinct utm_campaign from frondsight.leads"))).toHaveLength(1);
