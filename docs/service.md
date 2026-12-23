@@ -54,7 +54,7 @@ At the first line, Enter takes what it proposes. When it says that there is such
 
 ### 2. The server
 
-Order it on the page of its company, with these answers:
+Order it on the page of its company, with these answers. For one company, [a program can do this step](#letting-a-program-make-the-server).
 
 | What it asks for | What to answer |
 | --- | --- |
@@ -153,6 +153,41 @@ Until then, `SIGNUP` is `off` in `.env`. The public pages say that the service i
 | `no space left on device` | [Make room](#a-disk-is-filling-up). |
 
 Whatever it was, `./service.sh setup` goes on where it stopped, and `./server.sh` as well.
+
+### Letting a program make the server
+
+At some companies a program can order a server too. For one of them there is such a program here, as an example: [make-server.mjs](../deploy/hosted/make-server.mjs) for Hetzner Cloud, because its API is documented, and because a token there opens one project and not the whole account. It takes over [step 2](#2-the-server). **It has not been tried with a real account yet**, only with a made-up company that answers as the documentation says. So look at what it says with `--dry` first, and at the page of the company afterwards.
+
+| What | Who |
+| --- | --- |
+| Open the account, show an ID, give a card | You |
+| Make the project and a token for it | You |
+| Put your key there, make the firewall, order an address and a server, give it `cloud-init.yml`, let the address lead back to the name | The program |
+| Protect the server and its address, so that nobody deletes them by mistake | The program |
+| Add the `A` line where your domain is managed | You |
+| Sign in, and answer what `setup` asks | You |
+
+1. In the console of the company, make a project that will hold nothing else. In it, make a token with "Read & Write" under "Security" and "API tokens". It is shown once. Whoever has it can delete everything in this project, and that is why nothing else belongs there.
+2. The rest is typed on your own computer, which needs [Node](https://nodejs.org) 20 or newer and Git. After the last of these lines, paste the token and press Enter. Nothing is shown while you paste:
+
+   ```bash
+   git clone https://github.com/PalmtreeBranch/frondsight.git
+   cd frondsight/deploy/hosted
+   read -rs HCLOUD_TOKEN && export HCLOUD_TOKEN
+   ```
+
+   In PowerShell on Windows, the last line is `$env:HCLOUD_TOKEN = Read-Host`, and there the token is shown.
+3. Say what you want. With `--dry` behind it, this makes nothing. It looks whether all of it can be had, and says what it costs. When that is right, type the same line without `--dry`:
+
+   ```bash
+   node make-server.mjs --name stats.example.com --place hel1 --type cpx22 --grow-to cpx32 --dry
+   ```
+
+4. Delete the token in the console, and go on where [step 2](#2-the-server) signs in.
+
+**Why it names two types.** A server can get more cores and memory at any time, and also fewer again. But its disk never gets smaller, and so it can never become a type with a smaller disk than it has. In this example, `cpx32` has the 4 cores and the 8 GB of memory that the service needs, with a disk of 160 GB. `cpx22` has less of both and a disk of 80 GB, which is enough for a long time. So the program orders the one with the smaller disk, and lets it grow without its disk before it starts for the first time. Later it can become any type that has 80 GB or more, also a cheaper one. Types come and go. When one of yours is gone, the program shows which ones can be ordered instead.
+
+It looks for each thing by its name before it makes it. So the same line can be typed again at any time: it makes nothing twice, and goes on where it stopped. When the server itself is gone one day, the same line makes a new one with the old address, and nothing has to change in the DNS. To get rid of a server, take off its protection in the console first.
 
 ## The settings
 
@@ -277,7 +312,7 @@ Write down how long it took. That is how long the service is away when you need 
 
 ### When the server is gone
 
-Make a new server, as in [the first start](#1-a-key-for-signing-in), and wait until it is ready. Do not run `setup` there. Save your copy of `.env` as a file on your own computer, and put it in the place of the one that the server has made:
+Make a new server, as in [the first start](#1-a-key-for-signing-in), and wait until it is ready. If [the program](#letting-a-program-make-the-server) has made the old one, delete that one in the console, make a new token, and type the same line as then. The new server gets the old address. Do not run `setup` there. Save your copy of `.env` as a file on your own computer, and put it in the place of the one that the server has made:
 
 ```bash
 scp frondsight-settings.txt root@203.0.113.8:/opt/frondsight/deploy/hosted/.env
