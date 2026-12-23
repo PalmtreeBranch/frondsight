@@ -108,7 +108,7 @@ describe("a restore to an earlier moment", () => {
       "  2 databases disconnected", "  1 Stripe account disconnected", "  1 database switched off",
       "From the newest moment:", "  1 plan as it was bought", "  1 role", "  1 password", "  3 addresses", "",
       `The workspace Delta (${DELTA}) was made since then. Its admins: dan@example.com. It pays, as cus_delta at Stripe.`, "sam@example.com came to Acme since then, and has to be invited again.", "",
-      "Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know. To do it: the same command with --yes",
+      "Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know.", "To do it: the same command with --yes",
     ]);
     expect(await everything()).toEqual(restored);
   });

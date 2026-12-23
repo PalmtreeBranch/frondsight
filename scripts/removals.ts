@@ -171,7 +171,7 @@ export async function applyRemovals(text: string, sure: boolean, say: Say): Prom
   if (taken.length) { say("From the newest moment:"); taken.forEach(say); }
   if (result.lost.length) { say(""); result.lost.forEach(say); }
   say("");
-  if (!sure) { say("Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know. To do it: the same command with --yes"); return; }
+  if (!sure) { say("Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know."); say("To do it: the same command with --yes"); return; }
   for (const source of result.sources) await removeSource(source.site_id, source.id, source.forget);
   for (const site of result.stripe) await disconnectStripe(site);
   if (result.delete) await removeClosed(new Date());
