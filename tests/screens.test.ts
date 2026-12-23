@@ -80,7 +80,7 @@ describe("the page of a workspace", () => {
       for (const [who, admin] of [[ann, true], [vic, false]] as const) {
         const shown = await page(who, id), read = words(shown); expect(read, state).toContain("Acme &lt;A/S&gt;"); expect(read, state).toContain(id); expect(shown, state).toContain("mailto:support@example.com"); expect(read, state).not.toContain("Test");
         for (const [label, there] of [["Plan", true], ["People", true], ["Data", admin], ["Rename", admin]] as const) expect(new RegExp(`>${label}<`).test(String(shown)), `${state} ${label}`).toBe(there);
-        expect(LOCKED.includes(state), state).toBe(!read.includes("The reports of this workspace are open.")); expect(shell.activeId).toBe("");
+        expect(LOCKED.includes(state), state).toBe(/reports are closed|reports and events wait/i.test(read)); expect(shell.activeId).toBe("");
       }
       // Whoever only reads has no use for that tab, also when they know its address.
       expect(words(await page(ann, id, { tab: "data" }))).toContain("in its own settings"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("in its own settings"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/2 people in this workspace, 1 admin among them\./);
@@ -94,10 +94,10 @@ describe("the page of a workspace", () => {
     const over = await workspaceIn("new"); await join(over, { id: (await sql("select id from frondsight.members where email = 'ann@example.com'"))[0].id }); expect(await page(ann, over)).not.toContain("/new");
   });
   it("asks about a purchase before it says how the plan stands", async () => {
-    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); expect(words(await page(ann, id))).toContain("The trial of this workspace has ended.");
+    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); expect(words(await page(ann, id))).toContain("The trial has ended");
     // Stripe takes its time, and the page waits for it.
     const asked = vi.spyOn(billing, "refreshForPage").mockImplementation(async () => { await new Promise(done => setTimeout(done, 200)); await insert("billing", { workspace_id: id, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: inDays(30) }); });
-    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The reports of this workspace are open."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
+    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The plan Growth is paid by the month."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
   });
 });
 

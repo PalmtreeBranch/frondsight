@@ -38,7 +38,8 @@ export default async function WorkspacePage({ params, searchParams }: { params: 
   const tabs = TABS.filter(item => admin || item.value !== "data"), tab = tabs.find(item => item.value === text(query.tab)) ?? tabs[0], props: TabProps = { workspace, member: { ...person, role }, standing: now, query };
   return <Frame member={person} workspace={workspace.id}>
     <div className={ui.notices}>
-      <PlanBanner workspace={workspace} standing={now} role={role} />
+      {/* The tab says all of it in full, and the button would lead to where the reader is. */}
+      {tab.value !== "plan" && <PlanBanner workspace={workspace} standing={now} role={role} />}
       {empty && (admin ? <Notice title="Add your first site" action={<LinkButton href={`/new?workspace=${workspace.id}`}>Add a site</LinkButton>}>A site is one product. Its reports begin with the first visit.</Notice>
         : <Notice title="There is no site here yet">An admin has to add the first one. <AskAdmin workspace={workspace.id} /></Notice>)}
     </div>
