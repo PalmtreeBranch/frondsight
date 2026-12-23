@@ -6,6 +6,8 @@ import type { NameRow } from "./names.ts";
 
 type Known = Pick<NameRow, "name" | "state" | "error" | "found">;
 const DAY = 86_400_000;
+/** When there should have been a new certificate long before. Caddy begins when a third of the time is left, and from 2028 that is no more than 15 days. */
+export const SOON = 10 * DAY;
 const among = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
 /** The name as it is written in the form of a provider, which adds the domain by itself. As long as nobody knows where the domain begins, it is the whole name. */
@@ -15,11 +17,11 @@ export const shortName = (name: string, { zone }: Seen) => (zone && name.endsWit
 function obstacle({ name, state, error, found }: Known, target: string): { fact: string; way: string } {
   const yet = state === "waiting";
   switch (error) {
-    case "missing": return yet ? { fact: `There is no record for ${name} yet.`, way: "A new one can take a few minutes until everybody sees it." } : { fact: `There is no record for ${name} any more.`, way: "Put the record back." };
-    case "elsewhere": return { fact: `${name} leads to ${found.to ?? "another address"}, and it has to lead to ${target}.`, way: yet ? "Change the record. If something of yours runs there, remove this name here and take another one." : "Change the record back." };
+    case "missing": return found.nobodys ? { fact: `There is no domain called ${found.nobodys}${yet ? "" : " any more"}.`, way: yet ? "Look whether it is written right. A new one takes a few hours after it was registered." : "Ask the company where you registered it." } : yet ? { fact: `There is no record for ${name} yet.`, way: "A new one can take a few minutes until everybody sees it." } : { fact: `There is no record for ${name} any more.`, way: "Put the record back." };
+    case "elsewhere": return found.star ? { fact: `${name} leads to ${found.to ?? "another address"}, like every name of your domain that has no record of its own.`, way: yet ? "Create a record for it, or change the one that is there." : "Put its record back." } : { fact: `${name} leads to ${found.to ?? "another address"}, and it has to lead to ${target}.`, way: yet ? "Change the record. If something of yours runs there, remove this name here and take another one." : "Change the record back." };
     case "doubled": return found.to ? { fact: `The record leads to ${found.to}, because your provider adds your own domain to the end.`, way: `Put a full stop behind ${target}.` }
       : { fact: `The record is there, but for ${name}.${found.zone}, because your provider adds your domain by itself.`, way: `Write only ${shortName(name, found)} into the field for the name.` };
-    case "proxied": return { fact: `${name} goes through Cloudflare's proxy, so nobody sees where it leads, and we get no certificate for it.`, way: 'Set the proxy status of the record to "DNS only".' };
+    case "proxied": return { fact: `${name} goes through Cloudflare's proxy, so nobody sees where it leads, and we get no certificate for it.`, way: found.star ? 'Create a record for it with the proxy status "DNS only", or change the one that is there.' : 'Set the proxy status of the record to "DNS only".' };
     case "ipv6": return { fact: `${name} has an AAAA record as well, which leads to ${found.to}. Browsers go there first.`, way: "Delete that record." };
     case "caa": return { fact: found.only?.length ? `The CAA records of your domain allow certificates from ${among(found.only)} only. Ours come from ${AUTHORITY}.` : "The CAA records of your domain allow no certificates at all.", way: `Add one more CAA record beside them: 0 issue "${AUTHORITY}".` };
     case "uneven": return { fact: "Some of your name servers know the record, and some do not.", way: "Right after a change that passes by itself." };
@@ -48,7 +50,7 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
   if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);
   if (until) {
-    const warning = error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < 14 * DAY ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "";
+    const warning = error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < SOON ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "";
     // Before anybody has to hear of a bad look, there is a second one.
     const says = error && error !== "caa" ? `${name} worked until now, and our last look went wrong. That can be chance, so we look again in ten minutes.`
       : !row.seen_at ? warning ? `${name} works. Leave the old tag on your site until this is solved.` : `${name} is ready. Replace the tag on your site, and visits arrive through it.`

@@ -3,6 +3,7 @@ import { Resolver } from "node:dns/promises";
 import { isPublicAddress } from "../core/public-address.ts";
 import { hmac } from "../core/secret.ts";
 import { isCloudflare } from "../ingest/cloudflare.ts";
+import { isEnding } from "./name.ts";
 
 /**
  * Where a customer's name leads. Their own name servers are asked and not the nearest one, because that one may remember for
@@ -19,13 +20,13 @@ export interface Found {
   /** One for each of the customer's name servers that answered. */ views: Answers[];
   /** Who may make certificates for it, from the closest rules that say so. Null when nobody is kept out. */ caa: string[] | null;
   /** What stands in the record that shows whose it is. */ text: string[];
-  /** The domain that the record belongs in, and who runs its name servers, as far as that is known. */ zone?: string; at?: string;
+  /** The domain that the record belongs in, and who runs its name servers, as far as that is known. */ zone?: string; at?: string; /** The domain that would be it, when nobody has registered that. */ nobodys?: string;
 }
 export interface Ours { target: string; a: string[]; aaaa: string[] }
 
 export type State = "good" | "missing" | "elsewhere" | "doubled" | "proxied" | "ipv6" | "caa" | "uneven";
 /** What a sentence about it needs besides the name. It is stored, so that the page can say it without looking again. */
-export interface Seen { zone?: string; at?: string; /** Where the name leads instead. */ to?: string; /** Who may make certificates for it. */ only?: string[]; /** When it first stopped leading here. */ since?: string }
+export interface Seen { zone?: string; at?: string; /** Where the name leads instead. */ to?: string; /** Who may make certificates for it. */ only?: string[]; /** When it first stopped leading here. */ since?: string; /** Every name of the domain that has no record of its own leads there. */ star?: true; nobodys?: string }
 
 export const plain = (name: string) => name.trim().toLowerCase().replace(/\.$/, "");
 /** The authority that Caddy asks, as it is called in the rules of a domain. */
@@ -46,7 +47,7 @@ function judgeOne(found: Answers, ours: Ours, zone?: string): { state: State; to
 }
 
 export function judge(found: Found, ours: Ours): { state: State; seen: Seen } {
-  const all = found.views.map(view => judgeOne(view, ours, found.zone)), bad = all.find(one => one.state !== "good"), seen: Seen = { ...(found.zone ? { zone: found.zone } : {}), ...(found.at ? { at: found.at } : {}) };
+  const all = found.views.map(view => judgeOne(view, ours, found.zone)), bad = all.find(one => one.state !== "good"), seen: Seen = { ...(found.zone ? { zone: found.zone } : {}), ...(found.at ? { at: found.at } : {}), ...(found.nobodys ? { nobodys: found.nobodys } : {}) };
   if (bad && all.some(one => one.state === "good")) return { state: "uneven", seen };
   if (bad) return { state: bad.state, seen: { ...seen, ...(bad.to ? { to: bad.to } : {}) } };
   if (found.caa && !found.caa.some(value => plain(value.split(";")[0]) === AUTHORITY)) return { state: "caa", seen: { ...seen, only: found.caa.map(value => plain(value.split(";")[0])).filter(Boolean) } };
@@ -85,15 +86,18 @@ class Round {
 const serverAt = (ip: string) => tried().server?.(ip) ?? ip;
 
 /** The domain that a record for this name belongs in, with its name servers. */
-async function homeOf(name: string, usual: Resolver, round: Round): Promise<{ zone?: string; at?: string; ips: string[] }> {
-  for (let zone = name.slice(name.indexOf(".") + 1); zone.includes("."); zone = zone.slice(zone.indexOf(".") + 1)) {
+async function homeOf(name: string, usual: Resolver, round: Round): Promise<{ zone?: string; at?: string; ips: string[]; nobodys?: string }> {
+  let domain = "";
+  for (let zone = name.slice(name.indexOf(".") + 1); zone.includes(".") && !isEnding(zone); zone = zone.slice(zone.indexOf(".") + 1)) {
+    domain = zone;
     const [alias, hosts] = await Promise.all([round.ask(() => usual.resolveCname(zone)), round.ask(() => usual.resolveNs(zone))]);
     // An alias has no name servers of its own. These are of whoever it leads to.
     if (alias.length || !hosts.length) continue;
     const ips = (await Promise.all(hosts.slice(0, 4).map(host => round.ask(() => usual.resolve4(host)).catch(() => [])))).flat().filter(ip => isPublicAddress(ip) || !!tried().server?.(ip));
     return { zone, at: hosts.map(hostOf).find(Boolean), ips: [...new Set(ips)].slice(0, 4) };
   }
-  return { ips: [] };
+  // "There is no such name" is another answer than "there are no name servers for it", which some networks give for every domain.
+  return domain && await usual.resolveNs(domain).then(() => false, error => error?.code === "ENOTFOUND") ? { ips: [], nobodys: domain } : { ips: [] };
 }
 
 /** The closest rules about certificates. An authority follows an alias, so those of our own name count for whoever points to it. */
@@ -110,19 +114,38 @@ async function rulesFor(name: string, usual: Resolver, round: Round): Promise<st
 export const proofName = (name: string) => `_frondsight.${name}`;
 export const proofOf = (siteId: string, name: string) => `frondsight=${Buffer.from(hmac(`${siteId} ${name}`, "name of a site"), "base64url").toString("hex").slice(0, 32)}`;
 
+/** What one name server says. An alias is followed by the usual one, because this one does not know what lies elsewhere. */
+async function ask(name: string, from: Resolver, usual: Resolver, round: Round): Promise<Answers> {
+  const cname = await round.ask(() => from.resolveCname(name)), follow = cname.length ? usual : from;
+  const [a, aaaa] = await Promise.all([round.ask(() => follow.resolve4(name)), round.ask(() => follow.resolve6(name))]);
+  return { cname, a, aaaa };
+}
 async function lookUp(name: string, round: Round): Promise<Found> {
-  const usual = round.server(), { zone, at, ips } = await homeOf(name, usual, round).catch(() => ({ ips: [] as string[], zone: undefined, at: undefined })), theirs = ips.map(ip => round.server([serverAt(ip)]));
-  const view = async (from: Resolver): Promise<Answers> => {
-    const cname = await round.ask(() => from.resolveCname(name)), follow = cname.length ? usual : from;
-    const [a, aaaa] = await Promise.all([round.ask(() => follow.resolve4(name)), round.ask(() => follow.resolve6(name))]);
-    return { cname, a, aaaa };
-  };
+  const usual = round.server(), { zone, at, ips, nobodys } = await homeOf(name, usual, round).catch((): Awaited<ReturnType<typeof homeOf>> => ({ ips: [] })), theirs = ips.map(ip => round.server([serverAt(ip)]));
+  const view = (from: Resolver) => ask(name, from, usual, round);
   // Some forms keep the quotes that somebody pasted along.
   const text = async (from: Resolver) => (await round.ask(() => from.resolveTxt(proofName(name)))).map(parts => parts.join("").replace(/^[\s"]+|[\s"]+$/g, "").toLowerCase());
   const told = (await Promise.all(theirs.map(from => Promise.all([view(from), text(from)]).catch(() => null)))).filter(one => one !== null);
   // Name servers that cannot be reached from here, or that do not know a domain further down: then the usual way counts.
   if (!told.length) told.push(await Promise.all([view(usual), text(usual)]));
-  return { views: told.map(([answers]) => answers), caa: await rulesFor(name, usual, round).catch(() => null), text: [...new Set(told.flatMap(([, found]) => found))], ...(zone ? { zone } : {}), ...(at ? { at } : {}) };
+  return { views: told.map(([answers]) => answers), caa: await rulesFor(name, usual, round).catch(() => null), text: [...new Set(told.flatMap(([, found]) => found))], ...(zone ? { zone } : {}), ...(at ? { at } : {}), ...(nobodys ? { nobodys } : {}) };
+}
+
+/** Large hosts give other addresses of theirs each time, and those share how they begin. */
+const block = (ip: string) => ip.split(/[.:]/).slice(0, 2).join(".");
+/**
+ * Whether a name beside it, which nobody has, leads to the same place. Then a record for all names (*) does that. Many hosts make
+ * such a record by themselves, and whoever enters a new name there must not hear that something of theirs runs at it.
+ */
+async function isStar(name: string, views: Answers[], round: Round): Promise<boolean> {
+  const usual = round.server(), other = await ask(`no-such-name-frondsight-asks${name.slice(name.indexOf("."))}`, usual, usual, round), places = [...other.a, ...other.aaaa].map(block);
+  return views.some(({ cname, a, aaaa }) => (cname.length || other.cname.length ? plain(cname[0] ?? "") === plain(other.cname[0] ?? "") : [...a, ...aaaa].some(ip => places.includes(block(ip)))));
+}
+
+/** Whether our own name has no address at all, so that nothing that points to it works. No as well when nobody answers. */
+export async function leadsNowhere(target: string): Promise<boolean> {
+  const round = new Round(), usual = round.server();
+  try { return !(await Promise.all([round.ask(() => usual.resolve4(target)), round.ask(() => usual.resolve6(target))])).flat().length; } catch { return false; } finally { round.end(); }
 }
 
 /** For how long the addresses of our own name are remembered. */
@@ -142,10 +165,13 @@ export interface Look { /** "silent" when nobody answered. That says nothing abo
 export async function lookAt(name: string, target: string, limit = 10_000): Promise<Look> {
   let timer: NodeJS.Timeout | undefined;
   const round = new Round(), late = new Promise<never>((_, stop) => { timer = setTimeout(() => stop(new Error("late")), limit); });
+  /** What only makes the answer clearer may be missing. */
+  const inTime = <T>(more: Promise<T>, without: T) => Promise.race([more, late]).catch(() => without);
   try {
     const [found, ours] = await Promise.race([Promise.all([lookUp(name, round), here(target, round)]), late]), { state, seen } = judge(found, ours);
     // Some forms want only what comes before the domain, and make "stats.example.com.example.com" of a whole name.
-    if (state === "missing" && found.zone && (await Promise.race([round.ask(() => round.server().resolveCname(`${name}.${found.zone}`)).catch(() => []), late])).some(to => plain(to) === ours.target)) return { state: "doubled", seen, text: found.text };
+    if (["elsewhere", "proxied"].includes(state) && found.zone && await inTime(isStar(name, found.views, round), false)) return { state, seen: { ...seen, star: true }, text: found.text };
+    if (state === "missing" && found.zone && (await inTime(round.ask(() => round.server().resolveCname(`${name}.${found.zone}`)), [])).some(to => plain(to) === ours.target)) return { state: "doubled", seen, text: found.text };
     return { state, seen, text: found.text };
   } catch { return { state: "silent", seen: {}, text: [] }; } finally { clearTimeout(timer); late.catch(() => {}); round.end(); }
 }

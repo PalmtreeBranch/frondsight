@@ -93,6 +93,13 @@ describe("Where a name leads", () => {
     ["the domain added to the name", { "x.acme.com.acme.com": { cname: GOAL } }, "doubled"],
     ["behind Cloudflare's proxy", { "x.acme.com": { a: ["104.20.23.154"], aaaa: ["2606:4700:10::6814:179a"] } }, "proxied"],
     ["somebody else's service at Cloudflare", { "x.acme.com": { cname: "shop.example.net" }, "shop.example.net": { a: ["104.20.23.154"] } }, "elsewhere", { to: "shop.example.net" }],
+    ["the record for all names, as many hosts make one", { "*.acme.com": { a: ["198.51.100.20"] } }, "elsewhere", { to: "198.51.100.20", star: true }],
+    ["the record for all names, at a host with many addresses", { "x.acme.com": { a: ["198.51.100.20"], aaaa: ["2a00:1450:1::5"] }, "*.acme.com": { a: ["198.51.109.77"] } }, "elsewhere", { to: "198.51.100.20", star: true }],
+    ["the alias for all names", { "*.acme.com": { cname: "park.example.net" }, "park.example.net": { a: ["198.51.100.20"] } }, "elsewhere", { to: "park.example.net", star: true }],
+    ["the record for all names behind Cloudflare's proxy", { "*.acme.com": { a: ["104.20.23.154"] } }, "proxied", { star: true }],
+    ["a service of theirs beside a record for all names", { "x.acme.com": { cname: "shop.example.net" }, "*.acme.com": { cname: "park.example.net" } }, "elsewhere", { to: "shop.example.net" }],
+    ["a server of theirs beside a record for all names", { "x.acme.com": { a: ["192.0.2.20"] }, "*.acme.com": { a: ["198.51.100.20"] } }, "elsewhere", { to: "192.0.2.20" }],
+    ["CNAME to us beside a record for all names", { "x.acme.com": { cname: GOAL }, "*.acme.com": { a: ["198.51.100.20"] } }, "good"],
     ["an address of ours in a domain that allows another authority only", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "pki.goog"], ["issue", "sectigo.com; policy=ev"]] } }, "caa", { only: ["pki.goog", "sectigo.com"] }],
     ["a domain that allows nobody", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", ";"]] } }, "caa", { only: [] }],
     ["a CNAME, for which our own rules count", { "x.acme.com": { cname: GOAL }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "pki.goog"]] } }, "good"],
@@ -102,7 +109,12 @@ describe("Where a name leads", () => {
   it.each(cases)("%s", async (_, records, state, seen = {}) => {
     for (const [name, record] of Object.entries(records)) dns.set(name, record);
     const found = await lookAt("x.acme.com", GOAL);
-    expect(found.state).toBe(state); expect(found.seen).toMatchObject({ zone: "acme.com", at: "Cloudflare", ...seen });
+    expect(found.state).toBe(state); expect(found.seen).toMatchObject({ zone: "acme.com", at: "Cloudflare", ...seen }); expect(found.seen.star).toBe((seen as { star?: true }).star);
+  });
+  it("nowhere, because nobody has the domain", async () => {
+    expect(await lookAt("stats.amce.com", GOAL)).toEqual({ state: "missing", seen: { nobodys: "amce.com" }, text: [] }); expect((await lookAt("stats.shop.amce.co.uk", GOAL)).seen).toEqual({ nobodys: "amce.co.uk" });
+    // A name server that knows the domain, and says nothing about who runs it, is another thing.
+    dns.set("www.amce.com", { a: ["198.51.100.20"] }); expect((await lookAt("stats.amce.com", GOAL)).seen).toEqual({});
   });
   it("comes from the customer's own name servers, and not from one that may remember an hour ago", async () => {
     const theirs = await NameServer.open({ "x.acme.com": { cname: GOAL }, [proofName("x.acme.com")]: { txt: ["frondsight=1"] } });
@@ -138,6 +150,18 @@ describe("A new name", () => {
     expect((await view(site))!).toMatchObject({ stage: "ready", warning: "", until: expect.any(Date) }); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com");
     // The next look is a day away.
     const { again } = (await nameOf(site.id, "stats.acme.com"))!; expect(again!.getTime() - Date.now()).toBeGreaterThan(22 * HOUR);
+  });
+  it("that something else answers for already is not called taken, when every name of the domain leads there", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); dns.set("*.acme.com", { a: ["198.51.100.20"] }); await look(site.id, "stats.acme.com");
+    expect(await view(site)).toMatchObject({ stage: "waiting", says: "stats.acme.com leads to 198.51.100.20, like every name of your domain that has no record of its own. Create a record for it, or change the one that is there.", records: [{ type: "CNAME", name: "stats", value: GOAL }] });
+    // That is as good as no record at all, so nobody has to show anything more.
+    lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
+    dns.set("stats.acme.com"); await look(site.id, "stats.acme.com"); await earlier(10 * MINUTE); await look(site.id, "stats.acme.com");
+    expect((await view(site))!.says).toBe("stats.acme.com leads to 198.51.100.20, like every name of your domain that has no record of its own. The script cannot load there, so visits are missing. Put its record back. Until then, use the tag that Settings, Tracking shows.");
+  });
+  it("of a domain that nobody has can only be a typing mistake, or too early", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.amce.com"); await look(site.id, "stats.amce.com");
+    expect((await view(site, "stats.amce.com"))!.says).toBe("There is no domain called amce.com. Look whether it is written right. A new one takes a few hours after it was registered.");
   });
   it("is looked at every minute for an hour, every hour for a week, and then only when somebody asks", async () => {
     const site = await customer("a"), next = async () => { await look(site.id, "stats.acme.com"); const { again } = (await nameOf(site.id, "stats.acme.com"))!; return again && Math.round((again.getTime() - Date.now()) / MINUTE); };
@@ -347,12 +371,21 @@ describe("In the background", () => {
   it("tells whoever runs it when many come at once, when none come, and when some end", async () => {
     await makeSite("crowd", { workspace_id: await workspaceIn("active") }); const add = (n: number, extra: string) => sql(`insert into frondsight.site_names (site_id, name, state, good_until, try_at, asked_at, waits, certificate_until) select 'crowd', $2 || i || '.crowd.com', 'good', now() + interval '14 days', 'infinity', ${extra} from generate_series(1, $1::int) i`, [n, extra.length]);
     const notes = async () => (await sql<{ key: string; text: string }>("select key, text from frondsight.operator_notes order by key")).map(({ key, text }) => `${key.replace(/ \d{4}-.*$/, "")}: ${text}`);
-    await run(); expect(await notes()).toEqual([]);
+    await run(); expect(await notes()).toEqual([]); dns.set(GOAL); await run(); expect(await notes()).toEqual([]); dns.set(GOAL, { a: [HERE] });
     await add(3, "now(), 'rest', null"); await sql("update frondsight.site_names set misses = 1 where waits = 'rest'"); await add(85, "now(), null, now() + interval '90 days'"); await add(1, "now() - interval '1 day', null, now() + interval '3 days'"); await run(); await run();
     const [ending, many, missed] = await notes();
-    expect(ending).toMatch(/^names ending: 1 certificate for names of customers ends within 14 days: \S+1\.crowd\.com\. Caddy should/); expect(missed).toMatch(/^names missed: 3 certificates for names of customers did not come within three hours: \S+1\.crowd\.com, \S+2\.crowd\.com, \S+3\.crowd\.com\. When/);
+    expect(ending).toMatch(/^names ending: 1 certificate for names of customers ends within ten days: \S+1\.crowd\.com\. Caddy should/); expect(missed).toMatch(/^names missed: 3 certificates for names of customers did not come within three hours: \S+1\.crowd\.com, \S+2\.crowd\.com, \S+3\.crowd\.com\. When/);
     // It names the customer, because "look who it is" is no help at night.
     expect(many).toMatch(/^names many: .+ took 100 orders within three hours, where one that fails counts for four\..+ waits after 200\. Most came from .+ \([0-9a-f-]{36}\): 100\.$/);
+  });
+  it("tells whoever runs it when the name that everybody points to has no address itself", async () => {
+    await addName(await customer("a"), jo, "stats.acme.com"); const notes = () => sql<{ text: string }>("select text from frondsight.operator_notes"); await run(); expect(await notes()).toEqual([]);
+    dns.set(GOAL, { silent: true }); await earlier(DAY); expect(await run()).toEqual({}); expect(await notes()).toEqual([]);
+    dns.set(GOAL, { txt: ["hello"] }); await run(); expect(await notes()).toEqual([{ text: `The records for names of customers lead to ${GOAL}, and that name has no address itself. So none of them works, and none gets a certificate. Give it an A record with the address of this server: see "Names of customers" in docs/service.md.` }]);
+  });
+  it("fills no log on an install of one's own", async () => {
+    const undo = hostedOn({ HOSTED: undefined }), warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try { await addName(await makeSite("own", { hostnames: ["www.acme.com"] }), jo, "stats.acme.com"); dns.set(GOAL); await run(); await run(); expect(warn.mock.calls).toEqual([[expect.stringMatching(/^\[frondsight\] for the operator: The records for names of your sites lead to .+: see docs\/own-domain\.md\.$/)]]); } finally { undo(); }
   });
   it("does nothing at all where no names are taken", async () => { const undo = hostedOn({ OWN_DOMAIN_TARGET: "off" }); try { await customer("a"); expect(await run()).toEqual({}); expect(dns.asked).toEqual([]); } finally { undo(); } });
 });

@@ -48,6 +48,8 @@ A name belongs to one site. On a service, a site has room for three.
 | --- | --- |
 | There is no record yet | A new record can take a few minutes until everybody sees it. |
 | The name leads to another address | If something of yours runs there, take another name. If not, change the record. |
+| The name leads elsewhere, like every name without a record of its own | Your domain has a record for all names, `*`, which many hosts make by themselves. It can stay. Create the one for your name, because a record of its own comes first. |
+| There is no domain of that name | Look for a typing mistake, and remove the name. A domain that was registered just now takes a few hours. |
 | Your provider adds your own domain to the end of the target | Put a full stop behind the target, as in `names.example.net.` |
 | The record is there for `stats.example.com.example.com` | Write only `stats` into the field for the name. |
 | The name goes through Cloudflare's proxy | Set the proxy status of the record to "DNS only". |

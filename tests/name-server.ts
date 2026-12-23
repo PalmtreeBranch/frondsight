@@ -31,6 +31,12 @@ export class NameServer {
   get address() { return `127.0.0.1:${this.port}`; }
   /** Takes the place of what it knew about this name. Without records, there is no such name. */
   set(of: string, records?: Records) { if (records) this.records.set(of.toLowerCase(), records); else this.records.delete(of.toLowerCase()); }
+  private knows = (of: string) => [...this.records.keys()].some(one => one === of || one.endsWith(`.${of}`));
+  /** What is there for a name. Without records of its own that is what stands for all names (*) of the closest one above it that is there. */
+  private find(of: string): Records | undefined {
+    if (this.knows(of)) return this.records.get(of);
+    for (let at = of.indexOf("."); at > 0; at = of.indexOf(".", at + 1)) { const above = of.slice(at + 1); if (this.knows(above)) return this.records.get(`*.${above}`); }
+  }
   /** Knows nothing any more. */
   forget() { this.records.clear(); this.asked.length = 0; }
   close = () => new Promise<void>(resolve => { this.socket.close(() => resolve()); });
@@ -44,7 +50,7 @@ export class NameServer {
     this.asked.push(`${kind ?? wanted} ${owner}`);
     const add = (type: number, data: Buffer) => { const head = Buffer.alloc(10); head.writeUInt16BE(type, 0); head.writeUInt16BE(1, 2); head.writeUInt32BE(1, 4); head.writeUInt16BE(data.length, 8); found.push(Buffer.concat([name(owner), head, data])); };
     for (let hops = 0; hops < 8; hops++) {
-      const has = this.records.get(owner);
+      const has = this.find(owner);
       if (has?.silent) return;
       if (has?.cname && kind !== "cname") { add(TYPES.cname, name(has.cname)); owner = has.cname.toLowerCase().replace(/\.$/, ""); continue; }
       if (kind === "cname" && has?.cname) add(TYPES.cname, name(has.cname));
@@ -54,7 +60,7 @@ export class NameServer {
       if (kind === "caa") for (const [tag, value] of has?.caa ?? []) add(TYPES.caa, Buffer.concat([Buffer.from([0, tag.length]), Buffer.from(tag + value, "latin1")]));
       break;
     }
-    const known = [...this.records.keys()].some(one => one === owner || one.endsWith(`.${owner}`)), head = Buffer.alloc(12);
+    const known = this.knows(owner) || !!this.find(owner), head = Buffer.alloc(12);
     message.copy(head, 0, 0, 2); head.writeUInt16BE(0x8580 | (known ? 0 : 3), 2); head.writeUInt16BE(1, 4); head.writeUInt16BE(found.length, 6);
     this.socket.send(Buffer.concat([head, question, ...found]), from.port, from.address);
   }

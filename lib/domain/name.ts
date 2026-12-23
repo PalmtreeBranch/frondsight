@@ -25,11 +25,13 @@ export function target(): string {
   return "";
 }
 
+/** Under these, somebody has a domain with three parts, such as example.co.uk. */
+export const isEnding = (name: string) => /^(?:ac|co|com|edu|gov|ne|net|or|org)\.[a-z]{2}$/.test(name);
 /** The host of this install's own address, or "" when nobody said it. */
 export const ownHost = () => (publicUrl() ? new URL(publicUrl()).hostname : "");
 /** Whether a site already gets the script from below its own domain, where one of a customer's own would change nothing: stats.example.com for example.com and app.example.com. */
 export function isNear(host: string, hostnames: readonly string[]): boolean {
-  const parts = host.split("."), home = parts.length > 2 && !/^(?:ac|co|com|edu|gov|ne|net|or|org)\.[a-z]{2}$/.test(parts.slice(1).join(".")) ? parts.slice(1).join(".") : host;
+  const parts = host.split("."), above = parts.slice(1).join("."), home = parts.length > 2 && !isEnding(above) ? above : host;
   return hostnames.some(name => under(bare(name).replace(/^\*\./, ""), home));
 }
 
