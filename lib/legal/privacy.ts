@@ -6,6 +6,8 @@ import { lines, mailTo, numbered, part, points, say, type Given, type Text, type
 
 /** Why something may be kept, in the words of article 6 of the GDPR. */
 const CONTRACT = "(Article 6(1)(b) of the GDPR)", LAW = "(Article 6(1)(c) of the GDPR)", INTEREST = "(Article 6(1)(f) of the GDPR)";
+/** The operator writes these words, with a full stop or without. */
+const stop = (text: string) => text.replace(/\.?$/, ".");
 const kept = (what: Words, why: Words, ground: Words, long: Words, from?: Words) => lines({ What: what, "Where from": from, "What for": why, "On what ground": ground, "How long": long });
 
 /**
@@ -13,7 +15,7 @@ const kept = (what: Words, why: Words, ground: Words, long: Words, from?: Words)
  * whoever pays. What customers send us about their own visitors stands in the data processing agreement.
  */
 export function privacy({ who, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors, abroad = us.filter(company => company.basis);
+  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors;
   const dpa = { text: "data processing agreement", to: "/dpa" }, measures = { text: "Annex III", to: "/dpa#annex-3" }, stripe = { text: "stripe.com/privacy", to: "https://stripe.com/privacy" };
   return {
     title: "Privacy",
@@ -29,22 +31,22 @@ export function privacy({ who, changed }: Given): Text {
 
       part("pages", "If you open these pages",
         kept(
-          `Your browser sends us your IP address and says what kind of browser it is, as it does on every site.${counted ? " We also count the visit with FrondSight itself: the page, the site you came from, the country, the kind of device, the browser and the system, and an id that is new every day." : ""}`,
+          `Your browser sends us your IP address and says what kind of browser it is, as it does on every site.${counted ? " We also count the visit with FrondSight itself: the page, the site or the campaign you came from, the country, the kind of device, the browser and the system, and an id that is new every day." : ""}`,
           `To show you the page, and to turn away floods and attacks.${counted ? " The count tells us which pages are read." : ""}`,
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
           `Your IP address is not written down. To turn away floods, the server keeps it in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
-        `${f.pages} When you switch between light and dark, your browser remembers that under the name frondsight-theme. We do not see it.`,
+        f.pages,
         counted && place && say`You can stay out of the count. Open ${{ text: `${place}/privacy?frondsight=ignore`, to: "/privacy?frondsight=ignore" }} once in the browser that you use, and it leaves you out from then on.`),
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces and your role in each, which apps you connected and which keys you made, when those were last used, and whether you get alerts and summaries.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, and whether you get alerts and summaries.",
           "To sign you in, to show you what you may see, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
-          `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because its trial or plan is over, your account goes with it." : ""}`),
-        `The links that we send you for signing up, for a new password or for a new address work for ${many(LINK_HOURS, "hour")} at most. Then we delete them, and your address with them if you have not finished signing up.`,
-        `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. There is no other cookie.`,
-        "The people in your workspace see your email address and your role."),
+          `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
+        `The links that we send for signing up, for a new password or for a new address work for ${many(LINK_HOURS, "hour")} at most. Then we delete them. If you did not finish signing up, or if somebody else typed your address there, it is deleted with them. Until then we need it to find out whether it was you, which is our legitimate interest ${INTEREST}.`,
+        `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. There is no other cookie. When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.`,
+        "The people in your workspace see your email address and your role. Whoever you invite reads your address in the invitation."),
 
       part("invited", "If somebody invites you",
         kept(
@@ -64,7 +66,7 @@ export function privacy({ who, changed }: Given): Text {
 
       paid && part("billing", "If you pay",
         kept(
-          `We keep which plan you have, since when, and whether it is paid. Stripe gets your email address from us, and from you what you type at checkout, such as your name, ${tax === "automatic" ? "the address for the invoice, the VAT number" : "your country"} and the way you pay. We can look that up at Stripe, but we do not see the whole number of a card.`,
+          `We keep which plan you have, until when it runs, whether it is paid, and the number under which Stripe knows you. Stripe gets your email address and the id of your workspace from us, and from you what you type at checkout, such as your name, ${tax === "automatic" ? "the address for the invoice, the VAT number" : "your country"} and the way you pay. We can look that up at Stripe, but we do not see the whole number of a card.`,
           "To take the payment, to give you the plan, and to keep our books.",
           `The contract ${CONTRACT}, or our legitimate interest in being paid when you pay for a company you work for ${INTEREST}. For invoices, the law on bookkeeping ${LAW}.`,
           "What we keep ourselves goes with the workspace. Invoices stay at Stripe and in our books for as long as the law on bookkeeping asks."),
@@ -77,21 +79,22 @@ export function privacy({ who, changed }: Given): Text {
       part("running", "What we need to keep the service running",
         "All of this rests on our legitimate interest in a service that runs and in deleting what we have to delete:",
         lines({
-          "Notes to ourselves": "When something needs one of us, such as a mail that could not be delivered, the server writes a note and mails it to us. It can name a workspace or an email address. The server deletes its copy 90 days later.",
-          "Errors": "The server writes down what fails. It leaves out IP addresses and whatever stands after a question mark in the address of a page. New lines push out the old ones.",
+          "Notes to ourselves": "When something needs one of us, such as a mail that could not be delivered, the server writes a note and mails it to us. It can name a workspace or an email address. The note is deleted 90 days later.",
+          "The log": "The server writes down what fails, and those notes. It leaves out IP addresses and whatever stands after a question mark in the address of a page. New lines push out the old ones.",
+          "Suspending": "If we suspend a workspace, the reason is kept with it until it is open again.",
           "Deleted things": `When an account, a site or a workspace has been deleted, we keep its random id and the day for ${many(who.backupDays + 7, "day")}. ${who.backupDays ? "If we have to go back to a backup in that time, we can delete it again." : "That way we can see that it is gone."}`,
           ...(who.backupDays && { Backups: `What was deleted is gone from our backups after at most ${many(who.backupDays, "day")}.` }),
         })),
 
       part("recipients", "Who gets it",
         us.length ? "These companies handle data for us, and may use it for nothing else:" : `No other company handles this data for us${paid ? ", apart from Stripe" : ""}.`,
-        us.length > 0 && { head: ["Company", "Country", "What for"], rows: us.map(({ name, country, purpose }) => [name, country, purpose]) },
-        abroad.length > 0 && "When data goes to a country outside the European Economic Area, this is the ground:",
-        abroad.length > 0 && { list: abroad.map(({ name, basis }) => ({ label: name, words: basis! })) },
+        us.length > 0 && { list: us.map(({ name, country, purpose, basis }) => ({ label: name, words: [purpose, `Country: ${country}`, ...(basis ? [`Ground for handing data to this country: ${basis}`] : [])].map(stop).join(" ") })) },
+        us.some(company => company.basis) && say`A ground is named where data goes to a country outside the European Economic Area. Write to ${mail} if you want a copy of it.`,
         paid && "Stripe takes the payments. It handles data in other countries too, also outside the European Economic Area, and its own notice says on what ground.",
-        "An app that you connect, such as Claude, can read what you can read.",
+        "An app that you connect, such as Claude, can read the reports of the sites that you pick for it.",
         "Authorities get what a law makes us hand over.",
-        `We sell nothing of this and use it for no advertising. ${f.region}`),
+        "We sell nothing of this and use it for no advertising.",
+        f.region),
 
       part("rights", "What you can ask for",
         say`Write to ${mail}, and we:`,
@@ -104,7 +107,7 @@ export function privacy({ who, changed }: Given): Text {
 
       part("must", "What you have to give, and what decides about you",
         "Without an email address there is no account, and without the name and the country of a company there is no contract. Everything else is up to you.",
-        "No computer here judges you as a person. What happens by itself, such as the end of a trial, follows from the dates in the terms."),
+        "No computer here judges you as a person. What happens by itself, such as deleting an account that is in no workspace, follows from the dates on this page and in the terms."),
 
       part("protection", "How we protect it", say`In the same way as the data that we handle for our customers. ${measures} of the ${dpa} lists the measures.`),
 

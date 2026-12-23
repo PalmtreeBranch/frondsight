@@ -1,7 +1,7 @@
 import { COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS } from "../billing/plans.ts";
 import { billingReady } from "../operator.ts";
 import { clauses } from "./clauses.ts";
-import { facts, many, NOTICE_DAYS } from "./facts.ts";
+import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
 import { day, lines, mailTo, part, points, say, type Block, type Given, type Part, type Text } from "./shape.ts";
 
 const annex = (number: string, title: string, blocks: Parameters<typeof part>[2][], parts?: Part[]): Part => ({ ...part(`annex-${number === "IV" ? 4 : number.length}`, title, ...blocks), number: `ANNEX ${number}`, parts });
@@ -58,23 +58,23 @@ export function dpa({ who, party, at, changed }: Given): Text {
         part("kinds", "Categories of personal data processed",
           lines({
             Visits: "The time, the path of each page, the name of your site, the site a visitor came from, campaign tags and the kind of ad click, the country, the kind of device, the browser and the system. An id for the visitor that is new every day. An id that stays, only for visitors who agreed to it and when you tell us so. Which person and which account a visit belongs to, once your site says who is signed in.",
-            Events: "What you track: a name, a time, a page, an amount with its currency, and up to 30 properties that you choose.",
-            Accounts: "The id that you give a customer, the properties that you send with it, when it was seen first and last, and how it found you: the site or the campaign, and the page where it arrived.",
+            Events: "What you track: a name, an id, a time, a page, an amount with its currency, and up to 30 properties that you choose. The visit, the person and the account that it belongs to.",
+            Accounts: "The id that you give a customer, the properties that you send with it, when it was made, when it was seen first and last, how it found you (the site or the campaign, and the page where it arrived), and whether you leave it out of your reports.",
             People: "The id that you give a person, the account that they belong to, the properties that you send, and when they were seen first and last.",
-            Leads: "The kind, the time, the page, a status, properties that you choose, the site or the campaign that it came from, and the visit, the person and the account that it belongs to.",
+            Leads: "An id, the kind, the time, the page, a status, properties that you choose, the site or the campaign that it came from, and the visit, the person and the account that it belongs to.",
             "From your Stripe account": "Payments, refunds and subscriptions: amounts, currencies, times, the names of plans and products, how often and how many, discounts, the status, whether a payment was the first one, a renewal or a change, and the ids of the customer, the payment and the subscription. Which customer at Stripe is which account of yours. What else Stripe sends along, such as names and email addresses, is not stored.",
             "From your own database": "The columns that you pick, stored as events, accounts, leads or subscriptions. While you set it up, we also read the names of tables and columns and some values, to suggest what fits and to show you a row. Those are not stored.",
             "Ad spend": "Days, channel, campaign and amount. There is nothing about people in it.",
             Alerts: "Which rule went off, when, and for which account.",
             "Marks of what you erased": "A hash of each erased id, so that the same person does not come back with the next event or the next read of your database.",
-            "What you set up": "Names of sites, campaigns, links, funnels and rules, and notes about trouble, such as an error of your database. There is nothing about people in them unless you write it there.",
+            "What you set up": "Names of sites, campaigns, links, funnels and rules, how your database and Stripe are read, and what went wrong there last. Domains that send something and are not on your list. There is nothing about people in it unless you write it there.",
             "In memory only": "The IP address, the text with which a browser describes itself, the time zone and the width of the window. They are used to work out the id for the day, the country and the kind of device, and to turn away floods. They are not stored.",
           }),
           say`What we keep about the people who sign in to FrondSight for you, we keep in our own responsibility. It stands on the page ${privacy}.`),
-        part("sensitive", "Sensitive data processed (if applicable) and applied restrictions or safeguards",
+        part("sensitive", "Sensitive data processed (if applicable) and applied restrictions or safeguards that fully take into consideration the nature of the data and the risks involved, such as for instance strict purpose limitation, access restrictions (including access only for staff having followed specialised training), keeping a record of access to the data, restrictions for onward transfers or additional security measures",
           say`None. The service is not made for such data, and the ${terms} ask you to send none. There are no safeguards for it beyond those in ${measures}. If some arrives by mistake, erase it in the app or write to ${mail}.`),
         part("nature", "Nature of the processing",
-          "We collect data from your sites, servers, database and Stripe account, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in. We send the alerts and summaries that you switch on, back the data up, and delete it."),
+          `We collect data from your sites, servers, database and Stripe account, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in. We send the alerts and summaries that you switch on. We ${who.backupDays ? "back the data up, and delete it" : "delete the data"} when its time is over.`),
         part("purpose", "Purpose(s) for which the personal data is processed on behalf of the controller",
           "To show you how your sites and products are found, used and paid for. We use the data for nothing else. We do not tie it to the data of other customers, show nobody advertising because of it, and do not sell it."),
         part("duration", "Duration of the processing",
@@ -83,8 +83,8 @@ export function dpa({ who, party, at, changed }: Given): Text {
           paid && `When a trial or a plan is over and no other one begins, we go on collecting for ${many(COLLECT_DAYS, "day")} and delete the workspace after ${KEEP_DAYS}.`,
           `${f.deleting} ${f.backups} When a workspace has been deleted, we confirm it to its admins by email.`,
           "The marks of what you erased stay until the site is deleted."),
-        part("companies", "Processing by sub-processors",
-          us.length ? say`${companies} says what each company does. It does so for as long as this agreement lasts, and until deleted data is gone from the backups.` : f.companies),
+        part("companies", "For processing by (sub-) processors, also specify subject matter, nature and duration of the processing",
+          us.length ? say`${companies} says what each company does. It does so for as long as this agreement lasts${who.backupDays ? ", and until deleted data is gone from the backups" : ""}.` : f.companies),
       ]),
 
       annex("III", "Technical and organisational measures including technical and organisational measures to ensure the security of the data", [], [
@@ -99,14 +99,15 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "Admins can change things, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",
           "We take data over from your database only as a user that cannot change anything there. At Stripe we can only look things up: the code has no way to change anything."),
-        about("running", "Keeping it running, and bringing it back",
-          who.backupDays > 0 && "There is a full backup every week and a partial one every day. Backups are encrypted and kept apart from the server.",
+        about("running", `Keeping it running${who.backupDays ? ", and bringing it back" : ""}`,
+          who.backupDays ? "There is a full backup every week and a partial one every day. Backups are encrypted and kept apart from the server." : NO_BACKUPS,
           who.backupDays > 0 && "When we have to go back to a backup, we delete again what was deleted since, before anybody gets in.",
           `The server tells us when the disk fills up${who.backupDays ? ", and when a backup is late" : ""}.`,
           "Limits for each address and each customer keep one of them from slowing down all the others."),
         about("less", "Keeping little, and only for a time",
-          "IP addresses, the full text with which a browser describes itself, and what stands after the question mark in the address of a page are not stored.",
-          "Properties that look like an email address or a phone number are left out, and so are those with names such as email or message, and texts of more than 200 characters. An id that looks like one is refused. Ids in the paths of pages are replaced. This is a safety net and not a guarantee.",
+          "IP addresses and the full text with which a browser describes itself are not stored. Of what stands after the question mark in the address of a page, only campaign tags and the kind of ad click are kept.",
+          "A browser that sends the signal Global Privacy Control never gets an id that stays.",
+          "Properties are left out when they look like an email address or a phone number, have a name such as email or message, or are longer than 200 characters. An id that looks like an email address or a phone number is refused. Ids in the paths of pages are replaced. This is a safety net and not a guarantee.",
           "Names, email addresses and card details are not taken over from Stripe. From your database we store only the columns that you pick.",
           `Visits and events are deleted after the time that you choose, and after ${many(HISTORY_MONTHS, "month")} at the latest.`,
           "The server keeps no list of the requests it answers. Its error logs hold no IP addresses, and new lines push out the old ones."),
@@ -114,12 +115,13 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "The code is public, and so are its tests. One of them calls every page, every action and every address of the service as a stranger, and fails when a stranger gets anything."),
         about("help", "Helping you with your duties",
           "An admin can see what is stored about an account, download the data of a site, and erase an account or a person by their id. Your server can erase them too, with a key. Alerts and summaries that were sent before stay where they were sent.",
-          "A visitor who has no id from you cannot be found, because their id changes every day. So we cannot say which visits were theirs.",
+          "A visitor who has no id from you, and none that stays, is somebody new every day. The app cannot find their visits, and after two days nobody can say any more which ones were theirs.",
+          say`A visitor who agreed to an id that stays can take that back. Your site tells the script, and it deletes the id in their browser. The app cannot erase the visits that were counted under that id. If they have to go as well, send us the id before it is deleted, to ${mail}.`,
           "When somebody asks us instead of you, we pass it on to your admins and do not answer in your place.",
           "When we find a breach, we write to the admins of every workspace that it concerns, by email and without undue delay. We say what happened, whose data it is about and how much, what may follow from it, what we have done, and whom to ask. What we do not know yet follows as soon as we know it.",
           say`For an impact assessment, an audit or a question from an authority, write to ${mail}.`),
         us.length > 0 && about("others", "The companies in Annex IV",
-          "They do what the list says, and have no way into the app. You do not have to turn to any of them. Ask us, and we see to it that they help."),
+          "They may use the data for what the list says, and for nothing else. You do not have to turn to any of them. Ask us, and we see to it that they help."),
       ].filter(Boolean) as Part[]),
 
       annex("IV", "List of sub-processors", us.length ? [

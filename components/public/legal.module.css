@@ -1,0 +1,69 @@
+/* The terms, the privacy notice and the data processing agreement: long texts that people read, search, print and point to. */
+.page { width: min(100% - 2 * var(--gutter, clamp(16px, 4vw, 32px)), 1200px); margin-inline: auto; padding-block: clamp(32px, 6vw, 72px) clamp(56px, 8vw, 112px); font-size: var(--text-base); line-height: 1.6; overflow-wrap: anywhere; }
+.page :is(h1, h2, h3, h4) { font-weight: 500; }
+.page :is(h1, h2) { text-wrap: balance; }
+.page h1 { font-family: var(--font-display); font-size: clamp(var(--text-3xl), 1.4rem + 3vw, var(--text-4xl)); letter-spacing: -.04em; line-height: 1.05; }
+.page p { text-wrap: pretty; }
+.page ul { margin: 0; }
+
+.head, .text { max-width: 70ch; }
+.head { display: grid; gap: 16px; margin-bottom: clamp(32px, 5vw, 56px); }
+.head h1 { margin-bottom: 8px; }
+.save { font-size: var(--text-sm); }
+
+.aside ul, .fold ul { display: grid; padding: 0; list-style: none; }
+.aside ul ul, .fold ul ul { padding-left: 14px; }
+.aside a, .fold a { display: block; padding-block: 5px; color: var(--text-secondary); text-decoration: none; }
+.aside a:hover, .fold a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.aside { display: none; font-size: var(--text-sm); line-height: 1.4; }
+.fold { margin-bottom: 40px; border-block: 1px solid var(--border); }
+.fold summary { padding-block: 12px; cursor: pointer; }
+.fold details > ul { padding-bottom: 16px; }
+.fold a { padding-block: 9px; line-height: 1.4; }
+
+.text > section + section { margin-top: 48px; }
+.text section section { margin-top: 32px; }
+.text :is(h2, h3, h4) { margin-bottom: 12px; scroll-margin-top: 24px; }
+.text h2 { font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.2; }
+.text h3 { font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.text h4 { font-size: var(--text-base); line-height: 1.45; }
+.text :is(h2, h3, h4) a { text-decoration: none; }
+.text :is(h2, h3, h4) a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.text section > :is(p, ul, dl, table) + :is(p, ul, dl, table) { margin-top: 14px; }
+
+.text ul { display: grid; gap: 8px; padding-left: 1.25em; }
+.text ul ul { margin-top: 10px; }
+.text .marked { gap: 10px; padding: 0; list-style: none; }
+.marked > li { display: grid; grid-template-columns: 2.25em minmax(0, 1fr); }
+.text dl { display: grid; border-block: 1px solid var(--border); }
+.text dl > div { display: grid; grid-template-columns: minmax(0, 11.5rem) minmax(0, 1fr); gap: 2px 20px; padding-block: 10px; }
+.text dl > div + div { border-top: 1px solid var(--border); }
+.text dt { color: var(--text-secondary); }
+.text table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.text :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; font-weight: 400; }
+.text thead th { color: var(--text-secondary); font-size: var(--text-sm); }
+.text :is(th, td):last-child { padding-right: 0; }
+
+@media (min-width: 960px) {
+  .page { display: grid; grid-template-columns: 264px minmax(0, 1fr); column-gap: clamp(48px, 7vw, 96px); }
+  .head, .text { grid-column: 2; }
+  .fold { display: none; }
+  .aside { position: sticky; top: 24px; display: block; grid-row: 1 / span 2; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; }
+}
+@media (max-width: 560px) { .text dl > div { grid-template-columns: minmax(0, 1fr); } }
+
+/* On paper: black on white whichever theme is on, without what only a screen can use. */
+@media print {
+  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; color-scheme: light; }
+  .page { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
+  .page h1 { font-size: 22pt; }
+  .text h2 { font-size: 14pt; }
+  .text :is(h3, h4) { font-size: 10.5pt; }
+  .head, .text { max-width: none; }
+  .aside, .fold, .save { display: none; }
+  .text > section + section { margin-top: 22pt; }
+  .text section section { margin-top: 14pt; }
+  .text :is(h2, h3, h4) { break-after: avoid; }
+  .text :is(p, li, dl > div) { orphans: 3; widows: 3; }
+  .text :is(tr, dl > div) { break-inside: avoid; }
+}
