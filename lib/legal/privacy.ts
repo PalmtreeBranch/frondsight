@@ -74,12 +74,16 @@ export function privacy({ who, changed }: Given): Text {
           : say`Stripe is also responsible itself for part of what it does with this. Its own notice is at ${stripe}.`),
 
       part("support", "If you write to us",
-        kept("Your address, what you write, and what we answer.", "To help you.", `The contract ${CONTRACT}, or our legitimate interest in answering whoever writes to us ${INTEREST}.`, "As long as we need it for your question, and for others that follow from it.")),
+        kept(
+          "Your address, what you write, and what we answer. When you ask for something to be done, also a note of what it was, how we made sure that it was you, and what we did.",
+          "To help you, and to be able to show later what was asked and done.",
+          `The contract ${CONTRACT}, or our legitimate interest in answering whoever writes to us and in showing what we did ${INTEREST}.`,
+          "As long as we need it for your question, for others that follow from it, and to show what was done.")),
 
       part("running", "What we need to keep the service running",
         "All of this rests on our legitimate interest in a service that runs and in deleting what we have to delete:",
         lines({
-          "Notes to ourselves": "When something needs one of us, such as a mail that could not be delivered, the server writes a note and mails it to us. It can name a workspace or an email address. The note is deleted 90 days later.",
+          "Notes to ourselves": "When something needs one of us, such as a mail that could not be delivered, the server writes a note and mails it to us. It can name a workspace or an email address. The server deletes its note 90 days later, and we keep the mail for as long as the matter needs it.",
           "The log": "The server writes down what fails, and those notes. It leaves out IP addresses and whatever stands after a question mark in the address of a page. New lines push out the old ones.",
           "Suspending": "If we suspend a workspace, the reason is kept with it until it is open again.",
           "Deleted things": `When an account, a site or a workspace has been deleted, we keep its random id and the day for ${many(who.backupDays + 7, "day")}. ${who.backupDays ? "If we have to go back to a backup in that time, we can delete it again." : "That way we can see that it is gone."}`,

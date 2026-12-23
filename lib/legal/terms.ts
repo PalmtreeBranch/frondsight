@@ -37,7 +37,7 @@ export function terms({ who, party, at, changed }: Given): Text {
       part("team", "You and your team",
         `Whoever signs up is the first admin of your workspace. Admins can invite others and change everything. Viewers can only read. ${f.people}`,
         "Keep passwords and keys to yourselves, and write to us at once when somebody else may have got hold of one.",
-        "Remove people who leave you. The keys that they made go on working, because your servers use them. The list of keys says who made each one, so you can end it.",
+        "Remove people who leave you. The keys that they made go on working, because your servers use them. So look at the list of keys before: it says who made each one for as long as that person is in your workspace, and you can end a key there.",
         "You see to it that everybody in your workspace keeps to these terms."),
 
       paid && part("trial", "The trial",
@@ -65,7 +65,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         "The first payment is taken when the plan begins, and each further one at the start of its month or year. The Plan tab of your workspace leads to your invoices and to the way you pay.",
         `${f.renews} We do not write to you before that.`,
         `${f.change} When more is left than the new one costs, the rest counts towards your next payments. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
-        `${f.failed} If it is still open then, the plan ends, and the open invoice with it.`),
+        `${f.failed} If it is still open then, the plan ends, and the open invoice with it. If you dispute a payment at your bank, the plan ends at once.`),
 
       part("leaving", "Cancelling and leaving",
         f.leave,
@@ -87,7 +87,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         `A workspace that begins without a trial shows and collects nothing until it has a plan. Without one it is deleted after ${many(KEEP_DAYS, "day")} as well.`),
 
       part("moving", "Taking your data with you",
-        `${f.export}${paid ? " That also works while the reports are closed." : ""} Do it before you delete a site or the workspace, because it is closed from then on.`,
+        `${f.export}${paid ? " The download also works while the reports are closed." : ""} Download what you want to keep before you delete a site or the workspace, because it is closed from then on.`,
         "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers in Stripe, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, how your own database is read, and the settings of the site.",
         "Two things are not in them: what is secret, such as keys and the address of your database, and what only the service itself needs, such as how far a table was read, how many events were counted, and the marks of what you erased.",
         "Moving to another service costs nothing here, and you do not have to tell us before."),

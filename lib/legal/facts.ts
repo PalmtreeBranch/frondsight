@@ -43,7 +43,7 @@ export function facts() {
 
     // What counts, and what happens when it is a lot.
     counted: "An event is one thing that happened and was stored: a page view, an action you track, a lead, a payment, a refund, a change of a subscription, or an event read from your own database.",
-    free: "Accounts, people, bots, visits from domains that are not on your list, and anything that arrives twice do not count.",
+    free: "Accounts, people, bots that we recognise, visits from domains that are not on your list, and anything that arrives twice do not count.",
     month: "An event counts in the month in which it happened, in UTC.",
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
