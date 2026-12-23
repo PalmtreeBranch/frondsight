@@ -55,7 +55,7 @@ describe("get_payment_connections", () => {
   it("names every provider, also where nobody has connected one", async () => {
     const { open, providers, ownPayments, countedTwice } = await report();
     expect(open).toBe("https://stats.example.com/s1/settings?tab=stripe"); expect(providers.map(item => item.provider)).toEqual(Object.keys(PROVIDERS));
-    for (const item of providers) expect(item).toEqual({ provider: item.provider, name: PROVIDERS[item.provider], state: "not_connected", says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none", lastMessageAt: null }, payments: 0, lastPaymentAt: null, refunds: 0, withoutVisit: 0, subscriptions: null });
+    for (const item of providers) expect(item).toEqual({ provider: item.provider, name: PROVIDERS[item.provider], state: "not_connected", says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none", lastMessageAt: null }, payments: 0, lastPaymentAt: null, refunds: 0, withoutVisit: 0, paidThroughStripe: 0, subscriptions: null });
     // Nobody has looked, and that is no zero.
     expect(ownPayments).toEqual({ count: true, leftOut: 0, onlyYours: null }); expect(countedTwice).toBeNull(); expect(await status()).toEqual([]);
   });

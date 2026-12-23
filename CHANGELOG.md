@@ -41,6 +41,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A key of another account asks first whether the payments of the former one stay or go.
 - An assistant can ask with `get_payment_connections` how every payment provider is doing.
 - A funnel that counts visitors says so when a step is an event that no browser sends, such as a payment.
+- An order in WooCommerce or Shopify that was paid through your own Stripe account counts once when both are connected. Until now it counted twice.
+- Whoever was erased stays away with their payments too. Those of a buyer without a number at the provider could come back without a name when it was read again.
 
 ## 0.2.0
 

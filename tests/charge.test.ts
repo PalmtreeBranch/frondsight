@@ -3,11 +3,15 @@ import { tx } from "../lib/core/db.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
 import { eraseAccount } from "../lib/ingest/erase.ts";
 import { forgetRates } from "../lib/money/rates.ts";
+import { providerStates } from "../lib/payments/connect.ts";
 import { save, type Keeping } from "../lib/payments/keep.ts";
 import { leaveOut } from "../lib/payments/owner.ts";
 import { nothing, type Payment } from "../lib/payments/types.ts";
 import { readShopOrder } from "../lib/payments/shopify.ts";
 import { readOrder } from "../lib/payments/woocommerce.ts";
+import { chargedWords, ordersWords } from "../lib/payments/words.ts";
+import { paidBy } from "../lib/reports/payments.ts";
+import { stripeState } from "../lib/stripe/connect.ts";
 import { linkCustomers } from "../lib/stripe/owner.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { storing, written } from "../lib/usage/meter.ts";
@@ -100,6 +104,22 @@ describe("an order that was paid through Stripe", () => {
     await sql("insert into frondsight.stripe_connections (site_id, key_enc, key_end, heard_at, again_at) values ('s1', '', '', now(), null)"); const again = async () => (await sql("select again_at is not null as again from frondsight.stripe_connections"))[0].again;
     await paid(727, 9, 4_900); await shop([order(727, 9, "49.00")]); expect(await again()).toBe(false);
     await shop([order(727, 9, "49.00")], { only: { products: ["94"], nameless: true } }); expect([await rows(), await again()]).toEqual([[], true]);
+  });
+});
+
+describe("what the settings say about it", () => {
+  const connected = async () => { await sql("insert into frondsight.payment_connections (site_id, provider, name, key_end, again_at) values ('s1', 'woocommerce', 'shop.example.com', '1234', null), ('s1', 'shopify', 'acme.myshopify.com', '1234', null), ('s1', 'dodo', null, '1234', null)"); };
+  const cards = async () => Object.fromEntries((await providerStates(site)).map(({ provider, charged }) => [provider, charged])), told = async () => Object.fromEntries((await paidBy(site)).filter(row => row.payments).map(row => [row.provider, [row.payments, row.paidThroughStripe]]));
+  it("is how many orders of a shop Stripe tells of as well, on both cards", async () => {
+    await connected(); await shop([order(727, 9, "49.00"), order(728, 8, "19.50"), order(729, 7, "5.00", { payment_method: "bacs", transaction_id: "", meta_data: [] })]); await shopify(sale(1, [move(11, "SALE", 6, "49.0")]), sale(2, [move(12, "SALE", 5, "25.0")]));
+    // Without Stripe there is nobody else who could count them.
+    expect(await cards()).toEqual({ woocommerce: 0, shopify: 0, dodo: 0 }); expect(await stripeState("s1")).toBeUndefined();
+    await sql("insert into frondsight.stripe_connections (site_id, key_enc, key_end, heard_at, again_at) values ('s1', '', '7890', now(), null)"); await paid(727, 9, 4_900); await paid(740, 6, 4_900); await paid(741, 1, 700);
+    expect(await cards()).toEqual({ woocommerce: 2, shopify: 1, dodo: 0 }); expect(await stripeState("s1")).toMatchObject({ payments: 1, orders: { woocommerce: 2, shopify: 1 } }); expect(await told()).toEqual({ stripe: [1, 0], woocommerce: [3, 2], shopify: [2, 1] });
+  });
+  it("is said so that it fits one and many", () => {
+    expect([chargedWords(1, 1), chargedWords(1, 9), chargedWords(1_204, 9_000), chargedWords(3, 3)]).toEqual(["The payment went through Stripe. It counts here, and not a second time there.", "One of these payments went through Stripe. It counts here, and not a second time there.", "1,204 of these payments went through Stripe. They count here, and not a second time there.", "All payments went through Stripe. They count here, and not a second time there."]);
+    expect([ordersWords({}), ordersWords({ woocommerce: 1 }), ordersWords({ woocommerce: 12, shopify: 1_200 })]).toEqual([null, "One more is an order of WooCommerce and counts there.", "1,212 more are orders of Shopify and WooCommerce and count there."]);
   });
 });
 

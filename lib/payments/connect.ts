@@ -11,7 +11,7 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
-import { askAgain, holdStripe } from "./charge.ts";
+import { askAgain, holdStripe, NAMED, staysHere } from "./charge.ts";
 import { customerOf, numberOf } from "./common.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "./held.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
@@ -138,22 +138,23 @@ export async function saveHookSecret(siteId: string, id: unknown, given: string)
 
 export interface ProviderState {
   provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; /** Everything since the first day comes in for the first time. */ reading: boolean; /** All of it was here before, and is only read once more. */ again: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
-  asked: Date | null; /** Until when everything is known. */ ok: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; subscriptions: number; ended: number;
+  asked: Date | null; /** Until when everything is known. */ ok: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; /** Payments that Stripe tells of as well, since a Stripe account of the shop took the money. They count here. */ charged: number; subscriptions: number; ended: number;
   /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
 }
 export async function providerStates(site: Site): Promise<ProviderState[]> {
   const rows = await connections(site.id);
   if (!rows.length) return [];
-  const [sums, subs, no] = await Promise.all([
-    sql<{ source: Other; payments: number; refunds: number; alone: number }>(`select e.source, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
+  const [sums, subs, no, stripe] = await Promise.all([
+    sql<{ source: Other; payments: number; refunds: number; alone: number; charged: number }>(`select e.source, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone,
+        count(*) filter (where e.revenue > 0 and ${NAMED})::int as charged from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
     sql<{ source: Other; running: number; ended: number }>("select source, count(*) filter (where status <> 'ended')::int as running, count(*) filter (where status = 'ended')::int as ended from frondsight.subscriptions where site_id = $1 group by source", [site.id]),
-    hosted() ? refusal(site, "payments") : undefined,
+    hosted() ? refusal(site, "payments") : undefined, sql("select 1 from frondsight.stripe_connections where site_id = $1", [site.id]).then(rows => ({ key: rows.length > 0, webhook: !!site.stripe_secret_enc })),
   ]);
   return rows.map(row => {
     const sum = sums.find(item => item.source === row.provider), sub = subs.find(item => item.source === row.provider), secret = row.secret_enc && decrypt(row.secret_enc);
     return {
       provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null && row.counts.again === undefined, again: row.stage !== null && row.counts.again !== undefined, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, ok: row.ok_at, without: row.without,
-      payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, alone: sum?.alone ?? 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
+      payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, alone: sum?.alone ?? 0, charged: (staysHere(row.provider, stripe) && sum?.charged) || 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
       hook: row.secret_enc && !secret ? "broken" : row.counts.hook ? "made" : secret ? "set" : "none", secret: providerBy(row.provider)?.hook.ours ? secret : null, messages: row.counts.messages ?? 0, heard: row.heard_at,
     };
   });

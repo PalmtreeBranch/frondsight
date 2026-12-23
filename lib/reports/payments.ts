@@ -7,6 +7,7 @@ import { hosted, publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { several } from "../format.ts";
 import { readAgain } from "../payments/again.ts";
+import { NAMED, staysHere } from "../payments/charge.ts";
 import { connectProvider, disconnectProvider, providerStates, type ProviderState } from "../payments/connect.ts";
 import { oldIn, type Others } from "../payments/held.ts";
 import { fromProvider, isProvider, PROVIDERS, type Provider } from "../payments/names.ts";
@@ -29,9 +30,9 @@ type Hook = { state: "none" | "works" | "quiet" | "broken"; lastMessageAt: Date 
 export interface PaidBy {
   provider: Provider; name: string; state: State; /** The state in a sentence, or the reason when it does not work. */ says: string; /** What is missing although it works. */ warnings: string[];
   key: { endsWith: string; endsAt: Date | null; sandbox: boolean } | null; askedAt: Date | null; readUntil: Date | null; webhook: Hook;
-  payments: number; lastPaymentAt: Date | null; refunds: number; withoutVisit: number; /** Only a key can tell of them. */ subscriptions: { running: number; ended: number } | null;
+  payments: number; lastPaymentAt: Date | null; refunds: number; withoutVisit: number; /** They count here, and not at Stripe. */ paidThroughStripe: number; /** Only a key can tell of them. */ subscriptions: { running: number; ended: number } | null;
 }
-interface Paid { provider: Provider; payments: number; refunds: number; alone: number; last: Date | null }
+interface Paid { provider: Provider; payments: number; refunds: number; alone: number; charged: number; last: Date | null }
 
 const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en"), page = (site: Site) => `${publicUrl()}/${site.id}/settings?tab=stripe`;
 const stateOf = (now: { stopped: boolean; error: string | null }, reading: boolean): State => (now.stopped ? "waiting" : now.error ? "failing" : reading ? "reading" : "up_to_date");
@@ -41,7 +42,8 @@ const HOOKS: Record<StripeHook["state"], Hook["state"]> = { none: "none", broken
 /** Why the webhook of Stripe brings nothing. */
 const brokenHook = ({ state }: StripeHook) => (state === "broken" ? "The saved signing secret of the webhook cannot be read any more, so its payments are turned away until somebody pastes it again." : "The webhook of Stripe sends the format Thin, which holds no amounts, so none of its payments count. It needs a new endpoint with the format Snapshot.");
 
-function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[]): Omit<PaidBy, "provider" | "name" | "payments" | "lastPaymentAt" | "refunds" | "withoutVisit"> {
+type Row = Omit<PaidBy, "provider" | "name" | "payments" | "lastPaymentAt" | "refunds" | "withoutVisit" | "paidThroughStripe">;
+function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[]): Row {
   const webhook: Hook = { state: HOOKS[hook.state], lastMessageAt: hook.at }, wrong = webhook.state === "broken" ? [brokenHook(hook)] : [];
   if (!state) {
     const only: State = hook.state === "none" ? "not_connected" : wrong.length ? "failing" : "webhook_only";
@@ -64,7 +66,7 @@ function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook,
   };
 }
 
-function otherRow(site: Site, state: ProviderState, now: number): Omit<PaidBy, "provider" | "name" | "payments" | "lastPaymentAt" | "refunds" | "withoutVisit"> {
+function otherRow(site: Site, state: ProviderState, now: number): Row {
   const at = stateOf(state, state.reading), heard = state.messages ? state.heard : null;
   return {
     state: at, says: saysOf(at, state.error, state.again), warnings: [
@@ -80,7 +82,7 @@ function otherRow(site: Site, state: ProviderState, now: number): Omit<PaidBy, "
 export async function paidBy(site: Site, now = Date.now()): Promise<PaidBy[]> {
   const [stripe, others, hook, paid] = await Promise.all([
     stripeState(site.id), providerStates(site), stripeHook(site),
-    sql<Paid>(`select e.source as provider, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone, max(e.ts) filter (where e.revenue > 0) as last
+    sql<Paid>(`select e.source as provider, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone, count(*) filter (where e.revenue > 0 and ${NAMED})::int as charged, max(e.ts) filter (where e.revenue > 0) as last
       from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
   ]), missed = !stripe && hook.state !== "none" ? await missedEvents(site.id) : [];
   return (Object.keys(PROVIDERS) as Provider[]).map(provider => {
@@ -88,7 +90,7 @@ export async function paidBy(site: Site, now = Date.now()): Promise<PaidBy[]> {
     const row = provider === "stripe" ? stripeRow(site, stripe, hook, missed) : state ? otherRow(site, state, now) : { state: "not_connected" as const, says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none" as const, lastMessageAt: null }, subscriptions: null };
     // They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop.
     const says = row.state === "not_connected" && payments ? `Not connected any more. ${several(payments, "payment")} from before ${payments === 1 ? "is" : "are"} still here.` : row.says;
-    return { provider, name: PROVIDERS[provider], ...row, says, payments, lastPaymentAt: mine?.last ?? null, refunds: mine?.refunds ?? 0, withoutVisit: mine?.alone ?? 0 };
+    return { provider, name: PROVIDERS[provider], ...row, says, payments, lastPaymentAt: mine?.last ?? null, refunds: mine?.refunds ?? 0, withoutVisit: mine?.alone ?? 0, paidThroughStripe: (staysHere(provider, { key: !!stripe, webhook: hook.state !== "none" }) && mine?.charged) || 0 };
   });
 }
 
@@ -109,7 +111,7 @@ export const getPaymentConnections: Report = {
   description: "Which companies that take payments are connected, how each of them is doing, how many payments it brought, and whether payments count twice because your own server or database tells of them as well. Ask it when revenue looks too low or too high. It never holds a key. To connect a provider, give it another key or disconnect it, send the person to open: a key is pasted there, and nobody should write it into a chat.",
   output: {
     open: { type: "string", description: "The page in the settings where a person connects and disconnects a provider." },
-    providers: { type: "array", description: `Every provider that can be connected. state is ${Object.entries(STATES).map(([state, words]) => `${state} (${words})`).join(", ")}. says has the state in a sentence, and warnings what is missing although it works. key has the last four signs, the day on which the key ends, and whether it is one of a sandbox. webhook.state is none, works, quiet (nothing in the last seven days) or broken. payments, refunds and lastPaymentAt count everything that is here, also from before it was disconnected. withoutVisit are payments of buyers who stand under the number they have at the provider, because no visit and no account of them is known. subscriptions is null where only a key could tell of them.` },
+    providers: { type: "array", description: `Every provider that can be connected. state is ${Object.entries(STATES).map(([state, words]) => `${state} (${words})`).join(", ")}. says has the state in a sentence, and warnings what is missing although it works. key has the last four signs, the day on which the key ends, and whether it is one of a sandbox. webhook.state is none, works, quiet (nothing in the last seven days) or broken. payments, refunds and lastPaymentAt count everything that is here, also from before it was disconnected. withoutVisit are payments of buyers who stand under the number they have at the provider, because no visit and no account of them is known. paidThroughStripe are payments of a shop that takes cards through a Stripe account of its own: they count with the shop, so payments of Stripe leaves them out. subscriptions is null where only a key could tell of them.` },
     ownPayments: { type: "object", description: "Payments that your server sends or your database holds. count says whether their amounts count beside those of the providers, leftOut how many amounts are left out, and onlyYours the payments that no provider knows although one was connected, with what they came to. onlyYours is null as long as nobody has looked." },
     countedTwice: { type: "object", description: "Payments that a provider and you both tell of: how many, by how much revenue is too high for that in each currency, who tells of them, and when somebody last looked. payments is 0 when nothing counts twice. Null as long as nobody has looked, which happens once a day." },
   },

@@ -26,6 +26,17 @@ export function otherWords(name: string, { others, mixes }: Others): { title: st
 /** When a key that works for a while only stops doing so. */
 export const endWords = (until: Date, timezone: string, now: Date): string => `The key ${until < now ? "ended" : "ends"} on ${date(until, timezone)}`;
 
+/** On the card of a shop that takes cards through a Stripe account of its own: so many of its payments are told by Stripe as well. */
+export function chargedWords(charged: number, payments: number): string {
+  const one = charged === 1;
+  return `${charged === payments ? (one ? "The payment" : "All payments") : `${one ? "One" : count(charged)} of these payments`} went through Stripe. ${one ? "It counts" : "They count"} here, and not a second time there.`;
+}
+/** The same on the card of Stripe, whose own sum over there is higher than what stands here. */
+export function ordersWords(orders: Partial<Record<Provider, number>>): string | null {
+  const all = Object.entries(orders).filter(([, orders]) => orders).sort(([, a], [, b]) => b - a), total = all.reduce((sum, [, orders]) => sum + orders, 0);
+  return total ? `${total === 1 ? "One more is an order" : `${count(total)} more are orders`} of ${named(all.map(([provider]) => provider))} and ${total === 1 ? "counts" : "count"} there.` : null;
+}
+
 /** Payments that count twice, in two sentences. */
 export function twiceWords({ payments, own, providers, amounts }: Pick<Found, "payments" | "own" | "providers" | "amounts">): { title: string; text: string } {
   const sum = sums(amounts);

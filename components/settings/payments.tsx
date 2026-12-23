@@ -7,7 +7,7 @@ import { PAYMENT_PROVIDERS, providerBy } from "@/lib/payments/all.ts";
 import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/connect.ts";
 import { SELDOM } from "@/lib/payments/names.ts";
 import type { Other, PaymentProvider } from "@/lib/payments/types.ts";
-import { endWords, oftenWords } from "@/lib/payments/words.ts";
+import { chargedWords, endWords, oftenWords } from "@/lib/payments/words.ts";
 import { stripeMinutes } from "@/lib/stripe/run.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { AddProvider, ProviderCard, type Guide, type ProviderRow } from "./payment-card";
@@ -35,7 +35,7 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     return {
       ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.again || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
       until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? endWords(state.until, site.timezone, new Date(now)) : null,
-      alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id],
+      alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id], once: state.charged ? chargedWords(state.charged, state.payments) : null,
       slow: hosted() && SELDOM.includes(state.provider) && ["none", "broken"].includes(state.hook) ? `${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.` : null,
       hook: { state: state.hook, said: heard, steps: hook.words(hookAddress(origin, site.id, provider.id), state.test), events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin) },
     };

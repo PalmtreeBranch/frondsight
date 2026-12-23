@@ -69,6 +69,8 @@ The settings say how many payments have no known visit.
 - What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted without tax, and after discounts that never end.
 - The first payment of a subscription counts as new, also after a trial. Every later one is a renewal, and what is paid for a larger plan in the middle of a period is a change.
 - Dodo Payments can pass a payment on to your own Stripe account. It counts once, also when Stripe is connected as well.
+- A shop on WooCommerce or Shopify can take cards through your own Stripe account. With both connected, an order counts once, as an order of the shop, and the settings say how many those are. Give money back in the shop, because its refunds are the ones that count.
+- WooCommerce knows the number of the payment at Stripe. Shopify does not, so there the same amount within two minutes is taken for the same payment.
 - What your own server or database tells about the same payments would count twice. FrondSight [looks for that](attribution.md#counted-twice) once a day.
 - Amounts, currencies, ids, the names of plans and products, and dates are stored. Names, emails, addresses and card details are not.
 

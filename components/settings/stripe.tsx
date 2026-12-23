@@ -9,7 +9,7 @@ import { hosted } from "@/lib/core/env.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
-import { oftenWords } from "@/lib/payments/words.ts";
+import { oftenWords, ordersWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeHook, stripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
@@ -19,13 +19,13 @@ import { StripeForm } from "./stripe-form";
 
 /** The tab Stripe in the settings of a site. Only admins get here. */
 export async function StripeSettings({ site }: { site: Site; member: Insider }) {
-  const [state, origin, place] = await Promise.all([stripeState(site.id), requestOrigin(), standing(site.workspace_id)]), first = !!state?.stage && !state.again, locked = !place.reports, plan = `/workspace/${site.workspace_id}`, now = Date.now(), minutes = stripeMinutes(), page = keyPage(), rights = RIGHTS.map(right => right.name), noun = site.account_noun, other = state?.currencies.filter(code => code !== site.currency) ?? [];
+  const [state, origin, place] = await Promise.all([stripeState(site.id), requestOrigin(), standing(site.workspace_id)]), first = !!state?.stage && !state.again, locked = !place.reports, plan = `/workspace/${site.workspace_id}`, now = Date.now(), minutes = stripeMinutes(), page = keyPage(), rights = RIGHTS.map(right => right.name), noun = site.account_noun, other = state?.currencies.filter(code => code !== site.currency) ?? [], orders = state && ordersWords(state.orders);
   const read = (stage: Stage) => (state!.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state!.stage) && !state!.counts[stage] ? null : state!.counts[stage] ?? 0);
   const row: StripeRow | undefined = state && {
     key: state.key, test: state.test, reading: first, waiting: state.waiting, error: state.error, stopped: state.stopped,
     // A service asks in the background, so this is where somebody sees that pressing the button did something.
     again: !hosted() ? "It is tried again by itself." : state.waiting ? "It is tried again in a moment." : `Last tried ${ago(state.asked_at, now).toLowerCase()}, and tried again by itself.`,
-    said: first ? (state.stopped ? `Waits until this workspace ${place.collects ? "has room" : "is open"} again` : hosted() && state.error ? "Not everything has been read yet" : "Reading everything since your first day") : `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"} and ${count(state.subscriptions)} running ${state.subscriptions === 1 ? "subscription" : "subscriptions"}. ${state.again ? "Everything is being read once more" : `Asked ${ago(state.ok_at, now).toLowerCase()}`}, with the key that ends in ${state.key}.`,
+    said: first ? (state.stopped ? `Waits until this workspace ${place.collects ? "has room" : "is open"} again` : hosted() && state.error ? "Not everything has been read yet" : "Reading everything since your first day") : `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"} and ${count(state.subscriptions)} running ${state.subscriptions === 1 ? "subscription" : "subscriptions"}. ${orders ? `${orders} ` : ""}${state.again ? "Everything is being read once more" : `Asked ${ago(state.ok_at, now).toLowerCase()}`}, with the key that ends in ${state.key}.`,
     lines: first || !state.payments
       ? [{ label: "Customers", count: read("customers"), note: "Only their ids" }, { label: "Subscriptions", count: read("subscriptions") }, { label: "Checkouts", count: read("checkouts") }, { label: "Invoices", count: read("invoices") }, { label: "Payments", count: read("charges") }, { label: "Refunds", count: read("refunds") }, ...(state.without.includes("dispute_read") ? [] : [{ label: "Disputes", count: read("disputes"), note: "Only lost ones are taken off" }])]
       : [{ label: "Payments", count: state.payments }, { label: "Refunds", count: state.refunds }, { label: "Subscriptions", count: state.subscriptions + state.ended, note: `${count(state.subscriptions)} running, ${count(state.ended)} ended` }],
