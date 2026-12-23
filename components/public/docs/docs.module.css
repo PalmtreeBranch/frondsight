@@ -92,6 +92,8 @@
 /* The pages that belong to a chapter. */
 .text > .below { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 10px 24px; padding: 0; list-style: none; }
 .text > .below:has(p) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 18px 32px; }
+/* A name of its own and no part of a sentence, so it has no line. */
+.below a { display: inline-block; }
 .below code { margin-left: 4px; color: var(--text-secondary); }
 .below p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 

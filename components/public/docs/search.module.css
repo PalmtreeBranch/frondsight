@@ -5,7 +5,7 @@
 .search input:hover { border-color: var(--field-hover); }
 .key { position: absolute; top: 12px; right: 12px; pointer-events: none; }
 .search input:is(:focus, :not(:placeholder-shown)) ~ .key { display: none; }
-@media (pointer: coarse) { .key { display: none; } }
+@media (pointer: coarse), (scripting: none) { .key { display: none; } }
 /* What was found lies over the page, wider than the column it comes from. */
 .found { position: absolute; top: calc(100% + 6px); left: 0; width: min(34rem, 100vw - 2 * var(--gutter, clamp(16px, 4vw, 32px))); max-height: min(60dvh, 32rem); padding: 6px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--shadow-floating); overflow-y: auto; overscroll-behavior-y: contain; }
 .found[hidden] { display: none; }
