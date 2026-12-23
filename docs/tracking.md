@@ -131,7 +131,7 @@ Open your site once with `?frondsight=ignore` after the address, in every browse
 
 ## Through your own site
 
-Many ad blockers stop a script that comes from another domain. Let it come from your own, and the visits that are missing today are counted. **Settings → Custom domain** leads through both ways:
+Some browsers and ad blockers stop whatever comes from another domain. Let the script come from your own, and more visits are counted. **Settings → Custom domain** leads through both ways:
 
 - [One DNS record](own-domain.md#with-one-dns-record) makes a name such as `stats.example.com` lead to FrondSight. It works with every kind of site and takes two minutes.
 - [Your own server](own-domain.md#through-your-own-site) passes the script and the visits on, when you cannot make a DNS record. There is a text to copy for each common kind of server, and a button that tests it.
