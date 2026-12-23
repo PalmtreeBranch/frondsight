@@ -353,7 +353,7 @@ company_questions() {
   if asks OPERATOR_LAW; then setting OPERATOR_LAW "The country whose law applies, in English, such as Sweden." is_told || true; fi
   if asks SUPPORT_EMAIL; then setting SUPPORT_EMAIL "The address that customers write to. Somebody has to read it every day." is_email || true; fi
   if asks SUBPROCESSORS; then companies || true; fi
-  if asks DATA_REGION; then setting DATA_REGION "Every country in which the server and the storage for the backups stand, in English." "" "$STANDS" || true; fi
+  if asks DATA_REGION; then setting DATA_REGION "Every country in which the server and the storage for the backups stand, in English." "" "$(stand)" || true; fi
   if [ -z "$(value BACKUP_DAYS)" ] || { [ -n "$wrong" ] && asks BACKUP_DAYS; }; then setting BACKUP_DAYS "After how many days is something that was deleted gone from the backups too?" is_days 35 || true; fi
 }
 is_days() { if [[ ! "$ANSWER" =~ ^[0-9]{1,4}$ ]] || ((10#$ANSWER < 9)); then tell "That is a number of days, and 9 or more, because a whole backup is made once a week."; return 1; fi; }
@@ -368,57 +368,81 @@ inside() {
 # far it is, and the app does not take such a list. So nobody can sign up with half of it in the agreement.
 companies() {
   local now row done=0
-  now=$(value SUBPROCESSORS) ROWS=() STANDS=''
+  now=$(value SUBPROCESSORS) ROWS=() HOLDS=()
   while IFS= read -r row; do row=${row#"${row%%[![:space:]]*}"} row=${row%"${row##*[![:space:]]}"}; case "$row" in "") ;; unfinished\ [0-9]) done=${row#* } ;; *) ROWS+=("$row") ;; esac; done <<<"${now//;/$'\n'}"
-  if [ -n "$now" ] && [ "$done" = 0 ]; then
-    # When only the ground is missing for one, nobody has to begin again.
-    if ! none SUBPROCESSORS; then for row in "${!ROWS[@]}"; do ground "$row"; done; listed; fi
-    show_companies
-    question "Is that right? Enter keeps it, and \"change\" asks for all of them again." keep is_kept || return 1
-    [ "$ANSWER" != keep ] || return 0
-    ROWS=()
-  fi
-  tell "" "Now the companies that handle data of your customers for you, one at a time. Write each name as it stands in your contract with them. Enter leaves one out, such as for a server that is your own. Stripe is named by itself, so it does not belong here."
-  if ((done < 1)); then company "Which company does this server belong to?" "Servers" || true; STANDS=$COUNTRY; listed 1; fi
-  if ((done < 2)); then company "Which company does the storage for the backups belong to$(at_host "$(value BACKUP_S3_ENDPOINT)")?" "Backups" || true; [ -z "$COUNTRY" ] || [[ "$STANDS" == *"$COUNTRY"* ]] || STANDS+="${STANDS:+ and }$COUNTRY"; listed 2; fi
-  if ((done < 3)); then apart; company "Which company sends the mails$(at_host "${SMTP[host]:-}")?" "Sending mails" || true; listed 3; fi
-  if ((done < 4)); then company "Which company has the mailbox$(at_host "$(value SUPPORT_EMAIL)")?" "The mailbox for support" || true; listed 4; fi
-  while company "Is there another one that handles data of your customers? Enter when that was all." ""; do listed 4; done
-  if [ ${#ROWS[@]} = 0 ]; then
-    yes "Then no other company handles data of your customers, and the agreement says so. Is that right?" no || { keep SUBPROCESSORS ""; return 1; }
-    keep SUBPROCESSORS none
-  else listed; fi
-  show_companies
+  if [ -z "$now" ] || [ "$done" != 0 ]; then now=''; every_company "$done" || return 1
+  # When only the ground is missing for one, nobody has to begin again.
+  elif ! none SUBPROCESSORS; then for row in "${!ROWS[@]}"; do ground "$row"; done; listed; fi
+  while :; do
+    if none SUBPROCESSORS; then
+      # Whoever has just said so is not asked twice.
+      [ -n "$now" ] || return 0
+      tell "" "The agreement says that no other company handles data of your customers."; ROWS=()
+      question "Is that right? Enter keeps it, and \"change\" asks for all of them again." keep is_kept || return 1
+    else
+      tell "" "The agreement names these companies that handle data of your customers:"; for row in "${!ROWS[@]}"; do tell "  $((row + 1)). ${ROWS[row]}"; done
+      question "Is that right? Enter keeps it. A number asks for that line again, and \"change\" for all of them." keep is_kept || return 1
+    fi
+    case "$ANSWER" in keep) return 0 ;; change) ROWS=() HOLDS=() now=''; every_company 0 || return 1 ;; *) correct $((10#$ANSWER - 1)); listed ;; esac
+  done
 }
-show_companies() {
-  local row
-  if none SUBPROCESSORS; then tell "" "The agreement says that no other company handles data of your customers."; else tell "" "The agreement names these companies that handle data of your customers:"; for row in "${ROWS[@]}"; do tell "  $row"; done; fi
+# All of the questions, or those that are left. $1 says how far it is.
+every_company() {
+  tell "" "Now the companies that handle data of your customers for you, one at a time. Write each name as it stands in your contract with them. Enter leaves one out, such as for a server that is your own. Stripe is named by itself, so it does not belong here."
+  if (($1 < 1)); then if company "Which company does this server belong to?" "Servers"; then HOLDS+=("$AT"); fi; listed 1; fi
+  if (($1 < 2)); then if company "Which company does the storage for the backups belong to$(at_host "$(value BACKUP_S3_ENDPOINT)")?" "Backups"; then HOLDS+=("$AT"); fi; listed 2; fi
+  if (($1 < 3)); then apart; company "Which company sends the mails$(at_host "${SMTP[host]:-}")?" "Sending mails" || true; listed 3; fi
+  if (($1 < 4)); then company "Which company has the mailbox$(at_host "$(value SUPPORT_EMAIL)")?" "The mailbox for support" || true; listed 4; fi
+  while company "Is there another one that handles data of your customers? Enter when that was all." ""; do listed 4; done
+  if [ ${#ROWS[@]} != 0 ]; then listed; return; fi
+  yes "Then no other company handles data of your customers, and the agreement says so. Is that right?" no || { keep SUBPROCESSORS ""; return 1; }
+  keep SUBPROCESSORS none
+}
+# The countries of the companies to which the server and the storage belong.
+stand() {
+  local at country text=''
+  for at in "${HOLDS[@]}"; do IFS='|' read -r _ country _ <<<"${ROWS[at]}"; country=${country# } country=${country% }; [[ "$text" == *"$country"* ]] || text+="${text:+ and }$country"; done
+  printf '%s\n' "$text"
 }
 at_host() { [ -z "$1" ] || printf ' (%s)' "$1"; }
-is_kept() { pick keep change || { tell "Write keep or change."; return 1; }; }
+is_kept() {
+  if [[ "$ANSWER" =~ ^[0-9]{1,3}$ ]] && ((10#$ANSWER > 0 && 10#$ANSWER <= ${#ROWS[@]})); then return 0; fi
+  pick keep change || { tell "Write keep or change$([ ${#ROWS[@]} = 0 ] || echo ", or a number from 1 to ${#ROWS[@]}")."; return 1; }
+}
 listed() { local text; text=$(IFS=';'; printf '%s\n' "${ROWS[*]}") text=${text//;/; }; keep SUBPROCESSORS "$text${1:+${text:+; }unfinished $1}"; }
-# One company more in ROWS, or a second purpose for one that is there already. $2 is what it is asked for.
+# One company more in ROWS, or a second purpose for one that is there already. $2 is what it is asked for. AT is where it stands.
 company() {
-  local name country='' purpose='' ground='' row at=0
-  COUNTRY=''
+  local name country='' purpose='' ground='' row
+  AT=0
   question "$1" "" is_part || return 1
   name=$ANSWER
-  for row in "${ROWS[@]}"; do [[ "$row" != "$name | "* ]] || { IFS='|' read -r _ country purpose ground <<<"$row"; break; }; at=$((at + 1)); done
+  for row in "${ROWS[@]}"; do [[ "$row" != "$name | "* ]] || { IFS='|' read -r _ country purpose ground <<<"$row"; break; }; AT=$((AT + 1)); done
   country=${country# } country=${country% } purpose=${purpose# } purpose=${purpose% } ground=${ground# }
   question "In which country does it keep this data? In English, such as Germany." "$country" is_part || { tell "Without the country, $name is not in the list."; return 1; }
   [ -z "$country" ] || [[ "$country" == *"$ANSWER"* ]] || ANSWER="$country, $ANSWER"
-  COUNTRY=$ANSWER country=$ANSWER
+  country=$ANSWER
   if [ -z "$purpose" ]; then purpose=$2; elif [ -n "$2" ]; then purpose+=", ${2,}"; fi
   question "What does it do for you, in a few words?" "$purpose" is_part || { tell "Without that, $name is not in the list."; return 1; }
   row="$name | $country | $ANSWER"; if inside "$country"; then ground=''; fi
-  ROWS[at]=$row${ground:+ | $ground}
-  ground "$at"
+  ROWS[AT]=$row${ground:+ | $ground}
+  ground "$AT"
 }
-# Outside the EEA the law wants a ground, and only the contract says which one it is.
+# Asks for the line $1 again, and Enter takes what stands there.
+correct() {
+  local name country purpose ground; IFS='|' read -r name country purpose ground <<<"${ROWS[$1]}"
+  question "The name of the company, as it stands in your contract with it." "${name% }" is_part || return 0; name=$ANSWER
+  country=${country# }; question "In which country does it keep this data? In English, such as Germany." "${country% }" is_part || return 0
+  # The ground of one country says nothing about another.
+  [ "$ANSWER" = "${country% }" ] || ground=''; country=$ANSWER
+  purpose=${purpose# }; question "What does it do for you, in a few words?" "${purpose% }" is_part || return 0
+  ROWS[$1]="$name | $country | $ANSWER"
+  ground "$1" "${ground# }"
+}
+# Outside the EEA the law wants a ground, and only the contract says which one it is. $2 is what Enter takes.
 ground() {
   local name country purpose ground; IFS='|' read -r name country purpose ground <<<"${ROWS[$1]}"
   if [ -n "${ground// /}" ] || inside "$country"; then return 0; fi
-  question "${country# }is outside the European Economic Area, and the law wants a ground for handing data there. Your contract with ${name% } names it, such as EU-US Data Privacy Framework, adequacy decision or standard contractual clauses." "" is_part || return 0
+  question "${country# }is outside the European Economic Area, and the law wants a ground for handing data there. Your contract with ${name% } names it, such as EU-US Data Privacy Framework, adequacy decision or standard contractual clauses." "${2:-}" is_part || return 0
   ROWS[$1]+=" | $ANSWER"
 }
 company_look() { tell ""; try_it company; }
@@ -445,8 +469,8 @@ declare -A SETTINGS=(
   [address]="DOMAIN" [storage]="BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_KEY BACKUP_S3_SECRET" [mail]="SMTP_URL MAIL_FROM"
   [company]="OPERATOR_NAME OPERATOR_ADDRESS OPERATOR_NUMBER OPERATOR_VAT OPERATOR_LAW SUPPORT_EMAIL SUBPROCESSORS DATA_REGION" [stripe]="BILLING_STRIPE_KEY"
 ) TITLES=([address]="The address" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe") SMTP=() OFFER=()
-PARTS=(address storage mail company stripe) STOOD=() OWN=() ROWS=() SAID=()
-ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' COUNTRY='' STANDS='' BEFORE='' LAST=''
+PARTS=(address storage mail company stripe) STOOD=() OWN=() ROWS=() HOLDS=() SAID=()
+ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE='' LAST=''
 
 # One part: its questions, and then a try, until it works or somebody goes on without it. In the way through all of them, one that is
 # whole is only tried.
@@ -549,7 +573,9 @@ finish() {
     tell "" "Looking again whether the name leads here."
     if address_look; then left=${left/ address / }; else tell "" "The service runs, and nobody can open it before the name leads here. Then this goes on: ./service.sh setup"; fi
   fi
-  if [[ "$1" =~ ^(all|address)$ && "$left" != *" address "* ]] && opened && [ "$1" = all ] && myself; then pages; fi
+  if [[ "$1" =~ ^(all|address)$ && "$left" != *" address "* ]] && opened; then
+    if [ "$1" = all ]; then if myself; then pages; fi; elif ! app account >/dev/null 2>&1; then tell "" "$OUTSIDE"; fi
+  fi
   if [[ "$1" =~ ^(all|stripe)$ && "$left" != *" stripe "* ]] && [ -n "$(value BILLING_STRIPE_KEY)" ] && ! none BILLING_STRIPE_KEY; then plans || true; fi
   # In the way through all of them it stands in the list that comes now.
   if [ "$1" = stripe ] && [ "$(side "$(value BILLING_STRIPE_KEY)")" = test ]; then tell "" "THIS IS A KEY FOR TESTS, SO NOBODY PAYS WITH REAL MONEY. When everything works, take the live one with the same command."; fi

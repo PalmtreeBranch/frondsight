@@ -44,9 +44,12 @@ const post = (): Talk => [[/^The mail server of the sender/, "smtp.example.com"]
 const who: Talk = [[/^The name of the company/, "Acme & Söner AB"], [/^Its postal address/, "Example Street 1, 111 22 Stockholm, Sweden"], [/^Its registration number/, "556000-0000, Swedish Companies Registration Office"], [/^Its VAT number/, "SE55600000"], [/^The country whose law applies/, "Sweden"],
   [/^The address that customers write to/, "support@example.com"],
   [/^Which company does this server belong to\?$/, "Example Hosting GmbH"], [/^In which country/, "Germany"], [/^What does it do for you, in a few words\? \[Servers\]$/, ""],
-  [/^Which company does the storage for the backups belong to \(s3\.eu-1\.example\.com/, "Example Storage Inc"], [/^In which country/, "United States"], [/\[Backups\]$/, ""], [/^United States is outside the European Economic Area/, "EU-US Data Privacy Framework"],
+  [/^Which company does the storage for the backups belong to \(s3\.eu-1\.example\.com/, "Example Inc"], [/^In which country/, "Sweden"], [/\[Backups\]$/, ""],
   [/^Which company sends the mails \(smtp\.example\.com\)\?$/, "Example Hosting GmbH"], [/^In which country.* \[Germany\]$/, ""], [/\[Servers, sending mails\]$/, ""],
-  [/^Which company has the mailbox \(support@example\.com\)\?$/, ""], [/^Is there another one/, ""], [/^Every country in which the server and the storage.* \[Germany and United States\]$/, ""],
+  [/^Which company has the mailbox \(support@example\.com\)\?$/, ""], [/^Is there another one/, ""],
+  // The list shows a slip, and only its line is asked for again.
+  [/^Is that right\? Enter keeps it\. A number asks for that line again, and "change" for all of them\. \[keep\]$/, "2"], [/^The name of the company, as it stands in your contract with it\. \[Example Inc\]$/, "Example Storage Inc"], [/^In which country.* \[Sweden\]$/, "United States"], [/^What does it do for you, in a few words\? \[Backups\]$/, ""],
+  [/^United States is outside the European Economic Area/, "EU-US Data Privacy Framework"], [/^Is that right\?/, ""], [/^Every country in which the server and the storage.* \[Germany and United States\]$/, ""],
   // The number was too short for one of Sweden, and nothing else is asked again.
   [/^Enter tries again/, "change"], [/^Its VAT number, or none\. \[SE55600000\]$/, "SE556000000001"]];
 
@@ -116,11 +119,33 @@ describe("the way through all of it", () => {
 });
 
 describe("one part of it", () => {
+  it("shows the companies as the agreement names them, and asks for one of them again or for all", async () => {
+    pad.rig.fine = true; pad.env = whole({ SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail Inc. | United States | Sending mails | EU-US Data Privacy Framework" });
+    const others: Talk = [[/^The name of the company, as it stands in the register/, ""], [/^Its postal address/, ""], [/^Its registration/, ""], [/^Its VAT/, ""], [/^The country whose/, ""], [/^The address that customers/, ""]], right = /^Is that right\? Enter keeps it/;
+    const one = await pad.run(["setup", "company"], [...others, [right, "3"], [right, "two"], [right, "2"], [/\[Example Mail Inc\.\]$/, ""], [/\[United States\]$/, "Canada"], [/\[Sending mails\]$/, "Mails | news"], [/\[Sending mails\]$/, ""], [/^Canada is outside.* standard contractual clauses\.$/, "adequacy decision"],
+      // What stands there is proposed again, as long as it can still be true.
+      [right, "2"], [/\[Example Mail Inc\.\]$/, ""], [/\[Canada\]$/, ""], [/\[Sending mails\]$/, ""], [/^Canada is outside.* \[adequacy decision\]$/, ""], [right, ""], [/^Every country/, ""]]);
+    expect(one.said.match(/^> Write keep or change, or a number from 1 to 2\.$/gm)).toHaveLength(2); expect(one.said).toContain("\n  1. Example Hosting GmbH | Germany | Servers\n  2. Example Mail Inc. | Canada | Sending mails | adequacy decision\n"); expect(one.code, one.said).toBe(0);
+    expect(pad.value("SUBPROCESSORS")).toBe("Example Hosting GmbH | Germany | Servers; Example Mail Inc. | Canada | Sending mails | adequacy decision");
+    // Whoever only presses Enter has not said that there is nobody, and whoever says so is not asked twice.
+    const every: Talk = [[/^Which company does this server/, ""], [/^Which company does the storage/, ""], [/^Which company sends/, ""], [/^Which company has/, ""], [/^Is there another/, ""]], nobody = /^Then no other company handles data of your customers, and the agreement says so\. Is that right\? \[no\]$/;
+    await pad.run(["setup", "company"], [...others, [right, "change"], ...every, [nobody, ""], [/^Every country/, ""]]); expect(pad.value("SUBPROCESSORS")).toBe("");
+    await pad.run(["setup", "company"], [...others, ...every, [nobody, "yes"], [/^Every country/, ""]]); expect(pad.value("SUBPROCESSORS")).toBe("none");
+    const again = await pad.run(["setup", "company"], [...others, [right, ""], [/^Every country/, ""]]); expect(again.said).toContain("The agreement says that no other company handles data of your customers.\n\nIs that right?"); expect(pad.value("SUBPROCESSORS")).toBe("none");
+  }, 120_000);
+
   it("is asked for alone, and no other", async () => {
     expect(await pad.run(["setup", "post"])).toEqual({ code: 1, said: 'There is no part called "post". There is address storage mail company stripe.\n' }); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
     const { said, code } = await pad.run(["setup", "storage"], store());
     expect(said).toMatch(/\n\nThe storage for the backups\n/); expect(said).toContain("The service can start as soon as it has an address and a storage for its backups."); expect(code).toBe(1);
   });
+
+  it("says what comes after the address, as long as nobody can sign in", async () => {
+    pad.rig.fine = pad.rig.front = true; pad.env = whole(); await pad.run(["start"]);
+    const next = "\nYou cannot sign in yourself yet. This makes your own account, or a new link for it: ./service.sh account you@example.com\n", ask: Talk = [[/^The address of the service/, ""]];
+    expect((await pad.run(["setup", "address"], ask)).said).toContain(next); await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
+    const { said, code } = await pad.run(["setup", "address"], ask); expect(code, said).toBe(0); expect(said).toContain("stats.example.com answers."); expect(said).not.toContain(next);
+  }, 120_000);
 
   it("puts right what the storage says about itself", async () => {
     storage.styles = ["host"]; const [first, , ...rest] = store();
@@ -173,7 +198,9 @@ describe("--check", () => {
     expect((await pad.run(["setup", "--check"])).said).toContain("There is no .env in "); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
     pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole(); const before = pad.env;
     const { said, code } = await pad.run(["setup", "--check"]);
-    expect(code, said).toBe(0); expect(said).toMatch(/What can be tried from here is right\.\n$/); expect(pad.env).toBe(before); expect(box.letters).toEqual([]); expect(existsSync(join(pad.folder, "confirmed"))).toBe(false);
+    expect(code, said).toBe(0); expect(said).toMatch(/What can be tried from here is right\.\n$/); expect(pad.env).toBe(before); expect(box.letters).toEqual([]);
+    // Only what was built is remembered.
+    expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toMatch(/^built-web \S+ [0-9a-f]{64}\n$/);
     for (const secret of [KEY, SECRET, PASSWORD, encodeURIComponent(PASSWORD), "a".repeat(64)]) expect(said).not.toContain(secret);
   }, 120_000);
   it("ends with an error when something is wrong, and says how it has to be", async () => {
