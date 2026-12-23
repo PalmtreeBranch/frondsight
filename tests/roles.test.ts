@@ -11,7 +11,7 @@ import { createKey, siteForKey } from "../lib/auth/keys.ts";
 import { listApps, readerFor } from "../lib/auth/oauth.ts";
 import { orderSites, prefsOf } from "../lib/auth/prefs.ts";
 import { mayAddSite, outOfLists, ownerOf, readersOf, refusedText, siteFor, sitesFor, workspaceFor, workspacesFor, type Role } from "../lib/auth/rights.ts";
-import { can, needs, RIGHTS, ROLES, rolesWith, type Right } from "../lib/auth/roles.ts";
+import { can, hintOf, needs, RIGHTS, ROLES, rolesWith, type Right } from "../lib/auth/roles.ts";
 import { pool, tx } from "../lib/core/db.ts";
 import { migrations } from "../lib/core/migrations.ts";
 import { encrypt, hashPassword, sha256 } from "../lib/core/secret.ts";
@@ -52,6 +52,8 @@ describe("the table of rights", () => {
     expect(has("viewer")).toEqual(["read", "visits", "money"]); expect(has("editor")).toEqual(["read", "visits", "money", "notes", "manage", "share", "send", "bots", "spend"]); expect(has("admin")).toEqual(Object.keys(RIGHTS));
     for (const right of ["people", "keys", "plan", "export", "erase", "delete"] as const) { expect(needs(right)).toBe("admin"); expect(rolesWith(right)).toEqual(["admin"]); }
     expect(rolesWith("manage")).toEqual(["editor", "admin"]); for (const { label, hint } of Object.values(ROLES)) expect(`${label} ${hint}`).toMatch(/^[A-Z].*\.$/);
+    // There is no bill on an install of one's own, so nobody reads of one there.
+    expect(hintOf("editor", true)).toContain("no bill"); expect(hintOf("editor", false)).toBe("Runs sites: funnels, alerts, notes, goals, links and connections. No people, and nothing is deleted for good."); expect(hintOf("admin", false)).toBe("Does everything, with people, keys and the data."); expect(hintOf("viewer", false)).toBe(ROLES.viewer.hint);
   });
 });
 

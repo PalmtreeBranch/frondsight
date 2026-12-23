@@ -26,4 +26,6 @@
 /* The words that a pointer or the keyboard can ask more of. */
 .more { border-radius: 4px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.who > span { display: inline-flex; gap: 6px; }
+.who > span { display: inline-flex; align-items: center; gap: 6px; }
+/* On a touch screen the word that explains itself is as high as a finger, and the row stays as high as it was. */
+.who > span > [tabindex] { display: inline-flex; align-items: center; margin-block: -12px; }

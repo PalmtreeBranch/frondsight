@@ -16,5 +16,5 @@ export async function TeamSettings({ site, member }: { site: Site; member: Insid
   const own = <><Section title="Your password"><PasswordForm /></Section><Devices member={member} runs={can(member.role, "share")} /></>, changes = can(member.role, "people");
   if (!member.all) return own;
   const [origin, roster] = await Promise.all([requestOrigin(), rosterOf(site.workspace_id, changes)]);
-  return <><Section title="People" hint="Everybody sees all sites, or only those that you choose for them."><Team workspaceId={site.workspace_id} site={site.id} me={member.id} editable={changes} origin={origin} roster={roster} /></Section>{own}</>;
+  return <><Team workspaceId={site.workspace_id} site={site.id} me={member.id} editable={changes} origin={origin} roster={roster} />{own}</>;
 }

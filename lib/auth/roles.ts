@@ -29,6 +29,8 @@ export const ROLES = {
   admin: { label: "Admin", hint: "Does everything, with people, keys, the bill and the data.", rights: Object.keys(RIGHTS) as Right[] },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 export type Role = keyof typeof ROLES;
+/** What somebody reads who chooses a role. An install of one's own has no bill. */
+export const hintOf = (role: Role, service: boolean): string => (service ? ROLES[role].hint : ROLES[role].hint.replace(" no bill,", "").replace(", the bill", ""));
 export const isRole = (value: unknown): value is Role => typeof value === "string" && Object.hasOwn(ROLES, value);
 /** The one place that says what a role is good for. Nothing else compares a role with a word. */
 export const can = (role: Role, right: Right): boolean => (ROLES[role].rights as readonly Right[]).includes(right);
