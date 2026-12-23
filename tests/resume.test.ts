@@ -269,6 +269,20 @@ describe("the database of a customer", () => {
     expect(await sourceOf(id)).toMatchObject({ full_at: null });
   });
 
+  it("starts over for a plan that came in the middle of a read, also when that one has to leave something out as well", async () => {
+    const workspace_id = await begin(100), then = inDays(-300), month = inDays(-35), state = async () => [(await placesOf(id)).notes.left_out.days, await events(), (await sourceOf(id)).full_at];
+    // No room is left for the time before the workspace was made, and in the month after that not even with the larger plan.
+    await insert("usage", { workspace_id, day: inDays(-500), events: 2_400 }); await insert("usage", { workspace_id, day: month, events: 10_000_000 });
+    await notesOn([then], 1_000); await notesOn([month], 500); const id = await give(only("notes"));
+    // The first page has to wait where its place is put down, and in the meantime the plan changes.
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    await client.query("begin"); await client.query("insert into frondsight.source_cursors (source_id, stream) values ($1, 'notes')", [id]); const reading = readSource(id);
+    await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 50 });
+    await larger(1_000); await client.query("rollback"); await client.end(); expect((await reading).error).toBeUndefined();
+    expect(await state()).toEqual([{ [day(then)]: 1_000, [day(month)]: 500 }, 0, 2_400]);
+    for (let i = 0; i < 2; i++) { expect((await readSource(id)).error).toBeUndefined(); expect(await state()).toEqual([{ [day(month)]: 500 }, 1_000, 24_000]); }
+  });
+
   it("counts all rows of one moment, also when a read stops among them", async () => {
     await begin(100); await notesOn([inDays(-400)], 3_000); const id = await give(only("notes")); await read(id); expect([await events(), await refused()]).toEqual([3_000, {}]);
     const moment = inDays(-350); await sql("insert into turns.notes select 10000 + i, 'o1', 'new', $1::timestamptz, null from generate_series(1, 1500) i", [moment]);
