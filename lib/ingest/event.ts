@@ -1,3 +1,4 @@
+import { waits } from "../alerts/queue.ts";
 import type { Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
@@ -41,6 +42,7 @@ export async function insertEvent(db: Queryable, event: StoredEvent, replace = f
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
       event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, money?.amount ?? event.revenue ?? null, money?.currency ?? event.currency ?? null, event.dedupe ?? null, money?.was ?? null, money?.wasCurrency ?? null]);
   tallyEvents(db, result.rows);
+  if (result.rowCount) await waits(db, event);
   return (result.rowCount ?? 0) > 0;
 }
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { waits } from "../alerts/queue.ts";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
@@ -28,13 +29,15 @@ export const givenId = (id: string) => /^(?:s:(?![0-9a-f-]{36}:)|y:[^:]+:[^:]+:)
 const lock = (db: Queryable, name: string) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`lead:${name}`]);
 
 /** Writes the event of a lead, or brings it in line with what became of the lead. */
-const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => tallyEvents(db, (await db.query(
+const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => { tallyEvents(db, (await db.query(
   `insert into frondsight.events as e (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, dedupe_key)
    select l.site_id, l.at, '${LEAD}', l.source, l.visitor_id, l.session_id, l.user_id, l.account_id, l.path, $3, coalesce(l.channel, s.channel), s.country, s.device, l.props || jsonb_build_object('kind', l.kind), 'l:' || l.id
    from frondsight.leads l left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id where l.site_id = $1 and l.id = $2
    on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, visitor_id = excluded.visitor_id, session_id = excluded.session_id, user_id = excluded.user_id, account_id = excluded.account_id,
      path = excluded.path, channel = excluded.channel, country = coalesce(excluded.country, e.country), device = coalesce(excluded.device, e.device), props = excluded.props
    where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props) ${toCount("e", true)}`, [siteId, id, hostname])).rows);
+  await waits(db, { siteId, name: LEAD, ts: new Date(), dedupe: `l:${id}` });
+};
 
 /** An account that took its source from this lead looks for another one, once the lead turns out not to be about it. */
 async function letGo(db: Queryable, siteId: string, accountId: string, lead: Origin) {
