@@ -6,14 +6,12 @@ import { Alert } from "@/components/arc/alert/alert";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { decrypt } from "@/lib/core/secret.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
-import { signals } from "@/lib/ingest/signals.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { oftenWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
-import { keyPage, missedEvents, stripeState } from "@/lib/stripe/connect.ts";
+import { keyPage, missedEvents, stripeHook, stripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { Locked } from "./locked";
@@ -54,7 +52,7 @@ const EVENTS = ["invoice.paid", "checkout.session.completed", "checkout.session.
 async function Webhook({ site, origin, now, connected, every }: { site: Site; origin: string; now: number; connected: boolean; every: string }) {
   const saved = site.stripe_secret_enc, missed = saved && !connected ? await missedEvents(site.id) : [];
   return <Section title="Webhook" hint={connected ? `Only needed when ${every} is too long to wait for a payment. Next to the key, nothing counts twice.` : "Tells about each payment the moment it happens, but nothing from before, and nothing about recurring revenue. The key above does both."}>
-    {await heardFrom(site.id, saved, now)}
+    {await heardFrom(site, now)}
     {missed.length > 0 && <Alert tone="info" title={missed.length === 1 ? "Tick one more event in Stripe" : "Tick two more events in Stripe"}>Payments came in, but no {missed.map((name, index) => <Fragment key={name}>{index > 0 && " and no "}<span className={ui.code}>{name}</span></Fragment>)} in the last seven days. {missed.includes("payment_intent.succeeded")
       ? "With all events of the list below, payments from a form of your own count as well, and a refund finds the invoice that it belongs to." : "With it, a refund finds the invoice that it belongs to."} Until then, invoices and checkouts count as before.</Alert>}
     <details open={!!saved || undefined}><summary className={ui.link}>{saved ? "How it is set up" : "Set up a webhook"}</summary><div className={ui.stack}>
@@ -70,13 +68,13 @@ async function Webhook({ site, origin, now, connected, every }: { site: Site; or
 }
 
 /** Whether the webhook has been heard from. A test payment that is left out on purpose should not look like a broken connection. */
-async function heardFrom(siteId: string, saved: string | null, now: number) {
-  if (!saved) return null;
-  if (!decrypt(saved)) return <Alert tone="danger" title="The saved secret cannot be read any more">{!hosted() && "APP_SECRET on the server is not the one it was saved with. "}Until you paste the signing secret again, payments are turned away.</Alert>;
-  const [[live], [test], [thin]] = await Promise.all([signals(siteId, "stripe_live"), signals(siteId, "stripe_test"), signals(siteId, "stripe_thin")]);
-  if (thin && ![live, test].some(other => other && other.last_at > thin.last_at)) return <Alert tone="danger" title="Stripe sends a format without amounts">The endpoint in Stripe has the payload format Thin, so no payment is counted. Make a new one with Snapshot and paste its signing secret here.</Alert>;
+async function heardFrom(site: Site, now: number) {
+  const { state, at, tests } = await stripeHook(site), live = state === "works";
+  if (state === "none") return null;
+  if (state === "broken") return <Alert tone="danger" title="The saved secret cannot be read any more">{!hosted() && "APP_SECRET on the server is not the one it was saved with. "}Until you paste the signing secret again, payments are turned away.</Alert>;
+  if (state === "thin") return <Alert tone="danger" title="Stripe sends a format without amounts">The endpoint in Stripe has the payload format Thin, so no payment is counted. Make a new one with Snapshot and paste its signing secret here.</Alert>;
   return <>
-    {live ? <Alert tone="success" title="The webhook works">Last heard from: {ago(live.last_at, now).toLowerCase()}.</Alert> : !test && <Alert tone="info" title="Nothing from Stripe in the last seven days">It speaks up when a payment comes in. To try it before that, set it up in a Stripe sandbox first and pay with a test card.</Alert>}
-    {test && <Alert tone={live ? "info" : "success"} title={live ? "Test payments are left out" : "The connection works"}>{live ? "" : "Stripe has only sent test events so far. "}Test payments never count as revenue.</Alert>}
+    {live ? <Alert tone="success" title="The webhook works">Last heard from: {ago(at, now).toLowerCase()}.</Alert> : !tests && <Alert tone="info" title="Nothing from Stripe in the last seven days">It speaks up when a payment comes in. To try it before that, set it up in a Stripe sandbox first and pay with a test card.</Alert>}
+    {tests && <Alert tone={live ? "info" : "success"} title={live ? "Test payments are left out" : "The connection works"}>{live ? "" : "Stripe has only sent test events so far. "}Test payments never count as revenue.</Alert>}
   </>;
 }

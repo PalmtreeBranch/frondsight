@@ -1,11 +1,12 @@
-import { one, type Queryable } from "../core/db.ts";
+import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetKept } from "../core/kept.ts";
 import { withLease } from "../core/lease.ts";
-import { encrypt } from "../core/secret.ts";
-import { siteById, type Site } from "../core/sites.ts";
+import { decrypt, encrypt } from "../core/secret.ts";
+import { forgetSite, siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
+import { signals } from "../ingest/signals.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "../payments/held.ts";
 import { dropGuests, LONE, OURS } from "../payments/owner.ts";
@@ -53,8 +54,8 @@ async function alone<T>(siteId: string, work: () => Promise<T>): Promise<T> {
 /** How long somebody waits for the answer whether a key is good. */
 const PATIENCE = 20_000;
 
-/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. */
-export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old): Promise<Others | undefined> {
+/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. With `dry` it stops before the first change. */
+export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old, dry = false): Promise<Others | undefined> {
   const key = given.trim(), wrong = notAReadingKey(key), site = wrong ? undefined : await siteById(siteId, true);
   if (wrong) throw new Error(wrong);
   if (!site) throw new Error("This site no longer exists.");
@@ -64,7 +65,7 @@ export async function connectStripe(siteId: string, given: string, client?: (key
     if (no && no.reason !== "full") throw new Error(no.text);
     if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
   }
-  return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old));
+  return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old, dry));
 }
 
 /** What a person reads when Stripe could not say something about a key. */
@@ -76,7 +77,7 @@ async function knows(stripe: StripeClient, key: string): Promise<boolean> {
   catch (error) { if (error instanceof StripeProblem && (error.status === 404 || error.reason === "resource_missing")) return false; throw failed(error); }
 }
 
-async function connect(site: Site, key: string, stripe: StripeClient, old?: Old): Promise<Others | undefined> {
+async function connect(site: Site, key: string, stripe: StripeClient, old: Old | undefined, dry: boolean): Promise<Others | undefined> {
   const siteId = site.id, test = key.startsWith("rk_test_");
   const before = await one<Connection>("select * from frondsight.stripe_connections where site_id = $1", [siteId]);
   if (test && !before?.test && (before || await one("select 1 from frondsight.events where site_id = $1 and source = 'stripe' limit 1", [siteId])))
@@ -98,7 +99,8 @@ async function connect(site: Site, key: string, stripe: StripeClient, old?: Old)
   // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.
   const held = await lastPaid(siteId, "stripe"), ours = (!before || before.test === test) && held.length > 0 && await knowsOne(held, ({ key }) => knows(stripe, key));
   const same = !!before && ours, others = held.length > 0 && !ours && !test && !before?.test, drop = others && old === "drop";
-  if (others && !old) return { others: await paidSoFar(siteId, "stripe"), mixes: false };
+  if (others && (!old || dry)) return { others: await paidSoFar(siteId, "stripe"), mixes: false };
+  if (dry) return;
   // What it could not read before is read now, and with that comes everything after it.
   const more = same && before!.without.some(right => !missing.includes(right));
   await storing(site, async db => {
@@ -125,6 +127,23 @@ export async function disconnectStripe(siteId: string): Promise<void> {
     if (link) { takeBack(db, link); await forget(db, siteId, link.test); }
   }, { slow: true, together: true }));
   forgetKept(siteId);
+}
+
+/** Keeps the secret of the webhook, or takes it away. What was heard so far came from the former endpoint. */
+export async function saveStripeSecret(siteId: string, secret: string | null): Promise<void> {
+  if (secret && !secret.startsWith("whsec_")) throw new Error("The signing secret starts with whsec_. Copy it from the webhook in Stripe.");
+  await sql("update frondsight.sites set stripe_secret_enc = $2 where id = $1", [siteId, secret ? encrypt(secret) : null]);
+  await sql("delete from frondsight.signals where site_id = $1 and kind like 'stripe%'", [siteId]);
+  forgetSite(siteId);
+}
+
+/** How the webhook is doing: the secret cannot be read any more, Stripe sends a format without amounts, payments arrive, only test payments do, or nothing has come in the last seven days. */
+export interface StripeHook { state: "none" | "broken" | "thin" | "works" | "tested" | "silent"; at: Date | null; /** Test payments arrive too. They never count. */ tests: boolean }
+export async function stripeHook({ id, stripe_secret_enc: saved }: Pick<Site, "id" | "stripe_secret_enc">): Promise<StripeHook> {
+  if (!saved || !decrypt(saved)) return { state: saved ? "broken" : "none", at: null, tests: false };
+  const [[live], [test], [thin]] = await Promise.all([signals(id, "stripe_live"), signals(id, "stripe_test"), signals(id, "stripe_thin")]), tests = !!test;
+  if (thin && ![live, test].some(other => other && other.last_at > thin.last_at)) return { state: "thin", at: thin.last_at, tests };
+  return { state: live ? "works" : test ? "tested" : "silent", at: (live ?? test)?.last_at ?? null, tests };
 }
 
 export interface StripeState {

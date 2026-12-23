@@ -2,11 +2,8 @@
 import { after } from "next/server";
 import { refresh } from "next/cache";
 import { openSite } from "@/lib/auth/access.ts";
-import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { encrypt } from "@/lib/core/secret.ts";
-import { forgetSite } from "@/lib/core/sites.ts";
-import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
+import { connectStripe, disconnectStripe, saveStripeSecret } from "@/lib/stripe/connect.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret } from "@/lib/payments/connect.ts";
 import { oldIn } from "@/lib/payments/held.ts";
 import { areDifferent, countBoth, countOnce } from "@/lib/payments/twice.ts";
@@ -40,11 +37,7 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
   const { site } = await openSite(siteId, "admin", { locked: "fine" }), secret = word(form.get("secret"), 200);
   // Taking the secret away goes without a plan, a new one does not.
   if (secret) await openSite(siteId, "admin");
-  if (secret && !secret.startsWith("whsec_")) throw new Error("The signing secret starts with whsec_. Copy it from the webhook in Stripe.");
-  await sql("update frondsight.sites set stripe_secret_enc = $2 where id = $1", [site.id, secret ? encrypt(secret) : null]);
-  // What was heard so far came from the former endpoint.
-  await sql("delete from frondsight.signals where site_id = $1 and kind like 'stripe%'", [site.id]);
-  forgetSite(site.id); refresh();
+  await saveStripeSecret(site.id, secret || null); refresh();
 });
 
 /** The other companies that take payments, such as Polar or Paddle. All of them are read in the background. */

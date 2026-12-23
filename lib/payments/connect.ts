@@ -61,8 +61,10 @@ async function unhook(provider: PaymentProvider, row: Connection | undefined) {
 /**
  * Tries a key and keeps it. What it brings in is read afterwards, by `readProviders`. `origin` is the address of this install.
  * When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer.
+ * `by` is the member who did it, or null for a key of theirs. With `dry` it stops before the first change, and still says when
+ * the payments belong to another account.
  */
-export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string, origin: string, old?: Old): Promise<Others | undefined> {
+export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string | null, origin: string, old?: Old, dry = false): Promise<Others | undefined> {
   const provider = known(id), site = await siteById(siteId, true), typed = Object.fromEntries(provider.fields.map(({ name }) => [name, String(given[name] ?? "").trim().slice(0, 500)])), wrong = provider.wrong(typed);
   if (wrong) throw new Error(wrong);
   if (!site) throw new Error("This site no longer exists.");
@@ -79,8 +81,9 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
   // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.
   const held = await lastPaid(site.id, provider.id), named = !!before && !!checked.shop && before.counts.shop === checked.shop, ours = (!before || before.test === link.test) && (named || (held.length > 0 && await knowsOne(held, ({ key, at }) => provider.knows(link, { id: numberOf(provider.id, key), at }, { signal: end })).catch(late)));
   const same = !!before && ours, others = held.length > 0 && !ours && !link.test && !before?.test, drop = others && old === "drop", out = isPublic(origin);
-  if (others && !old) return { others: await paidSoFar(site.id, provider.id), mixes: !!provider.mixes };
-  if (others && !drop && provider.mixes) throw new Error(`Every shop with ${provider.name} counts its orders from one, so the payments of two shops cannot stand side by side here. Take the old ones out, or add another site for this shop.`);
+  if (others && old === "keep" && provider.mixes) throw new Error(`Every shop with ${provider.name} counts its orders from one, so the payments of two shops cannot stand side by side here. Take the old ones out, or add another site for this shop.`);
+  if (others && (!old || dry)) return { others: await paidSoFar(site.id, provider.id), mixes: !!provider.mixes };
+  if (dry) return;
   await unhook(provider, before);
   let made: Made | undefined;
   // Payments are read with the key as well, so a web address that could not be made is no reason to refuse it.
@@ -129,7 +132,7 @@ export async function saveHookSecret(siteId: string, id: unknown, given: string)
 
 export interface ProviderState {
   provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; /** Everything since the first day comes in for the first time. */ reading: boolean; /** All of it was here before, and is only read once more. */ again: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
-  asked: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; subscriptions: number; ended: number;
+  asked: Date | null; /** Until when everything is known. */ ok: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; subscriptions: number; ended: number;
   /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
 }
 export async function providerStates(site: Site): Promise<ProviderState[]> {
@@ -143,7 +146,7 @@ export async function providerStates(site: Site): Promise<ProviderState[]> {
   return rows.map(row => {
     const sum = sums.find(item => item.source === row.provider), sub = subs.find(item => item.source === row.provider), secret = row.secret_enc && decrypt(row.secret_enc);
     return {
-      provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null && row.counts.again === undefined, again: row.stage !== null && row.counts.again !== undefined, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, without: row.without,
+      provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null && row.counts.again === undefined, again: row.stage !== null && row.counts.again !== undefined, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, ok: row.ok_at, without: row.without,
       payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, alone: sum?.alone ?? 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
       hook: row.secret_enc && !secret ? "broken" : row.counts.hook ? "made" : secret ? "set" : "none", secret: providerBy(row.provider)?.hook.ours ? secret : null, messages: row.counts.messages ?? 0, heard: row.heard_at,
     };
