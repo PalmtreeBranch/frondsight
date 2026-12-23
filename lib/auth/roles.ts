@@ -3,7 +3,8 @@
  * it has, and never gets more than whoever made it may do at that very moment.
  */
 export const RIGHTS = {
-  read: { label: "Read visits", hint: "Visits, sources, pages, events, funnels, notes and bots." },
+  read: { label: "Read sums", hint: "Visitors, sources, pages, events, funnels, notes and bots, as sums." },
+  visits: { label: "Read single visits", hint: "Visits one by one, with their pages and events, and who is here now." },
   money: { label: "Read customers and money", hint: "Accounts, leads, plans, payments and revenue." },
   notes: { label: "Write notes", hint: "Notes on the chart, such as a release." },
   manage: { label: "Change settings", hint: "Names and settings of a site, funnels, segments, names of events, and alerts to people of the workspace." },
@@ -21,7 +22,7 @@ export const RIGHTS = {
 export type Right = keyof typeof RIGHTS;
 export const isRight = (value: unknown): value is Right => typeof value === "string" && Object.hasOwn(RIGHTS, value);
 
-const VIEWER: Right[] = ["read", "money"], EDITOR: Right[] = [...VIEWER, "notes", "manage", "share", "send", "bots", "spend"];
+const VIEWER: Right[] = ["read", "visits", "money"], EDITOR: Right[] = [...VIEWER, "notes", "manage", "share", "send", "bots", "spend"];
 export const ROLES = {
   viewer: { label: "Viewer", hint: "Sees every report and changes nothing.", rights: VIEWER },
   editor: { label: "Editor", hint: "Runs sites: funnels, alerts, notes, goals, links and connections. No people, no bill, and nothing is deleted for good.", rights: EDITOR },
@@ -40,10 +41,10 @@ export const within = (rights: readonly Right[], role: Role): Right[] => rights.
  * What a connected app can ask for. An assistant reads names and paths that any visitor can make up, and such a text could tell
  * it to send the numbers away. So nothing that sends out, lets in or destroys is ever in its reach.
  */
-export const APP_RIGHTS: readonly Right[] = ["read", "money", "notes", "spend", "manage"];
+export const APP_RIGHTS: readonly Right[] = ["read", "visits", "money", "notes", "spend", "manage"];
 /** Rights that go together, for whoever makes a key and does not want to think about each one. */
 export const KEY_SETS = {
-  read: { label: "Read", hint: "For a dashboard or a script that asks for reports.", rights: ["read", "money"] },
+  read: { label: "Read", hint: "For a dashboard or a script that asks for reports.", rights: ["read", "visits", "money"] },
   server: { label: "Server", hint: "For your own server: events, leads, costs, notes, and erasing a person.", rights: ["send", "bots", "spend", "notes", "erase"] },
   plugin: { label: "Plugin", hint: "For a plugin or a service of somebody else, which cannot keep a key as safe as you can.", rights: ["send", "bots"] },
   spend: { label: "Costs only", hint: "For a script inside an ad account.", rights: ["spend"] },
@@ -52,4 +53,4 @@ export const KEY_SETS = {
   everything: { label: "Everything", hint: "All that can be done with a key. Keep it as you keep a password.", rights: (Object.keys(RIGHTS) as Right[]).filter(right => right !== "plan") },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 /** Keys from before they named their rights go on doing what they could do. */
-export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "money"], write: ["send", "spend", "erase"] };
+export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "spend", "erase"] };

@@ -10,10 +10,12 @@ export interface Viewer {
   role: Role | null;
   /** Amounts, plans and recurring revenue. */
   money: boolean;
-  /** Single accounts, users, leads and visits, and every filter that is about them. */
+  /** Visits one by one, who is here now, and what a single visitor did. */
+  visits: boolean;
+  /** Single accounts, users and leads, and every filter that is about them. */
   accounts: boolean;
 }
-export const memberView = (role: Role): Viewer => ({ kind: "member", role, money: can(role, "money"), accounts: can(role, "money") });
-export const keyView = (rights: readonly Right[]): Viewer => ({ kind: "key", role: null, money: rights.includes("money"), accounts: rights.includes("money") });
-/** A link never shows single people. Money only when whoever shared it ticked that. */
-export const shareView = (shows: readonly string[]): Viewer => ({ kind: "share", role: null, money: shows.includes("money"), accounts: false });
+export const memberView = (role: Role): Viewer => ({ kind: "member", role, money: can(role, "money"), visits: can(role, "visits"), accounts: can(role, "money") });
+export const keyView = (rights: readonly Right[]): Viewer => ({ kind: "key", role: null, money: rights.includes("money"), visits: rights.includes("visits"), accounts: rights.includes("money") });
+/** A link never shows single people or their visits. Money only when whoever shared it ticked that. */
+export const shareView = (shows: readonly string[]): Viewer => ({ kind: "share", role: null, money: shows.includes("money"), visits: false, accounts: false });
