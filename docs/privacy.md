@@ -8,9 +8,17 @@ FrondSight works with ids instead of people.
 
 **Stored about a lead:** what kind it is, when, on which page, and the details and status that you name yourself.
 
+**Stored about an event:** its name, when, on which page, and the properties that you send. Where you let the script [count more by itself](tracking.md#script-settings), a click that leads to another site says which host and which page of it. While somebody is signed in it says only the host, because inside a product such a link can be the way into a room or a chat.
+
 **Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording.
 
 **The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does. The server heeds that signal too, whatever id comes along.
+
+**On the visitor's device** nothing is stored until they say so themselves. After a yes, the storage of the browser holds a random id under `frondsight_id`. Whoever [asks not to be counted](tracking.md#leave-your-own-visits-out) has `frondsight_ignore` there. Neither is a cookie, so the browser sends them to nobody by itself.
+
+**Between your own domains** the id of a visitor who agreed goes along when you [name the domains](tracking.md#one-visitor-on-several-domains), and never without that. It stands behind the `#` of the address, which browsers send to no server, and the next page takes it out before anything is counted.
+
+**The id of a click on an ad**, which ad platforms put into the address, stays in the browser. FrondSight hears which platform it was. Google's and Microsoft's are sent only where the tag has [`data-click-ids`](tracking.md#script-settings) and the visitor agreed.
 
 **The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone.
 

@@ -155,7 +155,7 @@ To know them before they sign in, name the domains on the script tag, and use th
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-hosts="example.com example.org"></script>
 ```
 
-List them under **Settings → Site → One visitor across these domains**, and the code under **Settings → Tracking** has them. Your banner has to name all of these domains, because a yes on one of them then holds on the others.
+List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. Your banner has to name all of these domains, because a yes on one of them holds on the others.
 
 When somebody who agreed clicks a link to another of these domains, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 
