@@ -63,7 +63,7 @@ export function RuleDialog({ children, open: given, onOpenChange, ...form }: Nam
 
 export function RuleRow({ id, draft, text, enabled, matching, waits, editable, ...naming }: Naming & { id: string; draft: RuleDraft; text: string; enabled: boolean; /** How many match now. */ matching: ReactNode; /** Why the number can be too high, and that no message goes out until when. */ waits?: string; editable: boolean }) {
   const { busy, act } = useAct(), toast = useToast(), [open, setOpen] = useState<"edit" | "delete">(), { siteId } = naming;
-  return <div className={ui.item}><div className={ui.itemText}><Link className={ui.rowLink} href={`/${siteId}/alerts/${id}`}>{draft.name}</Link><span className={ui.hint}>{text}. <Link className={ui.link} href={`/${siteId}/alerts/${id}`}>{matching}</Link></span>{waits && <span className={ui.hint}>{waits}</span>}</div>
+  return <div className={ui.item}><div className={ui.itemText}><Link className={ui.rowLink} href={`/${siteId}/alerts/${id}`}>{draft.name}</Link><span className={ui.hint}>{text}. {matching}</span>{waits && <span className={ui.hint}>{waits}</span>}</div>
     {waits && enabled && <Badge tone="warning">Waiting</Badge>}
     {editable && <div className={ui.itemActions}>
       <Switch label="On" aria-label={`${draft.name} is on`} checked={enabled} disabled={busy} onCheckedChange={on => act(() => toggleRule(siteId, id, on), undefined, toast)} />
