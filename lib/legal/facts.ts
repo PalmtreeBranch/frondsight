@@ -6,6 +6,10 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 export const word = (n: number) => WORDS[n] ?? n.toLocaleString("en");
 /** "1 day" and "14 days". */
 export const many = (n: number, what: string) => `${n.toLocaleString("en")} ${what}${n === 1 ? "" : "s"}`;
+/** How long before a change of the terms or a new subprocessor the customers are told. It stands in clause 7.7 as well. */
+export const NOTICE_DAYS = 30;
+/** What an event may take up on average, in kB: EVENT_BYTES in lib/usage/meter.ts, which is where a month becomes full. */
+export const EVENT_KB = 2;
 /** When deleted data is gone from the backups as well. */
 export const goneAfter = (days: number) => (days ? `gone from our backups after at most ${many(days, "day")}` : "in no backup");
 
@@ -43,6 +47,7 @@ export function facts() {
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
+    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner.`),
     slowed: withPlans("While a month is over your plan, some of the page views are left out when very many come from one address."),
     gaps: withPlans("When something was left out, your reports name the days."),
     room: "A workspace has room for 50 sites and 50 people.",
@@ -56,6 +61,8 @@ export function facts() {
     deleting: `A site or a workspace that you delete is closed at once, and its data is deleted ${many(CLOSE_DAYS, "day")} later. Until then we can bring it back.`,
     backups: who ? `What is deleted is ${goneAfter(who.backupDays)}.` : "",
     erase: `You can erase one customer or one person by their id. What you erase can no longer be read here${who ? `, and it is ${goneAfter(who.backupDays)}` : ""}.`,
+
+    changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
     // Privacy.
     region: who?.region ? `Your data and its backups are kept in ${who.region}.` : "",
