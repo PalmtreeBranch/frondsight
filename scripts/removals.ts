@@ -1,7 +1,9 @@
+import { OLD_KEYS, type Right, type Role } from "../lib/auth/roles.ts";
 import { one, tx, type Queryable } from "../lib/core/db.ts";
 import { several } from "../lib/format.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
+import { does } from "../lib/workspace/beyond.ts";
 import { removeClosed } from "../lib/workspace/close.ts";
 
 /**
@@ -24,19 +26,19 @@ export const PARTS = {
   sites: { table: "sites", columns: "id, workspace_id, name, closed_at, delete_after" },
   members: { table: "members", columns: "id, email, password_hash, session_epoch" },
   places: { table: "workspace_members", columns: "workspace_id, member_id, role, only_sites" },
-  keys: { table: "api_keys", columns: "id, hash, old_hash, old_until, expires_at, sites, rights" },
+  keys: { table: "api_keys", columns: "id, hash, old_hash, old_until, expires_at, sites, rights, created_by" },
   apps: { table: "oauth_grants", columns: "id, code_hash, code_expires_at, access_hash, access_expires_at, refresh_hash, refresh_expires_at, old_refresh_hash, turn, turned_at, used, sites, rights" },
-  invitations: { table: "invitations", columns: "id, role, only_sites" },
+  invitations: { table: "invitations", columns: "id, role, only_sites, opens" },
   links: { table: "mail_links", columns: "id" },
   sources: { table: "sources", columns: "id, enabled" },
   former: { table: "former_sources", columns: "id, site_id, url_env, place_hash, mapping" },
   stripe: { table: "stripe_connections", columns: "site_id" },
   // Whatever else somebody can end, narrow or renew. An old address or secret must not work again either.
-  shares: { table: "shares", columns: "id, shows, settings, password_hash, expires_at" },
-  hooks: { table: "hooks", columns: "id, url_enc, secret_enc, enabled" },
+  shares: { table: "shares", columns: "id, shows, settings, password_hash, expires_at, created_by" },
+  hooks: { table: "hooks", columns: "id, url_enc, secret_enc, enabled, created_by" },
   devices: { table: "push_devices", columns: "id" },
   logins: { table: "member_logins", columns: "provider, subject, member_id" },
-  streams: { table: "note_sources", columns: "id, secret_enc, enabled" },
+  streams: { table: "note_sources", columns: "id, secret_enc, enabled, created_by" },
   payments: { table: "payment_connections", columns: "id, key_enc, key_end, key_until, secret_enc" },
   outside: { table: "outside", columns: "site_id, service, kind, secret_enc, key_until" },
   addresses: { table: "site_names", columns: "site_id, name, gone_at" },
@@ -136,6 +138,14 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   // Whoever or whatever is missing with its whole workspace, site or person was not taken away by anybody. That is the damage.
   const inSite = "exists (select 1 from newest_sites s where s.id = t.site_id)", inPlace = "exists (select 1 from newest_workspaces w where w.id = t.workspace_id) and exists (select 1 from newest_members m where m.id = t.member_id)";
   const missing = (table: string, name: string, where: string) => run(`delete from frondsight.${table} t where not exists (select 1 from newest_${name} n where n.id = t.id) and ${where}`);
+  // When somebody was removed, what was kept of theirs went on in the name of whoever removed them. A key does what its maker may do, so the name goes along. Somebody who came since then is not here: their keys belong to nobody then, and do what they did in the newest moment and no more.
+  const strange = "n.created_by is not null and not exists (select 1 from frondsight.members m where m.id = n.created_by)";
+  for (const key of await rows<{ id: string; kind: string; site_id: string | null; sites: string[] | null; rights: Right[] | null; role: Role | null; only_sites: string[] | null }>(`select n.id, k.kind, k.site_id, n.sites, n.rights, p.role, p.only_sites from newest_keys n join frondsight.api_keys k on k.id = n.id left join frondsight.sites s on s.id = k.site_id
+    left join newest_places p on p.workspace_id = coalesce(k.workspace_id, s.workspace_id) and p.member_id = n.created_by where ${strange}`)) {
+    const did = key.role && does({ sites: key.site_id === null ? key.sites : [key.site_id], rights: key.rights ?? [...OLD_KEYS[key.kind as keyof typeof OLD_KEYS] ?? []] }, { role: key.role, sites: key.only_sites });
+    if (did) await db.query("update newest_keys set rights = $2, sites = $3 where id = $1", [key.id, did.rights, key.site_id === null ? did.sites : key.sites]); else await db.query("delete from newest_keys where id = $1", [key.id]);
+  }
+  for (const name of ["keys", "shares", "hooks", "streams"]) await db.query(`update newest_${name} n set created_by = null where ${strange}`);
   gone.push([await missing("api_keys", "keys", `(${inSite} or exists (select 1 from newest_workspaces w where w.id = t.workspace_id))`), "API key deleted", "API keys deleted"]);
   taken.push([await renew("keys"), "API key as it is now", "API keys as they are now"]);
   gone.push([await missing("oauth_grants", "apps", `${inPlace} and (t.site_id is null or ${inSite})`), "connected app disconnected", "connected apps disconnected"]);
@@ -181,7 +191,7 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
 
   for (const row of await rows<{ name: string; id: string; customer: string | null; admins: string | null }>(`select n.id, n.name, b.customer_id as customer, (select string_agg(m.email, ', ' order by m.email) from newest_places p join newest_members m on m.id = p.member_id where p.workspace_id = n.id and p.role = 'admin') as admins
     from newest_workspaces n left join newest_billing b on b.workspace_id = n.id where not exists (select 1 from frondsight.workspaces w where w.id = n.id) order by n.name`)) lost.push(`The workspace ${row.name} (${row.id}) was made since then. Its admins: ${row.admins ?? "nobody"}.${row.customer ? ` It pays, as ${row.customer} at Stripe.` : ""}`);
-  for (const row of await rows<{ email: string; name: string; there: boolean }>(`select m.email, w.name from newest_places n join newest_members m on m.id = n.member_id join frondsight.workspaces w on w.id = n.workspace_id where w.closed_at is null and not exists (select 1 from frondsight.workspace_members p where p.workspace_id = n.workspace_id and p.member_id = n.member_id) order by w.name, m.email`)) lost.push(`${row.email} came to ${row.name} since then, and has to be invited again.`);
+  for (const row of await rows<{ email: string; id: string; name: string; owns: boolean }>(`select m.email, w.id, w.name, exists (select 1 from newest_workspaces o where o.id = w.id and o.owner_id = m.id) as owns from newest_places n join newest_members m on m.id = n.member_id join frondsight.workspaces w on w.id = n.workspace_id where w.closed_at is null and not exists (select 1 from frondsight.workspace_members p where p.workspace_id = n.workspace_id and p.member_id = n.member_id) order by w.name, m.email`)) lost.push(`${row.email} came to ${row.name} since then, and has to be invited again.${row.owns ? ` It was theirs by then, so once they are an admin there: owner ${row.id} ${row.email} --yes` : ""}`);
   for (const row of await rows<{ id: string; name: string }>("select w.id, w.name from frondsight.workspaces w join newest_workspaces n on n.id = w.id where w.closed_at is null and not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin') and exists (select 1 from newest_places p where p.workspace_id = w.id and p.role = 'admin') order by w.name")) lost.push(`${row.name} has no admin any more, because all of them came since then. Once one of them has signed up again: admin ${row.id} <email> --yes`);
   for (const [n, one, many] of [[await number("from frondsight.workspaces w where not exists (select 1 from newest_workspaces n where n.id = w.id)" + ` and w.id::text not ${deleted("workspace")}`), "workspace"], [await number("from frondsight.sites s where not exists (select 1 from newest_sites n where n.id = s.id)" + ` and s.id not ${deleted("site")}`), "site"], [await number("from frondsight.members m where not exists (select 1 from newest_members n where n.id = m.id)" + ` and m.id::text not ${deleted("member")}`), "person", "people"]] as [number, string, string?][]) if (n) lost.push(`${several(n, one, many)} ${n === 1 ? "is" : "are"} missing in the newest moment without having been deleted by anybody. ${n === 1 ? "It stays" : "They stay"} here, with everything that belongs to ${n === 1 ? "it" : "them"}.`);
   return { gone, taken, lost, sources, stripe, delete: gone[0][0] + gone[1][0] > 0 };

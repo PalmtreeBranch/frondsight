@@ -24,7 +24,7 @@ export const everywhere = (role: Role): boolean => can(role, "people");
 export const sitesNext = (before: string[] | null, chosen: string[] | null, open: string[]): string[] | null => (chosen === null ? null : [...open.filter(id => chosen.includes(id)), ...(before ?? []).filter(id => !open.includes(id))]);
 
 /** What it can do for somebody in this place. Null when that is nothing. */
-export function does({ sites, rights }: Left, place: Reach): { sites: string[] | null; rights: Right[] } | null {
+export function does({ sites, rights }: Pick<Left, "sites" | "rights">, place: Reach): { sites: string[] | null; rights: Right[] } | null {
   const has = { rights: within(rights, place.role), sites: sites === null ? place.sites : sites.filter(id => reaches(place, id)) };
   return has.rights.length && (has.sites === null || has.sites.length) ? has : null;
 }
