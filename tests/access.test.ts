@@ -21,6 +21,7 @@ import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+import { written } from "../lib/usage/meter.ts";
 
 /** The form for a new site shows here which workspaces it was given. */
 vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Record<string, unknown>) => `[${JSON.stringify({ places, chosen })}]` }));
@@ -51,8 +52,9 @@ async function service() {
   off = hostedOn(); ours = await fill("ours", await workspaceIn("active", { name: "Ours" }), "ann@example.com"); theirs = await fill("theirs", await workspaceIn("active", { name: "Theirs" }), "bob@example.com");
   [ann, vic, bob, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("vic@example.com", "viewer", ours.workspace)), signedIn(theirs.admin), signedIn()]);
 }
-/** Every row that belongs to a workspace, whichever table it is in. */
+/** Every row that belongs to a workspace, whichever table it is in. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
 async function everything({ workspace, id }: Home) {
+  const write: (now: boolean) => Promise<void> = written; await write(true);
   const tables = await sql("select distinct table_name as name from information_schema.columns where table_schema = 'frondsight' and (column_name in ('site_id', 'workspace_id') or table_name = 'workspaces')"), found: Record<string, unknown> = {};
   for (const { name } of tables) found[name] = await sql(`select r from (select to_jsonb(t) as r from frondsight.${name} t) x where r ->> 'site_id' = $1 or $2 in (r ->> 'workspace_id', r ->> 'id') order by r::text`, [id, workspace]);
   return found;
