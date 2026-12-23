@@ -7,6 +7,7 @@ import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
 import { everything, together, whileItWaits, wherever } from "./races.ts";
 import { accountPage, deleteAccount, stopMessages } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
+import { COUNTRIES } from "../lib/accounts/countries.ts";
 import { accept, invite } from "../lib/accounts/invitations.ts";
 import { DEAD, resetLink } from "../lib/accounts/links.ts";
 import { changedMail, mailFailed } from "../lib/accounts/mails.ts";
@@ -138,11 +139,15 @@ describe("the link for signing up", () => {
   it("is worth as much after a mistake in the form as before", async () => {
     const token = await signupLink("jo@example.com"), right = { token, password: PASSWORD, ...COMPANY, headers };
     for (const [wrong, sentence] of [
-      [{ password: "short" }, "Use at least 10 characters for the password."], [{ password: undefined }, "Use at least 10 characters for the password."], [{ company: " " }, "Write the name of your company."], [{ country: undefined }, "Choose the country of your company."],
+      [{ password: "short" }, "Use at least 10 characters for the password."], [{ password: undefined }, "Use at least 10 characters for the password."], [{ company: " " }, "Write the name of your company."], [{ country: undefined }, "Choose the country of your company."], [{ country: "Atlantis" }, "Choose the country of your company."], [{ country: "SE" }, "Choose the country of your company."],
       [{ accepts: false }, "Tick the box to accept the terms and the data processing agreement."], [{ accepts: "on" }, "Tick the box to accept the terms and the data processing agreement."],
     ] as const) await expect(signUp({ ...right, ...wrong })).rejects.toThrow(sentence);
     expect(await count("members")).toBe(0);
     await signUp(right);
+  });
+  it("offers every country once, by its name", () => {
+    expect([COUNTRIES.length, new Set(COUNTRIES).size, COUNTRIES.filter(name => name.length < 4)]).toEqual([249, 249, []]);
+    expect(COUNTRIES.indexOf("Åland Islands")).toBeLessThan(COUNTRIES.indexOf("Albania"));
   });
   it("lets one of two through who press at the same moment, with the same link or with two", async () => {
     const first = await signupLink("jo@example.com"), second = await signupLink("jo@example.com"), press = (token: string) => signUp({ token, password: PASSWORD, ...COMPANY, headers });

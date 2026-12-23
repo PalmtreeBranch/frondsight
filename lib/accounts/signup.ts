@@ -5,6 +5,7 @@ import { limits } from "../ingest/ratelimit.ts";
 import { sendMail } from "../mail.ts";
 import { billingReady, signupOpen } from "../operator.ts";
 import { checkParty, makeWorkspace, type Party } from "../workspace/workspaces.ts";
+import { COUNTRIES } from "./countries.ts";
 import { goIn, invitationsFor, type Asked } from "./invitations.ts";
 import { countTry, dead, lookAt, makeLink, mustBeHosted, network, takeLink, TOO_MANY } from "./links.ts";
 import { afterAnswer, countMail, givenAddress, knownMail, orWrite, signupMail, type Later } from "./mails.ts";
@@ -48,6 +49,8 @@ export async function welcomePage(token: unknown): Promise<WelcomePage | undefin
 interface Company { company?: unknown; country?: unknown; accepts?: unknown }
 function agreed(given: Company, email: string, headers: Headers): Party {
   const party = checkParty({ company: given.company as string, country: given.country as string, acceptedBy: email });
+  // It stands in the agreement, and a browser can send anything.
+  if (!COUNTRIES.includes(party.country)) throw new Error("Choose the country of your company.");
   if (given.accepts !== true) throw new Error("Tick the box to accept the terms and the data processing agreement.");
   if (!limits.workspaces.allow(network(headers))) throw new Error(`Several workspaces were made from your network today. ${orWrite("Try again tomorrow")}`);
   return party;
