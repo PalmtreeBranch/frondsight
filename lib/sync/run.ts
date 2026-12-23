@@ -1,5 +1,5 @@
 import { countedAll } from "../money/counted.ts";
-import { one, sql, tx } from "../core/db.ts";
+import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
 import { siteById, type Site } from "../core/sites.ts";
@@ -9,6 +9,7 @@ import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest
 import { LEAD, saveLead } from "../ingest/leads.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
+import { leftOut, ownPayments } from "../payments/own.ts";
 import { storing } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Place } from "./address.ts";
@@ -140,6 +141,18 @@ type Keyed = Copied & { id: string; key: string };
 
 const LASTING = new Set<string>([LEAD, ...LIFECYCLE]);
 
+/**
+ * The rows whose amount is left out, because a provider tells of the same payment. Tables without a time of their last change are
+ * read whole again and again, so a row that is here keeps what was decided when it came, and only a new amount goes by the
+ * setting of now.
+ */
+async function amountsLeftOut(db: Queryable, siteId: string, rows: Keyed[]): Promise<Set<string>> {
+  const paid = rows.filter(row => row.revenue !== null).map(row => row.key), { once, leaves } = paid.length ? await ownPayments(db, siteId) : { once: false, leaves: false };
+  if (!once) return new Set();
+  const here = new Map((await db.query(`select e.dedupe_key as key, ${leftOut("e")} as out from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) and (e.revenue is not null or e.was is not null)`, [siteId, paid])).rows.map(row => [row.key as string, row.out as boolean]));
+  return new Set(paid.filter(key => here.get(key) ?? leaves));
+}
+
 async function syncEvents(reading: Reading, line: Line<"events">) {
   const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
   for await (const page of turn(reading, line, types, select)) {
@@ -168,8 +181,9 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
       }
       let fresh = 0;
       if (kept.length) {
-        const money = await countedAll(db, site.id, kept.map(event => ({ amount: event.revenue, currency: event.currency, at: event.ts })));
+        const money = await countedAll(db, site.id, kept.map(event => ({ amount: event.revenue, currency: event.currency, at: event.ts }))), out = await amountsLeftOut(db, site.id, kept);
         const column = (key: keyof Keyed) => kept.map(event => (key === "props" ? JSON.stringify(event.props) : event[key]));
+        const amounts = kept.map((event, i) => (out.has(event.key) ? [null, null, event.revenue, event.currency] : [money[i]?.amount ?? event.revenue, money[i]?.currency ?? event.currency, money[i]?.was ?? null, money[i]?.wasCurrency ?? null]));
         // A changed row updates its event, so a status or an amount that is filled in later is not lost.
         const { rows } = await db.query(
           `insert into frondsight.events as e (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key, was, was_currency)
@@ -178,7 +192,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
            on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, was = excluded.was, was_currency = excluded.was_currency, account_id = excluded.account_id, user_id = excluded.user_id
            where (e.ts, e.name, e.props, e.revenue, e.currency, e.was, e.was_currency, e.account_id, e.user_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.was, excluded.was_currency, excluded.account_id, excluded.user_id)
            ${toCount("e", true) || "returning case when xmax <> 0 then 1 end as before"}`,
-          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), kept.map((event, i) => money[i]?.amount ?? event.revenue), kept.map((event, i) => money[i]?.currency ?? event.currency), column("key"), money.map(one => one?.was ?? null), money.map(one => one?.wasCurrency ?? null)]);
+          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), amounts.map(([revenue]) => revenue), amounts.map(([, currency]) => currency), column("key"), amounts.map(([,, was]) => was), amounts.map(([,,, currency]) => currency)]);
         tallyEvents(db, hosted() ? rows : []);
         fresh = rows.filter(row => row.before === null).length;
       }

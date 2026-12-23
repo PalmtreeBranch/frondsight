@@ -13,6 +13,8 @@ export const INDEXES: { name: string; table: string; on: string; instead?: strin
   { name: "events_paid_payment", table: "events", on: `(site_id, (props ->> 'payment')) ${PAID}`, instead: "events_stripe_payment" },
   // What an account has paid, without looking through everything it ever did.
   { name: "events_paid_account", table: "events", on: "(site_id, account_id, ts) where revenue is not null" },
+  // Payments that the shop itself tells of, with those whose amount is left out because a provider tells of them too. OWN_PAID in lib/payments/twice.ts says the same.
+  { name: "events_paid_own", table: "events", on: "(site_id, ts, id) where source in ('server', 'sync') and (revenue is not null or was is not null)" },
 ];
 const LOCK = 718203992, HOURS = 6 * 60 * 60_000;
 

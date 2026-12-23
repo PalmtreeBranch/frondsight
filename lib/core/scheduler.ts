@@ -39,8 +39,8 @@ export function tick(): Promise<TickReport> {
   return (running ??= (hosted() ? everyLoop() : withLease("tick", round)).then(report => report ?? { busy: true, sites: [] }).finally(() => { running = undefined; }));
 }
 
-/** What is left of old events: payments, leads, and the turns that a customer took. */
-const LASTING = `(revenue is not null or name in ('${[LEAD, ...LIFECYCLE].join("', '")}'))`;
+/** What is left of old events: payments, also those whose amount is left out because a provider tells of them too, leads, and the turns that a customer took. */
+const LASTING = `(revenue is not null or was is not null or name in ('${[LEAD, ...LIFECYCLE].join("', '")}'))`;
 /** Each looks for up to $3 rows of site $1 from before $2 and takes them away. */
 const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] = [
   // A lead can become a customer long after its visit is gone, so it takes along where that visit came from, and nothing else.

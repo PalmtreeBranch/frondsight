@@ -109,3 +109,21 @@ it("respects an account you excluded by hand, and reports a broken source withou
   expect(broken.error).not.toContain("hunter2");
   expect((await syncSource(id)).error).toBeUndefined();
 });
+
+it("leaves out the amount of a row while only the provider's count, and a row that is read again keeps what was decided for it", async () => {
+  // A table without the time of its last change is read whole every time.
+  const whole = parseMapping({ events: [{ name: "invoices", table: "shop.invoices", id: "id", event: "invoice_paid", time: "paid_at", account: "org_id", revenue: { amount: "ore", currency: "SEK", divide_by: 100 }, where: [{ column: "paid_at", op: "not_null" }] }] });
+  await makeSite(); const [{ id }] = await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Shop', 'SOURCE_TEST_URL', $1) returning id", [JSON.stringify(whole)]);
+  const rows = () => sql("select props ->> 'n' as n, dedupe_key, revenue, was from frondsight.events order by dedupe_key").then(all => all.map(({ dedupe_key, revenue, was }) => [dedupe_key.split(":").at(-1), revenue, was]));
+  await admin("insert into shop.invoices values (1, 'o1', 'card', 4900, '2026-12-02', '2026-12-02')"); await syncSource(id);
+  await sql("update frondsight.sites set own_payments = 'leave'");
+  // Without a provider nobody else would tell of it.
+  await admin("insert into shop.invoices values (2, 'o1', 'card', 5000, '2026-12-03', '2026-12-03')"); expect((await syncSource(id)).error).toBeUndefined();
+  expect(await rows()).toEqual([["1", 49, null], ["2", 50, null]]);
+  await sql("insert into frondsight.stripe_connections (site_id, key_enc, key_end, heard_at) values ('s1', 'x', '7890', now())");
+  await admin("insert into shop.invoices values (3, 'o1', 'card', 5100, '2026-12-04', '2026-12-04'); update shop.invoices set ore = 5200 where id = 2"); expect((await syncSource(id)).error).toBeUndefined();
+  expect(await rows()).toEqual([["1", 49, null], ["2", 52, null], ["3", null, 51]]);
+  // It stays that way as long as nobody says otherwise, whatever becomes of the connection.
+  await sql("update frondsight.stripe_connections set error = 'x'"); await syncSource(id); expect(await rows()).toEqual([["1", 49, null], ["2", 52, null], ["3", null, 51]]);
+  await sql("update frondsight.sites set own_payments = 'count'"); await syncSource(id); expect(await rows()).toEqual([["1", 49, null], ["2", 52, null], ["3", 51, null]]);
+});
