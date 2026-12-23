@@ -1,11 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { mailFailed, plain, refused } from "../accounts/mails.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
-import { decrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
-import { sendToHook, type Delivered } from "../hooks/hooks.ts";
+import { sendBefore, sendToHook, type Delivered } from "../hooks/hooks.ts";
 import { nextTry } from "../hooks/outcome.ts";
-import { sendChat } from "../hooks/send.ts";
 import type { Note } from "../hooks/shapes.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail } from "../mail.ts";
@@ -13,8 +12,9 @@ import { placesCredit } from "../places/credit.ts";
 import { tellPhones } from "../push/devices.ts";
 import { standing } from "../workspace/standing.ts";
 import { asJson, fill, fillLine, type Values } from "./fill.ts";
+import { ERASED } from "./forget.ts";
 import { STOPPABLE, stillWant, stopLink, type StopKind } from "./stops.ts";
-import { addressBehind } from "./where.ts";
+import { addressBehind, type Way } from "./where.ts";
 import { forPhone, LATE, type Said, type Went, type Words } from "./words.ts";
 
 /** One message to one place. `subject` and `body` are the customer's own words, as they stand in the rule now. */
@@ -26,7 +26,7 @@ const SUMMARIES = ["weekly", "monthly", "morning"];
 /** Whatever is due, for six sites at once and the longest waiting first. Says whether something is left when `signal` ends it. */
 export async function sendDue(tellAdmins: Tell, signal?: AbortSignal): Promise<boolean> {
   // After a long stop or a restored backup, nobody wants to hear what was new days ago.
-  await sql("update frondsight.sent set try_at = null, last_error = coalesce(last_error, 'It could not be sent within two days, so it was left out.') where try_at <= now() and at < now() - interval '2 days'");
+  await sql("update frondsight.sent set try_at = null, last_error = coalesce(last_error, 'It could not be sent within two days, so it was left out.'), about = case when kind = $1 then null else about end where try_at <= now() and at < now() - interval '2 days'", [ERASED]);
   const ids = (await sql("select site_id from frondsight.sent where try_at <= now() group by site_id order by bool_and(kind = any($1)), min(try_at) limit 300", [SUMMARIES])).map(row => row.site_id as string);
   const all = Promise.all(Array.from({ length: 6 }, async () => { for (let id; !signal?.aborted && (id = ids.shift());) {
     const site = await siteById(id);
@@ -46,9 +46,9 @@ const drop = (siteId: string) => sql("update frondsight.sent set try_at = null, 
 export const dropRule = (siteId: string, ruleId: string, why: string, db: Queryable): Promise<unknown> => db.query("update frondsight.sent set try_at = null, last_error = $3 where site_id = $1 and rule_id = $2 and try_at is not null", [siteId, ruleId, why]);
 
 const TURN = 12, HELD = "10 minutes", COLUMNS = "s.id, s.rule_id, s.rule, s.kind, s.key, s.place, s.at, s.attempts, s.events, s.about";
-/** Whoever takes a row holds it for ten minutes, so no second process sends it as well. Twelve at twenty seconds each take four. Says whether there can be more. */
+/** Whoever takes a row holds it for ten minutes, so no second process sends it as well. A row that was tried, has no error and is due later is one that somebody holds. Twelve at twenty seconds each take four. Says whether there can be more. */
 async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
-  const rows = await sql<Row>(`update frondsight.sent s set attempts = s.attempts + 1, try_at = now() + interval '${HELD}' from
+  const rows = await sql<Row>(`update frondsight.sent s set attempts = s.attempts + 1, try_at = now() + interval '${HELD}', last_error = null from
       (select x.id, r.subject, r.body from frondsight.sent x left join frondsight.alert_rules r on r.id = x.rule_id where x.site_id = $1 and x.try_at <= now() order by x.kind = any($2), x.try_at, x.id limit ${TURN} for update of x skip locked) due
     where s.id = due.id returning ${COLUMNS}, due.subject, due.body`, [site.id, SUMMARIES]);
   const places = Map.groupBy(rows.sort((a, b) => Number(a.id) - Number(b.id)), row => row.place), named = await hasOthers(site);
@@ -62,13 +62,13 @@ async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
 /** Sends a row that somebody holds, and writes down how it went. The words as they went out stay for whoever wants to read them later, and a second try says the same as the first. */
 async function attempt(site: Site, row: Row, named: boolean): Promise<Delivered> {
   const { sent, went } = await sendOne(site, row, { named }), next = nextTry(sent, row.attempts);
-  await sql("update frondsight.sent set delivered_at = case when $2 then now() else delivered_at end, try_at = $3, last_error = $4, about = case when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? JSON.stringify(went) : null]);
+  await sql("update frondsight.sent set delivered_at = case when $2 then now() else delivered_at end, try_at = $3, last_error = $4, about = case when kind = $6 and $3::timestamptz is null then null when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? JSON.stringify(went) : null, ERASED]);
   return sent;
 }
 /** One message to one place once more, right now. Undefined when there is no such row, when its words are gone, or when it is being sent at this moment. */
 export async function sendNow(site: Site, id: number): Promise<Delivered | undefined> {
-  const [row] = await sql<Row>(`update frondsight.sent s set attempts = 1, try_at = now() + interval '${HELD}' from (select x.id, r.subject, r.body from frondsight.sent x left join frondsight.alert_rules r on r.id = x.rule_id
-      where x.site_id = $1 and x.id = $2 and x.about is not null and x.place not in ('none', 'raised', 'before') and not (x.try_at > now() and x.attempts > 0 and x.last_error is null and x.delivered_at is null) for update of x skip locked) due
+  const [row] = await sql<Row>(`update frondsight.sent s set attempts = 1, try_at = now() + interval '${HELD}', last_error = null from (select x.id, r.subject, r.body from frondsight.sent x left join frondsight.alert_rules r on r.id = x.rule_id
+      where x.site_id = $1 and x.id = $2 and x.about is not null and x.place not in ('none', 'raised', 'before') and (x.try_at is null or x.try_at <= now() or x.attempts = 0 or x.last_error is not null) for update of x skip locked) due
     where s.id = due.id returning ${COLUMNS}, due.subject, due.body`, [site.id, id]);
   return row && attempt(site, row, await hasOthers(site));
 }
@@ -113,15 +113,22 @@ async function sendOne(site: Site, row: Row, how: How): Promise<{ sent: Delivere
   if (place === "hook") { const { facts, type = `alert.${row.kind}` } = row.about ?? {}; return { sent: await sendToHook(site.id, whom, note, { id: `msg_${row.id}`, type, at: row.at, about: { ...(facts ?? (row.about?.message ? {} : row.about)), ...(row.events > 1 ? { count: row.events } : {}) } }, row.attempts - 1), went }; }
   return { sent: place === "slack" ? await toSlack(site, note) : await byMail(site, whom, note, row.kind), went };
 }
-/** Sends something once and right now, for whoever wants to see it at its place. Nothing of it is written down, and it is not tried again. */
-export const sendOnce = async (site: Site, place: string, { id, ...rest }: Pick<Row, "id" | "rule" | "kind" | "about" | "subject" | "body">): Promise<Delivered> =>
-  (await sendOne(site, { ...rest, id, rule_id: null, key: id, place, at: new Date(), attempts: 1, events: 1 }, { named: await hasOthers(site), test: true })).sent;
-async function toSlack(site: Site, note: Note): Promise<Delivered> {
-  const webhook = decrypt(site.slack_webhook_enc);
-  if (!webhook) return { state: "refused", why: site.slack_webhook_enc ? "The saved Slack webhook cannot be read any more. Paste it again." : "Slack was taken off the list." };
-  if (hosted() && !limits.hooks.allow(site.workspace_id)) return { state: "later", why: "This workspace sent as many messages as a day has room for.", wait: 3_600_000 };
-  return sendChat(webhook, note);
+export interface Tried { name: string; ok: boolean; /** Why it did not arrive. */ why?: string }
+/** Sends something once and right now, for whoever wants to see it at its places. Nothing of it is written down, and it is not tried again. `real`: it is no example, so nothing in front of it says that it is a test. */
+export async function sendOnce(site: Site, places: Way[], row: Pick<Row, "rule" | "kind" | "about" | "subject" | "body">, { real }: { real?: boolean } = {}): Promise<Tried[]> {
+  const id = `test_${randomBytes(12).toString("hex")}`, named = await hasOthers(site), about = row.about && { ...row.about, facts: { ...row.about.facts, test: true } };
+  return Promise.all(places.map(async ({ place, name }) => {
+    const { sent } = await sendOne(site, { ...row, about, id, rule_id: null, key: id, place, at: new Date(), attempts: 1, events: 1 }, { named, test: !real });
+    return sent.state === "sent" ? { name, ok: true } : { name, ok: false, why: sent.why };
+  }));
 }
+async function toSlack(site: Site, note: Note): Promise<Delivered> {
+  if (!site.slack_webhook_enc) return { state: "refused", why: "Slack was taken off the list." };
+  if (hosted() && !limits.hooks.allow(site.workspace_id)) return { state: "later", why: "This workspace sent as many messages as a day has room for.", wait: 3_600_000 };
+  return sendBefore(site.slack_webhook_enc, note);
+}
+/** An answer below 500 turns an address away for now. Many mail servers do that to whoever writes to somebody for the first time, and take it a few minutes later. */
+const later = (error: unknown) => !!(error as { rejectedErrors?: { responseCode?: number }[] } | null)?.rejectedErrors?.some(({ responseCode }) => responseCode && responseCode < 500);
 async function byMail(site: Site, whom: string, note: Note, about: string): Promise<Delivered> {
   // An address without a member is one that whoever runs their own install wrote down. With many customers there are none.
   const kind: StopKind = about === "weekly" || about === "monthly" ? about : "alerts", other = whom.startsWith("~");
@@ -137,6 +144,6 @@ async function byMail(site: Site, whom: string, note: Note, about: string): Prom
     if (hosted()) await mailFailed(error);
     // On an install of one's own whoever reads this is the one who can do something about the server.
     const said = hosted() ? "The mail could not be sent." : `Email: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300);
-    return refused(error) ? { state: "refused", why: hosted() ? `The mail server takes nothing for ${address}.` : said } : { state: "later", why: said, wait: 60_000 };
+    return refused(error) && !later(error) ? { state: "refused", why: hosted() ? `The mail server takes nothing for ${address}.` : said } : { state: "later", why: said, wait: 60_000 };
   }
 }

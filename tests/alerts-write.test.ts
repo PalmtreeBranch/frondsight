@@ -168,8 +168,12 @@ describe("the list of what was sent", () => {
   it("sends nothing of another site, nothing without words, and nothing twice at once", async () => {
     const { slack } = await shop(), other = await makeSite("s2"), one = await message("one", "slack"), gone = await message("old", "slack", { about: null }), said = "This message cannot be sent again. Its words are kept for 30 days.";
     expect(await wrong(() => sendAgain(other, one.id))).toBe(said); expect(await wrong(async () => sendAgain(await fresh(), gone.id))).toBe(said); for (const id of ["x", 0, -1, 1.5, null, 1e99]) expect(await wrong(async () => sendAgain(await fresh(), id))).toBe(said); expect(slack.seen).toEqual([]);
-    slack.answer = response => { setTimeout(() => response.writeHead(200).end("ok"), 200); }; const site = await fresh(), both = await Promise.all([wrong(() => sendAgain(site, one.id)), wrong(() => sendAgain(site, one.id))]);
-    expect(both.sort()).toEqual(["This message is being sent right now. Load the page again in a moment.", "it worked"]); expect(slack.came).toHaveLength(1);
+    slack.answer = response => { setTimeout(() => response.writeHead(200).end("ok"), 200); }; const site = await fresh();
+    // Whether it had arrived, or had failed and waits for its next try: two who ask at once get one message. The second asks a little later, when nothing is locked any more.
+    for (const { id } of [one, await message("late", "slack", { delivered_at: null, last_error: "No", attempts: 1, try_at: inDays(1) })]) {
+      const before = slack.came.length, first = wrong(() => sendAgain(site, id)); await new Promise(resolve => setTimeout(resolve, 80));
+      expect(await wrong(() => sendAgain(site, id))).toBe("This message is being sent right now. Load the page again in a moment."); expect(await first).toBe("it worked"); expect(slack.came).toHaveLength(before + 1);
+    }
   });
   it("goes to nobody who may no longer see the site", async () => {
     const { site } = await shop(), jo = await makeMember("jo@example.com", "viewer", site.workspace_id), mine = await message("one", `mail:${jo.id}`); await sql("delete from frondsight.workspace_members"); expect(await wrong(async () => sendAgain(await fresh(), mine.id).then(({ why }) => { throw new Error(why); }))).toMatch(/./); expect(box.letters).toEqual([]);

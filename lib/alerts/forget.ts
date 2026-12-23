@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Queryable } from "../core/db.ts";
 
 /**
@@ -7,6 +8,17 @@ import type { Queryable } from "../core/db.ts";
 export async function forgetMessages(db: Queryable, siteId: string, accounts: string[], users: string[]): Promise<void> {
   await db.query("delete from frondsight.sent where site_id = $1 and (account_id = any($2) or about -> 'accounts' ?| $2 or about -> 'ids' ->> 'user' = any($3))", [siteId, accounts, users]);
   await db.query("delete from frondsight.alert_queue q where q.site_id = $1 and not exists (select 1 from frondsight.events e where e.id = q.event_id)", [siteId]);
+}
+
+/** The kind of message whose words go as soon as nobody tries any more. */
+export const ERASED = "erased";
+/**
+ * The programs that want to do the same hear which account was erased. The id waits here until it has arrived, a day at most,
+ * and stands neither in the key nor in the column for accounts.
+ */
+export async function tellErased(db: Queryable, siteId: string, accountId: string): Promise<void> {
+  await db.query("insert into frondsight.sent (site_id, kind, key, place, about) select $1, $2, $3, 'hook:' || id, $4::jsonb from frondsight.hooks where site_id = $1 and erased and enabled and last_at is not null",
+    [siteId, ERASED, `${ERASED}:${randomUUID()}`, JSON.stringify({ type: "account.erased", path: `/${encodeURIComponent(siteId)}/accounts`, message: { subject: "An account was erased", intro: "", lines: [] }, facts: { account: accountId } })]);
 }
 
 /** A site that is deleted is in nobody's message of the morning any more, and a message about no site ends. */

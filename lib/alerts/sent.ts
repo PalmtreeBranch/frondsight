@@ -27,7 +27,7 @@ const SORTS: Record<string, string> = { slack: "Slack", mail: "Mail", hook: "Web
 const GONE: Record<string, string> = { ...SORTS, mail: "Somebody who is not here any more", phone: "Devices of somebody who is not here any more", hook: "A web address that was removed" };
 const sortOf = (place: string) => place.split(":")[0], nameOf = (place: string, ways: Way[]) => ways.find(way => way.place === place)?.name ?? GONE[sortOf(place)] ?? place;
 /** What sends messages without being an alert. */
-export const OTHERS: Record<string, string> = { weekly: "Summary of the week", monthly: "Summary of the month", broken: "Something stopped working" }, SUMMARIES = ["weekly", "monthly"];
+export const OTHERS: Record<string, string> = { weekly: "Summary of the week", monthly: "Summary of the month", broken: "Something stopped working", import: "History from another tool", erased: "An account was erased" }, SUMMARIES = ["weekly", "monthly"];
 /** What stands in an address, as the page and the download read it. An alert that is not there is no alert, and never every alert. */
 export const askedOf = ({ rule, result }: { rule?: string; result?: string }): { rule: string | null; summaries: boolean; result: Result | null } => ({ rule: isUuid(rule) ? rule : null, summaries: rule === "summaries", result: Object.hasOwn(RESULTS, result ?? "") ? (result as Result) : null });
 const at = (id: unknown) => { const n = Number(id); return Number.isSafeInteger(n) && n > 0 ? n : null; };
@@ -82,4 +82,10 @@ export async function sendAgain(site: Site, given: unknown): Promise<{ ok: boole
   const outcomes = await Promise.all(ids.map(one => sendNow(site, one))), failed = outcomes.find(one => one && one.state !== "sent");
   if (outcomes.every(one => !one)) throw new Error("This message is being sent right now. Load the page again in a moment.");
   return failed && failed.state !== "sent" ? { ok: false, why: failed.why } : { ok: true };
+}
+
+/** When the older webhook of Slack last took a message, and what was wrong when the latest one did not arrive. The newer addresses note that themselves. */
+export async function slackLately(siteId: string): Promise<{ at: Date | null; error: string | null }> {
+  const rows = await sql<{ delivered_at: Date | null; last_error: string | null }>("select delivered_at, last_error from frondsight.sent where site_id = $1 and place = 'slack' and attempts > 0 order by id desc limit 200", [siteId]);
+  return { at: rows.find(row => row.delivered_at)?.delivered_at ?? null, error: rows[0] && !rows[0].delivered_at ? rows[0].last_error : null };
 }

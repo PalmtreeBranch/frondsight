@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
-import { notify } from "../lib/alerts/notify.ts";
 import { mailProblem, mailReady, renderEmail, sendMail, type Mail } from "../lib/mail.ts";
 import { printable, tellOperator } from "../lib/operator-notes.ts";
 
@@ -32,14 +31,6 @@ describe("a message on an install of one's own", () => {
     await sendMail(["jo@example.com", "sam@example.com"], message);
     expect(box.letters.map(letter => [letter.to, letter.headers.to])).toEqual([[["jo@example.com", "sam@example.com"], "jo@example.com, sam@example.com"]]);
   });
-  it("goes from alerts to the addresses of the site", async () => {
-    const site = await makeSite("s1", { alert_emails: ["jo@example.com", "sam@example.com"] });
-    expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    // One for each, because the link that stops them is for one address.
-    expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com"], ["sam@example.com"]]);
-    box.refuse = () => true;
-    await expect(notify(site, message)).rejects.toThrow(/^Email: /);
-  });
 });
 
 describe("a message on a hosted install", () => {
@@ -59,12 +50,6 @@ describe("a message on a hosted install", () => {
   it("keeps the paragraphs of a long text, and nothing in it becomes a tag", () => {
     const { text, html } = renderEmail({ ...message, intro: "The first.\n\nThe <b>second</b>." });
     expect(text).toContain("The first.\n\nThe <b>second</b>."); expect(html).toContain("The first.<br><br>The &lt;b&gt;second&lt;/b&gt;.");
-  });
-  it("tells people of an alert why they get it", async () => {
-    service();
-    const { workspace } = await makeMember("jo@example.com");
-    await notify(await makeSite("s1", { workspace_id: workspace, name: "Shop", alert_emails: ["jo@example.com"] }), message);
-    expect(box.letters[0].text).toContain("because your address is on the list for messages about Shop.");
   });
 });
 

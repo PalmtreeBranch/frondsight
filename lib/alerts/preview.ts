@@ -1,11 +1,10 @@
-import { randomBytes } from "node:crypto";
 import type { Queryable } from "../core/db.ts";
 import { Params } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { ask } from "../query/ask.ts";
-import { creditFor, hasOthers, lay, sendOnce } from "./due.ts";
+import { creditFor, hasOthers, lay, sendOnce, type Tried } from "./due.ts";
 import { checkWords, EXAMPLES, type Part } from "./fill.ts";
 import { TRIAL_EVENTS, type Happens, type Only } from "./kinds.ts";
 import { about, happenedSql, type Happening } from "./match.ts";
@@ -104,16 +103,11 @@ export async function previewRule(site: Site, rule: Parsed, given: Pick<Given, "
   };
 }
 
-export interface Tried { name: string; ok: boolean; /** Why it did not arrive. */ why?: string }
 /** Sends it once to the places that are chosen, with "Test: " in front. */
 export async function testRule(site: Site, given: Given, { share = true }: { share?: boolean } = {}, now = new Date()): Promise<Tried[]> {
   const ways = await waysOf(site), rule = await readRule(site, given, { share, ways }), { places, none } = placesFor(ways, rule.toWhom);
   if (!places.length) throw new Error(none);
   if (!limits.connect.allow(limitKey(site))) throw new Error("That was a lot of tests. Wait a minute, then try again.");
   const found = await sayNow(site, "", rule, now) ?? { said: { type: `alert.${rule.kind}`, path: `/${encodeURIComponent(site.id)}`, words: { subject: rule.name, body: "Something like this arrives when it happens.", ready: true } } as Said, real: false };
-  const said = found.real ? found.said : complete(found.said, `${rule.subject} ${rule.body}`), id = `test_${randomBytes(12).toString("hex")}`;
-  return Promise.all(places.map(async ({ place, name }) => {
-    const sent = await sendOnce(site, place, { id, rule: rule.name, kind: rule.kind, about: { ...said, facts: { ...said.facts, test: true } }, subject: rule.subject, body: rule.body });
-    return { name, ok: sent.state === "sent", ...(sent.state === "sent" ? {} : { why: sent.why }) };
-  }));
+  return sendOnce(site, places, { rule: rule.name, kind: rule.kind, about: found.real ? found.said : complete(found.said, `${rule.subject} ${rule.body}`), subject: rule.subject, body: rule.body });
 }

@@ -11,7 +11,6 @@ import { before, beside, localMidnight, resolveRange, slotsOf } from "../lib/que
 import { narrow } from "../lib/narrow.ts";
 import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
-import { validSlackWebhook, renderSlack } from "../lib/alerts/notify.ts";
 import { decrypt, encrypt, hashPassword, verifyPassword } from "../lib/core/secret.ts";
 
 describe("privacy", () => {
@@ -288,10 +287,5 @@ describe("secrets and messages", () => {
     const hash = await hashPassword("correct horse");
     expect(await verifyPassword("correct horse", hash)).toBe(true);
     expect(await verifyPassword("wrong", hash)).toBe(false);
-  });
-  it("only posts to Slack and escapes its markup", () => {
-    expect(validSlackWebhook("https://hooks.slack.com/services/T/B/x")).toBe(true);
-    for (const url of ["http://hooks.slack.com/services/T/B/x", "https://hooks.slack.com.evil.io/services/x", "https://hooks.slack.com@evil.io/services/x", "http://169.254.169.254/"]) expect(validSlackWebhook(url)).toBe(false);
-    expect(renderSlack({ subject: "<!channel>", intro: "", lines: [] }).text).toContain("&lt;!channel&gt;");
   });
 });

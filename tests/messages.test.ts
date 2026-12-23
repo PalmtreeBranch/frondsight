@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
-import { canReach, notify } from "../lib/alerts/notify.ts";
 import { raise } from "../lib/alerts/raise.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
+import { tellSite } from "../lib/alerts/tell.ts";
+import { placesFor, waysOf } from "../lib/alerts/where.ts";
 import { runChores } from "../lib/chores/run.ts";
+import { pool } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { addHook, listHooks, testHook } from "../lib/hooks/hooks.ts";
@@ -60,13 +62,13 @@ describe("where messages go besides Slack and mail", () => {
     expect(new Set(program.came.map(({ headers }) => headers["webhook-id"])).size).toBe(1);
   });
   it("is enough when nothing else is set up", async () => {
-    const { discord } = await shop([]); await wentQuiet("acme"); const site = (await siteById("s1", true))!; expect(await canReach(site)).toBe(true);
+    const { discord } = await shop([]); await wentQuiet("acme"); const site = (await siteById("s1", true))!, places = async () => { const { places, none } = placesFor(await waysOf(site)); return none ?? places.map(way => way.name); }; expect(await places()).toEqual(["Team", "Robot"]);
     expect(await evaluateAlerts(site)).toMatchObject({ delivered: 1 }); await sendDue(async () => {}); expect(discord.seen).toHaveLength(1); expect(box.letters).toEqual([]);
-    await sql("update frondsight.hooks set enabled = false"); expect(await canReach(site)).toBe(false); await expect(notify(site, { subject: "x", intro: "y", lines: [] })).rejects.toThrow("No Slack webhook is set up");
+    await sql("update frondsight.hooks set enabled = false"); expect(await places()).toBe('"Team" is switched off under Settings, Notifications.');
   });
   it("sends the summary of a week to chats and programs, and wakes no phone for it", async () => {
     const { site, jo, discord, program } = await shop(), browser = push.browser(); await addDevice(jo.id, { address: browser.address, userAgent: UA });
-    expect((await notify(site, { subject: "Shop: last week", intro: "12 visitors.", lines: [] }, "weekly", { type: "summary.week" })).sent).toEqual(["Team", "Robot", "email"]); await sendDue(async () => {});
+    expect(await tellSite(pool(), site, await waysOf(site, "weekly"), { kind: "weekly", key: "weekly:1", about: { type: "summary.week", path: "/s1", message: { subject: "Shop: last week", intro: "12 visitors.", lines: [] } } })).toBe(3); await sendDue(async () => {}); expect(box.letters).toHaveLength(1);
     expect(discord.seen).toHaveLength(1); expect(JSON.parse(program.came[0].body).type).toBe("summary.week"); expect(browser.shown).toEqual([]);
   });
   it("takes a message along that waits when an account in it is erased", async () => {
@@ -81,7 +83,7 @@ describe("where messages go besides Slack and mail", () => {
   it("says once that something stopped working, and nothing about what nobody asked for", async () => {
     const { site, discord } = await shop(), told = { key: "name:stats.example.com:1", subject: "stats.example.com does not lead here any more", lines: ["Visits are missing.", "Put the record back."], path: "/s1/settings?tab=install" };
     await Promise.all([raise(site, "broken", told), raise(site, "broken", told)]); await raise(site, "shield", { ...told, key: "rush" }); await sendDue(async () => {});
-    expect(box.letters.map(letter => letter.headers.subject)).toEqual([told.subject]); expect(box.letters[0].text).toContain("Visits are missing. Put the record back."); expect(discord.seen).toHaveLength(1);
+    expect(box.letters.map(letter => letter.headers.subject)).toEqual([told.subject]); expect(box.letters[0].text).toContain("Visits are missing.\nPut the record back."); expect(discord.seen).toHaveLength(1);
     await raise(site, "broken", { ...told, key: "name:stats.example.com:2" }); await sendDue(async () => {}); expect(box.letters).toHaveLength(2);
     // Nowhere to send it to is nothing that the part that noticed it can do something about. The list of messages says it.
     const other = await makeSite("s2", { alert_emails: [] }); await raise(other, "broken", told); expect(await sql("select place, last_error, try_at from frondsight.sent where site_id = 's2' and place <> 'raised'")).toEqual([{ place: "none", last_error: "No place is set up under Settings, Notifications.", try_at: null }]);
@@ -91,7 +93,8 @@ describe("where messages go besides Slack and mail", () => {
 describe("the pages", () => {
   it("lists the addresses of a site without showing one, and the devices of whoever looks", async () => {
     const { jo, discord } = await shop(), browser = push.browser(); await addDevice(jo.id, { address: browser.address, userAgent: UA }); const ann = await signedIn(jo);
-    const settings = String(await ann.show((await import("../app/[site]/settings/page.tsx")).default, { site: "s1" }, { tab: "notifications" })); for (const text of ["Team", "Discord", "Robot", "hooks.example.com", "Send a test", "Added by jo@example.com"]) expect(settings).toContain(text);
+    const settings = String(await ann.show((await import("../app/[site]/settings/page.tsx")).default, { site: "s1" }, { tab: "notifications" })); for (const text of ["Team", "Discord", "Robot", "hooks.example.com", "Send a test", "Added by you"]) expect(settings).toContain(text);
+    const sam = await signedIn(await makeMember("sam@example.com", "admin", jo.workspace)); expect(String(await sam.show((await import("../app/[site]/settings/page.tsx")).default, { site: "s1" }, { tab: "notifications" }))).toContain("Added by jo@example.com");
     for (const secret of [discord.url, new URL(discord.url).pathname, ADDRESS, "whsec_"]) expect(settings).not.toContain(secret);
     const account = String(await ann.show((await import("../app/account/page.tsx")).default)); expect(account).toContain("Messages on your devices"); expect(account).toContain("No message yet"); expect(account).not.toContain(browser.address.endpoint);
   });

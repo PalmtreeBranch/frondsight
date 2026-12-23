@@ -10,7 +10,8 @@ import { Input } from "@/components/arc/input/input";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import type { AlertDraft, FormProps, Place } from "@/lib/alerts/form.ts";
 import { nameFor, wordsFor, type EventConfig, type Kind } from "@/lib/alerts/kinds.ts";
-import type { Preview, Tried } from "@/lib/alerts/preview.ts";
+import type { Tried } from "@/lib/alerts/due.ts";
+import type { Preview } from "@/lib/alerts/preview.ts";
 import { useAct } from "./act";
 import styles from "./alert-form.module.css";
 import { MessagePreview, WordFields, type OwnWords, type PreviewState } from "./alert-message";
@@ -18,6 +19,7 @@ import { finished, isReady, KindSelect, WhenFields, type Config } from "./alert-
 import { useProps } from "./condition-fields";
 import { LinkButton } from "./link-button";
 import { useToast } from "./providers";
+import { listed, TestResult } from "./test-result";
 import { cx, ui } from "./ui";
 
 /** What the alert as it stands would send, asked for again a moment after the last change. */
@@ -36,7 +38,6 @@ function usePreview(siteId: string, body: string | null): PreviewState {
   return { result: state.result, error: state.error, fresh: state.of === body };
 }
 
-const listed = (names: string[]) => new Intl.ListFormat("en-GB").format(names);
 const WAYS: Record<Place["kind"], string> = { slack: "Chat", mail: "Mail", hook: "Web address", phone: "Phones and browsers" };
 /** Where all alerts of the site go, or places of its own. */
 function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps, "siteId" | "places" | "share"> & { where: string[] | null; onChange: (where: string[] | null) => void }) {
@@ -47,12 +48,6 @@ function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps,
       : places.length ? <div className={styles.places} role="group" aria-label="Places">{places.map(way => { const closed = !share && way.kind !== "mail" && way.kind !== "phone"; return <Checkbox key={way.place} label={way.name} description={way.not ?? (closed ? "Only whoever may share this site chooses this." : WAYS[way.kind])} disabled={closed && !where.includes(way.place)} checked={where.includes(way.place)} onCheckedChange={on => onChange(on ? [...where, way.place] : where.filter(place => place !== way.place))} />; })}</div>
         : <p className={ui.hint}>There is no place to choose yet. {settings}</p>}
   </>;
-}
-
-/** What came of a test, place by place. */
-function TestResult({ sent }: { sent: Tried[] }) {
-  const arrived = sent.filter(one => one.ok), failed = sent.filter(one => !one.ok);
-  return <Alert tone={failed.length ? (arrived.length ? "warning" : "danger") : "success"} title={arrived.length ? `Sent to ${listed(arrived.map(one => one.name))}` : "The test did not arrive"}>{failed.length > 0 && failed.map(one => <span key={one.name} style={{ display: "block" }}>{one.why?.startsWith(one.name) ? one.why : `${one.name}: ${one.why}`}</span>)}</Alert>;
 }
 
 /** Makes a new alert, or changes one. */

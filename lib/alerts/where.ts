@@ -36,7 +36,7 @@ export async function waysOf(site: Site, kind: StopKind = "alerts"): Promise<Way
   const noMail = mailReady() ? undefined : hosted() ? "Mail cannot be sent right now." : "Email needs SMTP_URL and MAIL_FROM on the server.";
   const person = (place: string, address: string, on: boolean): Way => ({ place, kind: "mail", name: address, on, ...(!still.has(address) ? { stopped: true, not: `${address} stopped ${STOPPABLE[kind]}.` } : noMail ? { not: noMail } : {}) });
   return [
-    ...(site.slack_webhook_enc ? [{ place: "slack", kind: "slack" as const, name: "Slack", on: true, ...(decrypt(site.slack_webhook_enc) ? {} : { not: "The saved Slack webhook cannot be read any more. Paste it again." }) }] : []),
+    ...(site.slack_webhook_enc ? [{ place: "slack", kind: "slack" as const, name: "Slack", on: true, ...(decrypt(site.slack_webhook_enc) ? {} : { not: "The saved Slack webhook cannot be read any more. Remove it, and add it again." }) }] : []),
     ...all.map(({ id, email }) => person(`mail:${id}`, email, chosen.has(email.toLowerCase()))), ...others.map(address => person(`mail:${markOf(address)}`, address, true)),
     ...hooks.map(hook => ({ place: `hook:${hook.id}`, kind: "hook" as const, name: hook.name, on: true, ...(!hook.lastAt ? { not: `"${hook.name}" has not taken a test yet. Send one under Settings, Notifications.` } : hook.enabled ? {} : { not: `"${hook.name}" is switched off under Settings, Notifications.` }) })),
     // The phone of somebody goes with the mails of that person: whoever wants no more of them does not want these messages.

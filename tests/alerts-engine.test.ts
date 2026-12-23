@@ -143,7 +143,7 @@ describe("nowhere to go", () => {
 describe("what other parts notice", () => {
   const broken = { key: "stripe:1", subject: "Stripe stopped working", lines: ["The key was revoked.", "Connect it again."], path: "/s1/settings?tab=stripe" };
   it("goes to everybody when something is broken, unless an alert says where, and never twice", async () => {
-    const { site, slack } = await shop(), jo = await makeMember("jo@example.com", "admin", site.workspace_id); await raise(site, "broken", broken); await raise(site, "broken", broken); await sendDue(quiet); expect(texts(slack)).toEqual(["Stripe stopped working\nThe key was revoked. Connect it again.\nOpen it in FrondSight"]);
+    const { site, slack } = await shop(), jo = await makeMember("jo@example.com", "admin", site.workspace_id); await raise(site, "broken", broken); await raise(site, "broken", broken); await sendDue(quiet); expect(texts(slack)).toEqual(["Stripe stopped working\nThe key was revoked.\nConnect it again.\nOpen it in FrondSight"]);
     const id = await alert({ kind: "broken", config: {}, subject: "Look at this: {{event}}", where: [`mail:${jo.id}`] }); await raise(await fresh(), "broken", broken); await raise(await fresh(), "broken", { ...broken, key: "stripe:2" }); await sendDue(quiet); expect(slack.seen).toHaveLength(1); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Look at this: Stripe stopped working"]);
     // Switched off means that it goes where it went before there was an alert.
     await switchRule("s1", id, false); await raise(await fresh(), "broken", { ...broken, key: "stripe:3" }); await sendDue(quiet); expect(slack.seen).toHaveLength(2);
