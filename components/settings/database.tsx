@@ -5,21 +5,55 @@ import type { Insider } from "@/lib/auth/rights.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, dateTime } from "@/lib/format.ts";
+import { outgoingIp } from "@/lib/operator.ts";
 import { sourceNames } from "@/lib/sync/connection.ts";
-import { listSources, sourceStatus } from "@/lib/sync/run.ts";
+import { listSources, sourceStatus, type Doing, type Listed } from "@/lib/sync/status.ts";
+import { refusal } from "@/lib/usage/meter.ts";
+import { roomFor } from "@/lib/workspace/caps.ts";
+import { lockedText, standing } from "@/lib/workspace/standing.ts";
+
+const soon = (at: Date | null, now: number) => { const minutes = at ? Math.ceil((at.getTime() - now) / 60_000) : 0; return minutes < 2 ? "in a moment" : minutes < 90 ? `in ${minutes} minutes` : `in about ${Math.round(minutes / 60)} hours`; };
+/** A read that went down together with the server never says that it is over. A service takes it up again within minutes. */
+const doingOf = ({ doing, last_started_at: began, last_ok_at: read }: Listed, now: number): Doing => (!hosted() && doing === "reading" && read && now - began!.getTime() >= 30 * 60_000 ? "read" : doing);
+/** The line below the name. A service says when a database was last read only once it has been read to its end: a change puts that time back, so that the alerts wait. */
+function stateOf(doing: Doing, { last_ok_at: read, due_at }: Listed, timezone: string, now: number): string {
+  const last = read ? `Last read ${ago(read, now).toLowerCase()}, ${dateTime(read, timezone)}` : "Not read yet", reading = read ? "Reading now" : "Reading for the first time";
+  if (!hosted()) return doing === "waiting" || doing === "reading" ? reading : last;
+  switch (doing) {
+    case "waiting": return read ? "Is read in a moment" : "Is read for the first time in a moment";
+    case "reading": return reading;
+    case "stopped": return "Waits until this workspace has room again";
+    case "failed": return `Tried again ${soon(due_at, now)}`;
+    case "paused": return "Nothing is read until you resume it";
+    case "read": return last;
+  }
+}
+/** What a service does not let this workspace do right now, in words. `closed` is why nobody can change anything, `still` why nothing is read, and `full` why no further database fits. */
+async function limits(site: Site): Promise<{ closed?: string; still?: string; full?: string }> {
+  if (!hosted()) return {};
+  const now = await standing(site.workspace_id), still = now.collects ? undefined : (await refusal(site, "database"))?.text;
+  if (!now.reports) return { closed: lockedText(now), still };
+  // Said before somebody has gone to look for an address.
+  try { await roomFor("databases", site.id); } catch (error) { if (error instanceof Error && !("code" in error)) return { full: error.message }; throw error; }
+  return {};
+}
 
 /** The tab Database in the settings of a site. Only admins get here. */
 export async function DatabaseSettings({ site }: { site: Site; member: Insider }) {
-  const { id: siteId, timezone, account_noun: noun } = site, now = Date.now();
-  const [sources, streams] = await Promise.all([listSources(siteId), sourceStatus(siteId)]), variables = sourceNames(), words = { noun, nouns: plural(noun), timezone };
+  const { id: siteId, timezone, account_noun: noun } = site, now = Date.now(), service = hosted();
+  const [sources, streams, { closed, still, full }] = await Promise.all([listSources(siteId), sourceStatus(siteId), limits(site)]), variables = sourceNames(), shared = { siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: `/workspace/${site.workspace_id}` } : {}) };
   const rows = sources.map((source): SourceRow => {
-    const started = source.last_started_at?.getTime() ?? 0, read = source.last_ok_at?.getTime() ?? 0, reading = source.enabled && !source.last_error && (!read || (started > read && now - started < 30 * 60_000));
-    return { id: source.id, name: source.name, url_env: source.url_env, mapping: source.mapping, enabled: source.enabled, reading, error: source.last_error, warnings: source.warnings, rows: Object.fromEntries(streams.filter(row => row.source_id === source.id).map(row => [row.stream, row.rows_synced])),
-      state: reading ? (read ? "Reading now" : "Reading for the first time") : read ? `Last read ${ago(source.last_ok_at, now).toLowerCase()}, ${dateTime(source.last_ok_at!, timezone)}` : "Not read yet" };
+    const halted = !!still && source.enabled, doing = halted ? "stopped" : doingOf(source, now);
+    return { id: source.id, name: source.name, url_env: source.url_env, address: source.address, mapping: source.mapping, doing, state: halted ? "Waits until this workspace is open again" : stateOf(doing, source, timezone, now),
+      // What failed before nothing was read any more is not tried again, so nobody has to do anything about it.
+      error: service && (halted || doing === "paused") ? null : source.last_error, warnings: halted ? [still, ...source.warnings] : source.warnings,
+      rows: Object.fromEntries(streams.filter(row => row.source_id === source.id).map(row => [row.stream, row.rows_synced])) };
   });
-  const unused = variables.filter(name => !sources.some(source => source.url_env === name));
+  const unused = variables.filter(name => !sources.some(source => source.url_env === name)), no = closed ?? full;
   return <Section title="Read from your own Postgres" hint="What already happened in your product becomes history here, without changing your code. The connection only reads.">
-    {rows.map(source => <SourceCard key={source.id} {...words} siteId={siteId} source={source} variables={variables} />)}
-    {rows.length === 0 ? (variables.length ? <SourceBuilder {...words} siteId={siteId} variables={variables} /> : hosted() ? <p className={ui.muted}>Databases cannot be connected here yet.</p> : <NoDatabase />) : unused.length > 0 && <AnotherSource key={rows.length} {...words} siteId={siteId} variables={unused} />}
+    {rows.map(source => <SourceCard key={source.id} {...shared} source={source} variables={variables} locked={!!closed} />)}
+    {no ? !(still && rows.some(row => row.doing === "stopped")) && <p className={ui.muted}>{no}</p>
+      : rows.length === 0 ? (service || variables.length ? <SourceBuilder {...shared} variables={variables} /> : <NoDatabase />)
+        : (service || unused.length > 0) && <AnotherSource key={rows.length} {...shared} variables={unused} />}
   </Section>;
 }
