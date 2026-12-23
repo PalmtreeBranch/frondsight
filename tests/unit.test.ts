@@ -39,12 +39,14 @@ describe("privacy", () => {
     expect(cleanId("org_123").id).toBe("org_123");
   });
   it("lets versions, dates, prices, times and your own numbers through, as a property and as an id", () => {
-    const fine = ["1.24.3", "10.0.19045.3803", "2026.12.22", "2026-01-01 - 2026-03-31", "2026-0042", "3f2b8c1e-1111-4222-8333-abcdefabcdef", "1 499 kr", "1 499 000", "1200x800", "INV-2026-000123", "A-100-200-300", "00012345", "0-7645-2641-3", "12:30-14:00", "2026-12-22T10:00:00+01:00", "1797955835000", "v2.0.0-rc.1", "1,234,567.89", "50.1109, 8.6821", "Q1 2026", "cus_Nx1234567890ab", "ord 1234-5678"];
+    const fine = ["1.24.3", "10.0.19045.3803", "2026.12.22", "2026-01-01 - 2026-03-31", "2026-0042", "3f2b8c1e-1111-4222-8333-abcdefabcdef", "1 499 kr", "1 499 000", "1200x800", "INV-2026-000123", "A-100-200-300", "00012345", "0-7645-2641-3", "12:30-14:00", "2026-12-22T10:00:00+01:00", "1797955835000", "v2.0.0-rc.1", "1,234,567.89", "50.1109, 8.6821", "Q1 2026", "cus_Nx1234567890ab", "ord 1234-5678", "12::34", "23ab::12", "fd12::34", "2026:12:31", "12:34:56:78:9a:bc"];
     for (const value of fine) { expect(cleanProps({ value }).props.value, value).toBe(value); expect(cleanId(value).id, value).toBe(value); }
   });
   it("stops what says who somebody is, wherever it stands", () => {
-    const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89"];
+    const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89", "2a00:1450:4001:82a::200e", "2001:0db8:85a3:0000:0000:8a2e:0370:7334", "2001:db8::7", "::ffff:203.0.113.9", "fd12:3456:789a:1::1", "fe80::1ff:fe23:4567:890a%eth0"];
     for (const value of personal) { expect(cleanProps({ value }).dropped, value).toEqual(["value"]); expect(cleanId(value).rejected, value).toBe(true); }
+    // As short as a version: a property can be one, an id cannot.
+    for (const value of ["1.2.3.4", "192.0.2.9", "10.0.0.5"]) { expect(cleanProps({ value }).props.value, value).toBe(value); expect(cleanId(value).rejected, value).toBe(true); expect(cleanId(value, false).id, value).toBe(value); }
     const mixed = { plan_name: "Pro", company_name: "Acme", organization_name: "Acme", org_name: "Acme", companyName: "Acme", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
     expect(cleanProps(mixed)).toEqual({ props: mixed, dropped: [] });
     for (const key of ["customer_name", "account_name", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);

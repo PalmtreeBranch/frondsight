@@ -117,7 +117,7 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
 function Dropped({ items }: { items: NotStored["dropped"] }) {
   const ids = items.filter(({ name }) => name === "userId" || name === "accountId"), others = items.filter(({ name }) => !["userId", "accountId", "visit"].includes(name)), most = others.slice(0, 8), more = others.length - most.length;
   return <>
-    {ids.length > 0 && <Alert tone="warning" title="Some people are not recognised">In the last seven days your pages sent {ids.map(({ name, hits }) => `${name === "userId" ? "a" : "an"} ${name} ${several(hits, "time")}`).join(" and ")} that looks like an email address, a phone number or a secret, or is too long. Send the id from your own database instead.</Alert>}
+    {ids.length > 0 && <Alert tone="warning" title="Some people are not recognised">In the last seven days your pages sent {ids.map(({ name, hits }) => `${name === "userId" ? "a" : "an"} ${name} ${several(hits, "time")}`).join(" and ")} that looks like an email address, an IP address, a phone number or a secret, or is too long. Send the id from your own database instead.</Alert>}
     {others.length > 0 && <Alert tone="info" title="Some properties are not stored">Left out in the last seven days, because they can name a person or are too long: {most.map(({ name, hits }) => `${name} ${several(hits, "time")}`).join(", ")}{more > 0 && `, and ${several(more, "other")}`}. Send something that tells groups apart instead, such as a plan or a number.</Alert>}
   </>;
 }

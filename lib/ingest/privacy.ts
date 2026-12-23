@@ -24,6 +24,12 @@ const DAY = String.raw`(?:(?:19|20)\d\d[-. ](?:0?[1-9]|1[0-2])[-. ](?:0?[1-9]|[1
 const DATES = new RegExp(String.raw`^(?:${DAY}(?:\s?-\s?${DAY})?|(?:19|20)\d\d-\d{4})$`);
 const DOTTED = /^(?:\d{3}\.\d{3}\.\d{4}|0\d(?:\.\d\d){4})$/;
 const ADDRESS = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+/**
+ * An address of the newer kind, and one of the older kind written like it: many servers say ::ffff:203.0.113.9 of a visitor.
+ * Those of visitors begin with 2 or 3, and those inside an office with fc, fd or fe80. A date, a time and ids such as "12::34"
+ * have colons too, and stay.
+ */
+const NEWER = /^(?:(?=.*::|(?:[^:]*:){7})(?:[23][0-9a-f]{3}|f[cd][0-9a-f]{2}|fe80:?):[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){1,6}(?:%\w+)?|::ffff:(?:\d{1,3}\.){3}\d{1,3})$/i;
 const IDENTITY = /^(?:\d\d)?\d\d(?:0\d|1[0-2])[0-9]\d[-+]\d{4}$/;
 const EMBEDDED = /(?<![\w-])(?:\+\d|0{1,2}[1-9])[\d\s()-]{5,30}\d(?![\w-])/g;
 
@@ -45,10 +51,13 @@ const hasEmail = (text: string) => (text.includes("@") || text.includes("%40")) 
 /** A number written inside a longer text, such as "call 070-123 45 67". */
 const embedsPhone = (text: string) => (text.replace(UUIDS, " ").match(EMBEDDED) ?? []).some(part => { const digits = part.replace(/\D/g, "").length; return digits >= 8 && digits <= 15 && !DATES.test(part.trim()); });
 
+/** An address with fewer than eight digits, such as 1.2.3.4, can be a version. An id is never one. */
+const looksLikeAddress = (text: string, id: boolean) => NEWER.test(text) || (id && ADDRESS.test(text));
+
 /** Reads at most the first 2,000 characters. Callers that keep more than that do not exist. */
 export function looksPersonal(value: string, id = false): boolean {
   const text = value.slice(0, 2_000);
-  return !UUID.test(text) && (hasEmail(text) || looksLikePhone(text, id) || embedsPhone(text));
+  return !UUID.test(text) && (hasEmail(text) || looksLikePhone(text, id) || embedsPhone(text) || looksLikeAddress(text.trim(), id));
 }
 
 /** An opaque path segment is one that names a single thing or grants access to it, never a page. */
@@ -145,7 +154,7 @@ export function cleanProps(input: unknown, guard = true): { props: Props; droppe
   return { props, dropped: [...dropped.keys()], ...(dropped.size && { why: dropped }) };
 }
 
-/** Ids are opaque strings from your own system. An email address or a phone number is not an acceptable id. */
+/** Ids are opaque strings from your own system. An email address, an IP address or a phone number is not an acceptable id. */
 export function cleanId(value: unknown, guard = true): { id: string | null; rejected: boolean } {
   if (value === null || value === undefined || value === "") return { id: null, rejected: false };
   if (typeof value !== "string" && typeof value !== "number") return { id: null, rejected: true };
