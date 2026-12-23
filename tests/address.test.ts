@@ -26,7 +26,8 @@ describe("the address that limits for signing in go by", () => {
     expect(guarded("127.0.0.1", { "cf-connecting-ip": "nonsense", "x-forwarded-for": PUBLIC })).toBe(PUBLIC);
   });
   it("is the same as everywhere else on an install of one's own", () => {
-    for (const extra of [named, { "cf-connecting-ip": PUBLIC }, { "x-forwarded-for": `${forged}, ${PUBLIC}` }]) for (const peer of ["127.0.0.1", "162.158.1.1", PUBLIC]) expect(guarded(peer, extra)).toBe(seen(peer, extra));
+    const sent: Record<string, string>[] = [named, { "cf-connecting-ip": PUBLIC }, { "x-forwarded-for": `${forged}, ${PUBLIC}` }];
+    for (const extra of sent) for (const peer of ["127.0.0.1", "162.158.1.1", PUBLIC]) expect(guarded(peer, extra)).toBe(seen(peer, extra));
   });
 });
 
