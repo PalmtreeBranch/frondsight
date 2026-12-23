@@ -12,11 +12,13 @@ If your signup form already stores campaign tags in your own database, map those
 
 ## Channels
 
-Every visit lands in one of these: Direct, Organic search, Paid search, Organic social, Paid social, AI assistants, Email, Referral, Partner or Other campaign.
+Every visit lands in one of these: Direct, Organic search, Paid search, Organic social, Paid social, Display, AI assistants, Email, Referral, Partner or Other campaign.
 
 Campaign tags count more than the referring site, because they say what you sent or paid for. Sign-in and payment pages that people pass through, such as Google sign-in, Stripe or BankID, are never the source of a visit. A visit ends after 30 minutes without activity. Clicking another campaign link starts a new one, so that click gets its credit.
 
 Ads count as paid without any tags. Google, Microsoft, TikTok, LinkedIn, X, Reddit, Snapchat and Yandex put a mark of their own on the links in their ads, and FrondSight reads which mark it is. Where an ad account is set to leave the mark out, only a tag helps. Google's ads on YouTube and on other websites carry the same mark as the ones in its search, so all of them count as Paid search. Facebook, Instagram and Pinterest mark ordinary posts as well. An ad there needs a tag that says it is one.
+
+Display holds banners: links with the medium `display` or `banner`, and with `cpm` when the source is no search engine. When a social network showed them, they are Paid social.
 
 For what only you know, such as a podcast you sponsor, add a rule under **Sources → Channel rules**: when the campaign source is `podcast-x`, count it as Podcast. Rules are tried from the top, and they sort earlier visits again too.
 

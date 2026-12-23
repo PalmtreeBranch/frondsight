@@ -76,9 +76,13 @@ describe("channels", () => {
     [{ source: "facebook.com" }, "Organic social"], [{ source: "l.facebook.com", medium: "cpc" }, "Paid social"], [{ source: "google.com" }, "Organic search"], [{ source: "chatgpt" }, "AI assistants"], [{ source: "perplexity" }, "AI assistants"], [{ source: "google", medium: "organic" }, "Organic search"],
   ])("%o is %s", (touch, channel) => { expect(classify(touch)).toBe(channel); });
   it("knows every way people write that something was paid for", () => {
-    for (const medium of ["cpc", "paid_search", "paid-search", "ppc", "cpa", "google_cpc", "banner", "display", "remarketing", "ads"]) expect(classify({ source: "google", medium }), medium).toBe("Paid search");
-    for (const medium of ["paid", "paid_media", "paid-social", "sponsored", "cpm"]) expect(classify({ source: "meta", medium }), medium).toBe("Paid social");
+    for (const medium of ["cpc", "paid_search", "paid-search", "ppc", "cpa", "google_cpc", "cpm", "remarketing", "ads"]) expect(classify({ source: "google", medium }), medium).toBe("Paid search");
+    for (const medium of ["paid", "paid_media", "paid-social", "sponsored", "cpm", "display", "banner"]) expect(classify({ source: "meta", medium }), medium).toBe("Paid social");
     for (const medium of ["email", "story", "mcp", "audio", "roads", "cp"]) expect(classify({ source: "acme", medium }), medium).not.toMatch(/Paid/);
+  });
+  it("puts banners into a channel of their own, unless a social network shows them", () => {
+    for (const touch of [{ source: "acme", medium: "display" }, { source: "google", medium: "Display" }, { medium: "banner", referrerHost: "news.example" }, { source: "taboola", medium: "cpm" }, { source: "acme", medium: "native-cpm" }, { source: "google-ads", medium: "banner" }]) expect(classify(touch), JSON.stringify(touch)).toBe("Display");
+    for (const [touch, channel] of [[{ source: "facebook", medium: "display" }, "Paid social"], [{ medium: "banner", referrerHost: "instagram.com" }, "Paid social"], [{ source: "bing.com", medium: "cpm" }, "Paid search"], [{ source: "google", medium: "display", clickId: "gclid" }, "Paid search"], [{ source: "acme", medium: "displays" }, "Other campaign"]] as const) expect(classify(touch), JSON.stringify(touch)).toBe(channel);
   });
 });
 
