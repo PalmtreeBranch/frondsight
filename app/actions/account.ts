@@ -33,7 +33,6 @@ export const confirmNewAddress = async (token: string) => run(async () => { only
 /** No refresh(): the page leads on to `to`, and would show an invitation that is gone until then. */
 export const acceptInvitation = async (which: { token: string } | { id: string }) => run(async () => { onlyHosted(); const me = await requireMember(), { workspace, opens } = await accept(me.id, which); return { to: await wayIn(me.id, workspace, opens) }; });
 export const declineInvitation = async (which: { token: string } | { id: string }) => run(async () => { onlyHosted(); const me = await requireMember(); await decline(me.id, which); refresh(); });
-export const stopMessages = async (siteId: string) => run(async () => { onlyHosted(); const me = await requireMember(); await mine.stopMessages(me.id, siteId); refresh(); });
 export async function makeWorkspace(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";
   const result = await run(async () => {

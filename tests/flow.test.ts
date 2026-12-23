@@ -5,6 +5,7 @@ import { openMailbox, type Mailbox } from "./mailbox.ts";
 import * as account from "../app/actions/account.ts";
 import * as auth from "../app/actions/auth.ts";
 import { saveDelivery } from "../app/actions/delivery.ts";
+import { wantThisMail } from "../app/actions/mails.ts";
 import * as people from "../app/actions/people.ts";
 import { currentMember } from "../lib/auth/session.ts";
 import { peopleOf } from "../lib/accounts/people.ts";
@@ -51,7 +52,7 @@ it("goes from signing up to deleting the account", async () => {
   expect(await phone.run(() => account.confirmNewAddress(token("new@example.com")))).toEqual({ ok: true, email: "new@example.com" });
   expect([await who(phone), (await sql("select alert_emails from frondsight.sites"))[0].alert_emails]).toEqual(["new@example.com", ["new@example.com", "sam@example.com"]]);
   // No more messages, one more workspace, out of the first one, and gone.
-  expect(await phone.run(() => account.stopMessages("s1"))).toEqual({ ok: true });
+  expect(await phone.run(() => wantThisMail("s1", "alerts", false))).toEqual({ ok: true });
   expect(await phone.run(() => people.leaveWorkspace(workspace))).toEqual({ ok: true, workspace: "Acme AB" });
   const next = await phone.run(() => account.makeWorkspace(null, form({ company: "Second Ltd", country: "Ireland", accepts: "on" })));
   // The trial was used with the first one, and went along with the new address.
@@ -82,5 +83,5 @@ it("is not there on an install for one team, whatever is posted", async () => {
   const workspace = await workspaceIn("active"), boss = await signedIn(await makeMember("boss@example.com", "admin", workspace)); off(); off = () => {};
   const f = form({ email: "x@example.com", token: "x".repeat(43), password: PASSWORD, current: PASSWORD, company: "A", country: "B", accepts: "on" }), NO = refused("This install does not offer that.");
   for (const act of [() => auth.askForSignup(null, f), () => auth.askForReset(null, f), () => auth.welcome(null, f), () => auth.reset(null, f), () => auth.joinWorkspace(null, f), () => auth.declineWithLink({ token: "x".repeat(43) }), () => auth.signOutTo("/join"), () => account.changeAddress(f), () => account.confirmNewAddress("x"), () => account.acceptInvitation({ id: "x" }), () => account.declineInvitation({ id: "x" }),
-    () => account.stopMessages("s1"), () => account.makeWorkspace(null, f), () => account.deleteAccount(null, f), () => people.invite(workspace, { email: "x@example.com", role: "viewer", sites: null }), () => people.resendInvitation(workspace, "x"), () => people.withdrawInvitation(workspace, "x"), () => people.renameWorkspace(workspace, "x"), () => people.leaveWorkspace(workspace)]) expect(await boss.run(act)).toEqual(NO);
+    () => account.makeWorkspace(null, f), () => account.deleteAccount(null, f), () => people.invite(workspace, { email: "x@example.com", role: "viewer", sites: null }), () => people.resendInvitation(workspace, "x"), () => people.withdrawInvitation(workspace, "x"), () => people.renameWorkspace(workspace, "x"), () => people.leaveWorkspace(workspace)]) expect(await boss.run(act)).toEqual(NO);
 });

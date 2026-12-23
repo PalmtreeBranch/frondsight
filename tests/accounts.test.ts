@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
 import { everything, together, whileItWaits, wherever } from "./races.ts";
-import { accountPage, deleteAccount as deleteNow, stopMessages } from "../lib/accounts/account.ts";
+import { accountPage, deleteAccount as deleteNow } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
 import { COUNTRIES } from "../lib/accounts/countries.ts";
 import { accept, invite } from "../lib/accounts/invitations.ts";
@@ -13,6 +13,7 @@ import { DEAD, resetLink } from "../lib/accounts/links.ts";
 import { changedMail, mailFailed } from "../lib/accounts/mails.ts";
 import { askForPassword, newPassword, resetPage } from "../lib/accounts/password.ts";
 import { askToSignUp, beginsWith, newWorkspace, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
+import { mailsTo } from "../lib/alerts/mine.ts";
 import { workspacesFor } from "../lib/auth/rights.ts";
 import { pool } from "../lib/core/db.ts";
 import { hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
@@ -369,8 +370,9 @@ describe("the account page", () => {
     await connection(jo, "s1", "Never finished"); await connection(jo, "s1", "Run out");
     await sql("update frondsight.oauth_grants set turn = 0 where client_id = 'Never finished'"); await sql("update frondsight.oauth_grants set refresh_expires_at = now() where client_id = 'Run out'");
     const page = await accountPage(jo.id);
-    expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], messages: [{ site_id: "s1", site: "Shop", workspace: "Acme" }], alone: null });
+    expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], alone: null });
     expect(page.apps.map(app => [app.name, app.site, app.workspace]).sort()).toEqual([["All of it", null, "Second"], ["Mine", "Shop", "Acme"]]);
+    expect(await mailsTo({ id: jo.id, email: "jo@example.com" })).toMatchObject([{ id: "s1", name: "Shop", workspace: "Acme" }]);
   });
   it("tells somebody who is in no workspace any more when the account goes", async () => {
     const jo = await member("jo@example.com", "viewer", null);
@@ -380,18 +382,6 @@ describe("the account page", () => {
     // A workspace that somebody deleted is none, also as long as the operator could still bring it back.
     const sam = await member("sam@example.com", "admin", await workspaceIn("closed"));
     expect([(await accountPage(sam.id)).alone, (await newWorkspacePage(sam.id)).alone]).toEqual([{ until: null }, true]);
-  });
-  it("takes somebody off the messages of a site they are in, and of no other", async () => {
-    const jo = await member(), other = await workspaceIn("active");
-    await makeSite("s1", { workspace_id: jo.workspace, alert_emails: ["jo@example.com", "sam@example.com"] }); await makeSite("s2", { workspace_id: other, alert_emails: ["jo@example.com"] });
-    for (const site of ["s1", "s1", "s2", "nowhere", undefined, { a: 1 }]) await stopMessages(jo.id, site);
-    expect([(await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails]).toEqual([["sam@example.com"], ["jo@example.com"]]);
-  });
-  it("stops the messages to the address that counts, also when it becomes another one at that moment", async () => {
-    const jo = await member(); await makeSite("s1", { workspace_id: jo.workspace, alert_emails: ["boss@example.com", "jo@example.com"] });
-    // Another tab has just confirmed the new address, and holds what it changes.
-    expect(await whileItWaits(() => stopMessages(jo.id, "s1"), `frondsight.members m, frondsight.sites s where m.id = '${jo.id}' and s.id = 's1'`, `update frondsight.members set email = 'new@example.com' where id = '${jo.id}'; update frondsight.sites set alert_emails = array_replace(alert_emails, 'jo@example.com', 'new@example.com')`)).toBe("done");
-    expect((await sql("select alert_emails from frondsight.sites"))[0].alert_emails).toEqual(["boss@example.com"]);
   });
 });
 
@@ -536,7 +526,7 @@ describe("what can go wrong around it", () => {
     const before = await everything(), given = { token, password: PASSWORD, ...COMPANY, headers };
     for (const refused of [
       () => askToSignUp({ email: "new@example.com", headers }, later), () => signUp(given), () => newWorkspacePage(jo.id), () => newWorkspace(jo.id, { ...COMPANY, headers }), () => askForPassword({ email: "jo@example.com", headers }, later), () => newPassword({ ...given, token: reset }),
-      () => askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => stopMessages(jo.id, "s1"), () => deleteAccount(jo.id, PASSWORD),
+      () => askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => deleteAccount(jo.id, PASSWORD),
     ]) await expect((async () => refused())()).rejects.toThrow(NOT_OFFERED);
     expect([await welcomePage(token), await resetPage(reset), await confirmPage(token, jo.id), await resetLink("jo@example.com")]).toEqual([undefined, undefined, undefined, undefined]);
     expect([await everything(), waiting]).toEqual([before, []]);
