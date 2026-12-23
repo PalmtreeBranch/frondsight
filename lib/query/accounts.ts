@@ -140,10 +140,10 @@ export async function silentIn(siteId: string, asked: [FilterKey, string][], fro
 }
 export const silentAccounts = (site: Pick<Site, "id">, filters: Filters) => silentIn(site.id, silentTests(filters, key => silentSql(key, "a")), "frondsight.accounts a where a.site_id = $1 and not a.excluded", [site.id]);
 const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
-/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what they are, such as what the site calls an account. Where one came from is all known or not at all, by whether its first visit is. */
-export function silentWords({ keys, many, of }: Silent, noun: string): string {
+/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what they are, such as what the site calls an account. `so` is what follows where it goes for all of them, on a page that is not a list of them. Where one came from is all known or not at all, by whether its first visit is. */
+export function silentWords({ keys, many, of }: Silent, noun: string, so?: string): string {
   const what = LIST.format([...new Set(keys.map(key => (groupOf(key) === "from" || key === "entry" ? "visit behind them" : filterLabel(key).toLowerCase())))]);
-  return allSilent({ keys, many, of }) ? `Nobody knows the ${what} for any of these ${plural(noun)}, so none can be shown here.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows the ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
+  return allSilent({ keys, many, of }) ? `Nobody knows the ${what} for any ${so ? noun : `of these ${plural(noun)}`}, so ${so ?? "none can be shown here"}.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows the ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
 }
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

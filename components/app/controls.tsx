@@ -4,12 +4,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
+import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
+import { Panel, pop } from "./panel";
 import { ui } from "./ui";
 import { useQuery } from "./use-query.ts";
 
@@ -36,8 +37,8 @@ export function GoalPicker({ events, goal, first }: { events: string[]; goal: st
   const wanted = text.trim().toLowerCase(), shown = events.filter(name => !wanted || name.toLowerCase().includes(wanted) || humanEvent(name).toLowerCase().includes(wanted));
   return <Popover open={open} onOpenChange={next => { setOpen(next); setText(""); }}>
     <PopoverTrigger asChild><Button variant="ghost" size="sm"><Icon icon={Target02Icon} />{goal ? "Another event" : "Count an event"}</Button></PopoverTrigger>
-    <PopoverContent align="end" aria-label="Count an event">
-      <div className={ui.pop}>
+    <Panel align="end" aria-label="Count an event">
+      <div className={pop}>
         <p className={ui.hint}>It stands next to signups and revenue, here and in every list.</p>
         {events.length > 8 && <SearchField label="Find an event" value={text} onValueChange={setText} />}
         <div className={ui.options}>
@@ -46,7 +47,7 @@ export function GoalPicker({ events, goal, first }: { events: string[]; goal: st
           {!shown.length && <p className={ui.hint}>No event is called that.</p>}
         </div>
       </div>
-    </PopoverContent>
+    </Panel>
   </Popover>;
 }
 
@@ -56,8 +57,8 @@ export function RangePicker({ value, label, from, to, today, versus, earlier, la
   const beside = (name: string, icon: typeof ArrowLeft01Icon, address: RangeAddress | null) => <Button variant="secondary" size="sm" iconOnly aria-label={name} disabled={!address} onClick={() => address && set({ ...address })}><Icon icon={icon} /></Button>;
   return <div className={ui.period} role="group" aria-label="Period">{beside("Earlier period", ArrowLeft01Icon, earlier)}<Popover open={open} onOpenChange={next => { setOpen(next); if (next) setDates({ from, to }); }}>
     <PopoverTrigger asChild><Button variant="secondary" size="sm" aria-label={`Period: ${label}`} className={pending ? ui.pending : undefined}><Icon icon={Calendar03Icon} />{label}</Button></PopoverTrigger>
-    <PopoverContent align="end" aria-label="Choose a period">
-      <div className={ui.pop}>
+    <Panel align="end" aria-label="Choose a period">
+      <div className={pop}>
         <div className={ui.periods}>{RANGE_OPTIONS.map(option => <button key={option.key} type="button" className={ui.option} aria-pressed={option.key === value} onClick={() => pick(option.key)}><span>{option.label}</span>{option.key === value && <Icon icon={Tick02Icon} />}</button>)}</div>
         <hr className={ui.divider} />
         <form className={ui.form} onSubmit={event => { event.preventDefault(); setOpen(false); set({ range: "custom", from: dates.from, to: dates.to }); }}>
@@ -69,7 +70,7 @@ export function RangePicker({ value, label, from, to, today, versus, earlier, la
         </form>
         {value !== "all" && <><hr className={ui.divider} /><Select label="Compare with" value={versus} onValueChange={next => set({ versus: next === "before" ? null : next })} options={Object.entries(VERSUS).map(([key, name]) => ({ value: key, label: name }))} /></>}
       </div>
-    </PopoverContent>
+    </Panel>
   </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>;
 }
 

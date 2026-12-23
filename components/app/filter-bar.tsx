@@ -3,11 +3,12 @@ import { Cancel01Icon, FilterIcon, HelpCircleIcon } from "@hugeicons/core-free-i
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
+import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { filterWords } from "@/lib/labels.ts";
 import { filterLabel, filtersFor, testsOf, type FilterKey, type FilterTest, type Said } from "@/lib/query/filters.ts";
 import styles from "./filter-bar.module.css";
 import { byTouch, FilterEditor, type Bar } from "./filter-editor";
+import { Panel, pop } from "./panel";
 import { cx, ui } from "./ui";
 import { useQuery, type Changes } from "./use-query.ts";
 
@@ -19,8 +20,8 @@ export interface More { key: string; name: string; value: string }
 const BUTTON = "filter-button", list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 /** The panel around the menu, which Escape leaves one step at a time. */
-function Panel({ label, step, onBack, align, children }: { label: string; step: boolean; onBack: () => void; align: "start" | "end"; children: React.ReactNode }) {
-  return <PopoverContent align={align} aria-label={label} className={styles.panel} onOpenAutoFocus={event => { event.preventDefault(); if (byTouch()) (event.currentTarget as HTMLElement).focus(); }} onEscapeKeyDown={event => { if (step) { event.preventDefault(); onBack(); } }}>{children}</PopoverContent>;
+function MenuPanel({ label, step, onBack, align, children }: { label: string; step: boolean; onBack: () => void; align: "start" | "end"; children: React.ReactNode }) {
+  return <Panel align={align} aria-label={label} className={styles.panel} onOpenAutoFocus={event => { event.preventDefault(); if (byTouch()) (event.currentTarget as HTMLElement).focus(); }} onEscapeKeyDown={event => { if (step) { event.preventDefault(); onBack(); } }}>{children}</Panel>;
 }
 
 const typing = (at: EventTarget | null) => at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
@@ -42,7 +43,7 @@ export function FilterButton({ address, ...bar }: Bar & { address?: Address }) {
   }, []);
   return <Popover open={open} onOpenChange={next => { setOpen(next); if (next) setStep(null); }}>
     <PopoverTrigger asChild><Button id={BUTTON} variant="secondary" size="sm" aria-keyshortcuts="F" title="Filter this page. Shortcut: F"><Icon icon={FilterIcon} />Filter</Button></PopoverTrigger>
-    <Panel label="Filter this page" align="end" step={step !== null} onBack={() => setStep(null)}><FilterEditor bar={bar} search={search} start={null} step={step} onStep={setStep} onApply={changes => { setOpen(false); set(changes); }} /></Panel>
+    <MenuPanel label="Filter this page" align="end" step={step !== null} onBack={() => setStep(null)}><FilterEditor bar={bar} search={search} start={null} step={step} onStep={setStep} onApply={changes => { setOpen(false); set(changes); }} /></MenuPanel>
   </Popover>;
 }
 
@@ -79,7 +80,7 @@ function Chip({ bar, item, search, why, onAway, onChange }: { bar: Bar; item: Fi
   return <span data-chip={item.name} data-left={why ? "" : undefined} className={styles.chip}>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><button type="button" className={styles.words} title={why ?? `${name} ${whole}`} aria-label={`${name} ${whole}. ${why ? `Not used here: ${why} ` : ""}Change this filter`}><i>{name}</i> <span>{value}</span></button></PopoverTrigger>
-      <Panel label={`Change: ${name}`} align="start" step={false} onBack={() => {}}><FilterEditor bar={bar} search={search} start={item} step={null} onStep={() => {}} onApply={(changes, next) => { setOpen(false); onChange(changes, next); }} /></Panel>
+      <MenuPanel label={`Change: ${name}`} align="start" step={false} onBack={() => {}}><FilterEditor bar={bar} search={search} start={item} step={null} onStep={() => {}} onApply={(changes, next) => { setOpen(false); onChange(changes, next); }} /></MenuPanel>
     </Popover>
     <Away what={`${name} ${whole}`} onClick={onAway} />
   </span>;
@@ -88,10 +89,10 @@ function Chip({ bar, item, search, why, onAway, onChange }: { bar: Bar; item: Fi
 /** What a filter asks, said once for all pages. */
 const Meaning = () => <Popover>
   <PopoverTrigger asChild><Button variant="ghost" size="sm" iconOnly aria-label="What a filter means"><Icon icon={HelpCircleIcon} /></Button></PopoverTrigger>
-  <PopoverContent align="start" aria-label="What a filter means"><div className={ui.pop}>
+  <Panel align="start" aria-label="What a filter means"><div className={pop}>
     <p>A filter asks about the visit itself.</p>
     <p className={ui.hint}>For money and new customers that is the visit that gets the credit. For accounts, retention, recurring revenue and events from a server it is the visit that brought the account. For a funnel it is the visit of the first step.</p>
     <p className={ui.hint}>“Reached on any day”, “Number of visits” and the properties of accounts ask about the person, on every page.</p>
     <p className={ui.hint}>Several values of one filter mean any of them. Several filters have to fit all at once.</p>
-  </div></PopoverContent>
+  </div></Panel>
 </Popover>;

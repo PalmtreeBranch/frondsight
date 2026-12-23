@@ -73,7 +73,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
     {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ name }) => `“${filterLabel(parseName(name)!.key, site.account_noun)}”`)))}. {own.left[0].why}</p>}
-    <UnknownAccounts silent={silent} noun={site.account_noun} />
+    <UnknownAccounts silent={silent} noun={site.account_noun} so="how many are active or pay cannot be told" />
     {product && earlier && !unsaid && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />
       {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta range={range} value={recurring.totals.payers} previous={recurring.totals.openingPayers} before="At the start" />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta range={range} value={recurring.totals.closing} previous={recurring.totals.opening} before="At the start" format={write} />} /></>
