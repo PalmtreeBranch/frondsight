@@ -65,7 +65,8 @@ export async function openChats() {
         const { content = "", embeds = [], allowed_mentions: allowed } = given, whole = [content, ...embeds.map((embed: any) => embed.description)];
         if (!whole.join("")) return json(400, { message: "Cannot send an empty message", code: 50006 });
         if (content.length > 2_000 || embeds.some((embed: any) => !embed.description || embed.description.length > 4_096) || whole.join("").length > 6_000) return json(400, { message: "Invalid Form Body", code: 50035, errors: {} });
-        const read = whole.map(readDiscord), pings = allowed?.parse?.length === 0 ? [] : whole.join().match(/@everyone|@here|<@/g) ?? [];
+        // Unless it is told not to, it looks for people and channels to ping, whatever stands there this time.
+        const read = whole.map(readDiscord), pings = Array.isArray(allowed?.parse) && !allowed.parse.length && Object.keys(allowed).length === 1 ? [] : ["it may ping"];
         // The two stars around the subject are ours.
         read[0].signs = read[0].signs.filter(sign => sign !== "*"); read[0].text = read[0].text.replace(/^\*\*|\*\*$/g, "");
         channel.seen.push({ text: read.map(one => one.text).join("\n"), links: read.flatMap(one => one.links), signs: [...read.flatMap(one => one.signs), ...pings] });
