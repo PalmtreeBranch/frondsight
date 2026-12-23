@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as growth from "../app/actions/growth.ts";
+import { saveRule, toggleRule } from "../app/actions/site.ts";
 import { GET as status } from "../app/api/app/[site]/status/route.ts";
 import Alert from "../app/[site]/alerts/[id]/page.tsx";
 import Alerts from "../app/[site]/alerts/page.tsx";
@@ -111,10 +112,11 @@ it("keeps the words about alerts on an install of one's own", async () => {
   const text = "Alerts have nowhere to go Until there is a Slack webhook or an email address, they are only listed here."; expect(await read(ann, Alerts)).toContain(`${text} Choose where they go`); expect(await read(vic, Alerts)).toContain(text); expect(await read(vic, Alerts)).not.toContain("Ask ");
 });
 
-it("keeps every alert in its place when one is turned off", async () => {
-  await open(); const at = inDays(-1); for (const name of ["One", "Two", "Three"]) await insert("alert_rules", { site_id: "s1", name, kind: "quiet", config: { event: { event: "call" }, days: 20 }, created_at: at });
-  const order = async () => (await listRules("s1")).map(rule => rule.id), before = await order();
-  for (const id of before) { await sql("update frondsight.alert_rules set enabled = not enabled where id = $1", [id]); expect(await order()).toEqual(before); }
+it("keeps every alert in its place when one is turned off, turned on or changed", async () => {
+  const { ann } = await open(), save = (name: string, days: number, id?: string) => ann.run(() => saveRule("s1", { name, kind: "quiet", config: { event: { event: "call" }, days } }, id));
+  for (const name of ["Third", "first", "Second"]) await save(name, 7);
+  const places = async () => (await read(ann, Alerts)).match(/first|Second|Third/g), all = ["first", "Second", "Third"]; expect(await places()).toEqual(all);
+  for (const { id, name } of await listRules("s1")) for (const act of [() => ann.run(() => toggleRule("s1", id, false)), () => ann.run(() => toggleRule("s1", id, true)), () => save(name, 9, id)]) { expect(await act()).toHaveProperty("ok", true); expect(await places()).toEqual(all); }
 });
 
 it("leads to settings that exist", () => {
