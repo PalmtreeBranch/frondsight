@@ -5,6 +5,7 @@ import { hosted, publicUrl } from "../core/env.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { count } from "../format.ts";
 import type { Delivered } from "../hooks/hooks.ts";
+import { withQuery } from "../href.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { valueLabel } from "../labels.ts";
 import { mailReady, type Line, type Message } from "../mail.ts";
@@ -93,7 +94,8 @@ async function dayOf(site: Site, now: Date): Promise<Day | null> {
 }
 
 const said = ({ now: value, write, say }: Figure) => say(write(value!), value!);
-const pathOf = (site: Site) => `/${encodeURIComponent(site.id)}?range=yesterday`;
+/** By its date, because "yesterday" is another day as soon as the one at the site is over, and that can be an hour later. */
+const pathOf = ({ site, iso }: Day) => withQuery(`/${encodeURIComponent(site.id)}`, {}, { range: "custom", from: iso, to: iso });
 /** What the last day of a site is called where the reader is. Somewhere else it can still be the day before. */
 const dayName = ({ iso }: Day, today: string) => (Date.parse(today) - Date.parse(iso) === DAY ? "Yesterday" : weekday(iso));
 const listed = (words: string[]) => new Intl.ListFormat("en-GB").format(words);
@@ -102,7 +104,7 @@ const listed = (words: string[]) => new Intl.ListFormat("en-GB").format(words);
 export function wordsOf(days: Day[], today: string): { mail: Message; phone: Words; little: string } {
   const base = publicUrl(), alone = days.length === 1, names = [...new Set(days.map(day => dayName(day, today)))], name = names.length === 1 ? names[0] : "The last day", compared = days.some(day => day.compared);
   const lines = days.flatMap((day): Line[] => {
-    const { site, figures, top, notes } = day, called = dayName(day, today), columns = [site.name, called, ...(day.compared ? ["Week before"] : [])], when = names.length === 1 ? "" : called === "Yesterday" ? " yesterday" : ` on ${called}`, url = base && !alone ? base + pathOf(site) : undefined;
+    const { site, figures, top, notes } = day, called = dayName(day, today), columns = [site.name, called, ...(day.compared ? ["Week before"] : [])], when = names.length === 1 ? "" : called === "Yesterday" ? " yesterday" : ` on ${called}`, url = base && !alone ? base + pathOf(day) : undefined;
     const rows = figures.map((figure, i): Line => { const then = day.compared ? figure.write(figure.before!) : null; return { text: `${said(figure)}${i ? "" : when}${then === null ? "" : `, ${then} a week before`}`, rows: [{ cells: [figure.label, figure.write(figure.now!), ...(then === null ? [] : [then])] }], ...(i ? {} : { head: columns }) }; });
     const below: Line[] = [top, ...notes].filter((text): text is string => !!text).map(text => ({ text })), all = [...rows, ...below, ...(url ? [{ text: `Open ${site.name}`, url }] : [])];
     return rows.length ? all : all.map((line, i) => (i ? line : { ...line, head: [site.name] }));
@@ -113,9 +115,9 @@ export function wordsOf(days: Day[], today: string): { mail: Message; phone: Wor
   return {
     mail: {
       subject, intro: `${dates.length === 1 ? weekday(dates[0], true) : "The last whole day of each site"}${compared ? ", beside the same day a week before" : ""}.`, lines,
-      ...(base ? { link: alone ? { label: "Open the overview", url: base + pathOf(days[0].site) } : { label: "Open all sites", url: `${base}/sites` } } : {}),
+      ...(base ? { link: alone ? { label: "Open the overview", url: base + pathOf(days[0]) } : { label: "Open all sites", url: `${base}/sites` } } : {}),
     },
-    phone: { title: `${name} on ${alone ? days[0].site.name : `${days.length} sites`}`, body: `${days.map(day => (alone ? [short(day), day.top].filter(Boolean).join(". ") : `${day.site.name}: ${short(day)}`)).join(". ")}.`, path: alone ? pathOf(days[0].site) : "/sites", tag: "morning", again: true },
+    phone: { title: `${name} on ${alone ? days[0].site.name : `${days.length} sites`}`, body: `${days.map(day => (alone ? [short(day), day.top].filter(Boolean).join(". ") : `${day.site.name}: ${short(day)}`)).join(". ")}.`, path: alone ? pathOf(days[0]) : "/sites", tag: "morning", again: true },
     little: "The numbers of yesterday are here",
   };
 }

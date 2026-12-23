@@ -8,6 +8,7 @@ import { forgetSite, type Site } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { addDevice } from "../lib/push/devices.ts";
 import { pushKey } from "../lib/push/send.ts";
+import { resolveRange } from "../lib/query/range.ts";
 import { closeSite, removeClosed } from "../lib/workspace/close.ts";
 import { plain } from "./chat-services.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, UA, workspaceIn } from "./helpers.ts";
@@ -75,7 +76,7 @@ describe("what it says", () => {
     await wants("jo@example.com", ["s1"]); await sendMornings(undefined, NOW);
     expect(letters()).toEqual([{ to: "jo@example.com", subject: expect.stringMatching(/^Yesterday on Acme: 42 visitors, 2 new accounts, 1 new paying account, SEK\s98 in revenue$/), text: [
       "Tuesday 15 December, beside the same day a week before.", "", "Acme", "- 42 visitors, 20 a week before", "- 2 new accounts, 1 a week before", "- 1 new paying account, 1 a week before", "- SEK 98 in revenue, SEK 49 a week before", "- Top referring site: google.com (30)",
-      "", "Open the overview: https://stats.example.com/s1?range=yesterday",
+      "", "Open the overview: https://stats.example.com/s1?range=custom&from=2026-12-15&to=2026-12-15",
     ].join("\n") }]);
     const { headers, text } = box.letters[0]; expect(headers["list-unsubscribe-post"]).toBe("List-Unsubscribe=One-Click"); expect(plain(text)).toContain("You get this because you asked for the numbers of every morning. You can change that or end it in your account (https://stats.example.com/account).");
   });
@@ -85,9 +86,11 @@ describe("what it says", () => {
     await wants("jo@example.com", ["s2", "s1", "s3"], {}, workspace); await sendMornings(undefined, NOW);
     // At eight in Stockholm it is still Tuesday in Los Angeles, so the last whole day there is Monday. What never counted anything is left out.
     expect(letters()).toEqual([{ to: "jo@example.com", subject: "The last day: 7 visitors on Shop, 3 visitors on Acme", text: [
-      "The last whole day of each site, beside the same day a week before.", "", "Shop", "- 7 visitors on Monday", "- Counting began on this day, so it is not a whole one.", "- Open Shop (https://stats.example.com/s2?range=yesterday)", "", "Acme", "- 3 visitors yesterday, 0 a week before", "- Open Acme (https://stats.example.com/s1?range=yesterday)",
+      "The last whole day of each site, beside the same day a week before.", "", "Shop", "- 7 visitors on Monday", "- Counting began on this day, so it is not a whole one.", "- Open Shop (https://stats.example.com/s2?range=custom&from=2026-12-14&to=2026-12-14)", "", "Acme", "- 3 visitors yesterday, 0 a week before", "- Open Acme (https://stats.example.com/s1?range=custom&from=2026-12-15&to=2026-12-15)",
       "", "Open all sites: https://stats.example.com/sites",
     ].join("\n") }]);
+    // Whoever reads it an hour later, when that Tuesday is over there as well, still comes to the Monday that it tells of.
+    const { searchParams } = new URL(/https:\S+\/s2\?[^)\s]+/.exec(plain(box.letters[0].text))![0]), { from, to } = resolveRange(Object.fromEntries(searchParams), "America/Los_Angeles", later(90)); expect([from, to]).toEqual([new Date("2026-12-14T08:00:00Z"), new Date("2026-12-15T08:00:00Z")]);
     expect(box.letters[0].html).toMatch(/>Shop<\/th><th[^>]*>Monday<\/th><\/tr>/); expect(box.letters[0].html).toMatch(/>Acme<\/th><th[^>]*>Yesterday<\/th><th[^>]*>Week before<\/th>/);
   });
   it("says when a day is not whole, and shows no visitors where only servers report", async () => {
@@ -174,7 +177,7 @@ describe("on a phone", () => {
     const member = await makeMember("jo@example.com", "admin", site.workspace_id), [open, shy] = [phones.browser(), phones.browser()];
     await addDevice(member.id, { address: open.address, userAgent: UA }); await addDevice(member.id, { address: shy.address, userAgent: UA, short: true }); await sql("update frondsight.push_devices set created_at = now() - interval '1 day'");
     await wants("jo@example.com", ["s1"], { way: "phone" }); await sendMornings(undefined, NOW);
-    expect(box.letters).toHaveLength(0); expect(open.shown.map(({ title, body, navigate }) => [title, spaces(body), navigate])).toEqual([["Yesterday on Acme", "30 visitors, 1 new account, 1 new paying account, SEK 98 in revenue. A week before: 20, 0, 0, SEK 0. Top referring site: google.com (30).", "https://stats.example.com/s1?range=yesterday"]]);
+    expect(box.letters).toHaveLength(0); expect(open.shown.map(({ title, body, navigate }) => [title, spaces(body), navigate])).toEqual([["Yesterday on Acme", "30 visitors, 1 new account, 1 new paying account, SEK 98 in revenue. A week before: 20, 0, 0, SEK 0. Top referring site: google.com (30).", "https://stats.example.com/s1?range=custom&from=2026-12-15&to=2026-12-15"]]);
     expect(shy.shown.map(({ title, body }) => [title, body])).toEqual([["The numbers of yesterday are here", ""]]);
     // Nobody gets a mail that they did not ask for when the last device is gone.
     await sql("delete from frondsight.push_devices"); await sql("update frondsight.mornings set next_at = $1", [NOW]); await sendMornings(undefined, NOW); expect(box.letters).toHaveLength(0); expect((await morningOf(member.id))!.lastError).toBe("None of your devices gets messages. Switch them on there first.");
