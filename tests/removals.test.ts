@@ -58,7 +58,7 @@ async function makeMoment() {
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_other" }), dedupe_key: "st:in_2" });
     // What the customer's own server said about it is not from Stripe, and stays.
     await insert("events", { ...row, name: "invoice_seen", source: "server", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "s:own" });
-    for (const [key, source, extra] of [["s:1", "server", {}], ["s:2", "server", {}], ["s:3", "server", { account_id: "org_1" }], ["b:4", "browser", { user_id: "o'rg_ü/jane" }]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: "demo", ...extra }); await insert("events", { ...row, name: "lead", source, dedupe_key: `l:${key}`, ...extra }); }
+    for (const [key, source, extra] of [["s:1", "server", {}], ["s:2", "server", {}], ["s:3", "server", { account_id: "org_1" }], ["b:4", "browser", { user_id: "o'rg_ü/jane" }], ["b:5", "browser", {}]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: "demo", ...extra }); await insert("events", { ...row, name: "lead", source, dedupe_key: `l:${key}`, ...extra }); }
   }
 }
 
@@ -68,7 +68,7 @@ const goesOn = () => sql("update frondsight.leases set until = now() where name 
 async function liveOn() {
   await goesOn();
   await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and source = 'stripe' and props->>'customer' = 'cus_late'");
-  expect(await eraseAccount("shop", "org_1")).toMatchObject({ found: true }); expect(await eraseUser("shop", "o'rg_ü/jane")).toMatchObject({ found: true }); expect(await removeLead("shop", "s:1")).toBe(true);
+  expect(await eraseAccount("shop", "org_1")).toMatchObject({ found: true }); expect(await eraseUser("shop", "o'rg_ü/jane")).toMatchObject({ found: true }); expect(await removeLead("shop", "s:1")).toBe(true); expect(await removeLead("shop", "b:5")).toBe(true);
   // This one began before the moment and counted only after it.
   await sql("update frondsight.erased set erased_at = $1 where kind = 'lead'", [new Date(+since - 3_600_000)]);
   await closeWorkspace(BETA); await sql("update frondsight.workspaces set delete_after = now() where id = $1", [BETA]); await closeSite("shop2"); await sql("update frondsight.sites set delete_after = now() where id = 'shop2'"); await removeClosed(new Date(Date.now() + 1_000));
@@ -108,7 +108,7 @@ describe("a restore to an earlier moment", () => {
     await reset(); await makeMoment(); const restored = await everything();
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
-      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  2 leads erased", "  8 events of theirs erased",
+      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  9 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  1 API key deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace",
       "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off",
       "From the newest moment:", "  1 plan as it was bought", "  1 role", "  1 password", "  3 addresses", "",

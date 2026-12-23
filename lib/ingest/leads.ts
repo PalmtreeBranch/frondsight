@@ -185,14 +185,14 @@ export async function tieLead(site: Site, id: string, accountId: string | null):
   });
 }
 
-/** For a lead that was only a test. What your server or database sent is remembered, so it does not come back with the next message. */
+/** For a lead that was only a test. It is remembered, so that it comes back neither with the next message of your server or database nor with a backup. */
 export async function removeLead(siteId: string, id: string): Promise<boolean> {
   return tx(async db => {
     const [lead] = (await db.query("delete from frondsight.leads where site_id = $1 and id = $2 returning *", [siteId, id])).rows;
     if (!lead) return false;
     await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = 'l:' || $2::text", [siteId, id]);
     if (lead.account_id) await letGo(db, siteId, lead.account_id, lead);
-    if (lead.source !== "browser") await forget(db, siteId, "lead", [id]);
+    await forget(db, siteId, "lead", [id]);
     return true;
   });
 }
