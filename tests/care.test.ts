@@ -201,6 +201,10 @@ describe("sending", () => {
     expect(await writeToAdmins(id, "announcement", { text: "Hello" }, "b")).toBe(true); expect(await sql("select kind, period from frondsight.notices order by period")).toEqual([{ kind: "announcement", period: "a" }, { kind: "announcement", period: "b" }]);
     expect(await writeToAdmins(id, "resumed")).toBe(true); expect(await writeToAdmins(id, "resumed")).toBe(true); expect(await count("notices")).toBe(2);
   });
+  it("looks once more when it is its turn, because another process may have sent it a moment ago", async () => {
+    const id = await workspaceIn("ended"); await join(id); during(/^select 1 from frondsight.notices/, () => writeToAdmins(id, "ended", {}, "x"));
+    expect(await writeToAdmins(id, "ended", {}, "x")).toBe(false); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" has ended']);
+  });
   it("counts as told when one admin got it, so a dead mailbox neither repeats it nor holds anything up", async () => {
     const id = await workspaceIn("ended"); await join(id, "dead@example.com"); await join(id, "jo@example.com"); box.refuse = address => address.startsWith("dead");
     expect(await writeToAdmins(id, "ended", {}, "x")).toBe(true); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" has ended']); expect(await count("notices")).toBe(1);
@@ -534,15 +538,15 @@ describe("deleting", () => {
     const { workspace, sites: [gone, stays], member } = await full({ ended_at: before(3) }), there = await all([stays]); await closeSite(gone); await removeClosed(inDays(7.01));
     expect(await traces([gone])).toEqual([]); expect(await all([stays])).toEqual(there); expect(await sql("select kind, id from frondsight.removed")).toEqual([{ kind: "site", id: gone }]); expect(await count("workspaces", `id = '${workspace}'`)).toBe(1); expect(await count("members", `id = '${member}'`)).toBe(1);
   });
-  it("goes in steps, stops when its time is over, and goes on from there", async () => {
+  it.each(["a site", "a workspace"])("of %s goes in steps, stops when its time is over, and goes on from there", async what => {
     const id = await workspaceIn("active", old); await makeSite("s1", { workspace_id: id }); await makeSite("s2", { workspace_id: id });
     // Many at the same moment, and more than one step of them.
     for (const [site, n] of [["s1", 12_345], ["s2", 50]] as const) await sql("insert into frondsight.events (site_id, ts, name, source) select $1, $2::timestamptz + (n % 3) * interval '1 day', 'pageview', 'browser' from generate_series(1, $3::int) n", [site, before(9), n]);
-    await sql("insert into frondsight.accounts (site_id, id) select 's1', 'a' || n from generate_series(1, 5000) n"); await closeSite("s1");
+    await sql("insert into frondsight.accounts (site_id, id) select 's1', 'a' || n from generate_series(1, 5000) n"); await (what === "a site" ? closeSite("s1") : closeWorkspace(id));
     // A clock that is over after the second step.
     let deletes = 0; const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>, clock = vi.spyOn(Date, "now"), asked = vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { const answer = await real(...args); if (String(args[0]).includes("delete from")) { if (++deletes === 2) clock.mockReturnValue(8e15); } return answer; }) as never);
     await removeClosed(inDays(8), 60_000); expect(deletes).toBe(2); expect(await count("events", "site_id = 's1'")).toBe(2_345); expect(await count("sites")).toBe(2); expect(await count("removed")).toBe(0);
-    clock.mockRestore(); asked.mockRestore(); await removeClosed(inDays(8), 60_000); expect([await count("events"), await count("accounts"), await count("sites"), await count("removed")]).toEqual([50, 0, 1, 1]);
+    clock.mockRestore(); asked.mockRestore(); await removeClosed(inDays(8), 60_000); expect([await count("events"), await count("accounts"), await count("sites"), await count("workspaces"), await count("removed")]).toEqual(what === "a site" ? [50, 0, 1, 1, 1] : [0, 0, 0, 0, 3]);
   });
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
     const stuck = await full(), fine = await full(); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
