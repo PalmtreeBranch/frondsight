@@ -1,7 +1,7 @@
-.offer { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px clamp(32px, 6vw, 80px); padding-block: clamp(64px, 9vw, 120px); }
+.offer { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; gap: 40px clamp(32px, 6vw, 80px); padding-block: clamp(64px, 9vw, 120px); }
 .offer > :is(h1, h2) { grid-column: 1 / -1; max-width: 20ch; }
 .offer > h1 { margin-top: calc(-1 * clamp(32px, 3vw, 40px)); }
-.lead { grid-column: 1 / -1; margin-top: calc(-1 * clamp(8px, 1vw, 16px)); font-size: var(--text-xl); letter-spacing: -.015em; line-height: 1.4; }
+.lead { grid-column: 1 / -1; max-width: 62ch; margin-top: calc(-1 * clamp(8px, 1vw, 16px)); font-size: var(--text-xl); letter-spacing: -.015em; line-height: 1.4; }
 .terms { display: grid; align-content: start; gap: 28px; font-size: var(--text-lg); }
 .own { display: grid; grid-column: 1 / -1; gap: 8px; padding-top: 32px; border-top: 1px solid color-mix(in oklab, var(--brand-field-ink) 24%, var(--brand-field)); }
 .offer > .own > :is(h2, h3) { font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }

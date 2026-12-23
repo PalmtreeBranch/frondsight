@@ -16,9 +16,10 @@
 
 /* A few figures, big enough to compare at a glance. */
 .figures { width: 100%; border-collapse: collapse; font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
-.figures :is(th, td) { padding: 16px clamp(8px, 2vw, 24px); text-align: right; }
-.figures :is(th, td):first-child { padding-left: clamp(16px, 3vw, 32px); text-align: left; }
-.figures :is(th, td):last-child { padding-right: clamp(16px, 3vw, 32px); }
+.figures th { font-weight: 400; }
+.figures :is(th, td) { padding: 16px clamp(6px, 2vw, 24px); text-align: right; }
+.figures :is(th, td):first-child { padding-left: clamp(14px, 3vw, 32px); text-align: left; }
+.figures :is(th, td):last-child { padding-right: clamp(14px, 3vw, 32px); }
 .figures thead th { color: var(--text-secondary); font-size: var(--text-sm); vertical-align: bottom; }
 .figures tbody :is(th, td) { border-top: 1px solid var(--border); }
-.figures th { font-weight: 400; }
+@media (max-width: 22.5rem) { .figures { font-size: var(--text-base); } }

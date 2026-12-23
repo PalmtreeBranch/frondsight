@@ -35,7 +35,7 @@ export function Start() {
 /** What is sold. Nothing at all without billing. */
 function Prices() {
   if (!billingReady()) return null;
-  return <div className={cx(ui.card, ui.flush)}><table className={cx(page.figures, styles.prices)}>
+  return <div className={cx(ui.card, ui.flush, ui.tableScroll)}><table className={cx(page.figures, styles.prices)}>
     <thead><tr><th scope="col">Plan</th><th scope="col">Events a month</th><th scope="col">By the month</th><th scope="col">By the year</th></tr></thead>
     <tbody>{plans.map(plan => <tr key={plan.id}><th scope="row">{plan.name}</th><td>{count(plan.events)}</td><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
   </table></div>;

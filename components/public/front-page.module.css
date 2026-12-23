@@ -70,6 +70,7 @@
   .what { padding-bottom: 48px; }
   .station.paid > :is(.large, .small) { grid-column: 1 / -1; }
   .station :is(.large, .small, .window, blockquote) { position: relative; margin-left: calc(-1 * var(--indent)); }
+  .quiet::before { height: calc(100% - 120px); }
   .connect dl > div { grid-template-columns: minmax(0, 1fr); }
   .kept dl { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }

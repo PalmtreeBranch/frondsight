@@ -27,7 +27,7 @@ export default function Pricing() {
   const fact = facts(), paid = billingReady(), email = supportEmail(), [smallest] = plans;
   const together = EXAMPLE.reduce((sum, [, events]) => sum + events, 0), fits = plans.find(plan => plan.events >= together)!;
   return <div className={page.page} data-arc-density="comfortable">
-    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : "Nothing can be bought here yet"} lead={paid ? "Every plan has everything. You choose by how many events you send." : fact.over} />
+    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : "Nothing can be bought here yet"} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : fact.over} />
 
     {paid && <section className={cx(page.inside, styles.events)} aria-labelledby="events">
       <h2 id="events">What an event is, and how many you need</h2>
@@ -36,7 +36,7 @@ export default function Pricing() {
         <p>{fact.free}</p>
         <p>Not sure how many you have? The trial shows it after a few days.</p>
       </div>
-      <div className={cx(ui.card, ui.flush)}><table className={page.figures}>
+      <div className={cx(ui.card, ui.flush, ui.tableScroll)}><table className={page.figures}>
         <thead><tr><th scope="col">For example, in one month</th><th scope="col">Events</th></tr></thead>
         <tbody>
           {EXAMPLE.map(([what, events]) => <tr key={what}><th scope="row">{what}</th><td>{count(events)}</td></tr>)}
