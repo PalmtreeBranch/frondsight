@@ -9,8 +9,11 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { leadAccounts, previewSpend } from "../app/actions/growth.ts";
+import { previewRule } from "../app/actions/site.ts";
+import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { sql } from "../lib/core/db.ts";
-import { siteById } from "../lib/core/sites.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { demo } from "../scripts/demo.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, stop, workspaceIn } from "./helpers.ts";
@@ -55,8 +58,10 @@ beforeAll(async () => {
   await of("signals", { kind: "host", detail: "app.demo.example" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: old, asked_at: old, ok_at: old }); await of("alert_firings", { rule_id: mine.rule, account_id: mine.account, dedupe: "x", since: old });
   for (const [name, revenue, currency] of [["invoice_paid", 5, "USD"], ["refund", -5, "EUR"]]) await of("events", { ts: old, name, source: "stripe", account_id: mine.account, revenue, currency }); await of("subscriptions", { id: "usd", source: "server", account_id: mine.account, status: "active", currency: "USD", monthly: 5, started_at: old }); await of("subscription_changes", { subscription_id: "usd", at: old, monthly: 5, plan: "Pro", how: "start" });
 
+  // It is about noon in all of them, so that no day ends while they are asked.
+  const hour = now.getUTCHours(), timezone = `Etc/GMT${hour < 12 ? "-" : "+"}${Math.abs(hour - 12)}`;
   off = hostedOn(); const ours = await workspaceIn("active", { name: "Ours" }); workspace = await workspaceIn("active", { name: "Theirs" }); const admin = await makeMember("ann@example.com", "admin", ours), other = await makeMember("bob@example.com", "admin", workspace); ann = await signedIn(admin);
-  await sql("update frondsight.sites set workspace_id = $1", [ours]); await sql("delete from frondsight.workspaces where id not in ($1, $2)", [ours, workspace]); for (const [id, workspace_id] of [["empty", ours], ["begun", ours], ["twin", workspace]]) await makeSite(id, { workspace_id });
+  await sql("update frondsight.sites set workspace_id = $1, timezone = $2", [ours, timezone]); forgetSite("demo"); await sql("delete from frondsight.workspaces where id not in ($1, $2)", [ours, workspace]); for (const [id, workspace_id] of [["empty", ours], ["begun", ours], ["twin", workspace]]) await makeSite(id, { workspace_id, timezone });
   const visit = async (site: string, started_at: Date, names: string[]) => { const session = await of("sessions", { id: randomUUID(), visitor_id: "somebody", started_at, last_at: started_at, entry_path: "/", exit_path: "/", channel: "Direct" }, site); for (const name of names) await of("events", { ts: started_at, name, source: "browser", visitor_id: "somebody", session_id: session.id, path: "/" }, site); };
   await visit("begun", old, ["$pageview"]); await of("leads", { id: "1", source: "server", at: old, kind: "Demo", kind_key: "demo", visitor_id: "somebody" }, "begun");
   await copy("demo", "twin"); theirs = await thingsOf("twin"); await sql("update frondsight.accounts set excluded = not excluded where site_id = 'twin' and id < '8'"); await sql("update frondsight.sessions set channel = 'Other campaign', utm_source = 'only_there' where site_id = 'twin' and channel = 'Podcast'");
@@ -64,7 +69,7 @@ beforeAll(async () => {
   await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: "{https://claude.ai/cb}" }); const [twins] = await sql("select id from frondsight.sources where site_id = 'twin'"); for (const id of [source.id, twins.id]) await insert("source_cursors", { source_id: id, stream: "accounts", rows_synced: 7 });
   for (const [site, member, workspace_id] of [["demo", admin, ours], ["twin", other, workspace]] as const) for (const kind of ["read", "write"]) { await of("api_keys", { name: `Key of ${site}`, kind, prefix: "fs_x", hash: `${site} ${kind}`, created_by: member.id, last_used_at: old }, site); await of("oauth_grants", { client_id: "app", member_id: member.id, workspace_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) }, site); }
   await sql("analyze"); vi.useFakeTimers({ toFake: ["Date"], now });
-}, 60_000);
+}, 120_000);
 afterAll(async () => { vi.useRealTimers(); off(); await stop(); });
 
 /** Every answer about a site, by what was asked. The demo site is asked for its own things, and the others for those of the twin. */
@@ -76,14 +81,21 @@ async function everything(site: string) {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
     get_account: [{ account_id: account }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],
   };
+  // What somebody sees while they write a funnel, an alert or a cost, and what is sent on Mondays.
+  const say = async (name: string, answer: unknown) => { found[name] = JSON.stringify(await answer); }, { POST } = await at("api/app/[site]/funnel/route.ts");
+  for (const entity of ["account", "user", "visitor", "mixed"]) { const body = JSON.stringify({ entity, window_hours: 336, steps, range: { range: "90d" } }), answer = await ann.ask(POST, `/api/app/${site}/funnel`, { site }, { method: "POST", body }); found[`/api/funnel ${entity}`] = `${answer.status} ${await answer.text()}`; }
+  for (const [kind, config] of [["stuck", { after: "created", until: { event: "first_real_call" }, hours: 24 }], ["stuck", { after: steps[1], until: { event: "first_real_call" }, hours: 24 }], ["quiet", { event: "any", days: 7 }], ["quiet", { event: { event: EVENT }, days: 7 }]] as const) await say(`${kind} ${JSON.stringify(config)}`, ann.run(() => previewRule(site, { name: "x", kind, config })));
+  const day = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10); await say("costs", ann.run(() => previewSpend(site, `date,source,campaign,amount\n${day},kitchen-table,autumn-season,10\n${day},google,,20`, { channel: "Podcast" })));
+  await say("customers", ann.run(() => leadAccounts(site))); await say("week", weeklyMessage((await siteById(site))!));
   // An app that hears what is wrong with its question learns as little from it as from an answer.
   for (const report of reports) for (const args of asked[report.name] ?? [{}]) found[`${report.name} ${JSON.stringify(args)}`] = JSON.stringify(await report.run((await siteById(site))!, args).catch(error => String(error)));
   return found;
 }
 
 describe("what a site shows", () => {
-  it("is asked for here on every page", () => {
-    const pages = readdirSync(fileURLToPath(new URL("../app/[site]", import.meta.url)), { recursive: true }).map(String).filter(name => /(^|\/)page\.tsx$/.test(name)).map(name => name.replace(/\/?page\.tsx$/, "")); expect(Object.keys(PAGES).sort()).toEqual(pages.sort());
+  it("is asked for here on every page, and by every route", () => {
+    const below = (path: string, file: RegExp) => readdirSync(fileURLToPath(new URL(`../app/${path}`, import.meta.url)), { recursive: true }).map(String).filter(name => file.test(name)).map(name => name.replace(file, "")).sort();
+    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
   });
   it("does not depend on what another workspace holds", async () => {
     const all = async () => ({ demo: await everything("demo"), begun: await everything("begun"), empty: await everything("empty") }), next = await all();
@@ -91,6 +103,6 @@ describe("what a site shows", () => {
     for (const site of ["demo", "begun", "empty"] as const) for (const [asked, answer] of Object.entries(next[site])) expect(answer, `${site} ${asked}`).toBe(alone[site][asked]);
     for (const word of ["only_there", "Key of twin", "Theirs", "bob@"]) expect(JSON.stringify(next)).not.toContain(word);
     // All that was asked about the demo site is there, so none of this was compared by looking at the same error twice.
-    expect(Object.entries(alone.demo).filter(([, answer]) => /^([345]\d\d\b|"\w*Error)/.test(answer)).map(([asked]) => asked)).toEqual([]);
+    expect(Object.entries(alone.demo).filter(([, answer]) => /^([345]\d\d\b|"\w*Error|\{"ok":false)/.test(answer)).map(([asked]) => asked)).toEqual([]);
   }, 300_000);
 });
