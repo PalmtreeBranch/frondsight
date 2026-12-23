@@ -3,6 +3,7 @@ import { hosted } from "../core/env.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { listHooks } from "../hooks/hooks.ts";
+import { KIND_NAMES } from "../hooks/kinds.ts";
 import { mailReady } from "../mail.ts";
 import { pushProblem } from "../push/send.ts";
 import { STOPPABLE, stillWant, stopOf, type StopKind } from "./stops.ts";
@@ -13,7 +14,7 @@ import { STOPPABLE, stillWant, stopOf, type StopKind } from "./stops.ts";
  * the site is asked again right before each message.
  */
 export interface Way {
-  place: string; kind: "slack" | "mail" | "hook" | "phone"; name: string;
+  place: string; kind: "slack" | "mail" | "hook" | "phone"; name: string; /** What stands behind a web address: a chat, or a program of one's own. */ sort?: string;
   /** Gets what has no places of its own: "Where all alerts of this site go". */ on: boolean;
   /** Why nothing arrives there now, although somebody may have chosen it. */ not?: string;
   /** This person wants no more mails of this kind. */ stopped?: true;
@@ -38,7 +39,7 @@ export async function waysOf(site: Site, kind: StopKind = "alerts"): Promise<Way
   return [
     ...(site.slack_webhook_enc ? [{ place: "slack", kind: "slack" as const, name: "Slack", on: true, ...(decrypt(site.slack_webhook_enc) ? {} : { not: "The saved Slack webhook cannot be read any more. Remove it, and add it again." }) }] : []),
     ...all.map(({ id, email }) => person(`mail:${id}`, email, chosen.has(email.toLowerCase()))), ...others.map(address => person(`mail:${markOf(address)}`, address, true)),
-    ...hooks.map(hook => ({ place: `hook:${hook.id}`, kind: "hook" as const, name: hook.name, on: true, ...(!hook.lastAt ? { not: `"${hook.name}" has not taken a test yet. Send one under Settings, Notifications.` } : hook.enabled ? {} : { not: `"${hook.name}" is switched off under Settings, Notifications.` }) })),
+    ...hooks.map(hook => ({ place: `hook:${hook.id}`, kind: "hook" as const, name: hook.name, sort: KIND_NAMES[hook.kind], on: true, ...(!hook.lastAt ? { not: `"${hook.name}" has not taken a test yet. Send one under Settings, Notifications.` } : hook.enabled ? {} : { not: `"${hook.name}" is switched off under Settings, Notifications.` }) })),
     // The phone of somebody goes with the mails of that person: whoever wants no more of them does not want these messages.
     ...(kind === "alerts" && !pushProblem() ? all.filter(one => one.phone).map(({ id, email }) => ({ place: `phone:${id}`, kind: "phone" as const, name: `Devices of ${email}`, on: chosen.has(email.toLowerCase()) && still.has(email) })) : []),
   ];

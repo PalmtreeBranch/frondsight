@@ -9,7 +9,8 @@ import { cleanName } from "../ingest/privacy.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { standing } from "../workspace/standing.ts";
 import { nextTry } from "./outcome.ts";
-import { readHook, sendChat, sendOwn, type Address, type Kind, type Sent } from "./send.ts";
+import type { Kind } from "./kinds.ts";
+import { readHook, sendChat, sendOwn, type Address, type Sent } from "./send.ts";
 import type { Note } from "./shapes.ts";
 
 /**

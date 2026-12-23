@@ -1,7 +1,7 @@
 "use client";
 import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
@@ -76,22 +76,24 @@ function OnlyValue({ one, known, currency, choices, values, onChange }: { one: O
 
 /** What has to hold as well. All of them have to. */
 function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { kind: keyof typeof FIELDS_FOR; event?: string; list: Only[]; onChange: (list: Only[]) => void } & Pick<FormProps, "siteId" | "known" | "currency">) {
-  const choices = useChoices(siteId, list.length > 0), props = useProps(siteId, event, list.length > 0), names: readonly (keyof typeof ONLY)[] = FIELDS_FOR[kind], [focus, setFocus] = useState(-1);
+  const choices = useChoices(siteId, list.length > 0), props = useProps(siteId, event, list.length > 0), names: readonly (keyof typeof ONLY)[] = FIELDS_FOR[kind], box = useRef<HTMLDivElement>(null), before = useRef(list.length);
+  // Whoever adds a condition goes on in it, and whoever takes one away goes on at the button for another one.
+  useEffect(() => { const more = list.length - before.current; before.current = list.length; if (more) box.current?.querySelector<HTMLElement>(more > 0 ? `:scope > :nth-child(${list.length + 1}) [role=combobox]` : ":scope > :last-child button")?.focus(); }, [list.length]);
   // A page view is about a page already. It has no amount, and no properties of its own.
   const fields: ComboboxOption[] = [...names.filter(name => (name !== "page" && name !== "amount") || event).map(name => ({ value: name, label: ONLY[name].label, group: "About it" })), ...(event ? props.map(prop => ({ value: `property:${prop.key}`, label: prop.key, group: "Properties" })) : [])];
   const set = (index: number, next: Only | null) => onChange(next ? list.map((item, i) => (i === index ? next : item)) : list.filter((_, i) => i !== index));
   // Another field, or another way to compare, rarely goes with the value that stands there.
   const compare = (one: Only, field: OnlyField, op: OnlyOp): Only => { const ops = opsFor(field), kept = ops.includes(op) ? op : ops[0], number = (of: OnlyField, by: OnlyOp) => of === "amount" || by === "at_least"; return { field, op: kept, value: field === one.field && number(field, kept) === number(one.field, one.op) ? one.value : "" }; };
-  return <div className={ui.stack} style={{ gap: 10 }} role="group" aria-label="Only if">
+  return <div ref={box} className={ui.stack} style={{ gap: 10 }} role="group" aria-label="Only if">
     {list.length > 0 && <p className={ui.legend}>Only if</p>}
     {list.map((one, index) => { const property = propertyOf(one.field); return <div key={index} className={cx(ui.filterRow, styles.only)}>
-      {event ? <div className={styles.fixed}><Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, compare(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." autoFocus={focus === index} {...typing} /></div>
+      {event ? <div className={styles.fixed}><Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, compare(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." {...typing} /></div>
         : <Select label={index ? "And if" : "This"} value={one.field} options={fields} onValueChange={field => set(index, compare(one, field as OnlyField, one.op))} />}
       <Select label="Condition" value={one.op} options={opsFor(one.field).map(op => ({ value: op, label: OPS[op] }))} onValueChange={op => set(index, compare(one, one.field, op as OnlyOp))} />
       <OnlyValue one={one} known={known} currency={currency} choices={choices} values={props.find(prop => prop.key === property)?.values ?? []} onChange={value => set(index, { ...one, value })} />
       <Button variant="ghost" iconOnly aria-label={`Take away the condition on ${(property ?? ONLY[one.field as keyof typeof ONLY]?.label ?? "this").toLowerCase()}`} onClick={() => set(index, null)}><Icon icon={Cancel01Icon} /></Button>
     </div>; })}
-    {list.length < MOST && <div><Button variant="ghost" size="sm" onClick={() => { setFocus(list.length); onChange([...list, { field: fields[0].value as OnlyField, op: "is", value: "" }]); }}><Icon icon={PlusSignIcon} />{list.length ? "Add another condition" : "Add a condition"}</Button></div>}
+    {list.length < MOST && <div><Button variant="ghost" size="sm" onClick={() => onChange([...list, { field: fields[0].value as OnlyField, op: "is", value: "" }])}><Icon icon={PlusSignIcon} />{list.length ? "Add another condition" : "Add a condition"}</Button></div>}
   </div>;
 }
 

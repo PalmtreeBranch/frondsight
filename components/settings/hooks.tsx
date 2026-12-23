@@ -11,7 +11,7 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { Input } from "@/components/arc/input/input";
-import type { Kind } from "@/lib/hooks/send.ts";
+import { KIND_NAMES, type Kind } from "@/lib/hooks/kinds.ts";
 import styles from "./notifications-form.module.css";
 
 export interface HookRow {
@@ -20,7 +20,6 @@ export interface HookRow {
   /** Alerts that name it among places of their own. */ alerts: string[];
   /** The webhook of Slack from before there was this list. It can be tested and removed. */ before?: boolean;
 }
-const WHERE: Record<Kind, string> = { slack: "Slack", discord: "Discord", teams: "Microsoft Teams", own: "Your own program" };
 const quoted = (names: string[]) => new Intl.ListFormat("en-GB").format([...names.slice(0, 3).map(name => `"${name}"`), ...(names.length > 3 ? [`${names.length - 3} more`] : [])]);
 
 /** How it stands with an address, in one or two sentences. */
@@ -40,7 +39,7 @@ function Address({ siteId, hook, busy, onTest, onSecret }: { siteId: string; hoo
   return <div className={styles.address}>
     <div className={styles.line}>
       <div className={ui.itemText}><span className={ui.row}><strong>{name}</strong>{!enabled ? <Badge>Off</Badge> : !works ? <Badge tone="warning">Needs a test</Badge> : failing || (before && error) ? <Badge tone="danger">Nothing arrives</Badge> : null}</span>
-        <span className={ui.hint}>{(name !== WHERE[kind] || kind === "own") && `${WHERE[kind]}${kind === "own" && host ? `, ${host}` : ""}. `}{state(hook)}{erased && " Also hears of erased accounts."}{by && ` Added by ${by}.`}</span></div>
+        <span className={ui.hint}>{(name !== KIND_NAMES[kind] || kind === "own") && `${KIND_NAMES[kind]}${kind === "own" && host ? `, ${host}` : ""}. `}{state(hook)}{erased && " Also hears of erased accounts."}{by && ` Added by ${by}.`}</span></div>
       <div className={ui.row}>
         <Button variant="secondary" size="sm" loading={busy} disabled={switching.busy || saving.busy} aria-label={`Send a test to ${name}`} onClick={onTest}>Send a test</Button>
         {!before && <><Button variant="ghost" size="sm" loading={switching.busy} disabled={busy || saving.busy} aria-label={`${enabled ? "Turn off" : "Turn on"} ${name}`} onClick={() => switching.act(() => switchAddress(siteId, id, !enabled))}>{enabled ? "Turn off" : "Turn on"}</Button>
