@@ -116,6 +116,7 @@ async function fetchPlaces(state: Partial<State>, now: Date, signal: AbortSignal
     if (part === "absent") { absent[month] = now.toISOString(); continue; }
     if (part === "more") return { absent, again: 0 };
     await unpack(folder, part, signal);
+    delete absent[month];
     lookAgain();
     break;
   }
