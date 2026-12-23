@@ -1,3 +1,7 @@
+import { json } from "../api/http.ts";
+import { isBusy } from "../core/gate.ts";
+import type { Site } from "../core/sites.ts";
+import { publicMessage } from "./mcp.ts";
 import type { Report } from "./registry.ts";
 
 /**
@@ -13,4 +17,9 @@ export function askedIn(search: URLSearchParams, report: Report): Record<string,
   }
   if (filters.size) settings.set("filters", Object.fromEntries(filters));
   return Object.fromEntries(settings);
+}
+
+/** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. */
+export async function answerTo(report: Report, site: Site, search: URLSearchParams): Promise<Response> {
+  try { return json(await report.run(site, askedIn(search, report))); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }
 }
