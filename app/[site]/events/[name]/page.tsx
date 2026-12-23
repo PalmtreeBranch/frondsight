@@ -13,12 +13,12 @@ import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/li
 import { withQuery } from "@/lib/href.ts";
 import { ORIGINS } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
-import { fromAddress, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { fromAddress, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventReport, latestEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
 import { known, knownProps } from "@/lib/query/known.ts";
-import { isRunning } from "@/lib/query/range.ts";
+import { chartPeriod } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; name: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> { return { title: humanEvent((await params).name) }; }
@@ -26,7 +26,7 @@ const PLACE = { browser: "your website", server: "your server", sync: "your data
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 export default async function EventPage({ params, searchParams }: { params: Params; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name), period = { range: text(query.range), from: text(query.from), to: text(query.to) };
+  const { site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name), period = timeOf(query);
   if (name === "$pageview") redirect(withQuery(`/${site.id}`, period, {}));
   const [report, who, props, theirs] = await Promise.all([eventReport(site, range, name), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
   if (!report) notFound();
@@ -42,8 +42,8 @@ export default async function EventPage({ params, searchParams }: { params: Para
       <LinkButton variant="secondary" href={withQuery(`/${site.id}/journeys`, period, { unit: who === "account" ? "account" : null, show: "events", start: name })}>See what follows</LinkButton>
       {names && <LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, period, { start: name })}>Make a funnel</LinkButton>}
       {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
-    <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} zoom={range.bucket === "day" && report.points.length > 3} openFrom={isRunning(range) ? report.points.length - 1 : undefined}
-      points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: values(report.previousPoints[i]) }))} />
+    <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
+      points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />
     {!totals.count ? <p className={ui.hint}>It did not happen in this period. Choose a longer one to see more.</p> : <>
       <Section title="In more detail" hint={numbers && <>Half of them were {amount(numbers.middle)} or less. The average is {amount(numbers.mean)}, the lowest {amount(numbers.low)}, the highest {amount(numbers.high)}, and together they make {amount(numbers.sum)}.</>} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "event", name, by })} />}>
         <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback={splits[0].value} value={by} options={splits} /></div>

@@ -72,13 +72,13 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
   return <>
     <FilterChips />
     <Stats>
-      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta value={totals.visitors} previous={past.visitors} />} />
-      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta value={totals.leads} previous={past.leads} format={part} />} />}
-      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta value={totals.goals} previous={past.goals} format={part} />} />}
-      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta value={totals.signups} previous={past.signups} format={part} />} />}
-      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta value={totals.customers} previous={past.customers} format={part} />} />}
-      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
-      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
+      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
+      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
+      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
+      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta range={range} value={totals.signups} previous={past.signups} format={part} />} />}
+      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
+      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
+      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>

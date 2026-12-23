@@ -21,7 +21,7 @@ import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
 import { readFilters } from "@/lib/query/filters.ts";
 import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy, type LeadFigures } from "@/lib/query/leads.ts";
-import { isRunning, type Range } from "@/lib/query/range.ts";
+import { chartPeriod, type Range } from "@/lib/query/range.ts";
 
 export const metadata: Metadata = { title: "Leads" };
 const VIEWS = [{ value: "leads", label: "Leads" }, { value: "setup", label: "Set up" }], PER_PAGE = 25;
@@ -61,17 +61,17 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
   const sort = columns.find(column => column.sort && column.sort === text(query.sort))?.sort, rows = sort ? [...report.rows].sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0)) : report.rows, shown = rows.slice(0, 200);
   const head: Head[] = [{ label }, ...columns.map(column => ({ label: column.label, num: true, href: column.sort && withQuery(path, query, { sort: column.sort === sort ? null : column.sort, p: null }), sorted: !!column.sort && column.sort === sort }))];
   const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: null, sort: null } : null; return step && withQuery(path, query, { ...step, p: null }); };
-  const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: { leads: point.before?.leads ?? 0, customers: point.before?.customers ?? 0 } }));
+  const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: point.before ? { leads: point.before.leads, customers: point.before.customers } as Record<string, number> : {} }));
   return <>
     <FilterChips />
     {kinds.length > 1 && <div className={ui.picks}><QuerySelect name="kind" label="Kind of lead" fallback="all" value={kind ?? "all"} options={[{ value: "all", label: "All kinds" }, ...kinds.map(item => ({ value: item.key, label: item.label }))]} /></div>}
-    <MetricBoard label="Leads over time" metrics={[{ key: "leads", label: "Leads", unit: "count" }, ...(paying ? [{ key: "customers", label: "Became customers", unit: "count" as const }] : [])]} totals={{ leads: totals.leads, customers: totals.customers }} previousTotals={{ leads: previous.leads, customers: previous.customers }} points={points} zoom={range.bucket === "day" && points.length > 3} openFrom={isRunning(range) ? points.length - 1 : undefined} />
+    <MetricBoard label="Leads over time" metrics={[{ key: "leads", label: "Leads", unit: "count" }, ...(paying ? [{ key: "customers", label: "Became customers", unit: "count" as const }] : [])]} totals={{ leads: totals.leads, customers: totals.customers }} previousTotals={{ leads: previous.leads, customers: previous.customers }} points={points} period={chartPeriod(range, site.timezone)} />
     <Stats>
-      <Stat label="Signed up" value={part(totals.accounts)} delta={<Delta value={totals.accounts} previous={previous.accounts} format={part} />} note={totals.leads ? `${percent(totals.accounts / totals.leads)} of the leads` : undefined} />
-      {paying && <Stat label="Leads that became customers" value={totals.leads ? percent(totals.customers / totals.leads) : "None"} delta={totals.leads && previous.leads >= 10 ? <Delta value={totals.customers / totals.leads} previous={previous.customers / previous.leads} share /> : undefined} note={totals.leads ? `${part(totals.customers)} of ${part(totals.leads)}` : undefined} />}
+      <Stat label="Signed up" value={part(totals.accounts)} delta={<Delta range={range} value={totals.accounts} previous={previous.accounts} format={part} />} note={totals.leads ? `${percent(totals.accounts / totals.leads)} of the leads` : undefined} />
+      {paying && <Stat label="Leads that became customers" value={totals.leads ? percent(totals.customers / totals.leads) : "None"} delta={totals.leads && previous.leads >= 10 ? <Delta range={range} value={totals.customers / totals.leads} previous={previous.customers / previous.leads} share /> : undefined} note={totals.leads ? `${part(totals.customers)} of ${part(totals.leads)}` : undefined} />}
       {paying && <Stat label="From lead to customer" value={totals.days === null ? "Unknown" : days(totals.days)} note={totals.days === null ? "Nobody has paid yet" : totals.customers >= 3 ? "Half of them took less" : undefined} />}
-      {has!.recurring && <Stat label="New recurring" value={write(totals.recurring)} delta={<Delta value={totals.recurring} previous={previous.recurring} format={write} />} />}
-      {has!.money && <Stat label="Revenue from them" value={write(totals.revenue)} delta={<Delta value={totals.revenue} previous={previous.revenue} format={write} />} />}
+      {has!.recurring && <Stat label="New recurring" value={write(totals.recurring)} delta={<Delta range={range} value={totals.recurring} previous={previous.recurring} format={write} />} />}
+      {has!.money && <Stat label="Revenue from them" value={write(totals.revenue)} delta={<Delta range={range} value={totals.revenue} previous={previous.revenue} format={write} />} />}
       {ads && <Stat label="Cost per lead from ads" value={ads.leads >= .05 ? write(ads.spent / ads.leads) : "No leads"} note={`${write(ads.spent)} for ${part(ads.leads)}`} />}
     </Stats>
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>

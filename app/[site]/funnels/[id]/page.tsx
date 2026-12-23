@@ -16,14 +16,14 @@ import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/li
 import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
-import { itemTitle, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { itemTitle, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
 import { getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
 import { known } from "@/lib/query/known.ts";
-import { slotsOf, type Range } from "@/lib/query/range.ts";
+import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; id: string }>;
 type Names = { one: string; many: string };
@@ -60,15 +60,15 @@ async function Common({ site, funnel, progress, names, now }: { site: Site; funn
   </Section>;
 }
 
-function OverTime({ funnel, result, past, range, site, now: moment }: { funnel: Funnel; result: FunnelResult; past: FunnelResult; range: Range; site: Site; now: Date }) {
+function OverTime({ funnel, result, past, range, chosen, site, now: moment }: { funnel: Funnel; result: FunnelResult; past: FunnelResult; range: Range; /** Somebody said what the chart should be cut into. */ chosen: boolean; site: Site; now: Date }) {
   // A few starts a day give a line that jumps between 0% and 100%, so those days are put together into weeks.
-  const total = funnel.steps.length, bucket = range.bucket === "day" && range.days > 20 && result.entered / range.days < 8 ? "week" : range.bucket, slots = slotsOf({ ...range, bucket }, site.timezone), now = trend(result.progress, total, slots), then = trend(past.progress, total, slotsOf({ bucket, from: range.previousFrom, to: range.previousTo }, site.timezone));
+  const total = funnel.steps.length, bucket = !chosen && range.bucket === "day" && range.days > 20 && result.entered / range.days < 8 ? "week" : range.bucket, slots = slotsOf({ ...range, bucket }, site.timezone), now = trend(result.progress, total, slots), then = trend(past.progress, total, slotsOf({ bucket, from: range.previousFrom, to: range.previousTo }, site.timezone));
   const values = (point?: { entered: number; completed: number }) => ({ rate: point?.entered ? point.completed / point.entered : 0, entered: point?.entered ?? 0, completed: point?.completed ?? 0 });
-  const points: BoardPoint[] = now.map((point, i) => ({ ...pointLabels(point.at, bucket), day: point.at.slice(0, 10), values: values(point), previous: values(then[i]) }));
+  const points: BoardPoint[] = now.map((point, i) => ({ ...pointLabels(point.at, bucket), day: point.at.slice(0, 10), values: values(point), previous: then[i] ? values(then[i]) : {} }));
   // Who starts in a slot has until the end of the next one, plus the time to finish.
   const open = slots.findIndex((_, i) => (slots[i + 1]?.start ?? range.to.getTime()) + funnel.window_hours * 3_600_000 > moment.getTime());
   const counts: BoardMetric[] = [{ key: "entered", label: "Started", unit: "count" }, { key: "completed", label: "Finished", unit: "count" }], rate: BoardMetric = { key: "rate", label: "Finished, share", unit: "percent" };
-  return <MetricBoard label="Funnel over time" metrics={result.small ? [...counts, rate] : [rate, ...counts]} totals={values(result)} previousTotals={values(past)} points={points} zoom={bucket === "day" && points.length > 3} openFrom={open < 0 ? undefined : open} />;
+  return <MetricBoard label="Funnel over time" metrics={result.small ? [...counts, rate] : [rate, ...counts]} totals={values(result)} previousTotals={values(past)} points={points} period={{ ...chartPeriod(range, site.timezone), bucket }} openFrom={open < 0 ? null : open} />;
 }
 
 export default async function FunnelPage({ params, searchParams }: { params: Params; searchParams: Search }) {
@@ -83,17 +83,17 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
-  return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, { range: query.range, from: query.from, to: query.to }, {}), label: "Funnels" }}
+  return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, timeOf(query), {}), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
     <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
-    <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
+    <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: range.versus === "year" ? "Compared with a year before" : "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
       {steps.map((row, i) => <tr key={i} data-current={i === step && i < steps.length - 1 && lost[step] ? "" : undefined}>
         <td>{i < steps.length - 1 ? <Link href={`${withQuery(path, query, { step: String(i + 1), all: null })}#stopped`} scroll={false} className={ui.rowLink}>{i + 1}. {row.label}</Link> : <strong className={ui.rowLink}>{i + 1}. {row.label}</strong>}</td>
         <td className={ui.num}>{count(row.count)}</td><td className={ui.num}>{i ? percent(row.fromPrevious) : ""}</td>
-        {comparable && <td className={ui.num}>{i ? <Delta share value={row.fromPrevious} previous={past.steps[i].fromPrevious} /> : <Delta value={row.count} previous={past.steps[i].count} />}</td>}
+        {comparable && <td className={ui.num}>{i ? <Delta range={range} share value={row.fromPrevious} previous={past.steps[i].fromPrevious} /> : <Delta range={range} value={row.count} previous={past.steps[i].count} />}</td>}
         <td className={ui.num}>{percent(row.fromStart)}</td><td className={ui.num}>{row.medianSeconds === null ? "" : duration(row.medianSeconds)}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.dropped) : ""}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.waiting) : ""}</td>
       </tr>)}
     </Table>
@@ -113,7 +113,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       </div>}
     </Section></div>}
 
-    {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} site={site} now={now} /></Section>}
+    {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} chosen={!!text(query.per)} site={site} now={now} /></Section>}
 
     {entered > 0 && <Suspense fallback={<p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}><Common site={site} funnel={funnel} progress={progress} names={names} now={now} /></Suspense>}
 

@@ -1,5 +1,5 @@
 "use client";
-import { Calendar03Icon, Cancel01Icon, FilterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Cancel01Icon, FilterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { Button } from "@/components/arc/button/button";
@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popove
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type FilterTest } from "@/lib/query/filters.ts";
-import { RANGE_OPTIONS } from "@/lib/query/range.ts";
+import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
 import type { BreakdownRow } from "@/lib/query/web.ts";
 import { count } from "@/lib/format.ts";
 import { valueLabel } from "@/lib/labels.ts";
@@ -26,14 +26,15 @@ export function useQuery() {
   return { search, set, pending };
 }
 
-export function RangePicker({ value, label, from, to, today }: { value: string; label: string; from: string; to: string; today: string }) {
+export function RangePicker({ value, label, from, to, today, versus, earlier, later }: { value: string; label: string; from: string; to: string; today: string; versus: Versus; /** The addresses of the periods beside this one. */ earlier: RangeAddress | null; later: RangeAddress | null }) {
   const { set, pending } = useQuery(), [open, setOpen] = useState(false), [dates, setDates] = useState({ from, to });
   const pick = (key: string) => { setOpen(false); set({ range: key === "30d" ? null : key, from: null, to: null }); };
-  return <Popover open={open} onOpenChange={next => { setOpen(next); if (next) setDates({ from, to }); }}>
+  const beside = (name: string, icon: typeof ArrowLeft01Icon, address: RangeAddress | null) => <Button variant="secondary" size="sm" iconOnly aria-label={name} disabled={!address} onClick={() => address && set({ ...address })}><Icon icon={icon} /></Button>;
+  return <div className={ui.period} role="group" aria-label="Period">{beside("Earlier period", ArrowLeft01Icon, earlier)}<Popover open={open} onOpenChange={next => { setOpen(next); if (next) setDates({ from, to }); }}>
     <PopoverTrigger asChild><Button variant="secondary" size="sm" aria-label={`Period: ${label}`} className={pending ? ui.pending : undefined}><Icon icon={Calendar03Icon} />{label}</Button></PopoverTrigger>
     <PopoverContent align="end" aria-label="Choose a period">
       <div className={ui.pop}>
-        <div>{RANGE_OPTIONS.map(option => <button key={option.key} type="button" className={ui.option} aria-pressed={option.key === value} onClick={() => pick(option.key)}><span>{option.label}</span>{option.key === value && <Icon icon={Tick02Icon} />}</button>)}</div>
+        <div className={ui.periods}>{RANGE_OPTIONS.map(option => <button key={option.key} type="button" className={ui.option} aria-pressed={option.key === value} onClick={() => pick(option.key)}><span>{option.label}</span>{option.key === value && <Icon icon={Tick02Icon} />}</button>)}</div>
         <hr className={ui.divider} />
         <form className={ui.form} onSubmit={event => { event.preventDefault(); setOpen(false); set({ range: "custom", from: dates.from, to: dates.to }); }}>
           <div className={ui.dates}>
@@ -42,9 +43,10 @@ export function RangePicker({ value, label, from, to, today }: { value: string; 
           </div>
           <Button type="submit" variant="secondary" size="sm">Show these dates</Button>
         </form>
+        {value !== "all" && <><hr className={ui.divider} /><Select label="Compare with" value={versus} onValueChange={next => set({ versus: next === "before" ? null : next })} options={Object.entries(VERSUS).map(([key, name]) => ({ value: key, label: name }))} /></>}
       </div>
     </PopoverContent>
-  </Popover>;
+  </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>;
 }
 
 export function FilterMenu({ siteId }: { siteId: string }) {

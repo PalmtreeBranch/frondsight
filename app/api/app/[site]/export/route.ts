@@ -13,7 +13,8 @@ import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel
 import { readFilters, type Filters } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
-import { isoDate, resolveRange, type Range } from "@/lib/query/range.ts";
+import { periodOf } from "@/lib/query/period.ts";
+import { isoDate, type Range } from "@/lib/query/range.ts";
 import { KINDS, lossRate, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, isRecurringBy, recurringReport } from "@/lib/query/recurring.ts";
 
@@ -72,7 +73,8 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async events(site, range, query) {
     const rows = pickEvents((await eventList(site, range)).rows, query);
-    return toCsv(["Event", "Sent from", "Times", "Times before", "Accounts", "Visitors", "Last seen"], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, row.previous, row.accounts, row.visitors, row.last]));
+    const held = range.versus !== "none";
+    return toCsv(["Event", "Sent from", "Times", ...(held ? [range.versus === "year" ? "Times a year before" : "Times before"] : []), "Accounts", "Visitors", "Last seen"], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, ...(held ? [row.previous] : []), row.accounts, row.visitors, row.last]));
   },
   async event(site, range, query) {
     if (!query.name || !isEventBy(query.by)) throw new Missing("Choose an event, and what to split it by.");
@@ -95,8 +97,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ site
   const site = await siteById((await params).site), { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams);
   if (!site) return json({ error: "This site no longer exists." }, 404);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
-  const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone);
   try {
+    const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone);
     const text = await tables[query.report](site, range, query, readFilters(searchParams));
     return new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) { if (error instanceof Missing) return json({ error: error.message }, 404); console.error("[frondsight] export failed:", error); return json({ error: "The table could not be made. The server log has the details." }, 500); }

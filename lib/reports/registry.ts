@@ -15,7 +15,8 @@ import { journeys } from "../query/journeys.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
-import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
+import { periodOf } from "../query/period.ts";
+import { BUCKETS, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention } from "../query/retention.ts";
@@ -30,22 +31,27 @@ import { parseCondition } from "../query/conditions.ts";
 export interface Report { name: string; title: string; description: string; input: { type: "object"; properties: Record<string, any>; required?: string[]; additionalProperties: false }; run(site: Site, args: Record<string, any>): Promise<unknown> }
 
 const RANGE = {
-  range: { type: "string", enum: ["today", "yesterday", "7d", "30d", "90d", "12m"], description: "Period, in the site's time zone. Default 30d. Ignored when from and to are given." },
+  range: { type: "string", enum: RANGE_OPTIONS.map(option => option.key), description: "Period, in the site's time zone. Default 30d. week, month and year have begun and go until now, 24h is the hour that goes on and the 23 before it, and all is everything there is. Ignored when from and to are given." },
   from: { type: "string", description: "First day, YYYY-MM-DD. Use together with to." },
   to: { type: "string", description: "Last day, YYYY-MM-DD, included." },
 };
+const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
+const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
 const FILTERS = { filters: {
   type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 50 }] },
   description: `Narrow to visits that match, for example {"channel":"Organic search"}. Keys: ${FILTER_KEYS.join(", ")}. A list means any of its values, as in {"country":["SE","NO"]}. Behind a key, .not leaves the values out, .has looks for a part of them and .hasnt for none of them, as in {"channel.not":"Direct","page.has":"pricing"}. "(none)" is a visit without that value, and "/blog/*" is every page under it. A visit has to pass all filters.`,
 } };
 const object = (properties: Record<string, any>, required?: string[]) => ({ type: "object" as const, properties, ...(required ? { required } : {}), additionalProperties: false as const });
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
-function rangeOf(site: Site, args: Record<string, any>) {
-  const { range, from, to } = args;
+async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
+  const { range, from, to, per, versus } = args;
   if (range && !RANGE_OPTIONS.some(option => option.key === range)) throw new Error(`range must be one of ${RANGE_OPTIONS.map(option => option.key).join(", ")}. For other periods, give from and to.`);
   if (!from !== !to) throw new Error("Give both from and to, as YYYY-MM-DD.");
-  const found = resolveRange(args, site.timezone);
+  if (per && !Object.hasOwn(BUCKETS, per)) throw new Error(`per must be one of ${Object.keys(BUCKETS).join(", ")}.`);
+  if (versus && !Object.hasOwn(VERSUS, versus)) throw new Error(`versus must be one of ${Object.keys(VERSUS).join(", ")}.`);
+  const found = await periodOf(site, { range, from, to, per, versus });
   if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, with from first.");
+  if (per && found.bucket !== per) throw new Error(`This period cannot be cut into one entry per ${per}, only per ${found.buckets.join(" or per ")}.`);
   return found;
 }
 /** The same goes for a filter that does not exist. */
@@ -55,7 +61,9 @@ function filtersOf({ filters = {} }: Record<string, any>): Filters {
   if (wrong !== undefined) throw new Error(`There is no filter called ${JSON.stringify(wrong.slice(0, 80))}. The keys are ${FILTER_KEYS.join(", ")}, and each can end in .not, .has or .hasnt.`);
   return readFilters(filters);
 }
-const said = (range: ReturnType<typeof rangeOf>) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
+const said = (range: Range) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: range.versus === "none" ? null : { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
+/** Figures of the period it is compared with. Without one they are left out, because zeros would say that nothing happened then. */
+const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
@@ -103,12 +111,12 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
 
 export const reports: Report[] = [
   {
-    name: "get_overview", title: "Overview", input: object({ ...RANGE, ...FILTERS }),
+    name: "get_overview", title: "Overview", input: object({ ...CHARTED, ...FILTERS }),
     description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, leads, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
     async run(site, args) {
-      const range = rangeOf(site, args), web = await webOverview(site, range, filtersOf(args));
+      const range = await rangeOf(site, args), web = await webOverview(site, range, filtersOf(args));
       const [product, before] = await Promise.all([productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
-      return { site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, webBefore: web.previous, product, productBefore: before, series: web.series };
+      return { site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, ...held(range, { webBefore: web.previous }), product, ...held(range, { productBefore: before }), per: range.bucket, series: web.series };
     },
   },
   {
@@ -116,7 +124,7 @@ export const reports: Report[] = [
     description: "Visitors split by page, event, channel, referrer, campaign, country, device, browser or system. For page and event, extra is the number of views or events.",
     async run(site, args) {
       if (!["page", "event", ...Object.keys(DIMENSIONS)].includes(args.by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
-      const range = rangeOf(site, args);
+      const range = await rangeOf(site, args);
       return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, filtersOf(args), limitOf(args.limit, 25, 200)) };
     },
   },
@@ -126,16 +134,16 @@ export const reports: Report[] = [
     run: site => eventNames(site.id),
   },
   {
-    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE }, ["event"]),
+    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CHARTED }, ["event"]),
     description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",
     async run(site, args) {
-      const name = String(args.event ?? ""), range = rangeOf(site, args), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
+      const name = String(args.event ?? ""), range = await rangeOf(site, args), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
       if (!report) throw new Error("No event has that name. list_events gives the names there are.");
       if (args.by && !isEventBy(args.by)) throw new Error("by must be channel, page, country, device or origin, or prop: or account: and the name of a property.");
       const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins: report.origins, noun: site.account_noun }), by = args.by || splits[0].value;
       const [split, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 200)), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name, 5)]);
       return {
-        event: name, sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), totals: report.totals, before: report.previous, series: report.points,
+        event: name, sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), totals: report.totals, ...held(range, { before: report.previous }), per: range.bucket, series: report.points,
         by, ...(split.numbers ? { numbers: split.numbers } : {}), values: split.values, rows: split.rows.map(row => ({ value: splitLabel(by, row.value), times: row.count, [who === "account" ? "accounts" : "visitors"]: row.people })), properties: splits.map(item => item.value),
         most: accounts.map(({ id, count, last }) => ({ account: id, times: count, last })), latest: latest.map(({ ts, source, path, account_id, props, revenue, currency }) => ({ ts, from: source, ...(account_id ? { account: account_id } : {}), ...(path ? { path } : {}), ...(revenue === null ? {} : { revenue, currency }), props })), open: linkTo(site, `/events/${encodeURIComponent(name)}`),
       };
@@ -154,19 +162,19 @@ export const reports: Report[] = [
     },
   },
   {
-    name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...RANGE }),
+    name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...COMPARED }),
     description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
-      const funnel = await funnelOf(site, args), range = rangeOf(site, args), now = new Date(), [{ progress: _, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now), runBefore(site, funnel, range, now)]);
-      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), before: past.steps[i].count })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), now = new Date(), [{ progress: _, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now), runBefore(site, funnel, range, now)]);
+      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
     name: "explain_funnel", title: "Why a funnel loses people", input: object({ ...FUNNEL, step: { type: "integer", minimum: 1, description: "Look at those who stopped after this step, counted from 1. Left out: the step where most stopped." }, ...RANGE }),
     description: "What those who finished a funnel have in common, compared with those who did not, and what those who stopped after a step did instead. It shows what goes together with finishing and never proves a cause, so say it that way. thin means there are too few to compare.",
     async run(site, args) {
-      const funnel = await funnelOf(site, args), range = rangeOf(site, args), now = new Date(), { progress, steps, entered, completed } = await runFunnel(site, funnel, range, undefined, now);
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), now = new Date(), { progress, steps, entered, completed } = await runFunnel(site, funnel, range, undefined, now);
       const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
       if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Error(`step must be between 1 and ${lost.length}.`);
       const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true), 10)]);
@@ -180,7 +188,7 @@ export const reports: Report[] = [
     async run(site, args) {
       const funnel = await funnelOf(site, args), step = Number(args.step), now = new Date();
       if (!(Number.isInteger(step) && step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
-      const { progress } = await runFunnel(site, funnel, rangeOf(site, args), undefined, now), stopped = progress.filter(entry => entry.reached === step);
+      const { progress } = await runFunnel(site, funnel, await rangeOf(site, args), undefined, now), stopped = progress.filter(entry => entry.reached === step);
       return { funnel: funnel.name, total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
@@ -212,24 +220,24 @@ export const reports: Report[] = [
     name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, goal: { type: "string", description: "An event name from list_events, to count next to signups and payments." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }),
     description: "Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
     async run(site, args) {
-      const by = args.by || "channel", range = rangeOf(site, args);
+      const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
       const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, currency: site.currency, period: said(range), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
     },
   },
   {
-    name: "get_leads", title: "Leads", input: object({ by: { type: "string", description: `One of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or a detail that leads came with such as "prop:plan". Default channel.` }, kind: { type: "string", description: 'Only leads of this kind, such as "Demo request".' }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest leads to list. Default 20." }, ...RANGE, ...FILTERS }),
+    name: "get_leads", title: "Leads", input: object({ by: { type: "string", description: `One of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or a detail that leads came with such as "prop:plan". Default channel.` }, kind: { type: "string", description: 'Only leads of this kind, such as "Demo request".' }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest leads to list. Default 20." }, ...COMPARED, ...FILTERS }),
     description: "Everyone who sent a form, booked a demo or tapped a phone number in a period, and what became of them by today: accounts that signed up, customers, and what those paid and pay a month, for each source, kind or status. ads holds what was spent and how many leads the channels it was spent on brought. daysToCustomer is the usual time from asking to paying. alreadyCustomers counts leads from somebody who paid before, which are not new customers. details lists what else leads can be split by. (unknown) is a lead without a recorded visit.",
     async run(site, args) {
-      const by = args.by || "channel", range = rangeOf(site, args);
+      const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isLeadBy(by)) throw new Error(`by must be one of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or prop: and the name of a detail.`);
       const kinds = await leadKinds(site.id), kind = args.kind ? kindKey(String(args.kind)) : null;
       if (kind && !kinds.some(item => item.key === kind)) throw new Error(kinds.length ? `No leads go by that name. There are ${kinds.map(item => item.label).join(", ")}.` : "No leads have been recorded yet.");
       const [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
       const figures = ({ days, already, ...rest }: typeof report.totals) => ({ ...rest, daysToCustomer: days, alreadyCustomers: already });
       return tidy({
-        by, credit: report.model, currency: site.currency, period: said(range), totals: figures(report.totals), before: figures(report.previous), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
+        by, credit: report.model, currency: site.currency, period: said(range), totals: figures(report.totals), ...held(range, { before: figures(report.previous) }), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
         rows: report.rows.slice(0, 100).map(row => (by === "link" || by === "kind" ? { ...row, value: valueLabel(by, row.value, names) } : row)), ads: report.ads,
         latest: (await leadRows(site.id, report.listed.slice(0, limitOf(args.limit, 20, 200)))).map(lead => { const became = report.became.get(lead.id); return { ...leadOf(lead), customer: became === "already" ? "before this lead" : became ? `after ${Math.round(became.days)} days` : null }; }),
         truncated: report.truncated, open: linkTo(site, "/leads"),
@@ -237,24 +245,24 @@ export const reports: Report[] = [
     },
   },
   {
-    name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: `One of ${Object.keys(SOURCE_BY).join(", ")}, or an account property such as "prop:plan". Default channel.` }, ...CREDIT, ...RANGE }),
+    name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: `One of ${Object.keys(SOURCE_BY).join(", ")}, or an account property such as "prop:plan". Default channel.` }, ...CREDIT, ...COMPARED }),
     description: "Revenue and what led to it: totals with first and later payments, revenue per source under every way to give credit, the most common paths of visits before a first payment, and how long that took. Refunds are subtracted. Only the site's own currency is added up; other currencies are listed separately. (unknown) is money without a recorded visit behind it, and unlinked the part of it from payments that name no account.",
     async run(site, args) {
-      const by = args.by || "channel", range = rangeOf(site, args);
+      const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);
-      const [{ rows, series: _, recent, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit) }), by === "link" ? linkNames(site.id) : {}]);
-      return tidy({ ...rest, currency: site.currency, period: said(range), rows: rows.slice(0, 50).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)), latestPayments: recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel })) });
+      const [{ rows, series: _, recent, previous, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit) }), by === "link" ? linkNames(site.id) : {}]);
+      return tidy({ ...rest, ...held(range, { previous }), currency: site.currency, period: said(range), rows: rows.slice(0, 50).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)), latestPayments: recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel })) });
     },
   },
   {
-    name: "get_recurring", title: "Recurring revenue", input: object({ by: { type: "string", description: `Split by plan, by something a subscription comes with such as "sub:interval", by one of ${Object.keys(SOURCE_BY).join(", ")}, or by an account property such as "prop:seller". Default plan.` }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest changes to list. Default 20." }, ...RANGE }),
+    name: "get_recurring", title: "Recurring revenue", input: object({ by: { type: "string", description: `Split by plan, by something a subscription comes with such as "sub:interval", by one of ${Object.keys(SOURCE_BY).join(", ")}, or by an account property such as "prop:seller". Default plan.` }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest changes to list. Default 20." }, ...COMPARED }),
     description: "What subscriptions bring in a month, and how that changed in a period: new customers, those who came back, upgraded, downgraded and left (moves, each with the number of customers and the change in amount a month), the same for every plan, source or property, trials that went on to pay, what is known to come (trials that end, subscriptions that end, late payments) and the latest changes. Counted per customer and day, so switching plans is not leaving. Free subscriptions and trials are worth nothing. perCustomer says what an average customer pays before leaving, and is missing while too few have left to say. The words behind sub: are listed in subscriptionDetails.",
     async run(site, args) {
-      const by = args.by || "plan", range = rangeOf(site, args);
+      const by = args.by || "plan", range = await rangeOf(site, args);
       if (!isRecurringBy(by)) throw new Error(`by must be plan, one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: or sub: and the name of a property.`);
       const [report, names, details] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200) }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id)]), { totals, left } = report, life = lifetime(totals);
       return tidy({
-        currency: site.currency, period: said(range), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, before: recurringFigures(report.previous),
+        currency: site.currency, period: said(range), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, ...held(range, { before: recurringFigures(report.previous) }),
         by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ value: by === "link" ? valueLabel(by, value, names) : value, ...recurringFigures(figures) })), subscriptionDetails: details,
         trials: { ended: report.trials.over, wentOnToPay: report.trials.paid }, coming: { trialsThatEnd: report.coming.trial, subscriptionsThatEnd: report.coming.ends, latePayments: report.coming.late, next: report.coming.first.map(({ props: _, ...item }) => item) },
         changes: report.changed, latestChanges: report.changes.map(({ props: _, ...item }) => item),
@@ -274,7 +282,7 @@ export const reports: Report[] = [
     name: "get_journeys", title: "Journeys", input: object({ unit: { type: "string", enum: ["session", "account"] }, show: { type: "string", enum: ["pages", "events", "both"] }, start: { type: "string", description: "Begin at this page or event." }, depth: { type: "integer", minimum: 3, maximum: 6 }, ...RANGE }),
     description: "The most common orders in which pages or events follow each other, per visit or per account.",
     async run(site, args) {
-      const range = rangeOf(site, args), result = await journeys(site, range, { unit: args.unit === "account" ? "account" : "session", show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) });
+      const range = await rangeOf(site, args), result = await journeys(site, range, { unit: args.unit === "account" ? "account" : "session", show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) });
       return { period: said(range), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
     },
   },

@@ -13,7 +13,7 @@ import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { isRunning, type Range } from "@/lib/query/range.ts";
+import { chartPeriod, type Range } from "@/lib/query/range.ts";
 
 const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
@@ -28,12 +28,12 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
   const head: Head[] = [{ label: options.find(option => option.value === by)!.label }, { label: "Revenue", num: true }, { label: "Share", num: true }, { label: `New paying ${nouns}`, num: true }, ...(spent ? [{ label: "Ad spend", num: true }, { label: "Cost per new paying", num: true }, { label: "Return", num: true }] : [])];
   return <>
-    <MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} zoom={range.bucket === "day" && points.length > 3} canCompare={false} openFrom={isRunning(range) ? points.length - 1 : undefined} />
+    <MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} />
     <Stats>
-      <Stat label={`New paying ${nouns}`} value={count(totals.customers)} delta={<Delta value={totals.customers} previous={previous.customers} />} />
-      <Stat label={`Paying ${nouns}`} value={count(totals.payers)} delta={<Delta value={totals.payers} previous={previous.payers} />} />
+      <Stat label={`New paying ${nouns}`} value={count(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={previous.customers} />} />
+      <Stat label={`Paying ${nouns}`} value={count(totals.payers)} delta={<Delta range={range} value={totals.payers} previous={previous.payers} />} />
       <Stat label={`Per paying ${noun}`} value={totals.payers ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />
-      <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
+      <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta range={range} value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats>
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>

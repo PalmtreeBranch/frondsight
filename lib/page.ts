@@ -1,11 +1,14 @@
 import { notFound } from "next/navigation";
 import { currentMember, requireMember, type Member } from "./auth/session.ts";
 import { siteById, type Site } from "./core/sites.ts";
-import { isoDate, resolveRange, type Range } from "./query/range.ts";
+import { periodOf } from "./query/period.ts";
+import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
 
 export type Query = Record<string, string | string[] | undefined>;
 export type Search = Promise<Query>;
 export const text = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
+/** What an address says about time. A link to another page takes it along. */
+export const timeOf = (query: Query) => ({ range: text(query.range), from: text(query.from), to: text(query.to), per: text(query.per), versus: text(query.versus) });
 export const pageNumber = (value: string | string[] | undefined) => Math.min(100_000, Math.max(1, Math.trunc(Number(text(value))) || 1));
 
 /** A part of the address as text. Next gives it encoded to a page, and decoded to the function that makes its title. */
@@ -19,9 +22,10 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]);
   const site = await siteById(id, true);
   if (!site) notFound();
-  return { member, site, query, range: resolveRange({ range: text(query.range), from: text(query.from), to: text(query.to) }, site.timezone) };
+  return { member, site, query, range: await periodOf(site, timeOf(query)) };
 }
 
 export function rangeProps(range: Range, timezone: string) {
-  return { value: range.key, label: range.label, from: isoDate(range.from, timezone), to: isoDate(new Date(range.to.getTime() - 1000), timezone), today: isoDate(new Date(), timezone) };
+  const { first, last, versus } = chartPeriod(range, timezone);
+  return { value: range.key, label: range.label, from: first, to: last, today: isoDate(new Date(), timezone), versus, earlier: beside(range, -1, timezone), later: beside(range, 1, timezone) };
 }

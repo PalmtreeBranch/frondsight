@@ -102,17 +102,17 @@ function smoothParts(pts: [number, number][]): string[] {
   return parts;
 }
 
-export interface ChartPoint { label: string; long: string; value: number; previous: number }
+export interface ChartPoint { label: string; long: string; value: number; /** Missing where the earlier period was over already. */ previous?: number }
 
 const W = 1000;
 const H = 240;
 
 /**
- * The main chart: an area for the current period and a dashed line for the previous one. Hover or arrow keys inspect a
+ * The main chart: an area for the current period and a dashed line for the earlier one, which `before` names. Hover or arrow keys inspect a
  * day; dragging across the plot (or Shift with the arrows, then Enter) selects days to zoom into. The line is dotted from
  * the point `openFrom`, where the numbers can still change.
  */
-export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }: { points: ChartPoint[]; metric: Metric; compare: boolean; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, compare, before, viewKey, openFrom, onZoom }: { points: ChartPoint[]; metric: Metric; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -133,11 +133,11 @@ export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }
   if (lastKey !== viewKey) { setLastKey(viewKey); setActive(null); setDrag(null); }
 
   const chart = useMemo(() => {
-    const values = points.flatMap(p => (compare ? [p.value, p.previous] : [p.value]));
+    const values = points.flatMap(p => (compare && p.previous !== undefined ? [p.value, p.previous] : [p.value]));
     const scale = niceScale(Math.min(...values), Math.max(...values), metric.unit);
     const x = (i: number) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * W);
     const y = (v: number) => H - ((v - scale.min) / (scale.max - scale.min || 1)) * H;
-    const line = (key: "value" | "previous") => smoothParts(points.map((p, i) => [x(i), y(p[key])])), parts = line("value"), cut = Math.max(0, (openFrom ?? points.length) - 1);
+    const line = (key: "value" | "previous") => smoothParts(points.flatMap((p, i): [number, number][] => (p[key] === undefined ? [] : [[x(i), y(p[key])]]))), parts = line("value"), cut = Math.max(0, (openFrom ?? points.length) - 1);
     const open = parts.length > cut + 1 ? [`M${x(cut).toFixed(1)} ${y(points[cut].value).toFixed(1)}`, ...parts.slice(cut + 1)].join(" ") : "";
     return { scale, x, y, current: parts.slice(0, cut + 1).join(" "), open, previous: line("previous").join(" "), area: `${parts.join(" ")} L${W} ${H} L0 ${H} Z` };
   }, [points, compare, metric.unit, openFrom]);
@@ -186,7 +186,7 @@ export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }
   const labelEvery = Math.max(1, Math.ceil(points.length / labelCount));
   const left = (i: number) => (chart.x(i) / W) * 100;
   const rescale = reduce ? instant : motionTokens.spring.smooth;
-  const delta = focus && focus.previous ? ((focus.value - focus.previous) / focus.previous) * 100 : 0;
+  const was = compare ? focus?.previous : undefined, delta = focus && was ? ((focus.value - was) / was) * 100 : 0;
 
   return <div className={styles.plot}>
     <div className={styles.yAxis} aria-hidden="true">
@@ -213,16 +213,16 @@ export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }
       {points.length === 1 && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
       {focus && <>
         <span className={styles.crosshair} style={{ left: `${left(active!)}%` }} aria-hidden="true" />
-        {compare && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.previous) / H) * 100}%` }} aria-hidden="true" />}
+        {was !== undefined && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(was) / H) * 100}%` }} aria-hidden="true" />}
         <span className={styles.dot} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />
         <div className={styles.tooltip} data-side={left(active!) > 55 ? "left" : "right"} style={{ left: `${left(active!)}%` }}>
           <span className={styles.tooltipDate}>{focus.long}{active! >= (openFrom ?? points.length) && ", not over yet"}</span>
           <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{metric.format(focus.value)}</b></span>
-          {compare && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />Previous<b>{metric.format(focus.previous)}</b></span>}
-          {compare && focus.previous > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the previous period</span>}
+          {was !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />{before}<b>{metric.format(was)}</b></span>}
+          {was !== undefined && was > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the {before.toLowerCase()}</span>}
         </div>
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${active! >= (openFrom ?? points.length) ? ", not over yet" : ""}: ${metric.format(focus.value)}${compare ? `, previous ${metric.format(focus.previous)}` : ""}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${active! >= (openFrom ?? points.length) ? ", not over yet" : ""}: ${metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}` : ""}</span>
     </div>
     <div className={styles.xAxis} aria-hidden="true">
       {points.map((p, i) => {
