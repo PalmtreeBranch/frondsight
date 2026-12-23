@@ -33,12 +33,12 @@ const NOVEMBER = fileOf("2026-11-01T02:00:00Z"), DECEMBER = fileOf("2026-12-01T0
 const november = pack(NOVEMBER), december = pack(DECEMBER);
 const FILE = "dbip-city-lite-2026-12.mmdb", OLD = "dbip-city-lite-2026-11.mmdb", PIECES = ["0-1999999", "2000000-3999999", "4000000-5999999"], NOW = "2026-12-23T05:00:00Z";
 
-/** A service that has these files. `odd` can answer in another way, and says so. What was asked for is in the list that comes back. */
+/** A service that has these files. `odd` can let somebody wait, or answer in another way, and says so then. What was asked for is in the list that comes back. */
 async function dbip(files: Record<string, Buffer>, odd: (asked: string[], response: ServerResponse, request: IncomingMessage) => unknown = () => false) {
-  const asked: string[] = [], server = createServer((request, response) => {
+  const asked: string[] = [], server = createServer(async (request, response) => {
     const month = /^\/free\/dbip-city-lite-(\d{4}-\d{2})\.mmdb\.gz$/.exec(request.url ?? "")?.[1] ?? "nothing", [, from, to] = (/^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "") ?? []).map(Number);
     asked.push(`${month} ${from}-${to}`);
-    if (odd(asked, response, request)) return;
+    if (await odd(asked, response, request)) return;
     const file = files[month];
     if (!file) return void response.writeHead(404, { "content-type": "text/html" }).end("<html>Not Found</html>");
     if (from >= file.length) return void response.writeHead(416, { "content-range": `bytes */${file.length}` }).end();
@@ -149,7 +149,7 @@ describe("fetching the file of places", () => {
     const piece = december.subarray(0, 2_000_000), range = (text: string) => ({ "content-range": text });
     const answers: [status: number, headers: Record<string, string>, body: Buffer | string, said: string][] = [
       [200, { "content-type": "text/html" }, "<html>Please sign in to this network</html>", "status 200"], [200, {}, "", "status 200"], [200, {}, december, "too large"],
-      [206, {}, piece, "status 206"], [206, range(`bytes 0-1999999/${december.length}`), piece.subarray(0, 100), "status 206"], [206, range(`bytes 1-2000000/${december.length}`), piece, "status 206"], [206, range("bytes 0-1999999/5000000000"), piece, "status 206"], [206, range("bytes 0-1999999/*"), piece, "status 206"], [206, range("bytes 0-99/2000"), piece.subarray(0, 100), "status 206"],
+      [206, {}, piece, "status 206"], [206, range(`bytes 0-1999999/${december.length}`), piece.subarray(0, 100), "status 206"], [206, range(`bytes 1-2000000/${december.length}`), piece, "status 206"], [206, range(`bytes 1-1999999/${december.length}`), piece.subarray(1), "status 206"], [206, range("bytes 0-1999999/5000000000"), piece, "status 206"], [206, range("bytes 0-1999999/*"), piece, "status 206"], [206, range("bytes 0-99/2000"), piece.subarray(0, 100), "status 206"],
       [302, { location: "https://elsewhere.example.com/" }, "", "leads on to"], [403, {}, "no", "status 403"], [500, {}, "", "status 500"], [416, range("bytes */9"), "", "status 416"],
     ];
     for (const [status, headers, body, said] of answers) {
@@ -180,6 +180,17 @@ describe("fetching the file of places", () => {
     const both = await Promise.all([run(), run(), run()]);
     expect(both.map(({ state }) => state.used)).toEqual(Array(3).fill(["DBIP-City-Lite"]));
     expect([there(), readFileSync(join(folder, FILE)).equals(DECEMBER)]).toEqual([[FILE], true]);
+  });
+  it("is not spoiled by a second one that is slower", async () => {
+    const gate = () => { let open!: () => void; const shut = new Promise<void>(done => { open = done; }); return { open, shut }; }, late = gate(), written = gate(), done = gate();
+    // The second one writes its first piece when the first one has two, and its next ones when the first one is done and has cleaned up.
+    const asked = await dbip({ "2026-12": december }, async ({ length }) => { if (length === 2) await late.shut; else if (length === 4) { late.open(); await written.shut; } else if (length === 5) { written.open(); await done.shut; } });
+    const both = [run(), run()];
+    expect((await Promise.race(both)).state.used).toEqual(["DBIP-City-Lite"]);
+    expect([there(), asked.length]).toEqual([[FILE], 5]);
+    done.open();
+    await Promise.all(both);
+    expect([there(), asked.length, readFileSync(join(folder, FILE)).equals(DECEMBER)]).toEqual([[FILE], 6, true]);
   });
   it("fetches one again that can no longer be read, and clears away what a crash left behind", async () => {
     const asked = await dbip({ "2026-12": december }), long = new Date(Date.now() - 7_200_000);
