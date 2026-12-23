@@ -124,3 +124,71 @@ export class FakePaddle extends FakeProvider {
     return { body: { data: items, meta: { request_id: "x", pagination: { per_page: size, next: next.href, has_more: more, estimated_total: sorted.length } } } };
   }
 }
+
+/** Dodo Payments: pages from 0, an error with a code, and lists that can only be asked for by when something was made. */
+export class FakeDodo extends FakeProvider {
+  readonly origins = ["https://live.dodopayments.com", "https://test.dodopayments.com"];
+  readonly key = ["dodo_live", `AbCd1234EfGh5678.${"s".repeat(24)}`].join("_"); readonly testKey = this.key.replace("live", "test"); readonly oldKey = `Zz9.${"k".repeat(40)}`;
+  payments: any[] = []; subscriptions: any[] = []; refunds: any[] = []; disputes: any[] = []; brands: any[] = [{ brand_id: "bus_P3SXLcppjXgagmHS", business_id: "bus_P3SXLcppjXgagmHS", name: "Acme", enabled: true, archived_at: null }];
+  /** False is how it was before December 2026: whatever is asked for, the newest come first. */ sorts: boolean | "no" = true; expires: string | null = null; scopes = ["payments:read", "subscriptions:read", "refunds:read", "disputes:read", "brands:read"];
+  /** What only a question about one of them tells. */ readonly more = new Map<string, any>();
+  constructor(filled = true) {
+    super();
+    this.keys.set(this.key, { rights: this.scopes }); this.keys.set(this.testKey, { rights: this.scopes, test: true });
+    if (filled) { const files = example("dodo"); this.payments = files["payments-list-made-up"].items; this.subscriptions = files["subscriptions-list-made-up"].items; this.refunds = files["refunds-list-made-up"].items; }
+  }
+  private no(status: number, code: string, message = "Made up."): Reply { return { status, body: { code, message }, ...(status === 429 ? { headers: { "retry-after": "3", "x-ratelimit-remaining": "0" } } : {}) }; }
+  override busy() { return this.no(429, "RATE_LIMIT_EXCEEDED"); }
+  answer(ask: Ask): Reply {
+    const { path, query, test } = ask, known = this.keys.get(this.keyIn(ask)), [, what, one] = path.split("/");
+    if (!known || Boolean(known.test) !== test) return this.no(401, "UNAUTHORIZED");
+    if (known.rights?.includes("elsewhere")) return this.no(403, "IP_ADDRESS_NOT_ALLOWED");
+    if (what === "me") return { body: { business_id: "bus_P3SXLcppjXgagmHS", business_name: "Acme", live_mode: !test, credential: { type: "api_key", id: "AbCd1234EfGh5678", name: "FrondSight", scopes: known.rights, allowed_cidrs: [], created_at: "2026-12-20T10:00:00Z", expires_at: this.expires, never_expires: !this.expires } } };
+    if (!known.rights?.includes(`${what}:read`)) return this.no(403, "INSUFFICIENT_PERMISSION", `This API key does not have the required permission. Required: ${what}:read. Scopes: [${known.rights}]`);
+    const all = (this as unknown as Record<string, any[]>)[what], id = { payments: "payment_id", subscriptions: "subscription_id", refunds: "refund_id", disputes: "dispute_id", brands: "brand_id" }[what];
+    if (!Array.isArray(all) || !id) return this.no(404, "NOT_FOUND");
+    if (one) { const found = all.find(item => item[id] === one); return found ? { body: { ...found, ...this.more.get(one) } } : this.no(404, "NOT_FOUND"); }
+    if (what === "brands") return { body: { items: all } };
+    const size = Number(query.get("page_size") ?? 10), page = Number(query.get("page_number") ?? 0), from = query.get("created_at_gte"), to = query.get("created_at_lte"), up = this.sorts === true && query.get("sort_order") === "asc";
+    if (this.sorts === "no" && query.has("sort_order")) return this.no(422, "UNPROCESSABLE_ENTITY");
+    // How deep one may go is not said. Nobody should have to.
+    if (size > 100 || page > 50) return this.no(422, "UNPROCESSABLE_ENTITY");
+    const among = (name: string) => { const value = query.get(name); return (item: any) => !value || item[name] === value || (name === "subscription_id" && item.subscription_ids?.includes(value)); }, filters = ["status", "brand_id", "subscription_id"].map(among);
+    const found = all.filter(item => filters.every(filter => filter(item)) && (!from || Date.parse(item.created_at) >= Date.parse(from)) && (!to || Date.parse(item.created_at) <= Date.parse(to))).sort((a, b) => (Date.parse(a.created_at) - Date.parse(b.created_at) || (a[id] < b[id] ? -1 : 1)) * (up ? 1 : -1));
+    return { body: { items: found.slice(page * size, (page + 1) * size) } };
+  }
+}
+
+/** A shop with WooCommerce: it leaves out what a question did not ask for, and the second from which on it was asked for changes. */
+export class FakeWooCommerce extends FakeProvider {
+  readonly shop: string; readonly origins: string[];
+  readonly key = `ck_${"a1b2".repeat(10)}`; readonly secret = ["cs", "c3d4".repeat(10)].join("_");
+  orders: any[] = []; subscriptions: any[] | null = []; refunds: any[] = [];
+  /** The version. Before 9.0 there is no list of refunds. */ version = 11.4; /** The server drops the header with the key. */ drops = false; /** So many at once is all that it can do. */ most = Infinity; /** Permalinks are plain, so every address is a page for people. */ plain = false;
+  /** What its key may do. */ may: "read" | "write" | "nothing" = "read";
+  constructor(filled = true, shop = "https://shop.example.com") {
+    super();
+    this.shop = shop; this.origins = [new URL(shop).origin];
+    if (filled) { const files = example("woocommerce"); this.orders = files["orders-list"]; this.refunds = files["refunds-list"]; this.subscriptions = [files.subscription]; }
+  }
+  private no(status: number, code: string, message = "Sorry, you cannot list resources."): Reply { return { status, body: { code, message, data: { status } } }; }
+  override busy(): Reply { return { status: 429, body: "Too many requests", headers: { "retry-after": "5" } }; }
+  answer({ path, query, headers }: Ask): Reply {
+    const route = /^(.*)\/wp-json\/wc\/v3\/(.*)$/.exec(path), base = new URL(this.shop).pathname.replace(/\/$/, "");
+    if (!route || this.plain || route[1] !== base) return { status: this.plain ? 200 : 404, body: "<!DOCTYPE html><html><body>Hello world</body></html>", headers: { "content-type": "text/html; charset=UTF-8" } };
+    const [user, password] = headers.authorization?.startsWith("Basic ") && !this.drops ? Buffer.from(headers.authorization.slice(6), "base64").toString().split(":") : [query.get("consumer_key"), query.get("consumer_secret")];
+    if (user !== this.key) return this.no(401, "woocommerce_rest_cannot_view");
+    if (password !== this.secret) return this.no(401, "woocommerce_rest_authentication_error", "Consumer secret is invalid.");
+    if (this.may === "write") return this.no(401, "woocommerce_rest_authentication_error", "The API key provided does not have read permissions.");
+    if (this.may === "nothing") return this.no(403, "woocommerce_rest_cannot_view");
+    const of = /^orders\/(\d+)\/refunds$/.exec(route[2]), rows = of ? this.refunds.filter(refund => String(refund.parent_id) === of[1]) : route[2] === "orders" ? this.orders : route[2] === "subscriptions" ? this.subscriptions : route[2] === "refunds" && this.version >= 9 ? this.refunds : null;
+    if (!rows) return this.no(404, "rest_no_route", "No route was found matching the URL and request method.");
+    const size = Number(query.get("per_page") ?? 10), page = Number(query.get("page") ?? 1), after = query.get("modified_after"), include = query.get("include")?.split(","), fields = query.get("_fields")?.split(","), meta = query.get("include_meta")?.split(",");
+    if (size > 100) return this.no(400, "rest_invalid_param", "Invalid parameter(s): per_page");
+    if (size > this.most) return { status: 500, body: "<html><body>There has been a critical error on this website.</body></html>", headers: { "content-type": "text/html" } };
+    if (after && /Z$|[+-]\d\d:\d\d$/.test(after)) return { body: [], headers: { "x-wp-total": "0", "x-wp-totalpages": "0" } };
+    const changed = (item: any) => item.date_modified_gmt ?? "", byId = (a: any, b: any) => a.id - b.id, wanted = rows.filter(item => (!after || changed(item) > after) && (!include || include.includes(String(item.id)))).sort((a, b) => (query.get("orderby") === "modified" ? (changed(a) < changed(b) ? -1 : changed(a) > changed(b) ? 1 : byId(a, b)) : byId(a, b)));
+    const shown = (item: any) => { const all = { ...item, ...(meta && item.meta_data ? { meta_data: item.meta_data.filter((entry: any) => meta.includes(entry.key)) } : {}) }; return fields ? Object.fromEntries(fields.filter(name => name in all).map(name => [name, all[name]])) : all; };
+    return { body: copy(wanted.slice((page - 1) * size, page * size).map(shown)), headers: { "x-wp-total": String(wanted.length), "x-wp-totalpages": String(Math.ceil(wanted.length / size)) } };
+  }
+}

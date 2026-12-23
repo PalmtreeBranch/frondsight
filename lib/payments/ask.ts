@@ -13,8 +13,8 @@ import { sha256 } from "../core/secret.ts";
  */
 export type Trouble = "key" | "rights" | "writes" | "shop" | "busy" | "down" | "strange";
 export class PaymentProblem extends Error {
-  readonly why: Trouble; /** Milliseconds to wait, when the other side said so. */ readonly wait: number | null;
-  constructor(why: Trouble, message: string, wait: number | null = null) { super(message); this.name = "PaymentProblem"; this.why = why; this.wait = wait; }
+  readonly why: Trouble; /** Milliseconds to wait, when the other side said so. */ readonly wait: number | null; /** The status of an answer that was not expected. */ readonly status: number | null;
+  constructor(why: Trouble, message: string, wait: number | null = null, status: number | null = null) { super(message); this.name = "PaymentProblem"; this.why = why; this.wait = wait; this.status = status; }
   /** Whether a person has to do something before asking again is of any use. */
   get lasting(): boolean { return this.why === "key" || this.why === "rights" || this.why === "writes" || this.why === "shop"; }
 }

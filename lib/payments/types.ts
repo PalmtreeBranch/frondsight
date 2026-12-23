@@ -56,6 +56,8 @@ export interface Payment extends Whose {
   checkout: string | null;
   /** All refunds of this payment that there are now, for a provider that tells them together with the payment. */
   back?: string[];
+  /** The shop's own account at another company took the money, such as "stripe". Whoever is connected there as well has the same payment twice. */
+  through?: string;
   test: boolean;
 }
 
