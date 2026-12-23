@@ -207,6 +207,14 @@ describe("an invitation that is sent again", () => {
     await decline(undefined, { token: linkTo("new@example.com") });
     expect(await openInvitations(workspace)).toEqual([]);
   });
+  it("keeps the role that another admin gave it while the mail was on its way", async () => {
+    const { workspace, boss } = await team(), jo = await person("jo@example.com", "admin", workspace); await asked(jo, workspace, "new@example.com", "admin");
+    const [{ id }] = await openInvitations(workspace);
+    expect(await inBetween(() => inviteAgain(jo.id, workspace, id), () => invite(boss.id, workspace, { email: "new@example.com", role: "viewer" }))).toBe("done");
+    expect(await openInvitations(workspace)).toMatchObject([{ id, role: "viewer", by: "jo@example.com" }]);
+    // The link that works is in the mail that came last, and the page behind it says what counts.
+    expect(await joinPage(linkTo("new@example.com"))).toMatchObject({ role: "viewer", by: "jo@example.com", step: "password" });
+  });
   it("does not come back for somebody who declines or deletes their account at that moment", async () => {
     const { workspace, boss } = await team(); await asked(boss, workspace); const [{ id }] = await openInvitations(workspace);
     expect(await whileItWaits(() => inviteAgain(boss.id, workspace, id), `frondsight.invitations where id = '${id}'`, `delete from frondsight.invitations where id = '${id}'`)).toBe("This invitation was answered or withdrawn in the meantime.");

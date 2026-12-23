@@ -44,10 +44,12 @@ async function send(memberId: string, workspaceId: string, email: string, role: 
   await sendNow(email, invitationMail({ by: place.by, workspace: place.name, role, url: pageLink("join", token) }));
   await tx(async db => {
     await mayInvite(db, memberId, place.id, email);
-    // Held, because whoever declines or deletes their account at this very moment does not hold the workspace, and would find it back.
-    if (again && !(await db.query("select 1 from frondsight.invitations where id = $1 for update", [again])).rows.length) throw new Error(ANSWERED);
+    // Held, because whoever declines or deletes their account at this very moment does not hold the workspace, and would find it
+    // back. The role that stands there now is the one that counts: another admin can have changed it while the mail was on its way.
+    const [now] = again ? (await db.query("select role from frondsight.invitations where id = $1 for update", [again])).rows : [{ role }];
+    if (!now) throw new Error(ANSWERED);
     await db.query(`insert into frondsight.invitations (workspace_id, email, role, token_hash, invited_by, expires_at) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day')
-      on conflict (workspace_id, email) do update set role = excluded.role, token_hash = excluded.token_hash, invited_by = excluded.invited_by, created_at = now(), expires_at = excluded.expires_at`, [place.id, email, role, sha256(token), memberId, INVITE_DAYS]);
+      on conflict (workspace_id, email) do update set role = excluded.role, token_hash = excluded.token_hash, invited_by = excluded.invited_by, created_at = now(), expires_at = excluded.expires_at`, [place.id, email, now.role, sha256(token), memberId, INVITE_DAYS]);
   });
 }
 /** Asking somebody a second time takes the place of the first: the new role and the new link count. */
