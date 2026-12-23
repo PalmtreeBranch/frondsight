@@ -14,14 +14,14 @@
  */
 import type { Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { insertEvent } from "../ingest/event.ts";
+import { dropEvents, insertEvent } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
 import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import type { Visit } from "../ingest/visit.ts";
 import { monthsIn } from "../stripe/amounts.ts";
-import { storing } from "../usage/meter.ts";
+import { grown, storing, tallyRoom } from "../usage/meter.ts";
 import { customerOf, keyOf, round } from "./common.ts";
 import { Owners, tieCustomer, type Owner, type Paid } from "./owner.ts";
 import type { Dispute, Link, Other, Page, Payment, PaymentProvider, Product, Reason, Refund, Subscribed, Told, Whose } from "./types.ts";
@@ -112,8 +112,8 @@ class Keeper {
   private key(id: string) { return keyOf(this.provider, id); }
   /** A guest of a shop has no number. The order stands for them, as the plugin for WordPress says it too. */
   private customer(who: Whose, order?: string): string | null { return who.customer ? customerOf(this.provider, who.customer) : this.provider === "woocommerce" && order ? customerOf(this.provider, `order_${order}`) : null; }
-  /** What was sold, as far as it says nothing about a person. */
-  private nameOf(products: Product[]): string | null { const { name } = cleanProps({ name: products[0]?.name }, this.site.privacy_guard).props; return typeof name === "string" ? name : null; }
+  /** What was sold, as far as it says nothing about a person. It is looked at as a plan: under the word "name" nothing would be let through. */
+  private nameOf(products: Product[]): string | null { const { plan } = cleanProps({ plan: products[0]?.name }, this.site.privacy_guard).props; return typeof plan === "string" ? plan : null; }
   /** What stands for a product in `Only`: its id, or its name where there is none. */
   private markOf(product: Product | undefined): string | null { return product ? product.id ?? this.nameOf([product]) : null; }
 
@@ -379,13 +379,13 @@ class Keeper {
     const { db, site } = this, changed = [...this.lines.values()].filter(line => look(line) !== line.was);
     // A refund takes the rate of its payment, so that has to be there first.
     changed.sort((a, b) => Number(a.amount < 0) - Number(b.amount < 0));
-    if (this.dropped.size) await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, [...this.dropped]]);
+    if (this.dropped.size) await dropEvents(db, "site_id = $1 and dedupe_key = any($2)", [site.id, [...this.dropped]]);
     for (const line of changed) {
       await insertEvent(db, { siteId: site.id, ts: line.at, name: line.name, source: this.provider as "stripe", accountId: line.account, userId: line.user, revenue: line.amount, currency: line.currency, props: line.props, dedupe: line.key }, true);
       this.use(line.account);
     }
-    // The plugin of a shop may have sent the same order before. From here on it is one of the provider, so that everything about it is found.
-    const old = changed.filter(line => line.was !== null);
+    // The plugin of a shop may have sent the same order before, also one whose amount was left out, which looks like a new one here. From here on it is one of the provider, so that everything about it is found.
+    const old = changed.filter(line => line.was !== null || this.provider === "woocommerce");
     if (old.length) await db.query(`update frondsight.events e set source = $3, user_id = coalesce(e.user_id, t.person) from unnest($2::text[], $4::text[]) as t (key, person)
       where e.site_id = $1 and e.dedupe_key = t.key and (e.source <> $3 or (e.user_id is null and t.person is not null))`, [site.id, old.map(line => line.key), this.provider, old.map(line => line.user)]);
     for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true });
@@ -404,11 +404,13 @@ class Keeper {
       // For the rest of a period an amount says nothing about a month.
       if (bill.of) { const { months, payment } = bill.of, usual = monthsIn(sub.props.interval as string | undefined); if (this.lines.get(this.key(payment))?.props.reason === "change" || !((Number.isInteger(months) && months > 0) || Math.abs(months - usual) <= .1 * usual)) monthly = null; }
       // A bill that names no plan is about the same one as before, as long as the amount is.
-      await this.db.query(`insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how)
+      const { rows } = await this.db.query(`insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how)
           select $1, $2, $3, $4::numeric, coalesce($5, (select case when abs(coalesce(p.was_monthly, p.monthly) - $4::numeric) <= .01 * greatest(coalesce(p.was_monthly, p.monthly), $4::numeric) then p.plan end from frondsight.subscription_changes p where p.site_id = $1 and p.subscription_id = $2 and p.at <= $3 order by p.at desc limit 1)), 'bill'
           where exists (select 1 from frondsight.subscriptions where site_id = $1 and id = $2)
-        on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), was_monthly = case when excluded.monthly is null then c.was_monthly end, was_currency = case when excluded.monthly is null then c.was_currency end, plan = coalesce(excluded.plan, c.plan), how = 'bill' where c.how in ('start', 'bill')`,
+        on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), was_monthly = case when excluded.monthly is null then c.was_monthly end, was_currency = case when excluded.monthly is null then c.was_currency end, plan = coalesce(excluded.plan, c.plan), how = 'bill' where c.how in ('start', 'bill')
+        returning ${grown("subscription_changes", "c", "before.subscription_id = c.subscription_id and before.at = c.at")}`,
         [this.site.id, id, bill.at, monthly === null ? null : Math.min(round(monthly, 4), MOST), bill.plan && this.nameOf([{ id: null, name: bill.plan }])]);
+      tallyRoom(this.db, rows.reduce((sum, row) => sum + row.grown, 0));
       touched.add(id);
     }
     if (!this.options.past) await settle(this.db, this.site.id, [...touched], this.now);
