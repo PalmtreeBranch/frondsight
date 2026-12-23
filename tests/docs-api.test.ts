@@ -38,6 +38,7 @@ async function lived(): Promise<void> {
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);
   await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' and id = $1", [known.account]);
+  await sql("insert into frondsight.chores (id, state) values ('places', '{\"used\":[\"DBIP-City-Lite\"]}')");
   await sql("update frondsight.accounts set country = 'SE', region = 'Stockholm', device = 'Mobile', browser = 'Safari', os = 'iOS', hostname = 'www.demo.example', made_by = (select id from frondsight.sources where site_id = 'demo') where site_id = 'demo'");
   await sql("update frondsight.accounts set excluded = true, excluded_by = 'manual' where site_id = 'demo' and id = $1", [known.left]);
   await sql("update frondsight.funnels set steps = jsonb_set(steps, '{0,filters}', '[{\"key\":\"plan\",\"op\":\"is_not\",\"value\":\"Free\"}]') where site_id = 'demo' and position = 1");
