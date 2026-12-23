@@ -18,7 +18,7 @@ export interface World { site: Site; now: Date; visits: Visit[]; events: Happene
 /** The same numbers every time, so that what fails today fails tomorrow. */
 function dice(seed: number) { let a = seed; const roll = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296; }; return { roll, below: (n: number) => Math.floor(roll() * n), one: <T>(list: readonly T[]): T => list[Math.floor(roll() * list.length)], often: (share: number) => roll() < share }; }
 
-const CHANNELS = ["Direct", "Email", "Organic search", "Paid search", "Referral"], HOSTS = [null, null, "www.google.com", "t.co", "news.ycombinator.com", "somewhere.example"], SOURCES = [null, null, "google", "twitter", "newsletter", "x", "50%_off", "o'brien", "back\\slash"];
+const CHANNELS = ["Direct", "Email", "Organic search", "Paid search", "Referral"], HOSTS = [null, null, "google.com", "t.co", "news.ycombinator.com", "somewhere.example"], SOURCES = [null, null, "google", "twitter", "newsletter", "x", "50%_off", "o'brien", "back\\slash"];
 const PAGES = ["/", "/blog", "/blog/first", "/blogger", "/Blog/Second", "/50%", "/a_b", "/it's", "/back\\slash", "/pricing"], EVENTS = ["signup", "call", "demo_booked", "paid", "lead"];
 const PLACES: [string | null, string | null, string | null][] = [["SE", "Stockholm", "Stockholm"], ["SE", "Stockholm", "Solna"], ["US", "Illinois", "Springfield"], ["US", "Missouri", "Springfield"], ["MC", null, "Monaco"], ["DE", "Berlin", "Berlin"], ["SE", null, null], [null, null, null]];
 export const DAY = 86_400_000;

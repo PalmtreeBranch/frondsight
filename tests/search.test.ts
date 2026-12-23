@@ -119,7 +119,7 @@ describe("filters in Google's words", () => {
     expect(ask({}, wide).groups[0].filters).toEqual([{ dimension: "page", operator: "includingRegex", expression: wholeSite(["app.example.com"]) }]);
     expect(ask({ page: "/x" }, wide).groups[0].filters).toHaveLength(1); expect(ask({ "page.not": "/x" }, wide).groups[0].filters).toHaveLength(2);
   });
-  it("does not send an expression that is too long for Google", () => { expect(ask({ page: Array.from({ length: 90 }, (_, i) => `/a-page-with-a-long-name-that-goes-on-for-a-while/${i}`) })).toEqual({ groups: [], left: ["page"], nothing: false }); });
+  it("does not send an expression that is too long for Google", () => { expect(ask({ page: Array.from({ length: 90 }, (_, i) => `/a-page-with-a-long-name-that-goes-on-for-a-while-and-then-for-a-little-longer/${i}`) })).toEqual({ groups: [], left: ["page"], nothing: false }); });
 });
 
 describe("signing in at Google", () => {

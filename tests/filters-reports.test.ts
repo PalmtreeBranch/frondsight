@@ -40,6 +40,7 @@ describe("a filter that cannot be followed", () => {
       [{ contry: "SE" }, 'There is no filter called "contry". The keys are channel, service,'], [{ "country.is": "SE" }, "There is no filter called"], [{ __proto__: null, constructor: "x" }, 'There is no filter called "constructor"'], [{ "visits.has": "2" }, "There is no filter called"], [{ "reached.has": "paid" }, "There is no filter called"], [{ "account:": "x" }, "There is no filter called"],
       [{ visits: "many" }, "visits wants a whole number from 1 to 1000."], [{ "visits.least": 0 }, "visits.least wants a whole number from 1 to 1000."], [{ visits: ["1", "2.5"] }, "visits wants a whole number"],
       [{ channel: null }, 'channel wants a text, or a list of them. "(none)" stands for those without it.'], [{ channel: { is: "Email" } }, "channel wants a text"], [{ channel: ["Email", 7] }, "channel wants a text"], [{ "account:plan": { a: 1 } }, "account:plan wants a text"],
+      [{ country: "Swedn" }, 'There is no country called "Swedn". Write its two letters, such as SE.'], [{ "country.not": ["SE", "Europe"] }, 'There is no country called "Europe"'],
       [{ page: `/${"x".repeat(300)}` }, "A value of page is longer than 300 characters."], [{ page: Array.from({ length: 51 }, (_, i) => `/${i}`) }, "page has 51 values. 50 are the most."],
       [Object.fromEntries([...FILTER_KEYS.slice(0, 11)].map(name => [name, "1"])), TOO_MANY], [["SE"], "filters must be an object"],
     ];
@@ -79,13 +80,13 @@ describe("what an answer says about its filters", () => {
   });
   it("names the filter in the way when nothing fits, so that a wrong value is not taken for a zero", async () => {
     const says = async (name: string, filters: object, more: object = {}) => (await ask(name, filters, more)).nothingFits;
-    expect(await says("get_overview", { country: "Sweden" })).toBe("Without country it is 3 visitors in this period. get_breakdown with by=country gives the values there are.");
-    expect(await says("get_breakdown", { channel: "Email", country: "Sweden" }, { by: "page" })).toBe("Without country it is 3 visitors in this period. get_breakdown with by=country gives the values there are.");
+    expect(await says("get_overview", { country: "Norway" })).toBe("Without country it is 3 visitors in this period. get_breakdown with by=country gives the values there are.");
+    expect(await says("get_breakdown", { channel: "Email", country: "Norway" }, { by: "page" })).toBe("Without country it is 3 visitors in this period. get_breakdown with by=country gives the values there are.");
     expect(await says("get_visits", { "account:plan": "pro" })).toBe("Without account:plan it is 3 visitors in this period. list_accounts gives the properties with their values.");
     expect(await says("get_sources", { reached: "invoice_payed" })).toBe("Without reached it is 3 visitors in this period. list_events gives the names there are."); expect(await says("get_overview", { "visits.least": 3 })).toBe("Without visits.least it is 3 visitors in this period.");
-    expect(await says("get_visits", { event: "report_made" })).toBe("report_made comes from your server and belongs to no visit. The filter reached finds everybody who ever did it."); expect(await says("get_overview", { country: "Sweden", device: "Phone" })).toBe("Whichever filter is left out, nothing fits the others.");
+    expect(await says("get_visits", { event: "report_made" })).toBe("report_made comes from your server and belongs to no visit. The filter reached finds everybody who ever did it."); expect(await says("get_overview", { country: "Norway", device: "Phone" })).toBe("Whichever filter is left out, nothing fits the others.");
     expect(await says("list_accounts", { "account:plan": "pro" })).toBe("Without account:plan it is 3 accounts. list_accounts gives the properties with their values."); expect(await says("get_event", { channel: "Podcast" }, { event: "looked" })).toBe("Without channel it is 4 events in this period. get_breakdown with by=channel gives the values there are.");
-    expect(await says("get_recurring", { device: "Desktop" })).toBe("Without device it is 3 accounts. get_breakdown with by=device gives the values there are."); expect(await says("run_funnel", { country: "Sweden" }, { steps: [{ event: "looked" }, { event: "never" }], counts: "visitor" })).toContain("Without country it is 3 visitors");
+    expect(await says("get_recurring", { device: "Desktop" })).toBe("Without device it is 3 accounts. get_breakdown with by=device gives the values there are."); expect(await says("run_funnel", { country: "Norway" }, { steps: [{ event: "looked" }, { event: "never" }], counts: "visitor" })).toContain("Without country it is 3 visitors");
     // Somebody fits, only nothing of this kind happened to them. Then no filter is to blame.
     expect(await says("get_revenue", { city: "Stockholm" })).toBeUndefined(); expect(await says("get_overview", { country: "SE" })).toBeUndefined();
   });

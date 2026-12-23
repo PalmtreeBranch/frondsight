@@ -4,6 +4,7 @@ import { Params } from "../lib/core/db.ts";
 import { GET } from "../app/api/v1/reports/[name]/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { withQuery } from "../lib/href.ts";
+import { hostOf, scrubPath } from "../lib/ingest/privacy.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { narrow } from "../lib/narrow.ts";
 import { sourceReport, spendIn } from "../lib/query/attribution.ts";
@@ -43,10 +44,25 @@ describe("what an address says", () => {
   it("is read the same from a page, from an address and from a question", () => {
     expect(readFilters({ channel: "Direct", "page.has": ["/blog", "/docs", "/blog"], utm_campaign: " Spring Sale", "utm_campaign.has": "Spring S", nonsense: "x", country: "", "country.not": ["", " "], "exit.is": "/" })).toEqual({ channel: "Direct", "page.has": ["/blog", "/docs"], utm_campaign: "spring-sale", "utm_campaign.has": "Spring S" });
     expect(readFilters(new URLSearchParams("channel=Direct&channel=Email&channel=Direct&country.not=SE&by=entry"))).toEqual({ channel: ["Direct", "Email"], "country.not": "SE" });
-    const many = readFilters({ page: Array.from({ length: 80 }, (_, i) => `/${i}`), entry: "/".repeat(900), exit: 7, os: [7, "iOS"] });
+    const many = readFilters({ page: Array.from({ length: 80 }, (_, i) => `/${i}`), entry: `/${"a".repeat(900)}`, exit: 7, os: [7, "iOS"] });
     expect([many.page!.length, many.entry!.length, many.exit, many.os]).toEqual([50, 300, undefined, "iOS"]);
     expect(testsOf({ "page.hasnt": "/a", channel: ["b", "c"] })).toEqual([{ name: "channel", key: "channel", test: "is", values: ["b", "c"] }, { name: "page.hasnt", key: "page", test: "hasnt", values: ["/a"] }]);
     expect(FILTER_NAMES).toHaveLength((Object.keys(DIMENSIONS).length + 2) * 4 + 2 + 4);
+  });
+  it("means the same when somebody wrote it by hand", () => {
+    const read = (name: string, ...values: string[]) => readFilters({ [name]: values })[name as "page"];
+    expect(read("country", "se", "sweden", "UK", "USA", "Côte d’Ivoire", "Atlantis", "(none)")).toEqual(["SE", "GB", "US", "CI", "Atlantis", "(none)"]);
+    expect(read("device.not", "mobile", "TABLET", "Console")).toEqual(["Mobile", "Tablet", "Console"]);
+    expect([read("channel", "direct", "Organic Search", "newsletter"), read("browser", "samsung internet", "Vivaldi"), read("os", "macos")]).toEqual([["Direct", "Organic search", "newsletter"], ["Samsung Internet", "Vivaldi"], "macOS"]);
+    expect(read("page", "pricing", "/pricing/", "https://www.example.com/pricing/?a=b#c", "/", "blog/*", "/orders/3f2b8c1e-1111-4222-8333-444455556666")).toEqual(["/pricing", "/", "/blog/*", "/orders/:id"]);
+    expect([read("entry", "docs"), read("host", "https://WWW.example.com/a"), read("referrer", "www.Google.com"), read("host", "www.")]).toEqual(["/docs", "example.com", "google.com", "www."]);
+    expect([read("city", "se:Stockholm:Solna", "Springfield"), read("utm_campaign", "Spring Sale"), read("service", "google")]).toEqual([["SE:Stockholm:Solna", "Springfield"], "spring-sale", "Google"]);
+    // A part of a text is looked for as it stands.
+    expect([read("page.has", "pricing"), read("country.has", "se"), read("channel.hasnt", "direct"), read("host.has", "www.")]).toEqual(["pricing", "se", "direct", "www."]);
+  });
+  it("comes back from a list as it was", () => {
+    for (const address of ["/", "/a%20b%20", "/100%25", "/what%3F", "/a%5Cb", "/a%23b", "/a%09b", "/*", "/a//b", "/Prix%20%C3%A9lev%C3%A9", "/users/3f2b8c1e-1111-4222-8333-444455556666/x", `/${"x/".repeat(200)}`]) { const page = scrubPath(`https://x.se${address}`); expect(readFilters({ page, "entry.not": page }), address).toEqual({ page, "entry.not": page }); }
+    for (const address of ["https://www.example.com/a", "https://blå.example", "http://127.0.0.1:3000", "http://[::1]:80/"]) { const host = hostOf(address)!; expect(readFilters({ host, "referrer.not": host }), address).toEqual({ host, "referrer.not": host }); }
   });
   it("is carried along with every value it has", () => {
     const query = { channel: ["Direct", "Email"], "page.not": "/", sort: "leads", p: "2" };

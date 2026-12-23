@@ -65,6 +65,16 @@ export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month
 
 const regions = new Intl.DisplayNames("en", { type: "region" });
 export const country = (code: string) => { try { return regions.of(code) ?? code; } catch { return code; } };
+let called: Map<string, string> | undefined;
+/** The two letters of a country as somebody writes it: "se", "Sweden", "UK". Undefined for what is none. */
+export function countryCalled(text: string): string | undefined {
+  const given = text.trim().toLowerCase(), code = given.toUpperCase(), letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  if (/^[A-Z]{2}$/.test(code)) return code === "UK" ? "GB" : code;
+  // A code from before, such as that of East Germany, has the name of another country now.
+  called ??= new Map([...letters.flatMap(a => letters.map(b => a + b)).filter(pair => country(pair) !== pair && Intl.getCanonicalLocales(`und-${pair}`)[0] === `und-${pair}`).map(pair => [country(pair).toLowerCase(), pair] as const),
+    ["usa", "US"], ["united states of america", "US"], ["great britain", "GB"], ["turkey", "TR"], ["czech republic", "CZ"]]);
+  return called.get(given);
+}
 /** A country in the middle of a sentence: "the United States". */
 export const inWords = (code: string) => { const name = country(code); return /^(?:United |Netherlands|Philippines|Bahamas|Gambia|Maldives|Seychelles|Comoros|Dominican Republic|Central African|Isle of|British |U\.S\. )|Islands$/.test(name) ? `the ${name}` : name; };
 export const flag = (code: string) => /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";

@@ -1,5 +1,8 @@
 import type { Params } from "../core/db.ts";
+import { countryCalled } from "../format.ts";
+import { CHANNELS } from "../ingest/channel.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
+import { hostOf, scrubPath } from "../ingest/privacy.ts";
 import { tidyTag } from "../links.ts";
 import { fromProvider } from "../payments/names.ts";
 import { serviceNamed, serviceSql, sourceSql } from "../services.ts";
@@ -101,6 +104,26 @@ export const MOST_FILTERS = 10, MOST_VALUES = 50, MOST_SIGNS = 300;
 const MOST_VISITS = 1_000;
 const place = (key: FilterKey) => { const at = (FILTER_KEYS as FilterKey[]).indexOf(key); return at < 0 ? FILTER_KEYS.length : at; };
 
+/** Names that nobody but us gives, so another spelling of one means the same. */
+const SPELLED: Partial<Record<FilterKey, readonly string[]>> = {
+  channel: CHANNELS, device: ["Desktop", "Mobile", "Tablet"], browser: ["Chrome", "Safari", "Firefox", "Edge", "Opera", "Samsung Internet", "Facebook app", "Instagram app", "Other"], os: ["macOS", "Windows", "iOS", "Android", "Linux", "ChromeOS", "Other"],
+};
+/** A value as visits hold it, from what somebody wrote into an address or a question: "sweden" is SE, "direct" is Direct, and a whole address is its page. What a list shows comes back as it is. */
+function stored(key: FilterKey, value: string): string {
+  const text = value.trim();
+  if (key === "service") return serviceNamed(value);
+  if (key.startsWith("utm_")) return tidyTag(value);
+  if (key === "country") return countryCalled(text) ?? value;
+  if (key === "region" || key === "city") return value.replace(/^[a-z]{2}(?=:)/, code => code.toUpperCase());
+  if (key === "host" || key === "referrer") return hostOf(text.includes("://") ? text : `https://${text}`) ?? value;
+  if (key === "page" || key === "entry" || key === "exit") {
+    if (/^https?:\/\//i.test(text)) return scrubPath(text);
+    // These signs, and a blank at the end, belong to a page that holds them. Read as an address they would be lost, and a page of the longest length can end in a slash.
+    const page = value.startsWith("/") ? value : `/${text}`;
+    return page.length >= MOST_SIGNS || /[?#%\\\t\n\r]|\s$/.test(page) ? page : scrubPath(page);
+  }
+  return SPELLED[key]?.find(name => name.toLowerCase() === text.toLowerCase()) ?? value;
+}
 /** Brings a value into the form in which it is compared, or gives undefined for one that nothing can be compared with. */
 export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, given: unknown): string | undefined {
   // A question over the API can write a number or a yes as what it is.
@@ -109,8 +132,7 @@ export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, give
   if (!value.trim()) return undefined;
   if (key === "visits") { const count = Number(value.trim()); return Number.isInteger(count) && count >= 1 && count <= MOST_VISITS ? String(count) : undefined; }
   if (typeof given !== "string" && propOf(key) === null) return undefined;
-  if (!whole || value === NONE) return value;
-  return key === "service" ? serviceNamed(value) : key.startsWith("utm_") ? tidyTag(value) : value;
+  return !whole || value === NONE ? value : stored(key, value);
 }
 
 /** Every filter that an address or a question names, whoever asks and whether it can be followed or not. */

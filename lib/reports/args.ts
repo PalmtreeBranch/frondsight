@@ -1,7 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import type { Viewer } from "../share/view.ts";
 import { silentAccounts, silentWords, type Silent } from "../query/accounts.ts";
-import { cleanValue, FILTER_KEYS, filtersFor, isFilterName, MOST_SIGNS, MOST_VALUES, parseName, propOf, testsOf, whyNot, type Filters, type Subject } from "../query/filters.ts";
+import { cleanValue, FILTER_KEYS, filtersFor, isFilterName, MOST_SIGNS, MOST_VALUES, NONE, parseName, propOf, testsOf, whyNot, type Filters, type Subject } from "../query/filters.ts";
 import { fitWithout, neverSeen, type Counted } from "../query/nothing.ts";
 import type { Range } from "../query/range.ts";
 import { isBreakdownKey } from "../query/web.ts";
@@ -46,7 +46,10 @@ export async function narrowedBy(site: Pick<Site, "id">, args: Record<string, an
       // A setting that is left empty narrows nothing, as an empty field in an address.
       if (typeof one === "string" && !one.trim()) continue;
       if (String(one).length > MOST_SIGNS) throw new Error(`A value of ${name} is longer than ${MOST_SIGNS} characters.`);
-      if (cleanValue(asked, one) === undefined) throw new Error(asked.key === "visits" ? `${name} wants a whole number from 1 to 1000.` : `${name} wants a text, or a list of them. "(none)" stands for those without it.`);
+      const clean = cleanValue(asked, one);
+      if (clean === undefined) throw new Error(asked.key === "visits" ? `${name} wants a whole number from 1 to 1000.` : `${name} wants a text, or a list of them. "(none)" stands for those without it.`);
+      // A country that does not exist is a mistake, and not an answer of nobody.
+      if (asked.key === "country" && (asked.test === "is" || asked.test === "not") && clean !== NONE && !/^[A-Z]{2}$/.test(clean)) throw new Error(`There is no country called ${JSON.stringify(clean)}. Write its two letters, such as SE.`);
     }
   }
   const { filters, left, part } = filtersFor(subject, viewer, given), [first] = left;
