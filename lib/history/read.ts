@@ -2,6 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "../query/ask.ts";
 import { passes, testsOf, type FilterKey, type Filters } from "../query/filters.ts";
+import { visitorsSql } from "../query/people.ts";
 import { isoDate, type Bucket, type Range } from "../query/range.ts";
 import { COUNTS, moveDay, shared, type Counts, type Days, type Kind, type Source } from "./rows.ts";
 
@@ -11,11 +12,11 @@ import { COUNTS, moveDay, shared, type Counts, type Days, type Kind, type Source
  * here. Nobody can tell either whether somebody came back on another day, so visitors are counted by day.
  */
 export const OTHERS = "(others)";
-/** What a list can be about: whatever a report can be narrowed by, and the hosts of the site. */
-export type ListKey = FilterKey | "host";
+/** What a list can be about: whatever a report can be narrowed by. */
+export type ListKey = FilterKey;
 
 const TAG_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
-/** Which kind of row knows a filter or a list, and in which column. No tool tells regions and cities by day. */
+/** Which kind of row knows a filter or a list, and in which column. No tool tells regions and cities by day, and none knows our names for services or who somebody was. */
 const PLACE = {
   channel: ["source", "channel"], referrer: ["source", "referrer_host"], ...Object.fromEntries(TAG_KEYS.map(tag => [tag, ["source", tag]])),
   ...Object.fromEntries((["entry", "exit", "country", "device", "browser", "os", "page", "event", "host"] as const).map(kind => [kind, [kind, "value"]])),
@@ -59,7 +60,7 @@ export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, ran
 }
 
 /** For a "union all" of the visits that pass, called `s`, and the sums beside them: the same six columns on both sides, and what a report makes of the two together. */
-export const OWN = `count(distinct s.visitor_id) as visitors, count(*) as visits, coalesce(sum(s.pageviews), 0) as pageviews,
+export const OWN = `${visitorsSql("s")} as visitors, count(*) as visits, coalesce(sum(s.pageviews), 0) as pageviews,
     count(*) filter (where s.pageviews <= 1 and s.custom_events = 0) as bounces, coalesce(sum(extract(epoch from s.last_at - s.started_at)), 0) as seconds, 0 as imported`;
 export const PAST = "coalesce(sum(d.visitors), 0), coalesce(sum(d.visits), 0), coalesce(sum(d.pageviews), 0), coalesce(sum(d.bounces), 0), coalesce(sum(d.seconds), 0), coalesce(sum(d.visitors), 0)";
 /** `imported` is how many of the visitors were counted by day. Nobody knows what they did next, so a rate has `visitors - imported` below the line. */

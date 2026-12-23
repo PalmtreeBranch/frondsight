@@ -35,7 +35,7 @@ async function six() {
   // Each came at an hour of their own, which is the place of their letter.
   const letter = "substr('abcdef', extract(hour from s.started_at at time zone 'UTC')::int, 1)";
   await sql(`update frondsight.sessions s set country = case ${letter} when 'a' then 'SE' when 'b' then 'NO' when 'c' then 'SE' when 'd' then 'DE' end`);
-  const who = async (filters: Filters) => { const params = new Params(), tests = filterSql(params, filters); return (await sql<{ letters: string | null }>(`select string_agg(${letter}, '' order by s.started_at) as letters from frondsight.sessions s where ${tests.join(" and ") || "true"}`, params.values))[0].letters ?? ""; };
+  const who = async (filters: Filters) => { const params = new Params(), tests = filterSql(params, "s1", filters); return (await sql<{ letters: string | null }>(`select string_agg(${letter}, '' order by s.started_at) as letters from frondsight.sessions s where ${tests.join(" and ") || "true"}`, params.values))[0].letters ?? ""; };
   return { site, who };
 }
 
@@ -46,7 +46,7 @@ describe("what an address says", () => {
     const many = readFilters({ page: Array.from({ length: 80 }, (_, i) => `/${i}`), entry: "/".repeat(900), exit: 7, os: [7, "iOS"] });
     expect([many.page!.length, many.entry!.length, many.exit, many.os]).toEqual([50, 300, undefined, "iOS"]);
     expect(testsOf({ "page.hasnt": "/a", channel: ["b", "c"] })).toEqual([{ name: "channel", key: "channel", test: "is", values: ["b", "c"] }, { name: "page.hasnt", key: "page", test: "hasnt", values: ["/a"] }]);
-    expect(FILTER_NAMES).toHaveLength((Object.keys(DIMENSIONS).length + 2) * 4);
+    expect(FILTER_NAMES).toHaveLength((Object.keys(DIMENSIONS).length + 2) * 4 + 2 + 4);
   });
   it("is carried along with every value it has", () => {
     const query = { channel: ["Direct", "Email"], "page.not": "/", sort: "leads", p: "2" };

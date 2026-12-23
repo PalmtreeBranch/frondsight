@@ -2,70 +2,168 @@ import type { Params } from "../core/db.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { tidyTag } from "../links.ts";
 import { fromProvider } from "../payments/names.ts";
+import { serviceNamed, serviceSql, sourceSql } from "../services.ts";
+import { aboutCustomers, aboutMoney, maybeMoney } from "./meaning.ts";
+import { accountKeysSql, eventPersonSql, personSql, reachedSql, visitCountsSql } from "./people.ts";
+
+/**
+ * What every report can be narrowed by, and the one place that says what that means.
+ *
+ * How to use it. A page or a report calls `filtersFor(subject, viewer, query)`, which gives the filters it can follow and, with a
+ * reason for each, those it cannot. `whom()` in `whom.ts` then looks up once who a filter about people lets through. The
+ * condition for a question comes from one of three functions, by what the question reads: `sessionWhere` for visits,
+ * `eventsWhere` for events and `accountsWhere` for accounts. A filter means the same in all of them:
+ *
+ *   Where from, pages, place, device, event   the visit itself. For an event without a visit and for an account, the visit that
+ *                                             brought the account, as far as the account took it along.
+ *   reached, visits, account:<property>       the person, whichever visit it is: see `personSql`.
+ *
+ * What a row cannot know passes only a filter that leaves something out. So "is Sweden" and "is not Sweden" are everything.
+ */
 
 /** The visit carried no such value, for example no campaign. */
 export const NONE = "(none)";
 
-/** Dimensions of a visit that a report can be narrowed by. The keys are also the URL parameters. */
-export const DIMENSIONS = {
-  channel: { label: "Channel", column: "channel" },
-  referrer: { label: "Referrer", column: "referrer_host" },
-  utm_source: { label: "Campaign source", column: "utm_source" },
-  utm_medium: { label: "Campaign medium", column: "utm_medium" },
-  utm_campaign: { label: "Campaign", column: "utm_campaign" },
-  utm_content: { label: "Ad or link", column: "utm_content" },
-  utm_term: { label: "Search term", column: "utm_term" },
-  entry: { label: "Entry page", column: "entry_path" },
-  exit: { label: "Exit page", column: "exit_path" },
-  country: { label: "Country", column: "country" },
-  region: { label: "Region", column: "region" },
-  city: { label: "City", column: "city" },
-  device: { label: "Device", column: "device" },
-  browser: { label: "Browser", column: "browser" },
-  os: { label: "System", column: "os" },
-} as const;
+/** The groups of the menu, in the order in which they are offered. */
+export const GROUPS = { from: "Where from", pages: "Pages", place: "Place", device: "Device", did: "What they did", account: "Customers" } as const;
+export type Group = keyof typeof GROUPS;
 
+/** Dimensions of a visit that a report can be narrowed by. The keys are also the URL parameters. A service has no column of its own, see `columnOf`. */
+export const DIMENSIONS = {
+  channel: { label: "Channel", column: "channel", group: "from" },
+  service: { label: "Service", column: null, group: "from" },
+  referrer: { label: "Referring site", column: "referrer_host", group: "from" },
+  utm_source: { label: "Campaign source", column: "utm_source", group: "from" },
+  utm_medium: { label: "Campaign medium", column: "utm_medium", group: "from" },
+  utm_campaign: { label: "Campaign", column: "utm_campaign", group: "from" },
+  utm_content: { label: "Ad or link", column: "utm_content", group: "from" },
+  utm_term: { label: "Search term", column: "utm_term", group: "from" },
+  entry: { label: "First page", column: "entry_path", group: "pages" },
+  exit: { label: "Last page", column: "exit_path", group: "pages" },
+  host: { label: "Host", column: "hostname", group: "pages" },
+  country: { label: "Country", column: "country", group: "place" },
+  region: { label: "Region", column: "region", group: "place" },
+  city: { label: "City", column: "city", group: "place" },
+  device: { label: "Device", column: "device", group: "device" },
+  browser: { label: "Browser", column: "browser", group: "device" },
+  os: { label: "System", column: "os", group: "device" },
+} as const satisfies Record<string, { label: string; column: string | null; group: Group }>;
 export type Dimension = keyof typeof DIMENSIONS;
-/**
- * What a visit called `alias` says about a dimension. The same region or city stands in many countries, so both are written
- * with where they lie: "SE:Stockholm", and for a city with its region, which can be empty: "US:Illinois:Springfield".
- */
-export const columnOf = (key: Dimension, alias: string): string => (key === "region" ? `(${alias}.country || ':' || ${alias}.region)`
-  : key === "city" ? `(${alias}.country || ':' || coalesce(${alias}.region, '') || ':' || ${alias}.city)` : `${alias}.${DIMENSIONS[key].column}`);
-/** The parts of such a name. No name of a region or a city holds a colon. */
-export function placeIn(key: "region" | "city", value: string): { country: string; region: string | null; city: string | null } { const [country, region = "", city = ""] = value.split(":"); return { country, region: region || null, city: key === "city" ? city : null }; }
-export type FilterKey = Dimension | "page" | "event";
-export const FILTER_KEYS = [...Object.keys(DIMENSIONS), "page", "event"] as FilterKey[];
-export const filterLabel = (key: FilterKey) => (key === "page" ? "Page" : key === "event" ? "Event" : DIMENSIONS[key].label);
+
+/** What can be asked besides, about something in the visit or about the person. */
+const MORE = {
+  page: { label: "Page seen", group: "pages" }, event: { label: "Event in the visit", group: "did" }, reached: { label: "Reached on any day", group: "did" }, visits: { label: "Number of visits", group: "did" },
+} as const satisfies Record<string, { label: string; group: Group }>;
+/** A property of the account, such as "account:plan". */
+export type PropKey = `account:${string}`;
+export type FilterKey = Dimension | keyof typeof MORE | PropKey;
+/** Every field but the properties of accounts, which are different on every site. */
+export const FILTER_KEYS = [...Object.keys(DIMENSIONS), ...Object.keys(MORE)] as Exclude<FilterKey, PropKey>[];
+export const isDimension = (key: string): key is Dimension => Object.hasOwn(DIMENSIONS, key);
+/** The name of the property that a filter is about, and null for every other filter. */
+export const propOf = (key: string): string | null => (key.startsWith("account:") ? key.slice(8) : null);
+const wordOf = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** `noun` is what the site calls an account. */
+export const filterLabel = (key: FilterKey, noun = "account"): string => (isDimension(key) ? DIMENSIONS[key].label : propOf(key) !== null ? `${wordOf(noun)}: ${propOf(key)}` : MORE[key as keyof typeof MORE].label);
+export const groupOf = (key: FilterKey): Group => (isDimension(key) ? DIMENSIONS[key].group : propOf(key) !== null ? "account" : MORE[key as keyof typeof MORE].group);
 
 /** How a filter compares. It stands behind the name, as in "channel.not", and a name alone means that the value is the same. */
-export const TESTS = { is: "is", not: "is not", has: "contains", hasnt: "does not contain" } as const;
+export const TESTS = { is: "is", not: "is not", has: "contains", hasnt: "does not contain", least: "is at least", most: "is at most" } as const;
 export type Test = keyof typeof TESTS;
-export type FilterName = FilterKey | `${FilterKey}.${Exclude<Test, "is">}`;
+/** The ways to compare that make sense for a field. */
+export const testsFor = (key: FilterKey): readonly Test[] => (key === "visits" ? ["is", "not", "least", "most"] : key === "reached" ? ["is", "not"] : ["is", "not", "has", "hasnt"]);
+export type FilterName = FilterKey | `${FilterKey}.${Test}`;
 /**
  * What a report is narrowed by. An address, a question over the API and this all write it the same way, for example
  * {"channel": "Email", "page.has": ["/blog", "/docs"]}. A visit has to pass every filter, with any one of its values.
  */
-export type Filters = Partial<Record<FilterName, string | string[]>>;
+export type Filters = { [name in FilterName]?: string | string[] };
 export interface FilterTest { name: FilterName; key: FilterKey; test: Test; values: string[] }
 
-export const filterName = (key: FilterKey, test: Test = "is"): FilterName => (test === "is" ? key : `${key}.${test}`);
-const NAMES = FILTER_KEYS.flatMap(key => (Object.keys(TESTS) as Test[]).map(test => ({ name: filterName(key, test), key, test })));
-export const FILTER_NAMES = NAMES.map(({ name }) => name);
-const MOST = 50;
+/** A property can itself be called "plan.not". Then a filter that wants the value says so: "account:plan.not.is". */
+const PROP = /^(account:.+?)(?:\.(is|not|has|hasnt))?$/s;
+export const filterName = (key: FilterKey, test: Test = "is"): FilterName => (test === "is" && !(propOf(key) !== null && PROP.exec(key)?.[2]) ? key : `${key}.${test}`);
+const NAMES = FILTER_KEYS.flatMap(key => testsFor(key).map(test => ({ name: filterName(key, test), key: key as FilterKey, test })));
+/** All names but those for the properties of accounts. */
+export const FILTER_NAMES: FilterName[] = NAMES.map(({ name }) => name);
+const BY_NAME = new Map<string, Omit<FilterTest, "values">>(NAMES.map(item => [item.name, item]));
+/** What a name asks and how, and undefined for what is no filter. */
+export function parseName(name: string): Omit<FilterTest, "values"> | undefined {
+  const known = BY_NAME.get(name), prop = known || name.length > 120 ? null : PROP.exec(name);
+  if (!prop) return known;
+  const key = prop[1] as PropKey, test = (prop[2] ?? "is") as Test;
+  return { name: filterName(key, test), key, test };
+}
+export const isFilterName = (name: string): name is FilterName => parseName(name) !== undefined;
 
-export function readFilters(input: URLSearchParams | Record<string, unknown>): Filters {
-  const filters: Filters = {};
-  for (const { name, key, test } of NAMES) {
-    const given = input instanceof URLSearchParams ? input.getAll(name) : input[name], tidy = key.startsWith("utm_") && (test === "is" || test === "not");
-    const values = [...new Set((Array.isArray(given) ? given : [given]).flatMap(value => (typeof value === "string" && value.trim() ? [tidy ? tidyTag(value.slice(0, 300)) : value.slice(0, 300)] : [])))].slice(0, MOST);
-    if (values.length) filters[name] = values.length > 1 ? values : values[0];
-  }
-  return filters;
+/** So many filters at once, so many values in each, and so many signs in a value. */
+export const MOST_FILTERS = 10, MOST_VALUES = 50;
+const LONGEST = 300, MOST_VISITS = 1_000;
+const place = (key: FilterKey) => { const at = (FILTER_KEYS as FilterKey[]).indexOf(key); return at < 0 ? FILTER_KEYS.length : at; };
+
+/** Brings a value into the form in which it is compared, or gives undefined for one that nothing can be compared with. */
+export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, given: unknown): string | undefined {
+  // A question over the API can write a number or a yes as what it is.
+  if (typeof given !== "string" && typeof given !== "number" && typeof given !== "boolean") return undefined;
+  const value = String(given).slice(0, LONGEST), whole = test === "is" || test === "not";
+  if (!value.trim()) return undefined;
+  if (key === "visits") { const count = Number(value.trim()); return Number.isInteger(count) && count >= 1 && count <= MOST_VISITS ? String(count) : undefined; }
+  if (typeof given !== "string" && propOf(key) === null) return undefined;
+  if (!whole || value === NONE) return value;
+  return key === "service" ? serviceNamed(value) : key.startsWith("utm_") ? tidyTag(value) : value;
 }
 
+/** Every filter that an address or a question names, whoever asks and whether it can be followed or not. */
+function readAll(input: URLSearchParams | Record<string, unknown>): FilterTest[] {
+  const found = new Map<string, FilterTest>(), address = input instanceof URLSearchParams;
+  for (const name of address ? new Set(input.keys()) : Object.keys(input)) {
+    const known = parseName(name), given = address ? input.getAll(name) : input[name];
+    if (!known) continue;
+    const values = [...new Set([found.get(known.name)?.values ?? [], given].flat().flatMap(value => cleanValue(known, value) ?? []))].slice(0, known.test === "least" || known.test === "most" ? 1 : MOST_VALUES);
+    if (values.length) found.set(known.name, { ...known, values });
+  }
+  return [...found.values()].sort((a, b) => place(a.key) - place(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || testsFor(a.key).indexOf(a.test) - testsFor(b.key).indexOf(b.test));
+}
+export const filtersOfTests = (tests: Pick<FilterTest, "name" | "values">[]): Filters => Object.fromEntries(tests.map(({ name, values }) => [name, values.length > 1 ? values : values[0]]));
 /** The filters one by one, in the order in which they are offered. */
-export const testsOf = (filters: Filters): FilterTest[] => NAMES.flatMap(({ name, key, test }) => { const value = filters[name]; return value === undefined ? [] : [{ name, key, test, values: Array.isArray(value) ? value : [value] }]; });
+export const testsOf = (filters: Filters): FilterTest[] => readAll(filters);
+
+/** Whether a filter says something about customers, which not everybody may ask. What events are called and how often they came is no secret. */
+const isPrivate = ({ key, test, values }: FilterTest) => propOf(key) !== null || (key === "reached" && values.some(aboutCustomers)) || (key === "event" && values.some(test === "is" || test === "not" ? aboutMoney : maybeMoney));
+/** Whoever does not say who is asking gets none of the filters about customers. */
+export const readFilters = (input: URLSearchParams | Record<string, unknown>, viewer?: { accounts: boolean }): Filters => filtersOfTests(readAll(input).filter(test => viewer?.accounts || !isPrivate(test)).slice(0, MOST_FILTERS));
+
+/**
+ * What a report is made of, which decides what it can be asked: whole visits, money and customers with the visit that gets the
+ * credit, visits that are shown one by one, events with those of a server among them, or accounts, which keep a little of the visit
+ * that brought them.
+ */
+export type Subject = "visits" | "money" | "single" | "events" | "accounts";
+const DEEP: FilterKey[] = ["exit", "page", "event", "city"];
+const KEEPS = "An account keeps its source, its first page, country, region and device. It does not keep its other pages and the city.";
+/** Why a report cannot follow a filter, or null when it can. */
+export function whyNot(subject: Subject, { key, test }: Pick<FilterTest, "key" | "test">): string | null {
+  if (subject === "accounts" && DEEP.includes(key)) return KEEPS;
+  if (subject === "single" && test !== "is" && (key === "region" || key === "city")) return "Where visits are shown one by one, a region or a city can be chosen, but not left out or searched.";
+  return null;
+}
+/** What to know about a filter that is followed as far as it goes, or null. */
+export const onlyPart = (subject: Subject, key: FilterKey): string | null => (!DEEP.includes(key) ? null : subject === "money" ? "Only customers whose visit is still kept." : subject === "events" ? "Only events that belong to a visit. Your server does not tell in which visit something happened." : null);
+export const NO_RIGHT = "Only people who may see customers can use this.", TOO_MANY = "Ten filters are the most. Take one away first.";
+
+export interface Said { name: FilterName; why: string }
+/** The filters that a report follows. `left` are those it does not, each with the reason, and its numbers are those without them. `part` are those with something to know. */
+export interface Asked { filters: Filters; left: Said[]; part: Said[]; /** One of those that are left would need the right to see customers. */ noRight: boolean }
+export function filtersFor(subject: Subject, viewer: { accounts: boolean }, input: URLSearchParams | Record<string, unknown>): Asked {
+  const kept: FilterTest[] = [], left: Said[] = [], part: Said[] = [];
+  let noRight = false;
+  for (const test of readAll(input)) {
+    const barred = !viewer.accounts && isPrivate(test), why = barred ? NO_RIGHT : whyNot(subject, test) ?? (kept.length >= MOST_FILTERS ? TOO_MANY : null), know = onlyPart(subject, test.key);
+    noRight ||= barred;
+    if (why) left.push({ name: test.name, why }); else { kept.push(test); if (know) part.push({ name: test.name, why: know }); }
+  }
+  return { filters: filtersOfTests(kept), left, part, noRight };
+}
 
 /** Something somebody did. A renewal that a payment provider collects by itself says nothing about whether the product is used. */
 export const isActivity = (alias: string) => `not ${fromProvider(alias)} and ${alias}.name not in ('${LIFECYCLE.join("', '")}')`;
@@ -77,17 +175,52 @@ export const notExcluded = (alias: string) => `not exists (select 1 from frondsi
  * stay unread. Only a lead can bring an older time of its own.
  */
 export const eventsSince = (alias: string, from: string, leads: boolean) => (leads ? `(${alias}.ts >= ${from} or ${alias}.name = 'lead')` : `${alias}.ts >= ${from}`);
+/** Somebody pays or signs up, and the word of it comes a moment after the last page. */
+export const LATE = "1 minute";
+/**
+ * What a server, a database or a payment provider told of the account while a visit went on. They know nothing of visits, but it
+ * belongs to this one. What another person of the same account did is not part of it.
+ */
+export const meanwhile = (event: string, visit: string) => `${event}.site_id = ${visit}.site_id and ${event}.account_id = ${visit}.account_id and ${event}.session_id is null and ${event}.ts >= ${visit}.started_at and ${event}.ts <= ${visit}.last_at + interval '${LATE}'
+  and (${event}.user_id is null or ${visit}.user_id is null or ${event}.user_id = ${visit}.user_id)`;
+
+/** What a table says about where somebody came from. A visit says everything. An account and a lead took along what is in here, and a cost knows what it was for. */
+export type Kind = "visit" | "account" | "lead" | "cost";
+const FROM = { channel: "channel", referrer: "referrer_host", utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", utm_content: "utm_content", utm_term: "utm_term", entry: "landing_path" };
+const COLUMNS: Record<Exclude<Kind, "visit">, Partial<Record<Dimension, string>>> = {
+  lead: FROM, cost: { channel: "channel", utm_source: "utm_source", utm_campaign: "utm_campaign" },
+  account: { ...FROM, host: "hostname", country: "country", region: "region", device: "device", browser: "browser", os: "os" },
+};
+/** The plain column, without what `columnOf` makes of it. Null for what the table does not have. */
+const named = (key: Dimension, kind: Kind): string | null => (kind === "visit" ? DIMENSIONS[key].column : COLUMNS[kind][key] ?? null);
+/**
+ * What a row called `alias` says about a dimension, or null when it cannot say anything. The same region or city stands in many
+ * countries, so both are written with where they lie: "SE:Stockholm", and for a city with its region, which can be empty:
+ * "US:Illinois:Springfield".
+ */
+export function fieldOf(params: Params, key: Dimension, alias: string, kind: Kind): string | null {
+  if (key === "service") return serviceSql(params, kind === "cost" ? `${alias}.utm_source` : sourceSql(alias));
+  const column = named(key, kind);
+  return column === null ? null : key === "region" ? `(${alias}.country || ':' || ${alias}.region)` : key === "city" ? `(${alias}.country || ':' || coalesce(${alias}.region, '') || ':' || ${alias}.city)` : `${alias}.${column}`;
+}
+/** The same for a visit, which can say everything. */
+export const columnOf = (params: Params, key: Dimension, alias: string): string => fieldOf(params, key, alias, "visit")!;
+/** The parts of such a name. No name of a region or a city holds a colon. */
+export function placeIn(key: "region" | "city", value: string): { country: string; region: string | null; city: string | null } { const [country, region = "", city = ""] = value.split(":"); return { country, region: region || null, city: key === "city" ? city : null }; }
 
 /** What stands in the text itself and does not mean "anything" there. */
 const literal = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 const PATHS: FilterKey[] = ["page", "entry", "exit"];
+const leaves = (test: Test) => test === "not" || test === "hasnt";
+const plain = (test: Test): Test => (test === "not" ? "is" : test === "hasnt" ? "has" : test);
+const anyOf = (params: Params, column: string, values: string[]) => (values.length > 1 ? `${column} = any(${params.add(values)}::text[])` : `${column} = ${params.add(values[0])}`);
 
 /**
  * Whether a column passes a filter. Without a value it passes only the filters that say what must not be there. The same holds
  * for a `column` that is null, because the table has none that could be compared. `*` at the end of a page is every page below it.
  */
 export function passes(params: Params, column: string | null, { key, test, values }: Pick<FilterTest, "key" | "test" | "values">): string {
-  if (test === "not" || test === "hasnt") return column === null ? "true" : `(${passes(params, column, { key, test: test === "not" ? "is" : "has", values })}) is not true`;
+  if (leaves(test)) return column === null ? "true" : `(${passes(params, column, { key, test: plain(test), values })}) is not true`;
   if (column === null) return "false";
   if (test === "has") return `${column} ilike any(${params.add(values.map(value => `%${literal(value)}%`))}::text[])`;
   const exact: string[] = [], below: string[] = [], parts: string[] = [];
@@ -96,23 +229,115 @@ export function passes(params: Params, column: string | null, { key, test, value
     else if (PATHS.includes(key) && value.endsWith("*")) { const start = value.slice(0, -1); below.push(`${literal(start)}%`); if (/.\/$/.test(start)) exact.push(start.slice(0, -1)); }
     else exact.push(value);
   }
-  if (exact.length) parts.push(exact.length > 1 ? `${column} = any(${params.add(exact)}::text[])` : `${column} = ${params.add(exact[0])}`);
+  if (exact.length) parts.push(anyOf(params, column, exact));
   if (below.length) parts.push(`${column} like any(${params.add(below)}::text[])`);
   return parts.length > 1 ? `(${parts.join(" or ")})` : parts[0];
 }
 
+/** Whether a row passes a filter about a dimension, by what its table knows. */
+export function rowPasses(params: Params, alias: string, item: FilterTest & { key: Dimension }, kind: Kind): string {
+  const { key, test, values } = item;
+  if (key !== "service" && named(key, kind) === null) return passes(params, null, item);
+  if (leaves(test)) return `(${rowPasses(params, alias, { ...item, test: plain(test) }, kind)}) is not true`;
+  if (key === "region" || key === "city") {
+    // Part of a name is looked for in the name, and not in the letters of the country before it.
+    if (test === "has") return passes(params, `${alias}.${key}`, item);
+    // A name alone means every place that is called so.
+    const alone = values.filter(value => !value.includes(":") && value !== NONE), whole = values.filter(value => !alone.includes(value));
+    const parts = [...(alone.length ? [`lower(${alias}.${key}) = any(${params.add(alone.map(value => value.toLowerCase()))}::text[])`] : []), ...(whole.length ? [passes(params, fieldOf(params, key, alias, kind), { ...item, values: whole })] : [])];
+    return parts.length > 1 ? `(${parts.join(" or ")})` : parts[0];
+  }
+  const field = fieldOf(params, key, alias, kind);
+  // A campaign goes by its number until somebody gives it a name, and whoever kept a link with the number still means that campaign.
+  const numbers = key === "utm_campaign" && test === "is" ? values.filter(value => /^\d+$/.test(value)) : [];
+  return numbers.length ? `(${passes(params, field, item)} or ${anyOf(params, `${alias}.campaign_id`, numbers)})` : passes(params, field, item);
+}
+
+/** The parameter that holds the site, added when it is first needed, because Postgres refuses one that stands nowhere. */
+type SiteParam = () => string;
+const siteIn = (params: Params, siteId: string): SiteParam => { let at: string | undefined; return () => (at ??= params.add(siteId)); };
+/** `from` is the parameter that says since when the visits began, if that is asked for too. `each` is for a condition that is asked of one visit after the other, inside of another question. */
+interface Around { site: SiteParam; from?: string; each?: boolean }
+/** Whether something was seen or done in a visit. A page and an event are looked for among everything in the visit, with what a server told of it. */
+function inVisit(params: Params, alias: string, { key, test, values }: FilterTest, { site, from, each }: Around): string {
+  const wanted = plain(test), found = `${passes(params, key === "page" ? "f.path" : "f.name", { key, test: wanted, values })} and f.name ${key === "page" ? "=" : "<>"} '$pageview'`, not = leaves(test) ? "not " : "";
+  const since = from ? ` and ${eventsSince("f", from, key === "event" && values.some(value => (wanted === "has" ? "lead".includes(value.toLowerCase()) : value === "lead")))}` : "";
+  const own = `exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id and ${found}${since})`;
+  if (key === "page") return `${not}${own}`;
+  if (each) return `${not}(${own} or exists (select 1 from frondsight.events f where ${meanwhile("f", alias)} and ${found}))`;
+  // As one list of visits, so that Postgres can read it once instead of asking about each visit twice.
+  return `${not}exists (select 1 from (select f.session_id as id from frondsight.events f where f.site_id = ${site()} and f.session_id is not null and ${found}${since}
+    union all select v.id from frondsight.events f join frondsight.sessions v on ${meanwhile("f", "v")} where f.site_id = ${site()} and v.site_id = ${site()} and f.session_id is null and ${found}${since}) d where d.id = ${alias}.id)`;
+}
+
+/** Whether a filter asks about the person and not about the visit. */
+export const isPeople = (key: FilterKey) => key === "reached" || key === "visits" || propOf(key) !== null;
+/** "Never reached" lets through whoever is not among those who did. Every other filter about people names whom it lets through. */
+const othersThan = ({ key, test }: Pick<FilterTest, "key" | "test">) => key === "reached" && test === "not";
+/** Everybody whom a filter about people names, as rows of `key`. */
+export function peopleSql(params: Params, site: string, { key, test, values }: FilterTest): string {
+  if (key === "reached") return reachedSql(params, site, values);
+  if (key === "visits") return visitCountsSql(site, count => (test === "least" || test === "most" ? `${count} ${test === "least" ? ">=" : "<="} ${params.add(Number(values[0]))}` : `${test === "not" ? "not " : ""}(${count} = any(${params.add(values.map(Number))}::int[]))`));
+  return accountKeysSql(site, passes(params, `a.props ->> ${params.add(propOf(key))}`, { key, test, values }));
+}
+
 /**
- * One test per filter, for a row of sessions called `alias`. A page and an event are looked for among everything in the visit.
- * `from` is the parameter that says since when the visits began, if that is asked for too.
+ * Whom the filters about people name, looked up before the questions by `whom()`. It hangs on the filters unseen, under what was
+ * asked, so changed filters never meet an old answer: without one the condition stands in the question itself, and is only slower.
  */
-export const filterSql = (params: Params, filters: Filters, alias = "s", from?: string): string[] => testsOf(filters).map(({ key, test, values }) => {
-  if (key !== "page" && key !== "event") return passes(params, columnOf(key, alias), { key, test, values });
-  const without = test === "not" || test === "hasnt", part = test === "has" || test === "hasnt", found = passes(params, key === "page" ? "f.path" : "f.name", { key, test: test === "not" ? "is" : test === "hasnt" ? "has" : test, values });
-  const leads = key === "event" && values.some(value => (part ? "lead".includes(value.toLowerCase()) : value === "lead"));
-  return `${without ? "not " : ""}exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id${key === "page" ? " and f.name = '$pageview'" : ""} and ${found}${from ? ` and ${eventsSince("f", from, leads)}` : ""})`;
-});
+const FOUND = Symbol("whom the filters name");
+type Found = Map<string, string[]>;
+export const askedOf = ({ name, values }: Pick<FilterTest, "name" | "values">) => JSON.stringify([name, ...values]);
+export const withFound = (filters: Filters, found: Found): Filters => Object.defineProperty({ ...filters }, FOUND, { value: found });
+/** Whether a person passes a filter about people. `person` is an expression such as `personSql("s")`. */
+function personPasses(params: Params, site: SiteParam, filters: Filters, item: FilterTest, person: string): string {
+  const keys = (filters as { [FOUND]?: Found })[FOUND]?.get(askedOf(item)), others = othersThan(item);
+  if (keys) return others ? `(${person} = any(${params.add(keys)}::text[])) is not true` : `${person} = any(${params.add(keys)}::text[])`;
+  return `${others ? "not " : ""}exists (select 1 from (${peopleSql(params, site(), item)}) k where k.key = ${person})`;
+}
+
+/** What the filters ask about the person, one test for each, for an expression such as `personSql("l")`. A payment that names nobody passes only "never reached". */
+export function peopleTests(params: Params, siteId: string, filters: Filters, person: string): string[] {
+  const site = siteIn(params, siteId);
+  return testsOf(filters).filter(({ key }) => isPeople(key)).map(item => personPasses(params, site, filters, item, person));
+}
+/** Whether the filters ask anything about the visit, and whether something without a known visit has to stay out, because one of them wants to know more than nothing. */
+export const asksVisit = (filters: Filters) => testsOf(filters).some(({ key }) => !isPeople(key));
+export const wantsVisit = (filters: Filters) => testsOf(filters).some(({ key, test }) => !isPeople(key) && !leaves(test));
+
+const visitPasses = (params: Params, alias: string, item: FilterTest, around: Around) => (isDimension(item.key) ? rowPasses(params, alias, item as FilterTest & { key: Dimension }, "visit") : inVisit(params, alias, item, around));
+/** The filters about the visit, one test for each, for a row of sessions called `alias`. For a question that also has to say which of them a visit passes. */
+export const visitTests = (params: Params, siteId: string, filters: Filters, alias: string): string[] => testsOf(filters).filter(({ key }) => !isPeople(key)).map(item => visitPasses(params, alias, item, { site: siteIn(params, siteId), each: true }));
+/** One test for each filter, for a row of sessions called `alias`. `from` is the parameter that says since when the visits began. */
+export function filterSql(params: Params, siteId: string, filters: Filters, alias = "s", from?: string): string[] {
+  const site = siteIn(params, siteId);
+  return testsOf(filters).map(item => (isPeople(item.key) ? personPasses(params, site, filters, item, personSql(alias)) : visitPasses(params, alias, item, { site, from })));
+}
 
 export function sessionWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string {
   const site = params.add(siteId), start = params.add(from), end = params.add(to);
-  return [`${alias}.site_id = ${site}`, `${alias}.started_at >= ${start}`, `${alias}.started_at < ${end}`, notExcluded(alias), ...filterSql(params, filters, alias, start)].join(" and ");
+  return [`${alias}.site_id = ${site}`, `${alias}.started_at >= ${start}`, `${alias}.started_at < ${end}`, notExcluded(alias), ...filterSql(params, siteId, filters, alias, start)].join(" and ");
 }
+
+const accountPasses = (params: Params, alias: string, item: FilterTest) => (isDimension(item.key) ? rowPasses(params, alias, item as FilterTest & { key: Dimension }, "account") : passes(params, null, item));
+/** Whether an event passes, for a row of events called `alias`: by its visit, else by what its account took along, else by nothing. */
+export function eventSql(params: Params, siteId: string, filters: Filters, alias = "e"): string[] {
+  const tests = testsOf(filters), visit = tests.filter(({ key }) => !isPeople(key)), people = tests.filter(({ key }) => isPeople(key)), site = siteIn(params, siteId);
+  const all = (list: string[]) => list.map(test => `coalesce(${test}, false)`).join(" and ");
+  return [
+    ...(visit.length ? [`coalesce((select ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))} from frondsight.sessions v where v.site_id = ${alias}.site_id and v.id = ${alias}.session_id),
+      (select ${all(visit.map(item => accountPasses(params, "b", item)))} from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id), ${visit.every(({ test }) => leaves(test))})`] : []),
+    ...people.map(item => personPasses(params, site, filters, item, eventPersonSql(alias))),
+  ];
+}
+/** Events of a period. Everything that happened counts, also what no browser sent. */
+export function eventsWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "e"): string {
+  return [`${alias}.site_id = ${params.add(siteId)}`, `${alias}.ts >= ${params.add(from)}`, `${alias}.ts < ${params.add(to)}`, notExcluded(alias), ...eventSql(params, siteId, filters, alias)].join(" and ");
+}
+
+/** One test for each filter, for a row of accounts called `alias`. */
+export function accountSql(params: Params, siteId: string, filters: Filters, alias = "a"): string[] {
+  const site = siteIn(params, siteId);
+  return testsOf(filters).map(item => { const prop = propOf(item.key); return prop !== null ? passes(params, `${alias}.props ->> ${params.add(prop)}`, item) : isPeople(item.key) ? personPasses(params, site, filters, item, `'a:' || ${alias}.id`) : accountPasses(params, alias, item); });
+}
+export const accountsWhere = (params: Params, siteId: string, filters: Filters, alias = "a"): string => [`${alias}.site_id = ${params.add(siteId)}`, `not ${alias}.excluded`, ...accountSql(params, siteId, filters, alias)].join(" and ");

@@ -1,8 +1,9 @@
 import type { Site } from "../core/sites.ts";
+import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
 import { load, NONE, pathOf, UNKNOWN, wayTo, type Step } from "./attribution.ts";
-import type { Dimension, Filters } from "./filters.ts";
+import { meanwhile, wantsVisit, type Dimension, type Filters } from "./filters.ts";
 import { slotAt, slotsOf, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
 
@@ -32,7 +33,7 @@ export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, r
  * once it is narrowed to that row. The rows of these two lists add up to more than the total, because a visit has many pages.
  */
 export async function outcomes(site: Site, range: Range, options: { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model } = {}): Promise<Outcomes> {
-  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = Object.keys(filters).length > 0;
+  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Dimension => key !== "page" && key !== "event"), deep = by.filter(key => key === "page" || key === "event");
   const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
 
@@ -59,7 +60,8 @@ export async function outcomes(site: Site, range: Range, options: { by?: readonl
 
   if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
-      `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'`, [site.id, [...visits.keys()]]);
+      `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'${key === "page" ? "" : `
+       union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
     for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; }
   }));
   return { totals, points, by: lists, truncated };
@@ -68,14 +70,14 @@ export async function outcomes(site: Site, range: Range, options: { by?: readonl
 export interface ListRow extends BreakdownRow { brought?: Outcome }
 /**
  * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
- * most of anything, and last what came without a known visit.
+ * most of anything, and last what came without a known visit. `viewer` is who asks, see `breakdown`.
  */
-export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome> } = {}): Promise<ListRow[]> {
-  const { filters = {}, limit = 100, brought } = options;
-  if (!brought) return breakdown(site, range, key, filters, limit);
+export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts"> } = {}): Promise<ListRow[]> {
+  const { filters = {}, limit = 100, brought, viewer } = options;
+  if (!brought) return breakdown(site, range, key, filters, limit, [], viewer);
   const known = [...brought].filter(([value]) => value !== UNKNOWN && !(value === NONE && isOptional(key)));
   const most = new Set(FIGURES.flatMap(figure => known.filter(([, row]) => row[figure]).sort((a, b) => b[1][figure] - a[1][figure] || (a[0] < b[0] ? -1 : 1)).slice(0, limit).map(([value]) => value)));
-  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most])).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
+  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most], viewer)).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
   // Whoever paid now may have come long before this period, over something that brought nobody in it.
   for (const value of most) rows.push({ value, visitors: 0, share: 0, ...(key === "page" || key === "event" ? { extra: 0 } : {}), brought: brought.get(value)! });
   const rest = brought.get(UNKNOWN);

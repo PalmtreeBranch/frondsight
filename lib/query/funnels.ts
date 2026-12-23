@@ -119,8 +119,8 @@ const ACCOUNT_COLUMN: Partial<Record<Dimension, string>> = { channel: "channel",
 async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Range, "from" | "to">): Promise<Map<string, string>> {
   const found = new Map<string, string>(), prop = by.startsWith("prop:") ? by.slice(5) : null, kept = prop ? null : ACCOUNT_COLUMN[by as Dimension];
   const read = async (prefix: string, write: (params: Params) => string) => { const params = new Params(); for (const row of await ask<{ id: string; value: string | null }>(site.id, write(params), params.values)) if (row.value !== null) found.set(prefix + row.id, row.value); };
-  const visits = (column: string) => (params: Params) => `select s.${column} as id, (array_agg(${columnOf(by as Dimension, "s")} order by s.started_at) filter (where ${columnOf(by as Dimension, "s")} is not null))[1] as value
-    from frondsight.sessions s where s.site_id = ${params.add(site.id)} and s.${column} is not null ${column === "visitor_id" ? `and s.started_at >= ${params.add(range.from)}::timestamptz - interval '1 day' and s.started_at < ${params.add(range.to)}` : ""} group by 1`;
+  const visits = (column: string) => (params: Params) => { const said = columnOf(params, by as Dimension, "s"); return `select s.${column} as id, (array_agg(${said} order by s.started_at) filter (where ${said} is not null))[1] as value
+    from frondsight.sessions s where s.site_id = ${params.add(site.id)} and s.${column} is not null ${column === "visitor_id" ? `and s.started_at >= ${params.add(range.from)}::timestamptz - interval '1 day' and s.started_at < ${params.add(range.to)}` : ""} group by 1`; };
   const prefix = entity === "mixed" ? "a:" : "";
   if (entity !== "visitor") {
     if (prop || kept) await read(prefix, params => {
