@@ -36,8 +36,8 @@ describe("settings", () => {
   it("lists every setting that the code reads, and no other", () => {
     const code = [...files("lib"), ...files("app"), "proxy.ts", "scripts/start.mjs", "scripts/smoke.ts"].map(read).join("\n");
     const used = new Set([...code.matchAll(/(?:process\.env\.|numberEnv\(")([A-Z][A-Z_]+)/g)].map(match => match[1]));
-    // The last one points the tests at a made-up Stripe.
-    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "VERCEL", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "STRIPE_API_URL", "CALL_INSTEAD"];
+    // Set by Node, Next or the host, by the programs of others, and for the tests to point at made-up companies.
+    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "VERCEL", "AWS_LAMBDA_FUNCTION_NAME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "STRIPE_API_URL", "CALL_INSTEAD"];
     expect([...used].filter(name => !listed.includes(name) && !given.includes(name))).toEqual([]);
     expect(listed.filter(name => !used.has(name) && !ofCompose.includes(name))).toEqual([]);
     for (const name of ofCompose.slice(1, 3)) expect(read("docker-compose.yml")).toContain(`\${${name}`);

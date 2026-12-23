@@ -1,0 +1,2 @@
+/* "On" and "Off" take the same room, or the switch would move away from under the pointer. */
+.state { min-width: 78px; }

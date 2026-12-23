@@ -133,7 +133,7 @@ describe("leads for an assistant and in the weekly message", () => {
   });
   it("are a line of the weekly message, with the source that brought most, and none when nobody asked for anything", async () => {
     const site = await makeSite(), monday = new Date("2026-12-21T08:00:00Z"), day = (n: number) => new Date(Date.UTC(2026, 11, n, 12)), said = async (site: any) => (await weeklyMessage(site, monday)).lines.map(line => line.text).filter(text => /lead/.test(text));
-    await recordLeads(site, [...[15, 16, 17].map(n => ({ id: n, kind: "Call", timestamp: day(n).getTime(), attribution: { utm_source: "meta", utm_medium: "cpc" } })), { id: 18, kind: "Call", timestamp: day(18).getTime() }, { id: 9, kind: "Call", timestamp: day(9).getTime() }], monday);
+    await recordLeads(site, [...[15, 16, 17].map(n => ({ id: n, kind: "Call", timestamp: day(n).getTime(), attribution: { utm_source: "meta", utm_medium: "cpc" } })), { id: 18, kind: "Call", timestamp: day(18).getTime() }, { id: 9, kind: "Call", timestamp: day(9).getTime() }, { id: 1, kind: "Call", timestamp: day(1).getTime() }], monday);
     expect(await said(site)).toEqual(["4 leads, 1 the week before. Most came from Paid social (3)"]); expect(await said(await makeSite("s2"))).toEqual([]);
   });
   it("are counted on the overview, without those of accounts that are left out", async () => {

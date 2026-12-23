@@ -1,7 +1,9 @@
 import pg from "pg";
 import { connect, travelsOpen, waysTo } from "./connect.ts";
-import { hosted, numberEnv } from "./env.ts";
+import { hosted, numberEnv, sleeps } from "./env.ts";
 import { migrations } from "./migrations.ts";
+import { throughPooler } from "./pooler.ts";
+import { askFirst, WORD } from "./rested.ts";
 
 /** int8 and numeric come back as numbers here: every value we store is far below 2^53. */
 const types = {
@@ -16,15 +18,17 @@ const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsig
 
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
+/** A process that dies in the middle of a transaction, or is put to sleep there, holds what others need for so long and no longer. */
+const IDLE_LIMIT = 60_000;
 /**
  * A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must
  * not outlast it. Compiling a query costs more than it saves here: with two million events, a funnel over a year takes a third
  * of the time without it.
  */
-const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
+const begin = (slow = false) => ["begin", `set local idle_in_transaction_session_timeout = ${IDLE_LIMIT}`, ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
-/** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). */
-export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", 10, 1, 200);
+/** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). Where a process sleeps between two requests there can be many of them, and each keeps its own. */
+export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", sleeps() ? 5 : 10, 1, 200);
 
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
@@ -38,7 +42,7 @@ export function pool(): pg.Pool {
   });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
   holder.__frondsightPool = created;
-  return created;
+  return askFirst(created);
 }
 
 export type Row = Record<string, any>;
@@ -55,6 +59,7 @@ export const databaseIsOpen = () => !!process.env.DATABASE_URL && travelsOpen(ho
 
 async function start() {
   const { DATABASE_URL } = process.env;
+  holder.__frondsightPooler ||= throughPooler(DATABASE_URL ?? "");
   if (DATABASE_URL && !holder.__frondsightAddress && !holder.__frondsightPool && waysTo(DATABASE_URL).length > 1) {
     const { client, address } = await connect(DATABASE_URL, { connectionTimeoutMillis: 10_000 });
     holder.__frondsightAddress = address;
@@ -68,8 +73,8 @@ async function start() {
     await refused?.end().catch(() => {});
     await migrate();
   }
-  // Some poolers refuse the settings of a connection, and others drop them without a word.
-  holder.__frondsightPooler ||= (await pool().query("select current_setting('jit') as jit")).rows[0].jit !== "off";
+  // Some poolers refuse the settings of a connection, and others drop them without a word. The limit shows it: a database can have the other one by itself.
+  holder.__frondsightPooler ||= (await pool().query("select current_setting('statement_timeout') as limit")).rows[0].limit !== `${SERVER_LIMIT / 1_000}s`;
   await gatherStatistics();
 }
 
@@ -142,7 +147,8 @@ async function lend<T>(run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   client.on("error", lost);
   try { return await run(client); }
   catch (error) {
-    await client.query("rollback").catch(lost);
+    // One that fell silent is not waited for once more.
+    await client.query({ text: "rollback", query_timeout: WORD } as pg.QueryConfig).catch(lost);
     throw error;
   } finally {
     // A connection that could not roll back is closed instead of being handed to the next request.
@@ -182,7 +188,13 @@ export async function migrate(): Promise<void> {
     }
   }
 }
+const doneOf = async (client: pg.PoolClient) => new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id as string));
 async function change(client: pg.PoolClient): Promise<void> {
+  // Nearly every start finds everything done. It takes no lock then, because a host can put a process to sleep that has it, and all others would stand and wait.
+  if ((await client.query("select to_regclass('frondsight.migrations') is not null as there")).rows[0].there) {
+    const done = await doneOf(client);
+    if (migrations.every(({ id }) => done.has(id))) return;
+  }
   await client.query(begin(true));
   // Two containers starting together must not both create the schema.
   await client.query("select pg_advisory_xact_lock(718203991)");
@@ -190,7 +202,7 @@ async function change(client: pg.PoolClient): Promise<void> {
   const exists = await client.query("select 1 from pg_namespace where nspname = 'frondsight'");
   if (!exists.rowCount) await client.query("create schema frondsight");
   await client.query("create table if not exists frondsight.migrations (id text primary key, ran_at timestamptz not null default now())");
-  const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id)), missing = migrations.filter(({ id }) => !done.has(id));
+  const done = await doneOf(client), missing = migrations.filter(({ id }) => !done.has(id));
   if (missing.length && done.size) {
     const there = new Set((await client.query("select tablename as name from pg_tables where schemaname = 'frondsight' and tablename = any($1)", [VISIT])).rows.map(row => row.name));
     await client.query(`set local lock_timeout = '3s'; lock table ${VISIT.filter(name => there.has(name)).map(name => `frondsight.${name}`).join(", ")} in access exclusive mode; set local lock_timeout = 0`);

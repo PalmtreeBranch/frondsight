@@ -1,11 +1,10 @@
 import { askedToWait, callOut, OutsideProblem, readAddress, type Answer } from "../core/outside.ts";
 import { standardHeaders, standardKey } from "../core/signature.ts";
 import { printable } from "../operator-notes.ts";
+import type { Kind } from "./kinds.ts";
 import type { Outcome } from "./outcome.ts";
 import { discordBody, discordPlain, ownBody, slackBody, slackPlain, teamsBody, type Happening, type Note } from "./shapes.ts";
 
-/** Slack, Discord and Teams are told by their address. Everything else is a program of the customer's own. */
-export type Kind = "slack" | "discord" | "teams" | "own";
 export interface Address { kind: Kind; /** As it is called. Whoever knows it can post there, so it is never shown whole. */ url: string; host: string }
 /** `status` is what the other side answered. Whoever set up the address sees that, the time it took and `why`, and never the answer itself. */
 export type Sent = Outcome & { status?: number };

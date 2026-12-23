@@ -63,7 +63,9 @@ Object.assign(process.env, SETTINGS);
 const DOOR = `data:text/javascript,${encodeURIComponent(`import { connect } from "node:net";
 const nobody = async () => { throw Object.assign(new Error("There is no internet in here."), { fault: true, code: "unknown" }); }, really = globalThis.fetch, near = /^(localhost|127\\.0\\.0\\.1)$/;
 globalThis.__frondsightNetwork = { find: async host => (host === "db.example.com" ? ["8.8.8.8"] : nobody()), open: ip => connect({ host: "127.0.0.1", port: ip === "8.8.8.8" ? ${way} : 1 }) };
-globalThis.__frondsightOutside = { find: nobody };
+// The addresses that messages go to. Whatever is sent there stands on the page next to the app, and one that ends in /500 or /410 answers so.
+const chats = /^(hooks\\.slack\\.com|discord\\.com|[a-z0-9.-]+\\.webhook\\.office\\.com|hooks\\.example\\.com)$/;
+globalThis.__frondsightOutside = { find: nobody, instead: url => (chats.test(url.hostname) ? "http://127.0.0.1:${PORT + 1}/slack" : undefined) };
 globalThis.__frondsightNames = ${JSON.stringify({ dns: names.address, caddy: { host: "127.0.0.1", port: caddy.port }, ca: caddy.authority.cert })};
 globalThis.fetch = async (to, how) => { const { hostname } = new URL(to.url ?? to); return near.test(hostname) ? really(to, how) : hostname === "hooks.slack.com" ? really("http://127.0.0.1:${PORT + 1}/slack", { method: "POST", body: how.body }) : nobody(); };`)}`;
 await import(DOOR);
@@ -114,7 +116,11 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === "/list.json") return json({ app: APP, password: PASSWORD, connect: CONNECT, workspaces: await look() });
   if (url.pathname === "/mails.json") return json(letters(url.searchParams.get("to")));
   if (url.pathname === "/slack.json") return json(said.toReversed());
-  if (url.pathname === "/slack" && request.method === "POST") { said.push({ at: new Date(), text: await readAll(request) }); return say("text/plain", "ok"); }
+  if (/^\/slack(\/|$)/.test(url.pathname) && request.method === "POST") {
+    const text = await readAll(request), status = Number(/\/([45]\d\d)$/.exec(url.pathname)?.[1] ?? 200);
+    if (status === 200) said.push({ at: new Date(), text });
+    return say("text/plain", status === 200 ? "ok" : "no", status);
+  }
   if (url.pathname === "/sql" && request.method === "POST") {
     const body = await readAll(request), wrong = await asCustomer(request.headers["content-type"]?.includes("form") ? new URLSearchParams(body).get("sql") ?? "" : body).then(() => "", error => String(error.message));
     return say("text/plain", wrong || "Done. If it made a user, its password is the one that everybody has.", wrong ? 400 : 200);
