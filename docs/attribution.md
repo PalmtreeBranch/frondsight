@@ -57,7 +57,7 @@ A renewal is credited to the visits that won the customer, not to the visit when
 
 ## What ads cost, and what came back
 
-Add the cost under **Sources → Ad spend**. Choose where it is from, and the page says which export to make there. Then choose the file, or paste rows from a spreadsheet. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
+Costs of Google, Microsoft and Meta can come [by themselves](ads.md). Otherwise add them under **Sources → Ad spend**. Choose where it is from, and the page says which export to make there. Then choose the file, or paste rows from a spreadsheet. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
 
 The same file can come in as often as you like. The same days and campaign replace what was there, so a file with the last thirty days every Monday works well. Costs that are saved for those days in another way, such as one sum for the month, are pointed out before both count.
 

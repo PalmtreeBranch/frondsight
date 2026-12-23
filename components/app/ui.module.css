@@ -90,6 +90,8 @@
 /* A table scrolls sideways on a phone, so a name in it does not have to break into syllables. */
 .table .itemText { min-width: 172px; }
 .table .slim { min-width: 120px; }
+/* What opens below a row of a group. */
+.panel { padding: 0 18px 18px; }
 .itemActions { display: flex; flex: none; align-items: center; gap: 8px; }
 
 /* What can be bought, next to each other. The last part of each, its button, stands at the bottom. */

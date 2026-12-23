@@ -262,9 +262,9 @@ export async function overlaps(siteId: string, rows: Spend[]): Promise<Doubled[]
 }
 
 /** `title` is what the ad account calls the campaign, when that is another name. */
-export interface SpendGroup { channel: string; source: string | null; campaign: string | null; title: string | null; from: string; to: string; amount: number; rows: number }
+export interface SpendGroup { channel: string; source: string | null; campaign: string | null; title: string | null; from: string; to: string; amount: number; rows: number; /** Null when nobody said them. */ impressions: number | null; clicks: number | null; /** What the days cost that have clicks. */ clicked: number }
 export const listSpend = (siteId: string) => sql<SpendGroup>(
-  `select channel, utm_source as source, utm_campaign as campaign, max(title) filter (where title is distinct from utm_campaign) as title, min(first_day)::text as "from", max(last_day)::text as "to", sum(amount)::float8 as amount, count(*) as rows
+  `select channel, utm_source as source, utm_campaign as campaign, max(title) filter (where title is distinct from utm_campaign) as title, min(first_day)::text as "from", max(last_day)::text as "to", sum(amount)::float8 as amount, count(*) as rows, sum(impressions)::float8 as impressions, sum(clicks)::float8 as clicks, coalesce(sum(amount) filter (where clicks is not null), 0)::float8 as clicked
    from frondsight.spend where site_id = $1 group by 1, 2, 3 order by max(last_day) desc, 6 desc limit 300`, [siteId]);
 export const deleteSpend = (siteId: string, { channel, source, campaign }: Pick<SpendGroup, "channel" | "source" | "campaign">) =>
   sql("delete from frondsight.spend where site_id = $1 and channel = $2 and utm_source is not distinct from $3 and utm_campaign is not distinct from $4", [siteId, channel, source, campaign]);

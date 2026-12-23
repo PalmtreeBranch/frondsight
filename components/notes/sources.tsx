@@ -63,7 +63,7 @@ function steps(kind: SourceKind, { deployments, plain }: Settings, domain: strin
 }
 function Connect({ siteId, source, domain, connection }: { siteId: string; source: SourceItem; domain: string; connection: Connection }) {
   const { busy, error, act } = useAct(), toast = useToast(), { kind, settings } = source, rows = [["Address", connection.address], ...(connection.secret && kind !== "posts" ? [["Secret", connection.secret]] : [])];
-  return <div className={cx(ui.stack, styles.panel)}>
+  return <div className={cx(ui.stack, ui.panel)}>
     <ol className={ui.numbered}>{steps(kind, settings, domain).map(step => <li key={step}>{step}</li>)}</ol>
     {rows.map(([label, value]) => <div key={label}><span className={ui.hint}>{label}</span><div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div></div>)}
     {kind === "posts" && <p className={ui.hint}>The address holds a key, so keep it to yourselves.</p>}
@@ -82,7 +82,7 @@ function Card({ siteId, source, domain, editable, begins }: { siteId: string; so
       {editable && <div className={ui.itemActions}>{sends(kind) && <Button size="sm" variant="secondary" loading={busy} aria-expanded={!!connection} onClick={toggle}>{connection ? "Close" : "How to connect"}</Button>}
         <DropdownMenu label="More" name={`More for ${name}`} items={[...(kind === "posts" ? [] : [{ label: "Change", onSelect: () => setChanging(true) }]), { label: enabled ? "Turn off" : "Turn on", onSelect: () => act(() => changeNoteSource(siteId, id, { enabled: !enabled }), () => toast(enabled ? `${name} is off` : `${name} is on`)) }, { label: "Remove", destructive: true, separatorBefore: true, onSelect: () => setLeaving("keep") }, ...(source.notes ? [{ label: `Remove with ${several(source.notes, "note")}`, destructive: true, onSelect: () => setLeaving("all") }] : [])]} /></div>}</div>
     {error && <Alert tone="danger" title={error} />}
-    {changing && <div className={styles.panel}><Choices siteId={siteId} kind={kind} domain={domain} source={source} busy={busy} save="Save" onCancel={() => setChanging(false)} onSave={settings => act(() => changeNoteSource(siteId, id, settings), () => { toast("Saved"); setChanging(false); })} /></div>}
+    {changing && <div className={ui.panel}><Choices siteId={siteId} kind={kind} domain={domain} source={source} busy={busy} save="Save" onCancel={() => setChanging(false)} onSave={settings => act(() => changeNoteSource(siteId, id, settings), () => { toast("Saved"); setChanging(false); })} /></div>}
     {connection && <Connect siteId={siteId} source={source} domain={domain} connection={connection} />}
     <ConfirmDialog open={leaving !== null} onOpenChange={open => { if (!open) setLeaving(null); }} title={`Remove ${name}?`} text={leaving === "all" ? "Its notes go from the charts too. What people wrote stays." : source.notes ? "Nothing new comes in. The notes that are there stay." : "Nothing new comes in."} confirm="Remove" done={`${name} is removed`} action={() => removeNoteSource(siteId, id, leaving === "all")} />
   </div>;

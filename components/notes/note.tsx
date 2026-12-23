@@ -36,7 +36,7 @@ export function NoteItem({ siteId, note, timezone, currency, editable, withDay, 
         {editable && <DropdownMenu label="More" name={`More for ${note.title}`} items={[...(ours ? [{ label: "Change", onSelect: () => setWriting(true) }] : []), { label: note.hidden ? "Show on the charts" : "Hide from the charts", onSelect: () => act(() => showNote(siteId, note.id, note.hidden), () => { toast(note.hidden ? "The note is back on the charts" : "The note is hidden"); onChanged?.(); }) }, { label: "Delete", destructive: true, separatorBefore: true, onSelect: () => setAsking(true) }]} />}</div></div>
     {error && <Alert tone="danger" title={error} />}
     {more === "failed" && <Alert tone="danger" title="The numbers could not be read. Try again in a moment." />}
-    {more && typeof more === "object" && <div className={cx(ui.stack, styles.panel)}><Behind {...more.behind} />{more.brought ? <Effect {...more.brought} currency={currency} /> : more.behind.state !== "gone" && <p className={ui.hint}>This is still to come.</p>}</div>}
+    {more && typeof more === "object" && <div className={cx(ui.stack, ui.panel)}><Behind {...more.behind} />{more.brought ? <Effect {...more.brought} currency={currency} /> : more.behind.state !== "gone" && <p className={ui.hint}>This is still to come.</p>}</div>}
     <ConfirmDialog open={asking} onOpenChange={setAsking} {...REMOVE} action={async () => { const answer = await removeNote(siteId, note.id); if (answer.ok) onChanged?.(); return answer; }} />
   </div>;
 }

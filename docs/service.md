@@ -233,6 +233,9 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `notes-feeds` | Asks the feeds that customers follow for something new, every hour, and those at GitHub and GitLab once a day. | No new releases or posts from feeds. |
 | `notes-gone` | Asks once a day whether the posts behind the notes of the last 30 days are still there. | A post that was deleted keeps its note until somebody opens it. |
 | `notes-new-sites` | Notes when another site sent visitors for the first time, once a day. | Those notes are missing. |
+| `ads` | Deletes the ids of clicks on ads that a customer chose to keep, after ninety days. | They stay longer than you promise. |
+| `ads-meta` | Asks Meta what ads cost, in the night after each day. | No new costs from Meta. |
+| `ads-quiet` | Notices once a day that a script which sent costs every night has stopped. | Nobody hears of it. |
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |

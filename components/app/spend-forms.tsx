@@ -9,7 +9,8 @@ import { Select } from "@/components/arc/select/select";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { AD_PLATFORMS } from "@/lib/ads.ts";
 import { count, money } from "@/lib/format.ts";
-import type { Doubled, Slashes, Spend, SpendDefaults, SpendTable } from "@/lib/spend.ts";
+import type { CostDefaults, CostFile } from "@/lib/ads/files.ts";
+import type { Doubled, Slashes, Spend } from "@/lib/spend.ts";
 import { useAct } from "./act";
 import { ConfirmButton } from "./confirm";
 import { useToast } from "./providers";
@@ -24,7 +25,7 @@ async function readFile(file: File): Promise<string> {
   return text.includes("\ufffd") ? read("windows-1252") : text;
 }
 
-interface Preview { problems: string[]; notes: string[]; ask: SpendTable["ask"] | null; doubled: Doubled[]; count: number; total: number; first: Spend[]; from: string; to: string }
+interface Preview { problems: string[]; notes: string[]; ask: CostFile["ask"]; doubled: Doubled[]; platform: string | null; assumed: string | null; count: number; total: number; first: Spend[]; from: string; to: string }
 const MOST = 900_000, ROWS = "rows", ELSEWHERE = "elsewhere";
 const WHERE = [{ value: ROWS, label: "The rows say it" }, ...AD_PLATFORMS.map(({ value, label }) => ({ value, label })), { value: ELSEWHERE, label: "Somewhere else" }];
 /** A date needs 154px in a browser. Two of them stand under each other where a phone has no room for both. */
@@ -41,7 +42,7 @@ function DoubledCosts({ rows, currency }: { rows: Doubled[]; currency: string })
 export function SpendImport({ siteId, currency, channels, today }: { siteId: string; currency: string; channels: readonly string[]; today: string }) {
   const [text, setText] = useState(""), [defaults, setDefaults] = useState({ where: ROWS, channel: "", source: "", from: "", to: "" }), [slashes, setSlashes] = useState<Slashes>(), [preview, setPreview] = useState<Preview>();
   const { busy, error, setError, act } = useAct(), file = useRef<HTMLInputElement>(null), toast = useToast(), platform = AD_PLATFORMS.find(item => item.value === defaults.where), elsewhere = defaults.where === ELSEWHERE;
-  const said = platform ?? (elsewhere ? defaults : undefined), given: SpendDefaults = { source: said?.source || undefined, channel: said?.channel || undefined, from: defaults.from || undefined, to: defaults.to || defaults.from || undefined, slashes };
+  const said = platform ?? (elsewhere ? defaults : undefined), given: CostDefaults = { source: said?.source || undefined, channel: said?.channel || undefined, from: defaults.from || undefined, to: defaults.to || defaults.from || undefined, slashes };
   const check = (input = text, options = given) => {
     setPreview(undefined);
     if (input.length > MOST) return setError("This is too much to read in one go. Split the file, or send it to the API.");
@@ -61,6 +62,7 @@ export function SpendImport({ siteId, currency, channels, today }: { siteId: str
     {error && <Alert tone="danger" title={error} />}
     {preview && <div className={ui.stack}>
       {preview.ask && <Select label={`Which day is ${preview.ask.text}?`} placeholder="Choose" options={[{ value: "dmy", label: written(preview.ask.dmy) }, { value: "mdy", label: written(preview.ask.mdy) }]} onValueChange={next => { setSlashes(next as Slashes); check(text, { ...given, slashes: next as Slashes }); }} />}
+      {(preview.platform || preview.assumed) && <p>{preview.platform && `This is an export of ${preview.platform}.`} {preview.assumed && `It names no currency, so the amounts are read as ${preview.assumed}.`}</p>}
       {preview.count > 0 && <><p>{count(preview.count)} {preview.count === 1 ? "row" : "rows"}, {money(preview.total, currency)} in all, from {preview.from} to {preview.to}.</p>
         <Table label="The first rows" head={[{ label: "Days" }, { label: "Channel" }, { label: "Source" }, { label: "Campaign" }, { label: "Amount", num: true }]}>{preview.first.map((row, i) => <tr key={i}><td className={ui.nowrap}>{daysOf(row)}</td><td>{row.channel}</td><td>{row.source}</td><td>{row.campaign ?? row.campaignId}</td><td className={ui.num}>{money(row.amount, currency)}</td></tr>)}</Table></>}
       {preview.notes.map(note => <p key={note} className={ui.hint}>{note}</p>)}
@@ -68,7 +70,7 @@ export function SpendImport({ siteId, currency, channels, today }: { siteId: str
       {preview.problems.length > 0 && <Alert tone={preview.count ? "warning" : "danger"} title={preview.count ? "Some lines were left out" : "Nothing could be read"}><ul style={{ paddingLeft: 18 }}>{preview.problems.slice(0, 6).map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
     </div>}
     <div className={ui.row}>
-      {preview && preview.count > 0 ? <Button loading={busy} onClick={() => act(() => importSpend(siteId, text, given), ({ saved }) => { toast(`${count(saved)} ${saved === 1 ? "row" : "rows"} saved`); write(""); })}>Save these rows</Button>
+      {preview && preview.count > 0 ? <Button loading={busy} onClick={() => act(() => importSpend(siteId, text, given), ({ saved, notes }) => { toast(`${count(saved)} ${saved === 1 ? "row" : "rows"} saved`, notes[0]); write(""); })}>Save these rows</Button>
         : <Button loading={busy} disabled={!text.trim()} onClick={() => check()}>Check the rows</Button>}
       <Button variant="secondary" disabled={busy} onClick={() => file.current?.click()}>Choose a file</Button>
       <input ref={file} type="file" hidden accept=".csv,.tsv,.txt,text/csv,text/plain" aria-label="A file with ad spend" onChange={async event => { const chosen = event.target.files?.[0]; event.target.value = ""; if (!chosen) return; if (chosen.size > MOST * 2) return setError("This file is too large to read here. Split it, or send it to the API."); const read = await readFile(chosen); write(read); check(read, { ...given, slashes: undefined }); }} />

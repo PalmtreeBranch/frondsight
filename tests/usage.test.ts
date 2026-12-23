@@ -30,13 +30,14 @@ import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ing
 import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
+import { saveCosts } from "../lib/ads/save.ts";
 import { parseSpend, saveSpend } from "../lib/spend.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
 /** What a route leaves for after its answer. Next waits for it before it stops. */
 const later = vi.hoisted(() => [] as (() => unknown)[]);
 vi.mock("next/server", () => ({ after: (run: () => unknown) => { later.push(run); } }));
-vi.mock("../lib/spend.ts", async load => { const real = await load<typeof import("../lib/spend.ts")>(); return { ...real, saveSpend: vi.fn(real.saveSpend) }; });
+vi.mock("../lib/ads/save.ts", async load => { const real = await load<typeof import("../lib/ads/save.ts")>(); return { ...real, saveCosts: vi.fn(real.saveCosts) }; });
 
 let off = () => {};
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
@@ -509,10 +510,10 @@ describe("the doors that want a key, on a hosted install", () => {
   });
   it("say it when a site has no room for more of something", async () => {
     const { send } = await open("active"), row = { date: day(now), channel: "Paid search", campaign: "Spring", campaignId: "1", amount: 5 }, text = "A site has room for 500 campaigns with a name. Remove what you no longer need, or write to support@example.com.";
-    vi.mocked(saveSpend).mockRejectedValueOnce(new Error(text)); expect(await send("spend", row)).toEqual({ status: 400, retry: null, error: text }); expect(await send("spend", row)).toEqual({ status: 200, retry: null, saved: 1, errors: [] });
+    vi.mocked(saveCosts).mockRejectedValueOnce(new Error(text)); expect(await send("spend", row)).toEqual({ status: 400, retry: null, error: text }); expect(await send("spend", row)).toEqual({ status: 200, retry: null, saved: 1, errors: [] });
     // Everything else that goes wrong is for the log.
-    for (const wrong of [new TypeError("x is not a function"), Object.assign(new Error("duplicate key"), { code: "23505" }), new Error("Connection terminated unexpectedly")]) { vi.mocked(saveSpend).mockRejectedValueOnce(wrong); await expect(send("spend", row)).rejects.toThrow(wrong.message); }
-    off(); off = () => {}; vi.mocked(saveSpend).mockRejectedValueOnce(new Error("anything")); await expect(send("spend", row)).rejects.toThrow("anything");
+    for (const wrong of [new TypeError("x is not a function"), Object.assign(new Error("duplicate key"), { code: "23505" }), new Error("Connection terminated unexpectedly")]) { vi.mocked(saveCosts).mockRejectedValueOnce(wrong); await expect(send("spend", row)).rejects.toThrow(wrong.message); }
+    off(); off = () => {}; vi.mocked(saveCosts).mockRejectedValueOnce(new Error("anything")); await expect(send("spend", row)).rejects.toThrow("anything");
   });
   it("say that a site is gone which is deleted while something waits to be stored", async () => {
     const { workspace, send } = await open("active"), said = { status: 404, retry: null, error: "This site no longer exists." }; await send("events", order(now)); let all: ReturnType<typeof send>[], gone: Promise<unknown>;
@@ -566,7 +567,7 @@ describe("what was turned away", () => {
     const query: Record<string, string> = { get_breakdown: "by=channel", get_event: "event=signup", run_funnel: `funnel_id=${funnel.id}`, explain_funnel: `funnel_id=${funnel.id}`, get_stuck_accounts: `funnel_id=${funnel.id}&step=1` }, ranged = reports.filter(report => report.input.properties.range).map(({ name }) => name);
     const whole = new Map<string, any>(); for (const name of ranged) { const { status, body } = await read(name, query[name]); expect(status, name).toBe(200); expect(body, name).not.toHaveProperty("gap"); whole.set(name, body); }
     await used(workspace, inDays(-10), { refused: 3 }); await used(workspace, inDays(-40), { refused: 5, slowed: 2 }); await used(workspace, inDays(-200), { refused: 9 }); await used(await workspaceIn("active"), inDays(-3), { refused: 100 });
-    expect(ranged).toHaveLength(11); for (const name of ranged) { const { body } = await read(name, query[name]); expect(body, name).toMatchObject({ gap: `${few}, so these days show too little.` }); expect(Object.keys(body), name).toEqual(["gap", ...Object.keys(whole.get(name))]); expect((await read(name, `${query[name] ?? ""}&range=today`)).body, name).not.toHaveProperty("gap"); }
+    expect(ranged).toHaveLength(14); for (const name of ranged) { const { body } = await read(name, query[name]); expect(body, name).toMatchObject({ gap: `${few}, so these days show too little.` }); expect(Object.keys(body), name).toEqual(["gap", ...Object.keys(whole.get(name))]); expect((await read(name, `${query[name] ?? ""}&range=today`)).body, name).not.toHaveProperty("gap"); }
     const last = whatIsMissing([{ day: inDays(-10).toISOString().slice(0, 10), refused: 3, slowed: 0 }]); expect((await read("get_retention")).body.gap).toContain(few); expect((await read("get_retention", "period=day")).body).not.toHaveProperty("gap"); expect((await read("list_accounts")).body.gap).toBe(`${last}, so that day shows too little.`);
     expect((await read("get_live")).body).not.toHaveProperty("gap"); expect((await read("get_data_status")).body).toEqual([expect.objectContaining({ name: "Events", warnings: [`${few}, so these days show too little.`] })]);
     await used(workspace, now, { slowed: 1 }); expect((await read("get_live")).body.gap).toContain("1 event from");

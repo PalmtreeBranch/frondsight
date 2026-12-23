@@ -3,8 +3,8 @@ import { randomToken, sha256 } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 
 export type KeyKind = "write" | "read";
-/** What a key for sending may do when that is not everything. One for "bots" tells about visits of bots and does nothing else: at Cloudflare it stands in an address that others in that account can read. */
-export type KeyRight = "bots";
+/** What a key for sending may do when that is not everything. One for "bots" tells about visits of bots and does nothing else: at Cloudflare it stands in an address that others in that account can read. One for "spend" sends what ads cost, from a script that everybody in the ad account can open. */
+export type KeyRight = "bots" | "spend";
 export interface ApiKey { id: string; site_id: string; name: string; kind: KeyKind; prefix: string; created_at: Date; last_used_at: Date | null; /** Who made it. Empty for a key from before this was kept, and when their account is gone. */ created_by: string | null; /** Their address, as long as they are in the workspace. What it is after that is nobody's business here. */ maker: string | null }
 
 export const listKeys = (siteId: string) => sql<ApiKey>(`select k.id, k.site_id, k.name, k.kind, k.prefix, k.created_at, k.last_used_at, k.created_by, m.email as maker from frondsight.api_keys k join frondsight.sites s on s.id = k.site_id
