@@ -171,7 +171,7 @@ describe("an invitation", () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), token = await asked(boss, workspace, "sam@example.com"), [{ id }] = await invitationsFor("sam@example.com");
     await sql("update frondsight.invitations set expires_at = now()");
     expect([await joinPage(token), await openInvitations(workspace), await invitationsFor("sam@example.com")]).toEqual([undefined, [], []]);
-    for (const which of [{ token }, { id }]) await expect(accept(sam.id, which)).rejects.toThrow(DEAD.invitation);
+    for (const which of [{ token }, { id }, { id: "junk" }, { id: { a: 1 } }]) await expect(accept(sam.id, which)).rejects.toThrow(DEAD.invitation);
     // Asking again makes it new.
     await accept(sam.id, { token: await asked(boss, workspace, "sam@example.com") });
   });
