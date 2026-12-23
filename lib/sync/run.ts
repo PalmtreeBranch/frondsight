@@ -10,6 +10,7 @@ import { LEAD, saveLead } from "../ingest/leads.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
 import { leftOut, ownPayments } from "../payments/own.ts";
+import type { Other } from "../payments/types.ts";
 import { storing } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Place } from "./address.ts";
@@ -17,7 +18,7 @@ import { awaited, explain, locate, openSource, type Reader } from "./connection.
 import { noRoom } from "./left.ts";
 import { cursorColumns, lineKey, linesOf, parseMapping, type Line, type Mapping } from "./mapping.ts";
 import { accountReader, eventReader, leadReader, type Copied, type LeadRow } from "./readers.ts";
-import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
+import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, open, payersOf, room, turn, type News, type Reading, type Source } from "./reading.ts";
 import { columnTypes, countLost, lostRows } from "./rows.ts";
 import { ASKED, askForRead, UNFINISHED } from "./status.ts";
 import { syncSubscriptions } from "./subscriptions.ts";
@@ -74,7 +75,9 @@ async function run(sourceId: string, forMs: number): Promise<SyncResult> {
     // Where nothing would be taken in, the database of a customer is left alone too.
     line = todo[0]; await room(site, line?.kind ?? "accounts");
     const from = reader = await openSource(place, ONE, hosted() ? began + forMs + TO_END : undefined);
-    const reading: Reading = { reader, site, source, warnings, news, growth, enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
+    // Whoever connects another one meanwhile ends this read, and the next one knows.
+    const providers = new Set((await sql<{ provider: Other }>("select provider from frondsight.payment_connections where site_id = $1", [site.id])).map(row => row.provider));
+    const reading: Reading = { reader, site, source, warnings, news, growth, providers, enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
     for (line of todo) {
       if (line !== todo[0] && reading.enough()) throw new Enough();
       switch (line.kind) {
@@ -129,7 +132,7 @@ async function syncAccounts(reading: Reading, line: Line<"accounts">) {
         await touchAccount(db, site.id, { id, props, createdAt, trusted: true, database: source.id });
         if (excluded !== null) await db.query("update frondsight.accounts set excluded = $3, excluded_by = 'sync' where site_id = $1 and id = $2 and excluded <> $3 and excluded_by is distinct from 'manual'", [site.id, id, excluded]);
         if (from) await setAttribution(db, site, id, from, "sync");
-        if (customer) pairs.push([customer, id]);
+        for (const payer of payersOf(reading, customer)) pairs.push([payer, id]);
       }
       await linkPayers(db, reading, line, pairs);
       return 0;
