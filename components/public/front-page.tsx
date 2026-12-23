@@ -1,0 +1,124 @@
+import type { Metadata } from "next";
+import { cx, ui } from "@/components/app/ui";
+import { plans } from "@/lib/billing/plans.ts";
+import { publicUrl } from "@/lib/core/env.ts";
+import { facts } from "@/lib/legal/facts.ts";
+import { billingReady, operator } from "@/lib/operator.ts";
+import { PublicFrame, REPOSITORY } from "./frame";
+import styles from "./front-page.module.css";
+import { publicMetadata } from "./metadata.ts";
+import { TITLE } from "./pages.ts";
+import { Picture } from "./picture";
+import { monday, way } from "./pictures.ts";
+import { Prices, Start } from "./start";
+import start from "./start.module.css";
+
+const WHAT = "FrondSight is analytics for software that is sold by subscription. It follows a visitor from the ad or search that brought them, through signup, to the invoices they pay.";
+export const frontMetadata = (): Metadata => publicMetadata("/", { absolute: `FrondSight: ${TITLE.charAt(0).toLowerCase()}${TITLE.slice(1)}` }, WHAT);
+
+/** What visitors of a hosted install see at "/": the way of one customer down the page, and at each station what FrondSight shows about all of them. */
+export function FrontPage() {
+  const fact = facts();
+  return <PublicFrame>
+    <div className={styles.page} data-arc-density="comfortable">
+      <section className={cx(styles.hero, start.field)} aria-labelledby="title"><div className={styles.inside}>
+        <h1 id="title">{TITLE}</h1>
+        <div className={styles.what}><p>{WHAT}</p><Start /></div>
+        <figure className={styles.way}>
+          <ol>{way.map((mark, i) => <li key={i} data-mark={i < way.length - 2 ? undefined : ""}><span>Day {mark.day}</span><p><strong>{mark.title}</strong>{mark.detail}</p></li>)}</ol>
+          <figcaption>One customer of our demo, with made-up data. A visitor is recognised on another day only if they agreed.</figcaption>
+        </figure>
+      </div></section>
+
+      <div className={cx(styles.inside, styles.road)}>
+        <section className={styles.station} aria-labelledby="found">
+          <h2 id="found"><span>They find you.</span> You see which places bring customers, and not just visitors</h2>
+          <div className={styles.text}>
+            <p>One line for each channel, campaign or link: visitors, leads, signups, new customers and revenue. Add what your ads cost, and you see what came back.</p>
+            <p>Few people pay on their first visit. So you choose which visit gets the credit, and see the same money in six ways next to each other.</p>
+          </div>
+          <figure className={styles.wide}>
+            <div className={styles.window}><Picture name="sources" narrow={{ "channels-phone": "40rem", channels: "60rem" }} alt="A table in FrondSight with one line for each channel, such as organic search, AI assistants and paid search, and the revenue that each of them brought." /></div>
+            <figcaption>This and all other pictures on this page show the app as it is, with the made-up data of its demo.</figcaption>
+          </figure>
+        </section>
+
+        <section className={cx(styles.station, styles.stop)} aria-labelledby="stop">
+          <h2 id="stop"><span>They sign up, or stop on the way.</span> You see where, who, and what they did instead</h2>
+          <div className={styles.large}><Picture name="funnel" narrow={{ "funnel-phone": "40rem" }} alt="A funnel in FrondSight with five steps from signup to first use. It gets narrower with each step, and says how many accounts are left and how many stopped." /></div>
+          <div className={styles.side}>
+            <div className={styles.text}>
+              <p>Make a funnel from what is already recorded, from a page on your website to a payment. The numbers change while you edit it.</p>
+              <p>Each step lists the accounts that stopped there. You also see what those who finished had done early on. It shows what goes together, not what causes it.</p>
+            </div>
+            <div className={styles.small}><Picture name="instead" alt="A list in FrondSight, called What they did instead: pages and events, each with the share of the accounts that stopped." /></div>
+          </div>
+        </section>
+
+        <section className={cx(styles.station, styles.paid)} aria-labelledby="paid">
+          <h2 id="paid"><span>They pay, upgrade and leave.</span> You see what came, what went, and where it was from</h2>
+          <div className={styles.text}>
+            <p>Recurring revenue, and every change to it: new, back, upgraded, downgraded, lost. Split it by plan, by campaign, or by anything you know about an account. So you see which campaigns bring customers who stay.</p>
+          </div>
+          <div className={styles.large}><Picture name="changes" narrow={{ "changes-phone": "60rem" }} alt="A chart in FrondSight with a bar for each day: what new, returned and upgraded customers added a month, and below the line what was lost." /></div>
+          <div className={styles.small}><Picture name="sums" alt="A table in FrondSight that adds up the month: recurring revenue at the start, new, came back, upgraded, lost, and at the end." /></div>
+        </section>
+
+        <section className={cx(styles.station, styles.quiet)} aria-labelledby="quiet">
+          <h2 id="quiet"><span>They go quiet.</span> You hear about it while there is still time to help</h2>
+          <div className={styles.text}>
+            <p>FrondSight tells you in Slack or by email when an account gets stuck on the way, or has done nothing for some days. You are told once, and not again every morning.</p>
+            <p>On Mondays you get the week in a few sentences.</p>
+          </div>
+          <figure className={styles.letter}>
+            <blockquote className={ui.card}><p>{monday.intro}</p><ul>{monday.lines.map(line => <li key={line}>{line}</li>)}</ul></blockquote>
+            <figcaption>From the message of one Monday, with the data of the demo.</figcaption>
+          </figure>
+        </section>
+      </div>
+
+      <section className={cx(styles.inside, styles.connect)} aria-labelledby="connect">
+        <h2 id="connect">Start with one script tag. Connect the rest when you like</h2>
+        <dl>
+          <div><dt>Your website</dt><dd>The script is about 3 KB. It counts visits and where they came from. One more line of yours says who is signed in, and ties a customer to the visit that brought them.</dd></div>
+          <div><dt>Stripe</dt><dd>Paste a key that can only read. Payments, refunds and subscriptions come in, also the ones from before you came to us.</dd></div>
+          <div><dt>Your own Postgres</dt><dd>Pick the tables on a screen: customers, subscriptions, leads, and what people do. We only read, over an encrypted connection.</dd></div>
+          <div><dt>Your server</dt><dd>A small JavaScript client, or plain HTTP, for everything else that happens in your product.</dd></div>
+          <div><dt>Claude</dt><dd>Ask about your numbers in your own words. It sees the same reports as you do, and it can change nothing.</dd></div>
+        </dl>
+      </section>
+
+      <section className={cx(styles.inside, styles.kept)} aria-labelledby="kept">
+        <h2 id="kept">What it keeps about your visitors, where, and for how long</h2>
+        <dl>
+          <div><dt>A visit</dt><dd>The page, where it came from, the country, the kind of device and the browser. What is typed into a form is not recorded, and there are no recordings of sessions.</dd></div>
+          <div><dt>Coming back</dt><dd>{fact.cookies} Without that, whoever comes back on another day counts as new.</dd></div>
+          <div><dt>IP addresses</dt><dd>{fact.address} {fact.mistakes}</dd></div>
+          <div><dt>How long</dt><dd>{fact.history}</dd></div>
+          {(fact.region || fact.companies) && <div><dt>Where</dt><dd>{fact.region} {fact.companies}</dd></div>}
+          <div><dt>Leaving</dt><dd>{fact.leave}</dd></div>
+        </dl>
+      </section>
+
+      <section className={cx(styles.end, start.field)} aria-labelledby="cost"><div className={styles.inside}>
+        <h2 id="cost">{billingReady() ? "Every plan has everything. You choose by how many events you send" : "Everything is in it, and there is nothing to pay"}</h2>
+        <Prices />
+        <div className={styles.what}><Start />{billingReady() && <p>{fact.vat} <a href="/pricing">What an event is, and what happens when you send more</a></p>}</div>
+        <div className={styles.own}><h3>Or run it yourself</h3><p>{fact.selfhost} <a href={REPOSITORY}>Get the source code</a></p></div>
+      </div></section>
+    </div>
+    <StructuredData />
+  </PublicFrame>;
+}
+
+/** The same for search engines: what this is, who offers it, and what it costs. */
+function StructuredData() {
+  const who = operator(), url = publicUrl() || undefined;
+  const data = {
+    "@context": "https://schema.org", "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
+    provider: who ? { "@type": "Organization", name: who.name, address: who.address, email: who.email, vatID: who.vat } : undefined,
+    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
+  };
+  // Settings could hold a "<", which would end the element.
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replaceAll("<", "\\u003c") }} />;
+}
