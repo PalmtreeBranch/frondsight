@@ -52,5 +52,10 @@ export async function stoppedBy(siteId: string, addresses: string[]): Promise<Re
   const rows = addresses.length ? await sql("select kind, address_hash from frondsight.mail_stops where site_id = $1 and address_hash = any($2) order by kind", [siteId, addresses.map(address => stopOf(siteId, "alerts", address).hash)]) : [];
   return Object.fromEntries(addresses.map(address => [address, rows.filter(row => row.address_hash === stopOf(siteId, "alerts", address).hash && isKind(row.kind)).map(row => row.kind)]));
 }
+/** The same the other way round, for the page of one's own account: what this address stopped at each of these sites. */
+export async function stoppedAt(address: string, siteIds: string[]): Promise<Record<string, StopKind[]>> {
+  const rows = siteIds.length ? await sql("select site_id, kind from frondsight.mail_stops where site_id = any($1) and address_hash = $2 order by kind", [siteIds, stopOf("", "alerts", address).hash]) : [];
+  return Object.fromEntries(siteIds.map(id => [id, rows.filter(row => row.site_id === id && isKind(row.kind)).map(row => row.kind)]));
+}
 /** Somebody has a new address and still does not want what they stopped. The old address keeps its stops, because somebody else may read it. */
 export const copyStops = (from: string, to: string, db: Queryable): Promise<unknown> => db.query("insert into frondsight.mail_stops (site_id, kind, address_hash) select site_id, kind, $2 from frondsight.mail_stops where address_hash = $1 on conflict do nothing", [from, to].map(address => stopOf("", "alerts", address).hash));

@@ -124,8 +124,8 @@ describe("what is kept on the device", () => {
 describe("the worker stays out", () => {
   it("of doors for programs, of what strangers see, and of every page where somebody proves who they are", async () => {
     offline();
-    for (const path of ["/api", "/api/e", "/f.js", "/sdk/x.js", "/share/abc", "/widget/abc", "/login", "/signup", "/reset?t=1", "/join?t=1", "/oauth/authorize", "/connect/code", "/setup", "/p/key/f.js", "/.well-known/x", "/_next/static/x.js"]) expect(await open(path), path).toBeUndefined();
-    for (const path of ["/", "/s1", "/apiary", "/shared", "/account"]) expect(await open(path), path).toBeInstanceOf(Response);
+    for (const path of ["/api", "/api/e", "/f.js", "/sdk/x.js", "/share/abc", "/widget/abc", "/pricing", "/terms", "/privacy/text", "/dpa", "/login", "/signup", "/welcome?token=1", "/confirm?token=1", "/forgot", "/reset?t=1", "/join?t=1", "/oauth/authorize", "/connect/code", "/setup", "/p/key/f.js", "/.well-known/x", "/_next/static/x.js"]) expect(await open(path), path).toBeUndefined();
+    for (const path of ["/", "/s1", "/apiary", "/shared", "/confirmed", "/account", "/workspace/1", "/new"]) expect(await open(path), path).toBeInstanceOf(Response);
   });
   it("of everything but pages that somebody opens", async () => {
     offline();

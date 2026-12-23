@@ -1,7 +1,7 @@
 import { createTransport } from "nodemailer";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../app/api/unsubscribe/route.ts";
-import { copyStops, readStop, setStop, stillWant, stopHeaders, stopLink, stopOf, stoppedBy } from "../lib/alerts/stops.ts";
+import { copyStops, readStop, setStop, stillWant, stopHeaders, stopLink, stopOf, stoppedAt, stoppedBy } from "../lib/alerts/stops.ts";
 import { tx } from "../lib/core/db.ts";
 import { hostedOn, makeSite, reset, sql, stop } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
@@ -134,6 +134,13 @@ describe("what is kept", () => {
     await setStop(stopOf("s1", "weekly", jo), true); await setStop(stopOf("s1", "alerts", jo), true);
     expect(await stoppedBy("s1", [jo, "bo@example.com"])).toEqual({ [jo]: ["alerts", "weekly"], "bo@example.com": [] });
     expect(await stoppedBy("s1", [])).toEqual({});
+  });
+  it("is shown to whoever stopped it, for all their sites at once", async () => {
+    for (const site of ["s2", "s3"]) await makeSite(site);
+    for (const [site, kind, address] of [["s1", "weekly", jo], ["s1", "alerts", jo], ["s2", "monthly", " JO@example.com"], ["s3", "alerts", "bo@example.com"]] as const) await setStop(stopOf(site, kind, address), true);
+    expect(await stoppedAt("Jo@Example.com", ["s1", "s3", "gone"])).toEqual({ s1: ["alerts", "weekly"], s3: [], gone: [] });
+    expect(await stoppedAt(jo, ["s2"])).toEqual({ s2: ["monthly"] });
+    expect(await stoppedAt(jo, [])).toEqual({});
   });
   it("also counts for a new address", async () => {
     await makeSite("s2");

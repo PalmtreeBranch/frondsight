@@ -5,7 +5,7 @@
  */
 const STORE = "frondsight-overview", OVERVIEW = "/kept-overview", LOGIN = "/login";
 // Doors for programs, what is shown to strangers, and every page where somebody proves who they are. The worker stays out of these.
-const NOT_OURS = /^\/(api|f\.js|sdk|send|scripts|packages|p|_next|\.well-known|share|widget|login|signup|forgot|reset|verify|setup|join|oauth|connect)(\/|$)/;
+const NOT_OURS = /^\/(api|f\.js|sdk|send|scripts|packages|p|_next|\.well-known|share|widget|pricing|terms|privacy|dpa|login|signup|welcome|confirm|forgot|reset|verify|setup|join|oauth|connect)(\/|$)/;
 
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(names => Promise.all(names.filter(name => name.startsWith("frondsight-") && name !== STORE).map(name => caches.delete(name))))));
 

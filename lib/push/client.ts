@@ -57,11 +57,14 @@ export async function turnOn({ key, person, save }: { key: string; person: strin
   try { await save(sub.toJSON()); } catch (error) { await sub.unsubscribe(); throw error; }
   remember({ endpoint: sub.endpoint, person, at: Date.now() });
 }
-/** Also before signing out, or the next person at this device reads the messages. `forget` hands the address to `forgetDevice`. */
-export async function turnOff(forget: (endpoint: string) => Promise<unknown>): Promise<void> {
+type Forget = (endpoint: string) => Promise<unknown>;
+/** `forget` hands the address to `forgetDevice`. One of the two is enough: a message finds no row then, or no browser that takes it. */
+export async function turnOff(forget: Forget): Promise<void> {
   const sub = await current();
   remember(null);
-  if (sub) try { await forget(sub.endpoint); } finally { await sub.unsubscribe(); }
+  if (!sub) return;
+  const [told, gone] = await Promise.allSettled([forget(sub.endpoint), sub.unsubscribe()]);
+  if (told.status === "rejected" && gone.status === "rejected") throw told.reason;
 }
 
 /** The sums of an overview, as they stand on the page. No ids and no names of accounts: this stays on the device, also when it is lost. */
@@ -71,8 +74,11 @@ const tell = async (message: object) => { (await ready())?.active?.postMessage(m
 export const keepOverview = (overview: KeptOverview) => tell({ type: "keep", overview });
 /** At every start, with the ids of all sites that somebody sees now. The copy goes when it is of another person or of another site. */
 export const checkOverview = (person: string, sites: string[]) => tell({ type: "check", person, sites });
-/** Before signing out. */
 export const forgetOverview = () => tell({ type: "forget" });
+/** Before signing out, or the next person at this browser reads the messages and the kept sums. It throws nothing, and what does not answer holds nobody up. */
+export async function letGo(forget: Forget, most = 2_000): Promise<void> {
+  await Promise.race([Promise.allSettled([turnOff(forget), forgetOverview()]), new Promise(done => setTimeout(done, most))]);
+}
 
 /** Chrome lets a button of ours ask whether to put the app on the home screen. `show` gets what the tap has to call. Safari never says this, so the steps are written out there. */
 export function onInstallable(show: (ask: () => void) => void): () => void {
