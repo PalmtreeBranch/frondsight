@@ -37,7 +37,7 @@ export function terms({ who, party, at, changed }: Given): Text {
       part("team", "You and your team",
         `Whoever signs up is the first admin of your workspace. Admins can invite others and change everything. Viewers can only read. ${f.people}`,
         "Keep passwords and keys to yourselves, and write to us at once when somebody else may have got hold of one.",
-        "Remove people who leave you. The keys that they made go on working, because your servers use them. The list of keys says who made each one, so you can end it.",
+        "Remove people who leave you. The keys that they made go on working, because your servers use them. So look at the list of keys before: it says who made each one for as long as that person is in your workspace, and you can end a key there.",
         "You see to it that everybody in your workspace keeps to these terms."),
 
       paid && part("trial", "The trial",
