@@ -452,7 +452,7 @@ describe("messages about a site", () => {
   it("go to those who were chosen among the people of the workspace, and to each alone", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"], { name: "evil.example" }), out = await person("out@example.com", "admin", await workspaceIn("active", { name: "Other" })), [, lena, sam] = await peopleOf(workspace);
     // Whoever is not inside cannot be chosen, whatever the form sends.
-    const chosen = await tx(db => chosenReaders(db, workspace, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x", null]));
+    const chosen = await tx(db => chosenReaders(db, workspace, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
     expect(chosen).toEqual(["boss@example.com", "lena@example.com"]);
     // Even one who got on the list some other way gets nothing.
     const list = { ...site, alert_emails: [...chosen, "out@example.com", "stranger@example.com"] };

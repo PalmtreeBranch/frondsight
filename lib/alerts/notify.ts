@@ -1,5 +1,5 @@
 import { mailFailed, orWrite, plain, refused } from "../accounts/mails.ts";
-import { sql, type Queryable } from "../core/db.ts";
+import { isUuid, sql, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
@@ -28,7 +28,7 @@ export const readers = (site: Pick<Site, "workspace_id" | "alert_emails">) => sq
  */
 export async function chosenReaders(db: Queryable, workspaceId: string, ids: unknown[]): Promise<string[]> {
   await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [workspaceId]);
-  const chosen = await db.query("select m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id::text = any($2::text[]) order by p.created_at, m.email", [workspaceId, ids.map(id => String(id).toLowerCase())]);
+  const chosen = await db.query("select m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id = any($2::uuid[]) order by p.created_at, m.email", [workspaceId, ids.filter(isUuid)]);
   return chosen.rows.map(row => row.email);
 }
 
