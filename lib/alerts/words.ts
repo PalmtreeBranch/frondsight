@@ -36,6 +36,11 @@ export interface Said extends Values {
 
 const day = (at: Date, timeZone: string, now: Date) => { const year = (when: Date) => new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }).format(when); return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", ...(year(at) === year(now) ? {} : { year: "numeric" }) }).format(at); };
 const moment = (at: Date, timeZone: string, now = new Date()) => `${day(at, timeZone, now)}, ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at)}`;
+/** "today at 14:02", "yesterday at 14:02", "on 3 December at 14:02". */
+export function atTime(at: Date, timeZone: string, now = new Date()): string {
+  const dayOf = (when: Date) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(when), that = dayOf(at), name = that === dayOf(now) ? "today" : that === dayOf(new Date(now.getTime() - 86_400_000)) ? "yesterday" : `on ${day(at, timeZone, now)}`;
+  return `${name} at ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at)}`;
+}
 /** What came so late has to say when it happened. */
 export const LATE = 15 * 60_000;
 /** Text that one of our templates may hold as it is. Anything else could be read as an address or a sign somewhere. */

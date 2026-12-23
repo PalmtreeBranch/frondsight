@@ -8,7 +8,7 @@ import { gapsIn, whatIsMissing, type Gap } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { trialsEnding } from "./happen.ts";
-import { awaitsOf, describeKind, parseKind, titled, type Happens, type Naming, type Noticed } from "./kinds.ts";
+import { awaitsOf, describeKind, isKind, nameFor, parseKind, titled, type Happens, type Naming, type Noticed } from "./kinds.ts";
 import { holdAlerts, put, type Target } from "./put.ts";
 import { placesFor, waysOf } from "./where.ts";
 import { sayAccounts, when, type Head } from "./words.ts";
@@ -24,12 +24,15 @@ export const looksAtAccounts = <R extends { kind: string }>(rule: R): rule is R 
 
 export const listRules = (siteId: string) => sql<Rule>("select * from frondsight.alert_rules where site_id = $1 order by created_at, id", [siteId]);
 export const getRule = (siteId: string, id: unknown) => isUuid(id) ? one<Rule>("select * from frondsight.alert_rules where site_id = $1 and id = $2", [siteId, id]) : Promise.resolve(undefined);
+/** An alert that says when this event happens, whatever else has to hold. One that is on goes first. */
+export const ruleFor = (siteId: string, event: string) => one<Pick<Rule, "id" | "enabled">>("select id, enabled from frondsight.alert_rules where site_id = $1 and kind = 'event' and config -> 'event' ->> 'event' = $2 order by enabled desc, created_at limit 1", [siteId, event]);
 /** What a customer calls their events. */
 export const titlesOf = async (siteId: string): Promise<Record<string, string>> => Object.fromEntries((await sql("select name, title from frondsight.event_names where site_id = $1 and title is not null", [siteId])).map(row => [row.name, row.title]));
 
-export function parseRule(input: any): { name: string; awaits: string[] } & (Looks | Happens | Noticed) {
-  const name = String(input?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
-  if (!name) throw new Error("Give the alert a name.");
+/** What somebody wrote, checked. Without a name it gets one that says what it is about. */
+export function parseRule(input: any, naming?: Naming): { name: string; awaits: string[] } & (Looks | Happens | Noticed) {
+  if (!isKind(input?.kind)) throw new Error("Choose what the alert is about.");
+  const name = String(input.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100) || nameFor(input.kind, input.config, naming).slice(0, 100);
   if (input.kind === "stuck") {
     const hours = Math.round(Number(input.config?.hours));
     if (!(hours >= 1 && hours <= 2160)) throw new Error("The wait must be between 1 hour and 90 days.");
@@ -40,8 +43,7 @@ export function parseRule(input: any): { name: string; awaits: string[] } & (Loo
     if (!(days >= 1 && days <= 90)) throw new Error("The quiet time must be between 1 and 90 days.");
     return { name, awaits: [], kind: "quiet", config: { event: input.config.event === "any" ? "any" : parseCondition(input.config.event), days } };
   }
-  const other = parseKind(input.kind, input.config);
-  if (!other) throw new Error("Choose what the alert is about.");
+  const other = parseKind(input.kind, input.config)!;
   return { name, awaits: awaitsOf(other), ...other };
 }
 
@@ -150,7 +152,7 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
 /** One message about all accounts that were found and not told yet. What was found when the round broke off is told in the next one, for a day. */
 const handOver = (site: Site, rule: AccountRule, what: string, target: Target): Promise<number> => tx(async db => {
   await holdAlerts(db, site.id);
-  const { rows } = await db.query(`select f.id, f.account_id, f.since, a.props from frondsight.alert_firings f left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
+  const { rows } = await db.query(`select f.id, f.account_id, f.since, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id and r.enabled left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
     where f.rule_id = $1 and f.delivered_at is null and f.fired_at > now() - interval '1 day' order by f.since desc, f.id for update of f`, [rule.id]);
   if (!rows.length) return 0;
   await put(db, site, rule, [{ key: `f:${Math.max(...rows.map(row => Number(row.id)))}`, said: sayAccounts(site, rule, what, rows as never), account: rows.length === 1 ? rows[0].account_id : null }], target, { alone: true });

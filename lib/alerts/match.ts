@@ -57,10 +57,15 @@ function onlySql({ field, op, value }: Only, params: Params, site: Pick<Site, "c
 }
 const needs = (fields: OnlyField[], names: string[]) => fields.some(field => names.includes(field));
 
-/** Trials that end within three days, in the shape of an event, so that everything here can be asked of them as well. It "happened" three days before its end. One that was no longer than that says nothing: it began a moment ago. */
-const ENDS = (site: string) => `(select b.site_id, 0::bigint as id, b.trial_ends_at - interval '3 days' as ts, b.trial_ends_at - interval '3 days' as received_at, 'trial_started'::text as name, b.source, null::text as visitor_id, null::uuid as session_id, null::text as user_id, b.account_id, null::text as path, null::text as country, null::text as device,
+/**
+ * Trials that end within three days, in the shape of an event, so that everything here can be asked of them as well. It
+ * "happened" three days before its end. One that was no longer than that says nothing: it began a moment ago. `past` also takes
+ * those of the last month that ended since, whatever became of them.
+ */
+const ENDS = (site: string, past = false) => `(select b.site_id, 0::bigint as id, b.trial_ends_at - interval '3 days' as ts, b.trial_ends_at - interval '3 days' as received_at, 'trial_started'::text as name, b.source, null::text as visitor_id, null::uuid as session_id, null::text as user_id, b.account_id, null::text as path, null::text as country, null::text as device,
       jsonb_strip_nulls(jsonb_build_object('customer', b.customer_id, 'plan', b.plan)) as props, null::numeric as revenue, null::text as currency, null::numeric as was, null::text as was_currency, b.id || '@ends ' || (extract(epoch from b.trial_ends_at) * 1000)::bigint as dedupe_key
-    from frondsight.subscriptions b where b.site_id = ${site} and b.status = 'trial' and b.trial_ends_at > now() and b.trial_ends_at <= now() + interval '3 days' and b.trial_ends_at - b.started_at > interval '3 days' and b.canceled_at is null)`;
+    from frondsight.subscriptions b where b.site_id = ${site} and b.trial_ends_at <= now() + interval '3 days' and b.trial_ends_at - b.started_at > interval '3 days'
+      and ${past ? "b.trial_ends_at > now() - interval '27 days' and (b.canceled_at is null or b.canceled_at > b.trial_ends_at - interval '3 days')" : "b.status = 'trial' and b.trial_ends_at > now() and b.canceled_at is null"})`;
 
 /** The payment of somebody who never paid before. What the provider calls a renewal is none, also when what came before it was never read. Nobody knows about a payment without an account, a user or a customer, so it counts as one. */
 const FIRST = `coalesce(e.props ->> 'reason', '') not in ('renewal', 'change') and not exists (select 1 from frondsight.events p where p.site_id = e.site_id and p.revenue > 0 and p.id <> e.id and (p.ts, p.id) < (e.ts, e.id) and p.account_id = e.account_id)
@@ -69,9 +74,9 @@ const FIRST = `coalesce(e.props ->> 'reason', '') not in ('renewal', 'change') a
 
 /**
  * The events that a rule is about, and nothing of accounts that are left out. `narrow` says which are asked for: those that
- * have just come in, or a stretch of time.
+ * have just come in, or a stretch of time. `past` is for looking back at trials that ended since.
  */
-export function happenedSql(params: Params, site: Pick<Site, "id" | "currency">, rule: Happens, columns: string, narrow: (params: Params) => string): string {
+export function happenedSql(params: Params, site: Pick<Site, "id" | "currency">, rule: Happens, columns: string, narrow: (params: Params) => string, past = false): string {
   const id = params.add(site.id), tests = [narrow(params)], { only } = rule.config, fields = only.map(one => one.field), ends = rule.kind === "trial" && rule.config.what === "ends";
   if (rule.kind === "event") {
     const { event, once } = rule.config;
@@ -88,7 +93,7 @@ export function happenedSql(params: Params, site: Pick<Site, "id" | "currency">,
   }
   tests.push(...only.map(one => onlySql(one, params, site)));
   const visit = needs(fields, ["country", "source", "device", "page"]), plan = needs(fields, ["plan"]) || (rule.kind === "trial" && rule.config.what === "won");
-  return `select ${columns} from ${ends ? ENDS(id) : "frondsight.events"} e ${ACCOUNT} ${visit ? VISIT : ""} ${plan ? PLAN : ""} where e.site_id = ${id} and not coalesce(a.excluded, false) and ${tests.join(" and ")}`;
+  return `select ${columns} from ${ends ? ENDS(id, past) : "frondsight.events"} e ${ACCOUNT} ${visit ? VISIT : ""} ${plan ? PLAN : ""} where e.site_id = ${id} and not coalesce(a.excluded, false) and ${tests.join(" and ")}`;
 }
 
 /**
@@ -116,6 +121,6 @@ export async function about<Id extends number | string>(db: Queryable, siteId: s
       ${["channel", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].map(name => `${from(name)} as ${name}`).join(", ")},
       case when e.account_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) when e.user_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.user_id = e.user_id) end as first_visit,
       ${COLUMNS.plan} as plan, coalesce(b.was_monthly, b.monthly)::float8 as monthly, coalesce(b.was_currency, b.currency) as monthly_currency, b.trial_ends_at, b.ends_at, e.revenue > 0 and ${FIRST} as first
-    from ${ends ? ENDS("$1") : "frondsight.events"} e ${ACCOUNT} ${VISIT} ${PLAN} left join frondsight.event_names n on n.site_id = e.site_id and n.name = e.name where e.site_id = $1 and ${ends ? "e.dedupe_key = any($2::text[])" : "e.id = any($2::bigint[])"}`, [siteId, ids]);
+    from ${ends ? ENDS("$1", true) : "frondsight.events"} e ${ACCOUNT} ${VISIT} ${PLAN} left join frondsight.event_names n on n.site_id = e.site_id and n.name = e.name where e.site_id = $1 and ${ends ? "e.dedupe_key = any($2::text[])" : "e.id = any($2::bigint[])"}`, [siteId, ids]);
   return new Map(rows.map(({ dedupe_key, ...row }) => [(ends ? dedupe_key : Number(row.id)) as Id, { ...row, id: Number(row.id) } as Happening]));
 }

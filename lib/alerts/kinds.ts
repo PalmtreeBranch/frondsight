@@ -1,6 +1,7 @@
-import { country, money } from "../format.ts";
+import { count, country, money, several } from "../format.ts";
 import { COUNTRIES } from "../search/countries.ts";
 import { bare, conditionLabel, parseCondition, type Condition } from "../query/conditions.ts";
+import type { Field } from "./fill.ts";
 
 /**
  * What an alert can be about, besides accounts that are stuck or went quiet: something that happens, money, a trial, and what
@@ -119,4 +120,31 @@ export function describeKind(rule: Happens | Noticed, noun: string, naming: Nami
     case "traffic": return rule.config.jump && rule.config.stop ? "Many more visitors than usual, or none at all" : rule.config.jump ? "Many more visitors than usual" : "No visitors at a time when there are always some";
     default: return KINDS[rule.kind].hint.replace(/\.$/, "");
   }
+}
+
+/** What an alert is called when nobody gave it a name. It begins the message of those that look at accounts. */
+export function nameFor(kind: Kind, given: unknown, naming: Naming = {}): string {
+  const config = object(given), of = (value: unknown) => { const { page, event } = object(value) as Condition; return page || event ? `"${titled(page ? { page } : { event }, naming)}"` : ""; };
+  switch (kind) {
+    case "event": return of(config.event).replace(/^"|"$/g, "") || KINDS.event.label;
+    case "payment": { const from = numberIn(String(config.from ?? "").trim()), which = PAYMENTS[config.which as keyof typeof PAYMENTS] ?? PAYMENTS.all; return from ? `${which} from ${money(from, naming.currency ?? "USD")}` : which; }
+    case "trial": return TRIALS[config.what as keyof typeof TRIALS] ?? KINDS.trial.label;
+    case "traffic": return config.jump && !config.stop ? "Traffic jumps" : config.stop && !config.jump ? "Traffic stops" : KINDS.traffic.label;
+    case "stuck": return of(config.until) ? `Stuck before ${of(config.until)}` : KINDS.stuck.label;
+    case "quiet": return of(config.event) ? `No ${of(config.event)} any more` : KINDS.quiet.label;
+    default: return KINDS[kind].label;
+  }
+}
+export const isKind = (value: unknown): value is Kind => typeof value === "string" && Object.hasOwn(KINDS, value);
+/** The fields that words of one's own can use in each kind. Where visits may not be looked at one by one, nothing about the visit is among them. */
+const ALWAYS: Field[] = ["event", "account", "time", "site", "link"], MONEY: Field[] = ["amount", "plan"], VISIT: Field[] = ["source", "channel", "medium", "campaign", "content", "term", "country", "region", "city", "device", "browser", "os", "first_visit"];
+export function fieldsFor(kind: Kind, visits: boolean): Field[] {
+  if (kind === "stuck" || kind === "quiet") return ALWAYS;
+  if (kind !== "event" && kind !== "payment" && kind !== "trial") return [];
+  return [...ALWAYS.slice(0, 2), ...MONEY, ...(visits ? VISIT : []), ...(visits && kind === "event" ? ["page" as const] : []), ...ALWAYS.slice(2)];
+}
+/** The last hour beside what is usual at this time, or that nobody can know that yet. */
+export function trafficText({ hour, usual }: { hour: number; usual: number | null }): string {
+  const now = `${several(hour, "visitor")} came in the last hour`, often = Math.round(usual ?? 0);
+  return usual === null ? `${now}. After two days of visits it is known what is usual here.` : `${now}, and ${often ? count(often) : "none"} usually ${often === 1 ? "comes" : "come"} at this time.`;
 }

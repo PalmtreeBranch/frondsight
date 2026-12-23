@@ -59,17 +59,19 @@ export async function put(db: Queryable, site: Pick<Site, "id">, rule: Head, pie
   return messages;
 }
 
-/** How many messages these times would have become, for the question "How often would this have sent something?". */
-export function wouldSend(times: number[]): number {
-  let messages = 0, last = -Infinity, until = -Infinity, hour: number[] = [];
-  const held = new Set<number>();
+/** How many messages these times would have become, for the question "How often would this have sent something?". `daily` is what a site may send in a day. */
+export function wouldSend(times: number[], daily = Infinity): number {
+  let last = -Infinity, until = -Infinity, hour: number[] = [];
+  const days = new Map<number, number>(), held = new Set<string>();
   for (const at of [...times].sort((a, b) => a - b)) {
     if (at < until) continue;
+    const day = Math.floor(at / (24 * HOUR)), sent = days.get(day) ?? 0;
+    if (sent >= daily) { held.add(`${day}`); continue; }
     hour = hour.filter(time => time > at - HOUR);
-    if (hour.length >= HOURLY) { held.add(Math.floor(at / HOUR)); continue; }
-    messages++;
+    if (hour.length >= HOURLY) { held.add(`${day} ${Math.floor(at / HOUR)}`); continue; }
+    days.set(day, sent + 1);
     if (at - last >= MINUTE) last = at; else last = until = last + MINUTE;
     hour.push(at);
   }
-  return messages + held.size;
+  return [...days.values()].reduce((sum, n) => sum + n, held.size);
 }

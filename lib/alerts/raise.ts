@@ -14,10 +14,12 @@ export type Raised = "broken" | "shield" | "likely";
  * broken is told to whoever gets the messages of the site, unless a rule says something else. The other two are only told by a rule.
  */
 export async function raise(site: Site, kind: Raised, { key, subject, lines, path }: { key: string; subject: string; lines: string[]; /** The page of this install that shows it. */ path: string }): Promise<void> {
-  const rules = await sql<Rule>("select * from frondsight.alert_rules where site_id = $1 and kind = $2 and enabled order by created_at, id", [site.id, kind]);
-  if (!rules.length && kind !== "broken") return;
+  const RULES = "select * from frondsight.alert_rules where site_id = $1 and kind = $2 and enabled order by created_at, id";
+  if (kind !== "broken" && !(await sql(RULES, [site.id, kind])).length) return;
   const ways = await waysOf(site), told = await tx(async db => {
     await holdAlerts(db, site.id);
+    // Asked for again, because nobody can take one away from here on.
+    const rules = (await db.query(RULES, [site.id, kind])).rows as unknown as Rule[];
     // The occasion stands there once, whichever rules there are now or later.
     if (!(await db.query("insert into frondsight.sent (site_id, kind, key, place, delivered_at, try_at) values ($1, $2, $3, 'raised', now(), null) on conflict do nothing", [site.id, kind, key])).rowCount) return false;
     if (!rules.length) await tellSite(db, site, ways, { kind, key: `${kind}:${key}`, about: { type: "message", path, message: { subject, intro: lines.join(" "), lines: [] } } });

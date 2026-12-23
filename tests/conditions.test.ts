@@ -78,7 +78,8 @@ describe("the accounts behind an alert", () => {
     expect(describeRule(parseRule({ name: "x", kind: "stuck", config: { after: "created", until: { event: "call" }, hours: 72 } }), "clinic")).toBe('No "Call" within 3 days of the clinic being created');
     expect(describeRule(parseRule({ name: "x", kind: "quiet", config: { event: "any", days: 1 } }))).toBe("No activity for 1 day");
     for (const hours of [0, 2161, "soon", undefined]) expect(() => parseRule({ name: "x", kind: "stuck", config: { after: "created", until: { event: "call" }, hours } })).toThrow("between 1 hour and 90 days");
-    expect(() => parseRule({ name: " ", kind: "quiet" })).toThrow("Give the alert a name.");
+    // Nobody has to find a name before they can save.
+    expect(parseRule({ name: " ", kind: "quiet", config: { event: { event: "call" }, days: 3 } }).name).toBe('No "Call" any more'); expect(() => parseRule({ kind: "nothing" })).toThrow("Choose what the alert is about.");
   });
 });
 

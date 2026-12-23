@@ -1,5 +1,5 @@
 import { mailFailed, plain, refused } from "../accounts/mails.ts";
-import { one, sql } from "../core/db.ts";
+import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { decrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
@@ -43,60 +43,79 @@ export const nextDue = async (): Promise<number> => Math.min(1, Math.max(0, (awa
 /** A message about a site that is closed or locked would lead to pages that nobody can open. */
 const drop = (siteId: string) => sql("update frondsight.sent set try_at = null, last_error = 'The site was closed or locked.', about = null where site_id = $1 and try_at is not null", [siteId]);
 /** Nothing more goes out for a rule that was switched off or taken away. */
-export const dropRule = (siteId: string, ruleId: string, why: string) => sql("update frondsight.sent set try_at = null, last_error = $3 where site_id = $1 and rule_id = $2 and try_at is not null", [siteId, ruleId, why]);
+export const dropRule = (siteId: string, ruleId: string, why: string, db: Queryable): Promise<unknown> => db.query("update frondsight.sent set try_at = null, last_error = $3 where site_id = $1 and rule_id = $2 and try_at is not null", [siteId, ruleId, why]);
 
-const TURN = 12;
+const TURN = 12, HELD = "10 minutes", COLUMNS = "s.id, s.rule_id, s.rule, s.kind, s.key, s.place, s.at, s.attempts, s.events, s.about";
 /** Whoever takes a row holds it for ten minutes, so no second process sends it as well. Twelve at twenty seconds each take four. Says whether there can be more. */
 async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
-  const rows = await sql<Row>(`update frondsight.sent s set attempts = s.attempts + 1, try_at = now() + interval '10 minutes' from
+  const rows = await sql<Row>(`update frondsight.sent s set attempts = s.attempts + 1, try_at = now() + interval '${HELD}' from
       (select x.id, r.subject, r.body from frondsight.sent x left join frondsight.alert_rules r on r.id = x.rule_id where x.site_id = $1 and x.try_at <= now() order by x.kind = any($2), x.try_at, x.id limit ${TURN} for update of x skip locked) due
-    where s.id = due.id returning s.id, s.rule_id, s.rule, s.kind, s.key, s.place, s.at, s.attempts, s.events, s.about, due.subject, due.body`, [site.id, SUMMARIES]);
-  const places = Map.groupBy(rows.sort((a, b) => Number(a.id) - Number(b.id)), row => row.place);
+    where s.id = due.id returning ${COLUMNS}, due.subject, due.body`, [site.id, SUMMARIES]);
+  const places = Map.groupBy(rows.sort((a, b) => Number(a.id) - Number(b.id)), row => row.place), named = await hasOthers(site);
   // The places at the same time, and what goes to one of them one after the other.
   await Promise.all([...places.values()].map(async all => { for (const row of all) {
-    const { sent, went } = await sendOne(site, row), next = nextTry(sent, row.attempts);
-    // The words as they went out stay for whoever wants to read them later, and a second try says the same as the first.
-    await sql("update frondsight.sent set delivered_at = case when $2 then now() end, try_at = $3, last_error = $4, about = case when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? JSON.stringify(went) : null]);
+    const sent = await attempt(site, row, named);
     if (sent.off) await tellAdmins(site, sent.off.key, { subject: sent.off.subject, lines: sent.off.lines, go: `/${site.id}/settings` });
   } }));
   return rows.length === TURN;
 }
+/** Sends a row that somebody holds, and writes down how it went. The words as they went out stay for whoever wants to read them later, and a second try says the same as the first. */
+async function attempt(site: Site, row: Row, named: boolean): Promise<Delivered> {
+  const { sent, went } = await sendOne(site, row, { named }), next = nextTry(sent, row.attempts);
+  await sql("update frondsight.sent set delivered_at = case when $2 then now() else delivered_at end, try_at = $3, last_error = $4, about = case when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? JSON.stringify(went) : null]);
+  return sent;
+}
+/** One message to one place once more, right now. Undefined when there is no such row, when its words are gone, or when it is being sent at this moment. */
+export async function sendNow(site: Site, id: number): Promise<Delivered | undefined> {
+  const [row] = await sql<Row>(`update frondsight.sent s set attempts = 1, try_at = now() + interval '${HELD}' from (select x.id, r.subject, r.body from frondsight.sent x left join frondsight.alert_rules r on r.id = x.rule_id
+      where x.site_id = $1 and x.id = $2 and x.about is not null and x.place not in ('none', 'raised', 'before') and not (x.try_at > now() and x.attempts > 0 and x.last_error is null and x.delivered_at is null) for update of x skip locked) due
+    where s.id = due.id returning ${COLUMNS}, due.subject, due.body`, [site.id, id]);
+  return row && attempt(site, row, await hasOthers(site));
+}
 
 /** A message for every place but a phone, one for a phone, and the words in it that somebody can read later. */
 interface Laid { note: Note; phone: Words; went?: Went }
-export function lay(site: Site, row: Pick<Row, "rule" | "kind" | "events" | "about" | "subject" | "body">, credit?: string, late = false): Laid {
+interface How { /** Names where a region or a city is from. */ credit?: string; /** It goes out long after it happened. */ late?: boolean; /** The workspace has several sites, so the message says which one it is about. */ named?: boolean; /** Somebody wants to see what it looks like. */ test?: boolean }
+/** Whoever has several sites gets the messages of all of them in one mailbox. */
+export const hasOthers = async (site: Pick<Site, "workspace_id">): Promise<boolean> => (await one<{ others: boolean }>("select count(*) > 1 as others from frondsight.sites where workspace_id = $1 and closed_at is null", [site.workspace_id]))!.others;
+
+export function lay(site: Site, row: Pick<Row, "rule" | "kind" | "events" | "about" | "subject" | "body">, { credit, late, named, test }: How = {}): Laid {
   // An install that does not know its own address sends no links.
-  const about = row.about ?? {} as Said, { went, message } = about, base = publicUrl(), url = base && base + (about.path ?? `/${site.id}`), link = (label = "Open it in FrondSight") => (url ? { link: { label, url } } : {});
-  if (message) return { note: message, phone: { subject: message.subject, body: message.intro } };
+  const about = row.about ?? {} as Said, { went, message } = about, base = publicUrl(), url = base && base + (about.path ?? `/${site.id}`), whose = named && !/\{\{\s*site\s*\}\}/.test(`${row.subject} ${row.body}`) ? `Site: ${site.name}` : "", link = (label = "Open it in FrondSight") => (url ? { link: { label, url } } : {});
+  const begin = test ? "Test: " : "";
+  if (message) return { note: { ...message, subject: begin + message.subject }, phone: { subject: begin + message.subject, body: message.intro } };
   if (about.held || about.counted) {
     const n = row.events.toLocaleString("en-US"), one = row.events === 1;
     const words: Words = about.held ? { subject: `${n} ${one ? "alert was" : "alerts were"} held back`, body: row.rule ? `More came from "${row.rule}" in an hour than anybody can read, so this is one message for the rest of them.` : `${site.name} has sent as many messages as fit into a day, so this is one message for the rest of them.` }
       : { subject: `${about.event}: ${one ? "once" : `${n} times`} in the last hour`, body: "" };
-    return { note: { subject: words.subject, intro: words.body, lines: [], ...link(about.held ? "See all of them" : undefined) }, phone: words };
+    return { note: { subject: words.subject, intro: words.body, lines: [], ...(whose && (about.counted || row.rule) ? { footer: whose } : {}), ...link(about.held ? "See all of them" : undefined) }, phone: words };
   }
   const values: Values = { ...about, site: site.name, link: url || null }, ours = about.words ?? { subject: "{{event}}", body: "{{account}}, {{plan}}, {{amount}}." }, more = row.events - 1, rest = more > 0 ? `, and ${more.toLocaleString("en-US")} more` : "";
   // Words of ours that are ready can name something that looks like a field, so nothing is filled in there.
-  const subject = went?.subject ?? (row.subject ? fillLine(row.subject, values) : ours.ready ? ours.subject : fillLine(ours.subject, values)) + rest;
+  const subject = went?.subject ?? begin + (row.subject ? fillLine(row.subject, values) : ours.ready ? ours.subject : fillLine(ours.subject, values)) + rest;
   const body = went ? went.body : row.body ? fill(row.body, values) : ours.ready ? [{ text: ours.body, filled: true as const }] : fill(ours.body, values), quiet = forPhone(ours);
   const lines = [...(about.lines ?? []), ...(more > 0 ? [{ text: `${more.toLocaleString("en-US")} more came within the minute`, ...(about.all && base ? { url: base + about.all } : {}) }] : [])];
-  const footer = [about.footer, late && about.time ? `It happened on ${about.time}, and could not be sent before.` : "", credit].filter(Boolean).join("\n");
+  const footer = [about.footer, late && about.time ? `It happened on ${about.time}, and could not be sent before.` : "", whose, credit].filter(Boolean).join("\n"), onPhone = row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true);
   return {
     note: { subject, intro: "", body, lines, ...(footer ? { footer } : {}), ...link() }, went: { subject, body },
     // A phone lies on the table: without the account, and without what your own properties say.
-    phone: { subject: (row.subject ? fillLine(row.subject, values, true) : ours.ready ? ours.subject : fillLine(quiet.subject, values, true)) + rest, body: row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true) },
+    phone: { subject: begin + (row.subject ? fillLine(row.subject, values, true) : ours.ready ? ours.subject : fillLine(quiet.subject, values, true)) + rest, body: [onPhone, whose].filter(Boolean).join("\n") },
   };
 }
 /** Whoever shows a region or a city has to say where it is from. */
 const PLACE = /\{\{\s*(?:region|city)\s*\}\}/;
 export const creditFor = async (subject: string | null, body: string | null, about: Said | null): Promise<string | undefined> => ((about?.region || about?.city) && PLACE.test(`${subject ?? ""} ${body ?? ""}`) ? (await placesCredit()).map(({ text }) => text).join(" ") || undefined : undefined);
 
-async function sendOne(site: Site, row: Row): Promise<{ sent: Delivered; went?: Went }> {
-  const [place, whom] = row.place.split(":"), { note, phone, went } = lay(site, row, await creditFor(row.subject, row.body, row.about), Date.now() - row.at.getTime() > LATE), path = row.about?.path ?? `/${site.id}`;
+async function sendOne(site: Site, row: Row, how: How): Promise<{ sent: Delivered; went?: Went }> {
+  const [place, whom] = row.place.split(":"), { note, phone, went } = lay(site, row, { ...how, credit: await creditFor(row.subject, row.body, row.about), late: Date.now() - row.at.getTime() > LATE }), path = row.about?.path ?? `/${site.id}`;
   // The same message tried twice stands there once, because it has the same tag.
   if (place === "phone") { const said = row.about?.went ?? { subject: phone.subject, body: [{ text: phone.body }] }; return { sent: await tellPhones(site, whom, { title: said.subject, body: asJson(said.body), path, tag: `${site.id} ${row.key}` }, { urgency: "high" }), went: went && said }; }
   if (place === "hook") { const { facts, type = `alert.${row.kind}` } = row.about ?? {}; return { sent: await sendToHook(site.id, whom, note, { id: `msg_${row.id}`, type, at: row.at, about: { ...(facts ?? (row.about?.message ? {} : row.about)), ...(row.events > 1 ? { count: row.events } : {}) } }, row.attempts - 1), went }; }
   return { sent: place === "slack" ? await toSlack(site, note) : await byMail(site, whom, note, row.kind), went };
 }
+/** Sends something once and right now, for whoever wants to see it at its place. Nothing of it is written down, and it is not tried again. */
+export const sendOnce = async (site: Site, place: string, { id, ...rest }: Pick<Row, "id" | "rule" | "kind" | "about" | "subject" | "body">): Promise<Delivered> =>
+  (await sendOne(site, { ...rest, id, rule_id: null, key: id, place, at: new Date(), attempts: 1, events: 1 }, { named: await hasOthers(site), test: true })).sent;
 async function toSlack(site: Site, note: Note): Promise<Delivered> {
   const webhook = decrypt(site.slack_webhook_enc);
   if (!webhook) return { state: "refused", why: site.slack_webhook_enc ? "The saved Slack webhook cannot be read any more. Paste it again." : "Slack was taken off the list." };
