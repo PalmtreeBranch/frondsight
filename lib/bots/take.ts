@@ -103,12 +103,13 @@ async function settle(site: Site, open: Open[], proven: boolean): Promise<void> 
 
 /** Whether a site tells the address of its own proxy in place of the visitor's, as far as this process has seen lately. In memory and nowhere else. */
 interface Seen { since: number; proxy: number; direct: number; which?: "private" | "cloudflare" }
-const holder = globalThis as unknown as { __frondsightBotAddresses?: Map<string, Seen> }, addresses = (holder.__frondsightBotAddresses ??= new Map());
+const holder = globalThis as unknown as { __frondsightBotAddresses?: Map<string, Seen> }, addressesOf = () => (holder.__frondsightBotAddresses ??= new Map());
 function noteAddress(siteId: string, address: string, now: number) {
+  const addresses = addressesOf();
   let seen = addresses.get(siteId);
   if (!seen || now - seen.since > 24 * HOUR) { seen = { since: now, proxy: 0, direct: 0 }; addresses.delete(siteId); addresses.set(siteId, seen); if (addresses.size > 5_000) addresses.delete(addresses.keys().next().value!); }
   const which = isPrivate(address) ? "private" : isCloudflare(address) ? "cloudflare" : undefined;
   if (which) { seen.proxy++; seen.which = which; } else seen.direct++;
 }
 /** What to tell whoever sets a server up: "private" is an address inside of their own network, "cloudflare" one of Cloudflare. */
-export function proxyOf(siteId: string): "private" | "cloudflare" | undefined { const seen = addresses.get(siteId); return seen && seen.proxy >= 3 && seen.proxy > seen.direct ? seen.which : undefined; }
+export function proxyOf(siteId: string): "private" | "cloudflare" | undefined { const seen = addressesOf().get(siteId); return seen && seen.proxy >= 3 && seen.proxy > seen.direct ? seen.which : undefined; }

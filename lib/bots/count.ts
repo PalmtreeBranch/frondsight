@@ -69,8 +69,7 @@ export async function countVisits(site: Pick<Site, "id" | "workspace_id">, visit
     if (fits) put(own.open, { ...visit, hits: fits, site: site.id });
   }
   if (isEmpty(own.open)) return;
-  if (own.stopping || own.open.rows.size >= EACH) { clearTimeout(own.timer); own.timer = undefined; if (!own.writing) void write(); else own.timer = soon(0); }
-  else own.timer ??= soon();
+  if (own.stopping || own.open.rows.size >= EACH) writeNow(); else own.timer ??= soon();
 }
 function put(batch: Batch, row: Row) {
   const key = row.id === undefined ? `${row.site}\n${row.hour}\n${row.bot}\n${row.proof}\n${row.status}\n${row.path}` : `${row.site}\n\n${row.id}`, known = batch.rows.get(key);
@@ -146,14 +145,17 @@ export function untilStopped<T>(work: () => Promise<T>, instead: T): Promise<T> 
   return new Promise((resolve, reject) => { const leave = () => resolve(instead); leaving.add(leave); work().then(resolve, reject).finally(() => { leaving.delete(leave); }); });
 }
 
-/** Resolves once everything that came so far is stored, or when the database has been away for a minute. A route calls `after(() => written())`: Next waits for that when it stops, and for nothing else. */
-export async function written(): Promise<void> {
+/**
+ * Resolves once everything that came so far is stored, or when the database has been away for a minute. A route calls
+ * `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for its turn.
+ */
+export async function written(now = false): Promise<void> {
   const own = counter();
   // Only for those that are there now. With new ones coming all the time, nobody would ever get to the end.
   await Promise.all([...own.proving]);
   const batches = [own.writing, isEmpty(own.open) ? undefined : own.open].filter(batch => !!batch);
   for (const batch of batches) batch.awaited = true;
-  own.timer?.ref();
+  if (now) writeNow(); else own.timer?.ref();
   await Promise.all(batches.map(batch => batch.stored));
 }
 
@@ -162,9 +164,13 @@ export function hurry(): void {
   const own = counter();
   own.stopping = true;
   for (const leave of own.leaving) leave();
-  if (isEmpty(own.open) || own.writing) return;
+  writeNow();
+}
+function writeNow() {
+  const own = counter();
+  if (isEmpty(own.open)) return;
   clearTimeout(own.timer); own.timer = undefined;
-  void write();
+  if (own.writing) own.timer = soon(0); else void write();
 }
 /** Listens for that, once. Only where somebody else ends the process: whoever listens for a signal keeps Node from ending by itself. */
 export function hurryWhenStopped(): void {

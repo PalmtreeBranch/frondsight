@@ -99,7 +99,8 @@ export async function readRecords(bytes: Buffer, { most, site }: { most: number;
   if (start === "[" || start === "{") {
     const body = parsed(held);
     if (body) { for (const one of Array.isArray(body) ? body : [body]) { take(record(one)); await next(); } return undefined; }
-    if (start === "[") return "broken";
+    // Half a list, and not lines that each are a list of their own.
+    if (start === "[" && parsed(held.trimStart().split("\n", 1)[0]) === undefined) return "broken";
   }
   await lines();
   if (!skipping) line(held);
