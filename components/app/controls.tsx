@@ -9,7 +9,7 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type FilterTest } from "@/lib/query/filters.ts";
+import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type Filters, type FilterTest } from "@/lib/query/filters.ts";
 import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
 import type { BreakdownRow } from "@/lib/query/web.ts";
 import { count } from "@/lib/format.ts";
@@ -113,14 +113,20 @@ export function FilterMenu({ siteId }: { siteId: string }) {
   </Popover>;
 }
 
-const described = ({ key, test, values }: FilterTest) => { const names = values.map(value => valueLabel(key, value)); return { name: test === "is" ? filterLabel(key) : `${filterLabel(key)} ${TESTS[test]}`, value: names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" or ") }; };
+const described = ({ key, test, values }: FilterTest, called: string) => { const names = values.map(value => valueLabel(key, value)); return { name: test === "is" ? called : `${called} ${TESTS[test]}`, value: names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" or ") }; };
 
 export function FilterChips() {
-  const { search, set } = useQuery(), active = testsOf(readFilters(search as URLSearchParams));
+  const { search, set } = useQuery();
+  return <Chips filters={readFilters(search as URLSearchParams)} onRemove={name => set({ [name]: null })} onClear={() => set(Object.fromEntries(FILTER_NAMES.map(name => [name, null])))} />;
+}
+
+/** What a page is narrowed to. A click on one takes it away. `more` stands for something that is no filter of the reports, such as one visitor. */
+export function Chips({ filters, called = {}, more = [], onRemove, onClear }: { filters: Filters; /** Other names for some of the filters. */ called?: Partial<Record<FilterKey, string>>; more?: { key: string; name: string; value: string }[]; onRemove: (name: string) => void; onClear: () => void }) {
+  const active = [...more, ...testsOf(filters).map(item => ({ key: item.name as string, ...described(item, called[item.key] ?? filterLabel(item.key)) }))];
   if (!active.length) return null;
   return <div className={ui.row} role="group" aria-label="Active filters">
-    {active.map(item => { const { name, value } = described(item); return <button key={item.name} type="button" className={ui.chip} aria-label={`Remove filter ${name}: ${value}`} onClick={() => set({ [item.name]: null })}><i>{name}</i><span>{value}</span><Icon icon={Cancel01Icon} size={14} /></button>; })}
-    {active.length > 1 && <Button variant="ghost" size="sm" onClick={() => set(Object.fromEntries(FILTER_NAMES.map(name => [name, null])))}>Clear filters</Button>}
+    {active.map(({ key, name, value }) => <button key={key} type="button" className={ui.chip} aria-label={`Remove filter ${name}: ${value}`} onClick={() => onRemove(key)}><i>{name}</i><span>{value}</span><Icon icon={Cancel01Icon} size={14} /></button>)}
+    {active.length > 1 && <Button variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>}
   </div>;
 }
 
