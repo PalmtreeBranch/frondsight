@@ -182,7 +182,8 @@ describe("what the scripts send, in the database", () => {
   });
   it("is what the endpoint takes, with the same answer", async () => {
     await makeSite("s1", { currency: "SEK" }); const key = await createKey("s1", "Google Ads script", "write"), frond = new FrondSight({ [key]: "SEK" }); expect(google(frond, { accounts: acme, set: { key } }).error).toBeNull();
-    for (const { url, body, key } of frond.calls) { const answer = await POST(new Request(url, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) })); expect(answer.status).toBe(200); expect(await answer.json()).toMatchObject({ saved: 60, errors: [] }); }
+    // The other 57 rows say that nothing was spent on that day, so there is nothing to save for them.
+    for (const { url, body, key } of frond.calls) { const answer = await POST(new Request(url, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) })); expect(answer.status).toBe(200); expect(await answer.json()).toMatchObject({ saved: 3, errors: [] }); }
     expect(await total()).toMatchObject({ amount: 897.46 });
   });
 });
