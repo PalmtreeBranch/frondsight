@@ -15,7 +15,7 @@ import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
 import { parseMapping, startFrom, startOf } from "../lib/sync/mapping.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
-import { askForRead, listSources } from "../lib/sync/status.ts";
+import { askForRead, listSources, sourceStatus } from "../lib/sync/status.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { written } from "../lib/usage/meter.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -356,6 +356,7 @@ describe("the database of a customer", () => {
     const id = await give(only("notes")), other = (await makeSite("s2")).id;
     expect(await syncSource(id)).toMatchObject({ skipped: true, events: 0 }); expect(seen.opened).toEqual([]);
     await read(id); expect(await listed()).toMatchObject({ doing: "read" });
+    expect(await sourceStatus("s1")).toMatchObject([{ source_id: id, stream: "notes", rows_synced: 10 }]); expect([await sourceStatus(other), await listSources(other)]).toEqual([[], []]);
     await askForRead("s1", id); const { wanted_at } = await sourceOf(id); expect(await listed()).toMatchObject({ doing: "waiting" });
     // Asking twice does not put it at the end of the line again.
     await askForRead("s1", id); expect((await sourceOf(id)).wanted_at).toEqual(wanted_at);

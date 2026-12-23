@@ -142,14 +142,16 @@ async function change(db: Queryable, siteId: string, id: string, next: Chosen, p
   if (place) await onlyOnce(db, siteId, place, id);
   let before: Mapping = {};
   try { before = parseMapping(source.mapping); } catch { /* Written by hand and never valid. Then nothing was read either. */ }
-  const { gone, again, other, props, stale } = compare(before, next.mapping), was = placeNow(source);
-  await db.query(`update frondsight.sources set name = $2, mapping = $3, url_env = $4, address_enc = $5, last_error = null, warnings = '[]', version = version + 1, last_started_at = now(), wanted_at = ${WANTED()} where id = $1`,
-    [id, next.name, JSON.stringify(next.mapping), ...(place ? stored(place) : [source.url_env, source.address_enc])]);
+  const { gone, again, other, props, stale } = compare(before, next.mapping), was = placeNow(source), elsewhere = !!place && !(was && samePlace(was, place)), known = new Set(linesOf(before).map(line => line.stream.name).filter(name => ![...gone, ...again, ...other].includes(name)));
+  // What is read anew comes in from the oldest row on, and on a hosted install in turns. Until all of it is there it counts as never read, or an alert would take the newest rows for missing.
+  const anew = hosted() && (elsewhere || linesOf(next.mapping).some(line => !known.has(line.stream.name)));
+  await db.query(`update frondsight.sources set name = $2, mapping = $3, url_env = $4, address_enc = $5, last_error = null, warnings = '[]', version = version + 1, last_started_at = now(), wanted_at = ${WANTED()}, last_ok_at = case when $6 then null else last_ok_at end where id = $1`,
+    [id, next.name, JSON.stringify(next.mapping), ...(place ? stored(place) : [source.url_env, source.address_enc]), anew]);
   const of = (kind: Kind, too = forget) => linesOf(before).filter(line => line.kind === kind && [...other, ...(too ? gone : [])].includes(line.stream.name)).map(line => lineKey(id, line.stream.name));
   const removed = await takeOut(db, siteId, { subscriptions: of("subscriptions", true), leads: of("leads"), events: of("events") });
   await dropPlaces(db, id, [...gone, ...other]);
   // Another address is another database, or a copy of the same one. Either way every row is looked at once more.
-  await db.query("update frondsight.source_cursors set cursor_ts = null, cursor_id = '' where source_id = $1 and ($2::boolean or stream = any($3))", [id, !!place && !(was && samePlace(was, place)), again]);
+  await db.query("update frondsight.source_cursors set cursor_ts = null, cursor_id = '' where source_id = $1 and ($2::boolean or stream = any($3))", [id, elsewhere, again]);
   await open(db, id);
   // A line that is gone leaves what it said the way it was, unless that is taken back as well.
   const changed = { accounts: before.accounts?.filter(stream => forget || !gone.includes(stream.name)) };

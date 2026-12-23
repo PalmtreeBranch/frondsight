@@ -2,11 +2,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { admin, hostedOn, inDays, insert, makeSite, own, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
 import { front, leave, network } from "./strangers.ts";
+import { staleSource } from "../lib/alerts/rules.ts";
 import { pool, tx } from "../lib/core/db.ts";
 import { decrypt } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import type { Place } from "../lib/sync/address.ts";
 import { addSource, changeSource, formerMapping, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
@@ -226,7 +228,7 @@ describe("a database that a customer gave the address of", () => {
     expect(await readSource(id)).toMatchObject({ events: 0 }); expect(await events()).toHaveLength(7);
     // Back on an install of your own, it says what to do.
     back(); expect((await syncSource(id)).error).toMatch(/^This database was connected by its address, and only a hosted install keeps those/);
-    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect((await syncSource(id)).error).toBeUndefined();
+    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect((await row(id)).last_ok_at).toEqual(expect.any(Date)); expect((await syncSource(id)).error).toBeUndefined();
   });
 
   it("is connected to a site once, however it is written, and to another site as well", async () => {
@@ -254,6 +256,18 @@ describe("a database that a customer gave the address of", () => {
     expect(removed).toMatchObject({ events: 3 }); await expectCounted(workspace); expect(opened).toHaveLength(times);
     expect(await row(id)).toMatchObject({ name: "Our CRM", address_enc: before.address_enc, wanted_at: expect.any(Date), last_error: null, version: before.version + 1 }); expect((await listSources("s1"))[0].doing).toBe("waiting");
     await read(id); expect((await events()).map(event => event.name)).toEqual(["job_added", "job_added", "job_added"]);
+  });
+
+  it("makes the alerts wait after a change until all that is read anew is there", async () => {
+    freely(); const id = await add(), waits = async () => (await staleSource("s1")) !== null, save = (next: Mapping, at?: Place) => changeSource("s1", id, { name: "CRM", mapping: next, ...(at ? { place: at } : {}) });
+    await read(id); expect(await waits()).toBe(false);
+    // Another name, another password, or a line less. All that is still read was there already.
+    const less = but(next => { next.events.pop(); });
+    await changeSource("s1", id, { name: "Our CRM", mapping }); expect(await waits()).toBe(false); await save(mapping, place()); expect(await waits()).toBe(false); await save(less); expect(await waits()).toBe(false);
+    // One more, other rows of the same table, another name for what happened, and another database.
+    for (const change of [() => save(mapping), () => save(but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; })), () => save(but(next => { next.events[0].event = "job_added"; })), () => save(mapping, place("two.example.com"))]) {
+      await change(); expect(await waits()).toBe(true); await read(id); expect(await waits()).toBe(false);
+    }
   });
 
   it("goes on from its place with another password, and looks at every row again at another address", async () => {

@@ -114,8 +114,8 @@ export async function* turn({ reader, site, source, growth, enough }: Reading, l
       const stored = await storing(site, async db => {
         await hold(db, source);
         const out: Days = {}, fresh = await run(db, (at, id) => { out[dayOf(at)] = (out[dayOf(at)] ?? 0) + (isNew(at, id) ? 1 : 0); });
-        // The rows of a first read are counted while it runs. After that the last rows come again every time, and adding them up would say nothing.
-        const more = line.kind === "events" ? fresh : source.last_ok_at ? 0 : rows.length;
+        // The rows of the very first read are counted while it runs. After that some come again every time, and adding them up would say nothing.
+        const more = line.kind === "events" ? fresh : source.last_ok_at || source.version > 1 ? 0 : rows.length;
         // The least of all, or a larger plan that came in the middle of a read would hide the rows from before it.
         if (Object.keys(out).length) await db.query("update frondsight.sources set full_at = $2 where id = $1 and (full_at is null or full_at > $2)", [source.id, past]);
         return { fresh, left: await save(db, rows.at(-1)!, last, more, out) };
