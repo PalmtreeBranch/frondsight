@@ -23,6 +23,9 @@ const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
  */
 const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
+/** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). */
+export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", 10, 1, 200);
+
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
   const { DATABASE_URL, DATABASE_HOST, DATABASE_PASSWORD } = process.env;
@@ -30,7 +33,7 @@ export function pool(): pg.Pool {
   const created = new pg.Pool({
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
-    max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
+    max: poolSize(), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
     ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
   });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));

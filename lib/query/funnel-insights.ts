@@ -1,5 +1,5 @@
-import { sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { ask } from "./ask.ts";
 import { conditionLabel, type Condition } from "./conditions.ts";
 import { apart, type FunnelProgress } from "./funnel-math.ts";
 import { isWaiting, type Entity, type FunnelShape } from "./funnels.ts";
@@ -32,7 +32,7 @@ export async function doneAfter(site: Site, funnel: Pick<FunnelShape, "entity" |
   const sample = [...starts].sort((a, b) => b.at - a.at).slice(0, SAMPLE);
   if (!sample.length) return [];
   const [accounts, visitors] = ids(funnel.entity, sample.map(item => item.entity));
-  const rows = await sql<{ name: string; path: string | null; count: number }>(`
+  const rows = await ask<{ name: string; path: string | null; count: number }>(site.id, `
     select d.name, d.path, count(distinct t.n) as count
     from (select a, v, start, start + $5::int * interval '1 hour' as stop, n from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as x(a, v, start, n)) t ${eventsOf(funnel.entity)}
     group by 1, 2 order by 3 desc, 1, 2 limit 60`, [site.id, accounts, visitors, sample.map(item => new Date(item.at)), funnel.window_hours]);
@@ -60,11 +60,11 @@ export async function drivers(site: Site, funnel: FunnelShape, progress: FunnelP
     if (Math.abs(score) >= 3) found.push({ driver: { ...driver, people, finished: done, others: all - people, othersFinished: allDone - done }, score });
   };
   const [events, facts] = await Promise.all([
-    sql<{ name: string; path: string | null; people: number; done: number }>(`
+    ask<{ name: string; path: string | null; people: number; done: number }>(site.id, `
       select d.name, d.path, count(distinct t.n) as people, count(distinct t.n) filter (where t.won) as done
       from unnest($2::text[], $3::text[], $4::timestamptz[], $5::timestamptz[], $6::boolean[]) with ordinality as t(a, v, start, stop, won, n) ${eventsOf(funnel.entity)} group by 1, 2 having count(distinct t.n) >= $7::int`,
       [site.id, accounts, visitors, still.map(entry => new Date(entry.entered)), still.map(entry => new Date(entry.entered + watched)), still.map(finished), LEAST]),
-    funnel.entity === "visitor" || funnel.entity === "user" ? [] : sql<{ key: string | null; value: string; people: number; done: number; all: number; won: number }>(`
+    funnel.entity === "visitor" || funnel.entity === "user" ? [] : ask<{ key: string | null; value: string; people: number; done: number; all: number; won: number }>(site.id, `
       with t as (select a.props, a.channel, x.won from unnest($2::text[], $3::boolean[]) as x(id, won) join frondsight.accounts a on a.site_id = $1 and a.id = x.id), whole as (select count(*) as "all", count(*) filter (where won) as won from t)
       select f.*, whole.* from whole, (
         select null as key, channel as value, count(*) as people, count(*) filter (where won) as done from t where channel is not null group by 2

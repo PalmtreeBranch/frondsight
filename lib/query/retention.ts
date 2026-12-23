@@ -1,5 +1,6 @@
-import { Params, sql } from "../core/db.ts";
+import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { ask } from "./ask.ts";
 import { conditionSql, type Condition } from "./conditions.ts";
 import { isActivity } from "./filters.ts";
 
@@ -27,7 +28,7 @@ export async function retention(site: Site, query: RetentionQuery): Promise<Rete
   const table = entity === "account" ? "accounts" : "users";
   const excluded = entity === "account" ? "not a.excluded" : "not exists (select 1 from frondsight.accounts x where x.site_id = a.site_id and x.id = a.account_id and x.excluded)";
 
-  const rows = await sql<{ start: string; size: number; k: number | null; n: number; latest: string }>(`
+  const rows = await ask<{ start: string; size: number; k: number | null; n: number; latest: string }>(site.id, `
     with now_slot as (select date_trunc('${period}', now() at time zone ${tz}) as slot),
     born as (
       select a.id, date_trunc('${period}', ${created ? "a.created_at" : "f.first"} at time zone ${tz}) as slot, ${created ? "a.created_at" : "f.first"} as at

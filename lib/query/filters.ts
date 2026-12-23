@@ -41,8 +41,8 @@ export const notExcluded = (alias: string) => `not exists (select 1 from frondsi
 
 /** One test per filter, for a row of sessions called `alias`. */
 export const filterSql = (params: Params, filters: Filters, alias = "s"): string[] => (Object.entries(filters) as [FilterKey, string][]).map(([key, value]) =>
-  key === "page" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = '$pageview' and f.path = ${params.add(value)})`
-    : key === "event" ? `exists (select 1 from frondsight.events f where f.session_id = ${alias}.id and f.name = ${params.add(value)})`
+  key === "page" ? `exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id and f.name = '$pageview' and f.path = ${params.add(value)})`
+    : key === "event" ? `exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id and f.name = ${params.add(value)})`
       : value === "(none)" ? `${alias}.${DIMENSIONS[key].column} is null` : `${alias}.${DIMENSIONS[key].column} = ${params.add(value)}`);
 
 export const sessionWhere = (params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string =>

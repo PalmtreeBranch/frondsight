@@ -1,10 +1,10 @@
-import { sql } from "../core/db.ts";
+import { ask } from "./ask.ts";
 
 /**
  * Every event name with how often it came in the last 90 days, the most common first. It jumps through the index from one
  * name to the next instead of reading every event, because editors ask for this each time they open.
  */
-export const eventNames = (siteId: string) => sql<{ name: string; count: number; last: Date }>(`
+export const eventNames = (siteId: string) => ask<{ name: string; count: number; last: Date }>(siteId, `
   with recursive names as (
     (select name, 1 as n from frondsight.events where site_id = $1 order by name limit 1)
     union all select (select e.name from frondsight.events e where e.site_id = $1 and e.name > names.name order by e.name limit 1), n + 1 from names where names.name is not null and n < 2000
@@ -16,7 +16,7 @@ export const eventNames = (siteId: string) => sql<{ name: string; count: number;
   from names left join hidden using (name) where names.name <> '$pageview' order by 2 desc, 3 desc, 1 limit 300`, [siteId]);
 
 /** Names that a website, a server or Stripe already sends. Read from a database as well, each would count twice. */
-export const sentNames = async (siteId: string): Promise<string[]> => (await sql<{ name: string }>(`
+export const sentNames = async (siteId: string): Promise<string[]> => (await ask<{ name: string }>(siteId, `
   with recursive names as (
     (select name, 1 as n from frondsight.events where site_id = $1 order by name limit 1)
     union all select (select e.name from frondsight.events e where e.site_id = $1 and e.name > names.name order by e.name limit 1), n + 1 from names where names.name is not null and n < 2000
@@ -27,7 +27,7 @@ export interface Known { events: string[]; pages: string[]; /** How often each o
 
 /** Names to choose from in editors: every event, and the pages viewed most among the latest fifty thousand views. */
 export async function known(siteId: string): Promise<Known> {
-  const [names, pages] = await Promise.all([eventNames(siteId), sql<{ path: string; count: number }>("select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
+  const [names, pages] = await Promise.all([eventNames(siteId), ask<{ path: string; count: number }>(siteId, "select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
   const events = names.filter(row => !row.name.startsWith("$"));
   return { events: events.map(row => row.name), pages: pages.map(row => row.path), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
 }
@@ -36,7 +36,7 @@ export interface KnownProp { key: string; values: { value: string; count: number
 
 /** The properties an event has been sent with, and their most common values. Read from its latest five thousand. */
 export async function knownProps(siteId: string, event: string): Promise<KnownProp[]> {
-  const rows = await sql<{ key: string; value: string; count: number }>(`
+  const rows = await ask<{ key: string; value: string; count: number }>(siteId, `
     select key, value, count(*) as count from (select props from frondsight.events where site_id = $1 and name = $2 order by ts desc limit 5000) e, jsonb_each_text(e.props)
     group by 1, 2 order by 3 desc, 1, 2 limit 3000`, [siteId, event]);
   const found = new Map<string, KnownProp & { total: number }>();
