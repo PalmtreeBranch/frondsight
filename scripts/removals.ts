@@ -175,5 +175,8 @@ export async function applyRemovals(text: string, sure: boolean, say: Say): Prom
   for (const source of result.sources) await removeSource(source.site_id, source.id, source.forget);
   for (const site of result.stripe) await disconnectStripe(site);
   if (result.delete) await removeClosed(new Date());
-  say("Done. Everything else is as it was at the restored moment.");
+  // It goes on when one of them cannot be deleted, such as while Stripe does not answer. That one stays closed.
+  const { workspaces, sites: single } = (await one<{ workspaces: number; sites: number }>("select (select count(*)::int from frondsight.workspaces where delete_after < now()) as workspaces, (select count(*)::int from frondsight.sites where delete_after < now()) as sites"))!;
+  const left = [...(workspaces ? [several(workspaces, "workspace")] : []), ...(single ? [several(single, "site")] : [])];
+  say(left.length ? `Done, except for ${left.join(" and ")} that could not be deleted yet. The background work tries that again every few minutes.` : "Done. Everything else is as it was at the restored moment.");
 }

@@ -129,8 +129,8 @@ describe("a restore to an earlier moment", () => {
   it("can be done twice, and goes on after it was stopped", async () => {
     await makeMoment(); await liveOn(); const file = await exported(); vi.clearAllMocks();
     await reset(); await makeMoment();
-    vi.mocked(endSubscription).mockRejectedValueOnce(new Error("Stripe did not answer."));
-    await expect(applyHere(file)).rejects.toThrow("Stripe did not answer.");
+    vi.mocked(endSubscription).mockRejectedValueOnce(new Error("Stripe did not answer.")); const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await applyHere(file)).at(-1)).toBe("Done, except for 1 workspace that could not be deleted yet. The background work tries that again every few minutes."); expect(said.mock.calls.flat().join(" ")).toContain("Stripe did not answer."); said.mockRestore();
     expect((await sql("select id from frondsight.workspaces where id = $1", [BETA]))).toHaveLength(1); expect(await sql("select 1 from frondsight.workspace_members where workspace_id = $1", [BETA])).toEqual([]);
     expect(await applyHere(file)).toContain("  1 workspace deleted"); expect((await sql("select id from frondsight.workspaces where id = $1", [BETA]))).toHaveLength(0);
     const once = await everything();
