@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
 import { canReach, notify } from "../lib/alerts/notify.ts";
+import { raise } from "../lib/alerts/raise.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
 import { runChores } from "../lib/chores/run.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -76,6 +77,14 @@ describe("where messages go besides Slack and mail", () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });
     expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(['Messages to "Robot" are switched off']); vi.restoreAllMocks();
+  });
+  it("says once that something stopped working, and nothing about what nobody asked for", async () => {
+    const { site, discord } = await shop(), told = { key: "name:stats.example.com:1", subject: "stats.example.com does not lead here any more", lines: ["Visits are missing.", "Put the record back."], path: "/s1/settings?tab=install" };
+    await Promise.all([raise(site, "broken", told), raise(site, "broken", told)]); await raise(site, "shield", { ...told, key: "rush" }); await sendDue(async () => {});
+    expect(box.letters.map(letter => letter.headers.subject)).toEqual([told.subject]); expect(box.letters[0].text).toContain("Visits are missing. Put the record back."); expect(discord.seen).toHaveLength(1);
+    await raise(site, "broken", { ...told, key: "name:stats.example.com:2" }); expect(box.letters).toHaveLength(2);
+    // Nowhere to send it to is nothing that the part that noticed it can do something about.
+    const other = await makeSite("s2", { alert_emails: [] }), log = vi.spyOn(console, "error").mockImplementation(() => {}); await raise(other, "broken", told); expect(log).toHaveBeenCalledOnce(); vi.restoreAllMocks();
   });
 });
 
