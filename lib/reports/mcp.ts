@@ -1,6 +1,8 @@
 import type { Reader } from "../auth/oauth.ts";
 import { hosted } from "../core/env.ts";
+import { Busy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
+import { isLost } from "../ingest/lines.ts";
 import { whereToTurn } from "../operator.ts";
 import { VERSION } from "../version.ts";
 import { reportByName, reports, type Report } from "./registry.ts";
@@ -82,9 +84,11 @@ function siteFor({ sites }: Reader, asked: unknown): Site {
   return site;
 }
 
-/** Our own messages are written for people. A database error is not, and can name internals, so it stays in the log. */
+/** Our own messages are written for people. Others are not, and can name internals: those of the database, of its connection, and of a mistake in the code. */
+const MISTAKES = [TypeError, RangeError, ReferenceError, SyntaxError];
+export const isOurs = (error: unknown): error is Error => error instanceof Error && !MISTAKES.some(kind => error instanceof kind) && !("severity" in error) && !("code" in error) && !isLost(error);
 export function publicMessage(error: unknown): string {
-  if (error instanceof Error && !("severity" in error) && !("code" in error)) return error.message;
+  if (isOurs(error)) return error.message;
   console.error("[frondsight] report failed:", error);
-  return `The report could not be made. ${whereToTurn()}`;
+  return isLost(error) ? new Busy().message : `The report could not be made. ${whereToTurn()}`;
 }
