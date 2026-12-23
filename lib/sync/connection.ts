@@ -1,4 +1,5 @@
 import { connect, travelsOpen } from "../core/connect.ts";
+import { hosted } from "../core/env.ts";
 import { READER } from "./mapping.ts";
 
 /** The address of the source database is read from an environment variable, so it is never stored or shown. */
@@ -14,8 +15,8 @@ export function readerLogin(name: string): string {
   try { const user = decodeURIComponent(new URL(sourceUrl(name)).username), dot = user.indexOf("."); return READER + (dot > 0 ? user.slice(dot) : ""); } catch { return READER; }
 }
 
-/** The names of the source databases this server knows, so nobody has to remember how they were spelled. */
-export const sourceNames = () => Object.keys(process.env).filter(name => /^SOURCE_[A-Z0-9_]*URL$/.test(name) && process.env[name]).sort();
+/** The names of the source databases this server knows, so nobody has to remember how they were spelled. With many customers they are nobody's business. */
+export const sourceNames = () => hosted() ? [] : Object.keys(process.env).filter(name => /^SOURCE_[A-Z0-9_]*URL$/.test(name) && process.env[name]).sort();
 
 export type Read = <T = Record<string, any>>(text: string, values?: unknown[]) => Promise<T[]>;
 /** A connection that can only look. */

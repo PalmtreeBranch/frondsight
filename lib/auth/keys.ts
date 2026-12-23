@@ -1,4 +1,4 @@
-import { one, sql } from "../core/db.ts";
+import { one, sql, type Queryable } from "../core/db.ts";
 import { randomToken, sha256 } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 
@@ -7,10 +7,11 @@ export interface ApiKey { id: string; site_id: string; name: string; kind: KeyKi
 
 export const listKeys = (siteId: string) => sql<ApiKey>("select id, site_id, name, kind, prefix, created_at, last_used_at from frondsight.api_keys where site_id = $1 order by created_at desc", [siteId]);
 
-/** The key is shown once. Only its hash is stored. */
-export async function createKey(siteId: string, name: string, kind: KeyKind): Promise<string> {
-  const key = `fs_${kind}_${randomToken(24)}`;
-  await sql("insert into frondsight.api_keys (site_id, name, kind, prefix, hash) values ($1, $2, $3, $4, $5)", [siteId, name.trim().slice(0, 60) || `${kind} key`, kind, key.slice(0, kind.length + 8), sha256(key)]);
+/** The key is shown once. Only its hash is stored. `by` is the member who made it: keys go on working when somebody leaves, so it has to be known which ones were theirs. */
+export async function createKey(siteId: string, name: string, kind: KeyKind, by?: string, db?: Queryable): Promise<string> {
+  const key = `fs_${kind}_${randomToken(24)}`, values = [siteId, name.trim().slice(0, 60) || `${kind} key`, kind, key.slice(0, kind.length + 8), sha256(key), by ?? null];
+  const text = "insert into frondsight.api_keys (site_id, name, kind, prefix, hash, created_by) values ($1, $2, $3, $4, $5, $6)";
+  await (db ? db.query(text, values) : sql(text, values));
   return key;
 }
 

@@ -25,6 +25,8 @@ export function appSecret(): Buffer {
 export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 export const hmac = (value: string, purpose: string) => createHmac("sha256", appSecret()).update(`${purpose}:${value}`).digest("base64url");
 export const randomToken = (bytes = 24) => randomBytes(bytes).toString("base64url");
+/** Small letters and digits for an id that stands in addresses, without the ones that look alike. */
+export const randomId = (length: number) => Array.from(randomBytes(length), byte => "abcdefghijkmnpqrstuvwxyz23456789"[byte % 32]).join("");
 
 export function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a), right = Buffer.from(b);

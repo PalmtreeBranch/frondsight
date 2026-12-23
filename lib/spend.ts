@@ -1,7 +1,7 @@
 import { sql, tx } from "./core/db.ts";
 import { sortSpend } from "./core/rules.ts";
 import { siteById } from "./core/sites.ts";
-import { cleanCampaignId, learnNames, nameCampaign } from "./ingest/campaign.ts";
+import { cleanCampaignId, learnNames, nameCampaign, roomForNames } from "./ingest/campaign.ts";
 import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
 import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
 
@@ -188,6 +188,7 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
   for (const { campaignId, campaign } of unique) if (campaignId && campaign) titles.set(campaignId, campaign);
   for (let i = 0; i < unique.length; i += 1_000) parts.push(toJson(unique.slice(i, i + 1_000)));
   const renamed = await tx(async db => {
+    await roomForNames(db, siteId, [...titles.keys()]);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
     // Everything old goes before anything new comes, or two rows of one import could take each other's place.
     for (const part of parts) {
@@ -209,7 +210,7 @@ const asksForName = (rules: ChannelRule[]) => rules.some(rule => rule.field === 
 export async function renameCampaign(siteId: string, id: string, name: string | null): Promise<{ sort: boolean }> {
   const site = await siteById(siteId, true);
   if (!site) return { sort: false };
-  const renamed = await tx(async db => { const changed = await nameCampaign(db, siteId, id, name); await sortSpend(db, siteId, site.channel_rules); return changed; }, { slow: true });
+  const renamed = await tx(async db => { await roomForNames(db, siteId, [id]); const changed = await nameCampaign(db, siteId, id, name); await sortSpend(db, siteId, site.channel_rules); return changed; }, { slow: true });
   return { sort: renamed && asksForName(site.channel_rules) };
 }
 

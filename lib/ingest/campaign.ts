@@ -1,4 +1,6 @@
 import { sql, type Queryable } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
+import { roomFor } from "../workspace/caps.ts";
 import { cleanCampaign } from "./privacy.ts";
 
 /**
@@ -38,6 +40,13 @@ async function spread(db: Queryable, siteId: string, ids: string[]): Promise<boo
        where x.site_id = $1) n
      where s.id = n.id and s.utm_campaign is distinct from n.name`, [siteId]);
   return changed > 0;
+}
+
+/** Throws a sentence when a site of a service names too many campaigns. First thing in the transaction that names them, because this holds the workspace. */
+export async function roomForNames(db: Queryable, siteId: string, ids: string[]): Promise<void> {
+  if (!hosted() || !ids.length) return;
+  const known = (await db.query("select count(*)::int as n from frondsight.campaigns where site_id = $1 and id = any($2)", [siteId, ids])).rows[0].n as number;
+  if (known < ids.length) await roomFor("campaigns", siteId, db, ids.length - known);
 }
 
 /**

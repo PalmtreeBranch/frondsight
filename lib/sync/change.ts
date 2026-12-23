@@ -1,6 +1,7 @@
 import { one, tx, type Queryable } from "../core/db.ts";
 import { dropLeads } from "../ingest/leads.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
+import { roomFor } from "../workspace/caps.ts";
 import { compare, givenKeys } from "./compare.ts";
 import { lineKey, linesOf, parseMapping, type Kind, type Mapping } from "./mapping.ts";
 
@@ -53,6 +54,7 @@ export async function formerMapping(siteId: string, urlEnv: string): Promise<Map
 /** Connects a database. One that was there before carries on as the same one, so what it left behind follows the new choices and never stands there twice. */
 export async function addSource(siteId: string, next: Chosen, forget = false): Promise<string> {
   return tx(async db => {
+    await roomFor("databases", siteId, db);
     const [former] = (await db.query("delete from frondsight.former_sources where id = (select id from frondsight.former_sources where site_id = $1 and url_env = $2 order by left_at desc limit 1) returning id, mapping", [siteId, next.url_env])).rows as { id: string; mapping: Mapping }[];
     const [{ id }] = (await db.query("insert into frondsight.sources (id, site_id, name, url_env, mapping) values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5) returning id", [former?.id ?? null, siteId, next.name, next.url_env, JSON.stringify(former?.mapping ?? next.mapping)])).rows as { id: string }[];
     if (former) await change(db, siteId, id, next, forget);

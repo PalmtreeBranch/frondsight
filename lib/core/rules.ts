@@ -1,5 +1,6 @@
 import { channelNamed, comparable, RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
 import { cleanText } from "../ingest/privacy.ts";
+import { roomFor } from "../workspace/caps.ts";
 import { Params, tx, type Queryable } from "./db.ts";
 import { withLease } from "./lease.ts";
 import { forgetSite, siteById } from "./sites.ts";
@@ -21,6 +22,8 @@ export function parseRules(input: unknown): RuleInput[] {
 
 export async function saveRules(siteId: string, rules: RuleInput[]) {
   await tx(async db => {
+    // Two who save at once wait for each other here. The old rules are counted too, but with at most 50 at a time there is always room.
+    await roomFor("rules", siteId, db, rules.length);
     await db.query("delete from frondsight.channel_rules where site_id = $1", [siteId]);
     for (const [position, rule] of rules.entries()) await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel, position) values ($1, $2, $3, $4, $5, $6)", [siteId, rule.field, rule.op, rule.value, rule.channel, position]);
   });
