@@ -18,6 +18,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Search terms from Google Search Console stand under Sources: clicks, times shown, click rate and position, held against the period before, with an estimate of what each term earned. Connect by signing in with Google or with the key of a service account. It has not been tried with a real Google account yet.
 - Settings has a tab "Exclusions": pages, hosts, IP addresses and countries that are not counted.
 - Widgets for your own website: who is there now, the last 30 minutes, 7 days or 30 days, as one line to copy. They run no script and set no cookie.
+- `data-frondsight-seen="pricing_seen"` on any part of a page counts an event when somebody has scrolled to it.
 - The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.

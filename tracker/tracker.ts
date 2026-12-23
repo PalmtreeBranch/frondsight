@@ -11,7 +11,8 @@
  * frondsight("page", null) that nothing may be sent from this page. Both hold until the next page view.
  *
  * On anything else: data-frondsight-event="name" counts a click, and data-frondsight-lead="Demo request" counts a lead, when
- * the form is sent, the calendar inside is booked, or the link or button is clicked.
+ * the form is sent, the calendar inside is booked, or the link or button is clicked. data-frondsight-seen="name" counts once
+ * in each page view, when somebody has had that part of the page in sight for a second.
  */
 type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
 
@@ -88,6 +89,7 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
     api.visit = visit = `fs_visit_${key}`;
     send("$pageview", undefined, key);
+    fresh();
   };
 
   const lead = (kind?: unknown, props?: object) => send("lead", { ...props, kind });
@@ -97,6 +99,24 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     for (const key in all) if (/^frondsightProp./.test(key) && all[key]) props[key[14].toLowerCase() + key.slice(15)] = all[key]!;
     return props;
   };
+  // Parts of a page that count when they were in sight: half of one, or of a tall one enough to fill much of the window.
+  const waits = new Map<Element, ReturnType<typeof setTimeout>>(); let counted = new Set<Element>(), planned = 0;
+  const sight: IntersectionObserver | undefined = !("IntersectionObserver" in w) ? undefined : new IntersectionObserver(list => {
+    for (const { target, intersectionRatio, intersectionRect } of list) {
+      const inside = intersectionRatio >= 0.5 || intersectionRect.height > innerHeight * 0.4, wait = waits.get(target);
+      if (inside && !wait) waits.set(target, setTimeout(() => { counted.add(target); sight!.unobserve(target); send((target as HTMLElement).dataset.frondsightSeen!, details(target as HTMLElement)); }, 1_000));
+      else if (!inside && wait) { clearTimeout(wait); waits.delete(target); }
+    }
+  }, { threshold: [0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5] });
+  const seek = () => { planned = 0; for (const part of document.querySelectorAll("[data-frondsight-seen]")) if (!counted.has(part)) sight!.observe(part); };
+  /** A new page view, so each part can count again. */
+  const fresh = () => { if (!sight) return; sight.disconnect(); waits.forEach(clearTimeout); waits.clear(); counted = new Set(); seek(); };
+  if (sight) {
+    fresh();
+    // Much of a page often arrives after this script.
+    new MutationObserver(() => { planned ||= +setTimeout(seek, 500); }).observe(document, { childList: true, subtree: true });
+  }
+
   const MARK = "[data-frondsight-lead]", asked = (element: HTMLElement) => lead(element.dataset.frondsightLead, details(element));
 
   const run = (command: string, ...args: any[]) => {

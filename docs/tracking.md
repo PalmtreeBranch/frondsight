@@ -84,7 +84,10 @@ Or without code:
 
 ```html
 <button data-frondsight-event="demo_requested" data-frondsight-prop-place="footer">Book a demo</button>
+<section data-frondsight-seen="pricing_seen">…</section>
 ```
+
+`data-frondsight-event` counts a click. `data-frondsight-seen` counts when somebody scrolls to that part of the page, or has it in sight from the start: half of it, or enough of a long part to fill much of the window, for a second. Each part counts once in a page view. On the last paragraph of an article it tells you who read to the end. Both take properties with `data-frondsight-prop-…`, and both can be the step of a funnel or the event your site is about.
 
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
