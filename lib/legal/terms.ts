@@ -1,7 +1,7 @@
-import { COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
+import { AGREEMENT_YEARS, COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { billingReady, billingSettings } from "../operator.ts";
-import { facts, many, NOTICE_DAYS } from "./facts.ts";
+import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
 import { day, lines, mailTo, numbered, part, points, say, type Given, type Text } from "./shape.ts";
 
 const euro = (amount: number) => `€${amount.toLocaleString("en")}`;
@@ -51,7 +51,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         `${f.counted} ${f.free} ${f.month}`,
         f.past,
         `${f.over} ${f.ceiling}`,
-        "Page views are turned away as soon as all your events together reach that number. What comes with a key or from your database is measured without the page views, so nobody can push it out with made-up visits. Payments still have some room when a month is full.",
+        "What the script on your site sends is turned away as soon as all your events together reach that number. What comes with a key or from your database is measured without the events of the script, so nobody can push it out with made-up visits. Payments still have some room when a month is full.",
         f.size,
         `${f.slowed} ${f.gaps}`,
         "A plan keeps the price and the number of events that it was bought with. When our prices change, the new ones count for plans that are bought after that.",
@@ -64,7 +64,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         tax === "automatic" && "The VAT is worked out from the address and the VAT number that you give at checkout.",
         "The first payment is taken when the plan begins, and each further one at the start of its month or year. The Plan tab of your workspace leads to your invoices and to the way you pay.",
         `${f.renews} We do not write to you before that.`,
-        `${f.change} During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
+        `${f.change} When more is left than the new one costs, the rest counts towards your next payments. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
         `${f.failed} If it is still open then, the plan ends, and the open invoice with it.`),
 
       part("leaving", "Cancelling and leaving",
@@ -80,7 +80,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         lines({
           "At once": "The reports close for everybody. Admins can still choose a plan, download the data and delete it. We go on collecting, so nothing is missing if you come back soon.",
           [`After ${many(COLLECT_DAYS, "day")}`]: "We stop collecting. What your sites and your servers send from then on is turned away, and we no longer read your database and your Stripe account.",
-          [`After ${many(KEEP_DAYS, "day")}`]: `We delete the workspace with everything in it. We write to the admins at least ${many(WARN_DAYS, "day")} before.`,
+          [`After ${many(KEEP_DAYS, "day")}`]: `We delete the workspace with all its sites and their data. We write to the admins at least ${many(WARN_DAYS, "day")} before.`,
           ...(who.backupDays && { [`At most ${many(who.backupDays, "day")} after that`]: "The data is gone from our backups too." }),
         }),
         "Choose a plan before the data is deleted, and your reports open again. What was turned away in between stays missing.",
@@ -107,7 +107,7 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("trouble", "When something goes wrong",
         say`Write to ${mail}. We answer by email.`,
-        who.backupDays > 0 && "We back up the data every day, so that we can bring the service back after a failure. What was stored shortly before the failure can be lost then. The backups are not there to bring back a single thing that you deleted.",
+        who.backupDays ? "We back up the data every day, so that we can bring the service back after a failure. What was stored shortly before the failure can be lost then. The backups are not there to bring back a single thing that you deleted." : NO_BACKUPS,
         "If one of us harms the other by breaking this contract, on purpose or through carelessness, they pay for the damage, within these limits:",
         points(
           paid && "For all damage in one year together, we pay at most as much as you paid for the service in the twelve months before it.",
@@ -117,7 +117,7 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("changes", "When these terms change",
         `We write to all admins at least ${many(NOTICE_DAYS, "day")} before these terms or the data processing agreement change. If you do not agree, ${paid ? "cancel your plan or delete your workspace before that day, and the old text counts to the end" : "delete your workspace before that day"}. If you stay, the new text counts from that day on.`,
-        "The text that you accepted is kept. An admin can read and download it on the Data tab."),
+        `We keep the text that you accepted for as long as your workspace exists, and for ${many(AGREEMENT_YEARS, "year")} after it was deleted. While it exists, an admin can read and download the text on the Data tab.`),
 
       part("signup", "How the contract is made",
         "You give us your email address, and open the link that we send there. You choose a password, name your company and its country, and tick the box that accepts these terms and the data processing agreement. If you have an account already, you begin with the company. When you then press the button, the contract is made. Until that moment you can correct everything.",

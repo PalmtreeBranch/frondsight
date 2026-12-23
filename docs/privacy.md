@@ -1,5 +1,7 @@
 # Privacy
 
+This page is about an install that you run yourself. Where somebody else runs FrondSight for you, the pages `/privacy` and `/dpa` of that service count.
+
 FrondSight works with ids instead of people.
 
 **Stored about a visit:** the page path, the host of the referring site, campaign tags, which ad platform marked the link, country, device type, browser and operating system, and a visitor id that lasts one day.

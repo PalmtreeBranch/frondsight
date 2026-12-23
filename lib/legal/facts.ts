@@ -10,8 +10,9 @@ export const many = (n: number, what: string) => `${n.toLocaleString("en")} ${wh
 export const NOTICE_DAYS = 30;
 /** What an event may take up on average, in kB: EVENT_BYTES in lib/usage/meter.ts, which is where a month becomes full. */
 export const EVENT_KB = 2;
-/** When deleted data is gone from the backups as well. */
+/** When deleted data is gone from the backups as well. No days at all means that there are none, and whoever relies on us has to know that. */
 export const goneAfter = (days: number) => (days ? `gone from our backups after at most ${many(days, "day")}` : "in no backup");
+export const NO_BACKUPS = "We make no backups. What is lost in a failure stays lost, so keep a download of what you cannot do without.";
 
 /**
  * What the public pages and the legal texts claim, by name. A number in a claim comes from the constant or the setting that
@@ -47,8 +48,8 @@ export function facts() {
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
-    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner.`),
-    slowed: withPlans("While a month is over your plan, some of the page views are left out when very many come from one address."),
+    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner. Accounts, leads and subscriptions take from that room too.`),
+    slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one address."),
     gaps: withPlans("When something was left out, your reports name the days."),
     room: "A workspace has room for 50 sites and 50 people.",
     people: "Everybody in a workspace sees all of its sites.",
@@ -65,7 +66,7 @@ export function facts() {
     changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
     // Privacy.
-    region: who?.region ? `Your data and its backups are kept in ${who.region}.` : "",
+    region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",
     companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
     cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser.",
