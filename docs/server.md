@@ -46,7 +46,7 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 | Answer | What it means | What to do |
 | --- | --- | --- |
 | 200 | At least one event was stored, or was there already. `errors` lists the others by their `index`, each with what was wrong. | Correct those. The rest is stored. |
-| 400 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
+| 400, 413 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
 | 401 | The write key is missing, or it was deleted. | Take one from **Settings → Tracking**. |
 | 402 | [On a service](#on-a-service), the workspace has no plan any more, or its month is full. `error` says which. | An admin of the workspace can choose a plan. Sending again changes nothing until then. |
 | 429, 503 | Too much came at once. | Send the same again after the seconds in `retry-after`. With an `id`, nothing is stored twice. |
