@@ -12,7 +12,7 @@ import { monthsBetween } from "../stripe/amounts.ts";
 import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, round, textOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
-import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Product, type Reason, type Refund, type Told, type Why } from "./types.ts";
+import { nothing, type Asking, type Bill, type Brand, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told, type Why } from "./types.ts";
 
 const DAY = 86_400_000, EARLY = "2020-01-01T00:00:00Z", SIZE = 100, HANDFUL = 5, /** So many pages of subscriptions are read in every round. */ FEW = 20;
 const REASON = new Map<unknown, Reason>([["new", "new"], ["renewal", "renewal"], ["plan_change", "change"], ["on_demand", "manual"]]);
@@ -247,7 +247,7 @@ export const dodo: PaymentProvider = {
     const payments = await look("payments", [["page_size", String(SIZE)], ["page_number", "0"]]), others = [await look("subscriptions", one), await look("refunds", one)], disputes = await look("disputes", one), brands = await look("brands", []);
     const missing = [payments, ...others].filter(found => typeof found === "string");
     if (missing.length) throw new PaymentProblem("rights", `The key may not read everything that is needed. In Dodo Payments, open it under Developer, API Keys, choose Edit Permissions, and allow it to read ${new Intl.ListFormat("en").format(missing as string[])}. Then paste it here again.`);
-    const { credential, business_id, business_name } = thing(said), scopes = listOf(thing(credential).scopes).filter(scope => typeof scope === "string"), several: Product[] = Array.isArray(brands) ? brands.map(thing).filter(brand => !brand.archived_at).flatMap(brand => productOf(brand.brand_id, brand.name)) : [...new Set((payments as any[]).map(payment => idOf(payment?.brand_id)))].flatMap(id => productOf(id, null));
+    const { credential, business_id, business_name } = thing(said), scopes = listOf(thing(credential).scopes).filter(scope => typeof scope === "string"), several: Brand[] = Array.isArray(brands) ? brands.map(thing).filter(brand => !brand.archived_at).flatMap(brand => productOf(brand.brand_id, brand.name)) : [...new Set((payments as any[]).map(payment => idOf(payment?.brand_id)))].flatMap(id => productOf(id, null));
     return {
       link: { key, secret: null, settings: {}, test }, name: textOf(business_name), shop: idOf(business_id), until: timeOf(thing(credential).expires_at), writes: scopes.length ? scopes.some(scope => /:write$|^\*$/.test(scope)) : null,
       without: Array.isArray(disputes) ? [] : ["Money that a buyer took back through the bank is not taken off here, because the key may not read disputes. For that, allow it to read disputes as well."],

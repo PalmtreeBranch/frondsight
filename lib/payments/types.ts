@@ -30,8 +30,10 @@ export interface Whose {
   datafast: string | null;
 }
 
-/** What was sold, with the name that the shop gave it. */
-export interface Product { id: string; name: string | null }
+/** What was sold, with the name that the shop gave it. Without an id where the provider names it by its name alone. */
+export interface Product { id: string | null; name: string | null }
+/** One to choose, of the things that an account holds. */
+export interface Brand { id: string; name: string | null }
 
 export interface Payment extends Whose {
   /** The provider's id of the payment, the order or the transaction: the same in a message and in a list. */
@@ -138,6 +140,8 @@ export interface Bill {
   subscription: string; at: Date; monthly: number | null; plan: string | null; currency: string;
   /** What a discount took off that month. It counts only when it is one of the `lasting` ones of the subscription, and the bill cannot tell. */
   cut?: { discount: string; monthly: number };
+  /** The payment and how many months it was for, where the provider does not say whether that was a whole period. `monthly` is believed when it was. */
+  of?: { payment: string; months: number };
 }
 
 /** Somebody who bought something for nothing, such as a trial. It is no payment, but it says which visit won this customer. */
@@ -172,7 +176,7 @@ export interface Checked {
   /** What it may not read and what is missing here because of that, in whole sentences. It works without. */
   without: string[];
   /** The shops, brands or products inside of this account to choose from, where one account serves several sites. */
-  brands: Product[];
+  brands: Brand[];
 }
 
 /** What came in at our address. `body` is what arrived, before anybody read it: a signature is over the bytes. */
@@ -189,6 +193,8 @@ export interface Page {
   past: boolean;
   /** The time that it has come to, for a page that says how far it is. */
   at: Date | null;
+  /** What did not work any more this time while the rest went on, in whole sentences for the page of the connection. */
+  without?: string[];
   /** To be called once `told` is stored. The provider can forget it then. */
   stored?(): Promise<void>;
 }
@@ -204,8 +210,8 @@ export interface Asking {
 /** A line of the form where the key is pasted. */
 export interface Field { name: string; label: string; example: string; /** It is stored encrypted and never shown again. */ secret: boolean }
 
-/** A web address of ours over there. `id` is what the provider calls it. */
-export interface Made { id: string; secret: string }
+/** A web address of ours over there. `id` is what the provider calls it, and `secret` what its messages are signed with. */
+export interface Made { id: string; secret: string; /** To be kept with the settings of the connection. */ settings?: Record<string, string>; /** The id of the shop, for a provider that names it nowhere else. */ shop?: string }
 
 export interface PaymentProvider {
   id: Other;
@@ -237,8 +243,11 @@ export interface PaymentProvider {
     ours?: boolean;
     /** Whether this is only how the other side tries out a new address, without a signature: answer 200 and do nothing. */
     greets?(message: Message): boolean;
-    /** Where the key may do it, we do. */
-    make?(link: Link, address: string): Promise<Made>;
+    /** Whether a message only says that something happened, and not what: read the list at once then. */
+    wakes?(message: Message): boolean;
+    /** Where the key may do it, we do. Without an address, because this install cannot be reached from outside: `queue` says that messages wait over there then, until `list` fetches them. */
+    make?(link: Link, address: string | null): Promise<Made>;
+    queue?: boolean;
     drop?(link: Link, id: string): Promise<void>;
   };
   /** The page of a customer at the provider. Null when there is none that can be named. */

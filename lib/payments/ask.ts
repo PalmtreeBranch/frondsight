@@ -31,7 +31,7 @@ function lineOf(name: string): Line {
   all.set(name, line);
   return line;
 }
-const rest = (ms: number, signal?: AbortSignal): Promise<void> => {
+export const rest = (ms: number, signal?: AbortSignal): Promise<void> => {
   const wait = (globalThis as unknown as { __frondsightOutside?: Outside }).__frondsightOutside?.wait;
   if (wait) return wait(ms);
   return new Promise((resolve, reject) => {
@@ -86,10 +86,20 @@ export async function ask(service: Service, address: string, { method = "GET", b
     if (problem && !(problem instanceof OutsideProblem)) throw problem;
     if (attempt >= tries || (asked ?? 0) > (soon ? 5_000 : LONG)) {
       if (answer?.status === 429) throw new PaymentProblem("busy", `${service.name} got too many questions at once. It goes on by itself in a few minutes.`, asked ?? null);
-      throw new PaymentProblem("down", answer ? `${service.name} has trouble of its own at the moment (${answer.status}). It is asked again by itself.` : `${service.name} could not be reached. It is asked again by itself.`, asked ?? null);
+      throw new PaymentProblem("down", answer ? `${service.name} has trouble of its own at the moment (${answer.status}). It is asked again by itself.` : `${service.name} could not be reached. It is asked again by itself.`, asked ?? null, answer?.status ?? null);
     }
     await rest(asked ?? own, signal);
   }
+}
+
+/** How many of something a server manages at once. What it could not manage is remembered, so that a turn that was cut off does not ask for as much again. */
+const sizes = (): Map<string, number> => ((globalThis as unknown as { __frondsightSizes?: Map<string, number> }).__frondsightSizes ??= new Map());
+export const sizeFor = (line: string, most: number): number => Math.min(most, sizes().get(line) ?? most);
+export function askForLess(line: string, size: number, least: number): number {
+  const all = sizes(), less = Math.max(least, Math.floor(size / 2));
+  if (all.size > 5_000) all.clear();
+  all.set(line, less);
+  return less;
 }
 
 /** What is in an answer. A page for people in its place comes from something that stands between us and the provider. */

@@ -5,7 +5,7 @@
  */
 import { cleanId, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
 import { visitKey } from "../ingest/visit.ts";
-import type { Other, Product, Whose } from "./types.ts";
+import type { Brand, Other, Whose } from "./types.ts";
 
 export const listOf = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 /** An object to look into, for a value that can be anything. */
@@ -35,7 +35,7 @@ export function idOf(value: unknown): string | null {
 export const currencyOf = (value: unknown): string | null => (typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
 /** The name of a product, as the shop wrote it. */
 export const textOf = (value: unknown): string | null => (typeof value === "string" ? cleanText(value.trim(), 200).trim() || null : null);
-export const productOf = (id: unknown, name: unknown): Product[] => { const known = idOf(id); return known ? [{ id: known, name: textOf(name) }] : []; };
+export const productOf = (id: unknown, name: unknown): Brand[] => { const known = idOf(id); return known ? [{ id: known, name: textOf(name) }] : []; };
 
 /** Far more than anybody pays at once, and less than a column can hold. */
 const MOST = 1e12;

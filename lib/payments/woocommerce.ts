@@ -12,7 +12,7 @@
  */
 import { signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
-import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
+import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, sizeFor, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, must, periodOf, productOf, round, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Link, type Page, type PaymentProvider, type Told } from "./types.ts";
@@ -76,27 +76,29 @@ export function shopAt(typed: string | undefined): string | null {
 }
 type Params = [name: string, value: string][];
 
-async function get(link: Pick<Link, "key" | "settings">, path: string, params: Params, question: Question): Promise<any> {
+async function get(link: Pick<Link, "key" | "settings">, path: string, params: Params, question: Question): Promise<{ said: any; headers: Headers }> {
   const { shop, way } = link.settings, [user, password] = link.key.split(":"), open = way === "address";
   const answer = await ask({ name: "The shop", line: lineFor("woocommerce", shop), perMinute: 60, headers: open ? {} : { authorization: `Basic ${Buffer.from(link.key).toString("base64")}` } }, `${shop}/wp-json/wc/v3/${path}?${new URLSearchParams([...params, ...(open ? [["consumer_key", user], ["consumer_secret", password]] : [])])}`, { timeout: question.soon ? 20_000 : 60_000, ...question });
   let said: any;
   try { said = jsonOf("The shop", answer); } catch { throw new PaymentProblem("shop", answer.status === 401 || answer.status === 403 ? "Something in front of the shop does not let our question through, such as a security plugin or a firewall. Allow /wp-json/wc/ there." : "The shop answers with a page for people where data should be. In WordPress, open Settings, Permalinks, and choose anything but Plain. If that is not it, a security plugin blocks the API."); }
-  if (answer.ok) return said;
+  if (answer.ok) return { said, headers: answer.headers };
   if (answer.status === 401 && said.code === "woocommerce_rest_authentication_error") throw new PaymentProblem(/permission/i.test(String(said.message)) ? "rights" : "key", /permission/i.test(String(said.message)) ? "This key may only write. Make one with the permission Read." : "The secret does not belong to this key. Copy both again, or make a new key.");
   if (answer.status === 401) throw new PaymentProblem("key", "The shop does not know this key any more. It was deleted there. Make a new one and paste it here.");
   if (answer.status === 403) throw new PaymentProblem("rights", "The user that the key belongs to may not read orders. Make a key for an administrator or a shop manager.");
   if (answer.status === 404) throw new PaymentProblem("shop", "WordPress answers at this address, and WooCommerce does not. Look whether it is switched on there.");
   throw new PaymentProblem("strange", `The shop answered with ${answer.status}.`);
 }
-async function listAt(link: Pick<Link, "key" | "settings">, path: string, params: Params, question: Question): Promise<any[]> {
-  const said = await get(link, path, params, question);
+/** `pages` is how many there are. A page can be short although more follow, because a shop leaves out what the user of the key may not see. */
+async function pageAt(link: Pick<Link, "key" | "settings">, path: string, params: Params, question: Question): Promise<{ items: any[]; pages: number | null }> {
+  const { said, headers } = await get(link, path, params, question), pages = headers.get("x-wp-totalpages");
   if (!Array.isArray(said)) throw new PaymentProblem("strange", "The shop answered without the list it was asked for.");
-  return said;
+  return { items: said, pages: pages && /^\d{1,9}$/.test(pages) ? Number(pages) : null };
 }
+const listAt = async (...of: Parameters<typeof pageAt>): Promise<any[]> => (await pageAt(...of)).items;
 
 /** Where a round is. Moments are UTC without a zone: with one, a shop before 11.4 shifts them by its own. */
 interface Place {
-  list: "subscriptions" | "orders"; page: number; /** How many at once. A small server gets fewer. */ size: number; /** The first round, which reads everything. */ past: boolean; /** When this round began, and when the last complete one did. */ began: string; last?: string;
+  list: "subscriptions" | "orders"; page: number; /** How many at once, for the number of the page. A small server gets fewer. */ size: number; /** The first round, which reads everything. */ past: boolean; /** When this round began, and when the last complete one did. */ began: string; last?: string;
   /** The day on which all subscriptions were read, and whether this round does it, or finds none. */ day?: string; all?: boolean; none?: boolean; /** Orders that changed after this second. */ from?: string; /** Before 9.0 there is no list of refunds. */ old?: boolean;
 }
 const plain = (at: number) => new Date(at).toISOString().slice(0, 19);
@@ -105,40 +107,44 @@ const begin = (now: Date, last?: Place): Place => {
   return { list: last?.none && !all ? "orders" : "subscriptions", page: 1, size: last?.size ?? 100, past: !last, began, last: last?.began, day: began.slice(0, 10), all, none: last?.none, from: last?.from, old: last?.old };
 };
 
-/** When the refunds on these orders were made, with one question for all of them where the shop can do that. */
-async function datesFor(link: Link, orders: any[], question: Question, place: Place): Promise<Map<string, Date>> {
+/** When the refunds on these orders were made, with one question for all of them. Before 9.0 a shop has no list of them, and is asked order by order. */
+async function datesFor(link: Link, orders: any[], question: Question, old = false): Promise<Map<string, Date>> {
   const dates = new Map<string, Date>(), with_ = orders.filter(order => timeOf(order?.date_paid_gmt) && listOf(order.refunds).length), ids = with_.flatMap(order => listOf(order.refunds).flatMap(refund => idOf(refund?.id) ?? [])), fields: Params = [["per_page", "100"], ["_fields", "id,date_created_gmt"]];
   const note = (list: any[]) => { for (const refund of list) { const at = timeOf(refund?.date_created_gmt), id = idOf(refund?.id); if (at && id) dates.set(id, at); } };
-  for (let index = 0; index < ids.length && !place.old; index += 100) {
-    try { note(await listAt(link, "refunds", [["include", ids.slice(index, index + 100).join()], ...fields], question)); }
-    catch (error) { if (!because(error, "shop")) throw error; place.old = true; }
-  }
-  if (place.old) for (const order of with_) note(await listAt(link, `orders/${idOf(order.id)}/refunds`, fields, question));
+  if (old) for (const order of with_) note(await listAt(link, `orders/${idOf(order.id)}/refunds`, fields, question));
+  else for (let index = 0; index < ids.length; index += 100) note(await listAt(link, "refunds", [["include", ids.slice(index, index + 100).join()], ...fields], question));
   return dates;
 }
 
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
-  const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, question = { signal, past };
+  const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, question = { signal, past }, line = lineFor("woocommerce", link.settings.shop);
   /** A server that cannot manage a hundred at once gets asked for fewer, from the same moment on. */
-  const pageOf = async (path: string, params: Params): Promise<any[]> => {
+  const pageOf = async (path: string, params: Params): Promise<{ items: any[]; more: boolean }> => {
     for (;;) {
-      try { return await listAt(link, path, [["per_page", String(place.size)], ["page", String(place.page)], ...params], { ...question, ...(place.size > 10 ? { tries: 2 } : {}) }); }
-      catch (error) { if (!because(error, "down") || place.size <= 10) throw error; place.size = place.size > 25 ? 25 : 10; place.page = 1; }
+      const size = sizeFor(line, place.old ? 10 : 100);
+      if (size !== place.size) { place.size = size; place.page = 1; }
+      try { const { items, pages } = await pageAt(link, path, [["per_page", String(size)], ["page", String(place.page)], ...params], { ...question, ...(size > 10 ? { tries: 1 } : {}) }); return { items, more: pages === null ? items.length >= size : place.page < pages }; }
+      // Whoever is out of time lets the next turn know as well.
+      catch (error) { if ((because(error, "down") || signal?.aborted) && size > 10) askForLess(line, size, 10); if (!because(error, "down") || size <= 10) throw error; }
     }
   };
   let done = false, at: Date | null = null;
   if (place.list === "subscriptions") {
     // They belong to a plugin that most shops do not have. Whatever it does not know in a question, it leaves aside, and then all of them come.
-    const items = await pageOf("subscriptions", [["orderby", "id"], ["order", "asc"], ["status", "any"], ...(place.all || !place.last ? [] : [["dates_are_gmt", "true"], ["modified_after", plain(Date.parse(place.last) - 3_600_000)]] as Params), ["include_meta", VISITS], ["_fields", SUBSCRIPTION]]).catch(error => { if (because(error, "shop") || because(error, "rights")) return null; throw error; });
-    for (const item of items ?? []) reading(told, "subscription", item, () => readSubscription(told, item, now));
-    place.none = items === null;
-    if (items && items.length >= place.size) place.page++; else { place.list = "orders"; place.page = 1; }
+    const found = await pageOf("subscriptions", [["orderby", "id"], ["order", "asc"], ["status", "any"], ...(place.all || !place.last ? [] : [["dates_are_gmt", "true"], ["modified_after", plain(Date.parse(place.last) - 3_600_000)]] as Params), ["include_meta", VISITS], ["_fields", SUBSCRIPTION]]).catch(error => { if (because(error, "shop") || because(error, "rights")) return null; throw error; });
+    for (const item of found?.items ?? []) reading(told, "subscription", item, () => readSubscription(told, item, now));
+    place.none = found === null;
+    if (found?.more) place.page++; else { place.list = "orders"; place.page = 1; }
   } else {
     place.from ??= plain((since?.getTime() ?? Date.UTC(2005, 0, 1)) - 1000);
-    const items = await pageOf("orders", [["orderby", "modified"], ["order", "asc"], ["dates_are_gmt", "true"], ["modified_after", place.from], ["include_meta", META], ["_fields", ORDER]]), dates = await datesFor(link, items, question, place);
+    const orders = () => pageOf("orders", [["orderby", "modified"], ["order", "asc"], ["dates_are_gmt", "true"], ["modified_after", place.from!], ["include_meta", META], ["_fields", ORDER]]);
+    let { items, more } = await orders(), dates: Map<string, Date>;
+    // One question for each order takes long, so a page gets short then, and is read once more.
+    try { dates = await datesFor(link, items, question, place.old); }
+    catch (error) { if (!because(error, "shop") || place.old) throw error; place.old = true; ({ items, more } = await orders()); dates = await datesFor(link, items, question, true); }
     for (const item of items) reading(told, "payment", item, () => readOrder(told, item, dates));
     at = timeOf(items.findLast(item => timeOf(item?.date_modified_gmt))?.date_modified_gmt);
-    if (items.length < place.size) { done = true; if (at) place.from = plain(at.getTime() - 60_000); }
+    if (!more) { done = true; if (at) place.from = plain(at.getTime() - 60_000); }
     else {
       // The second itself is left out over there, so one goes back by one. A whole page within one second is the only reason to count pages: orders move while somebody reads them.
       const from = at ? plain(at.getTime() - 1000) : place.from;
