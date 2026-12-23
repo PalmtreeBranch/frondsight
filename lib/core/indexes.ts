@@ -13,6 +13,8 @@ export const INDEXES: { name: string; table: string; on: string; instead?: strin
   { name: "events_paid_payment", table: "events", on: `(site_id, (props ->> 'payment')) ${PAID}`, instead: "events_stripe_payment" },
   // What an account has paid, without looking through everything it ever did.
   { name: "events_paid_account", table: "events", on: "(site_id, account_id, ts) where revenue is not null" },
+  // Every hour it is asked whether a site has ids of clicks that are too old. Nearly none has any, and without this every visit is looked at.
+  { name: "sessions_clicks", table: "sessions", on: "(site_id, started_at) where click_ids is not null" },
 ];
 const LOCK = 718203992, HOURS = 6 * 60 * 60_000;
 
