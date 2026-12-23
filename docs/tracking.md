@@ -100,7 +100,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | Attribute | Does |
 | --- | --- |
 | `data-site` | The site id. Required. |
-| `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
+| `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. A link to another host of your own, one on the list under **Settings → Tracking**, does not lead away. What was written in a form is never read. |
 | `data-payments="true"` | Ties payment links of Stripe and Polar to the visit. |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |

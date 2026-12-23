@@ -6,8 +6,11 @@ import { cleanCampaign, cleanTag, hostOf, scrubPath } from "./privacy.ts";
 
 /** The script is quiet on these unless its tag says data-local, so a visit from one is somebody trying it out. */
 export const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]+\.(local|localhost|test))$/;
-const listed = (site: Site, host: string) => site.hostnames.length === 0 || site.hostnames.some(entry => host === entry || host.endsWith(`.${entry}`));
+const under = (list: string[], host: string) => list.some(entry => host === entry || host.endsWith(`.${entry}`));
+const listed = (site: Site, host: string) => site.hostnames.length === 0 || under(site.hostnames, host);
 export const hostAllowed = (site: Site, host: string) => listed(site, host) || LOCAL.test(host);
+/** Whether a link on a page leads to the site itself: to the same host, to one on its list, or to another domain with the same visitors. */
+export const staysHere = (site: Site, page: string, host: string) => host === page || under(site.hostnames, host) || under(site.joined, host);
 
 /**
  * The columns that say where an account or a lead came from. `auto_channel` is the channel without your own rules, and

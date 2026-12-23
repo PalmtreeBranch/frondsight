@@ -16,7 +16,7 @@ import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type Sto
 import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, isGone, once, type Patience } from "./lines.ts";
-import { hostAllowed, LOCAL, setAttribution, type Attribution } from "./origin.ts";
+import { hostAllowed, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
 import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
@@ -54,6 +54,9 @@ const lastingId = (vid: unknown) => (typeof vid === "string" && /^[A-Za-z0-9-]{1
 /** Who somebody is, that they signed out, and that a page is still open, is worth knowing but no event. */
 const isEvent = (name: string) => name === "$pageview" || !isCommand(name);
 const isCommand = (name: string) => (COMMANDS as readonly string[]).includes(name);
+/** A click on a link to another site. The page there is cleaned the way our own pages are. */
+const AWAY = "outbound_link_clicked";
+const withPath = (given: unknown) => { const path = (given as Record<string, unknown> | undefined)?.path; return typeof path === "string" && path ? { ...given as object, path: scrubPath(path) } : given; };
 
 /**
  * What the script sent, as it came, and what it is answered. With many customers it waits for its turn first. In `told` goes what
@@ -131,9 +134,10 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   if (seen === "invalid") told.push(whyInvalid(hit));
   if (typeof seen === "string") return seen;
   const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers), isIdentify = name === "$identify";
-  const about = cleanProps(hit.p, guard), person = cleanProps(isIdentify ? hit.up : undefined, guard), user = cleanId(hit.uid, guard), account = cleanId(hit.aid, guard);
+  const about = cleanProps(name === AWAY ? withPath(hit.p) : hit.p, guard), person = cleanProps(isIdentify ? hit.up : undefined, guard), user = cleanId(hit.uid, guard), account = cleanId(hit.aid, guard);
   // Said before anything of the site is looked at, or everybody could tell from it what the site leaves out and how its customer stands.
   told.push(...whyLeft(about, person, user, account));
+  if (name === AWAY && staysHere(site, hostname, hostOf(`https://${about.props.to}`) ?? "")) return "ok";
   // The script gets its usual answer, because nobody on the page has to know what its owner leaves out.
   const why = unwanted(site, hit, hostname, headers);
   if (why) { if (isEvent(name)) countLeftOut(site.id, why, now); return "ok"; }
@@ -196,6 +200,8 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
     const session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
+    // Inside a product a link leads to a room, a chat or a file, and its address can open it.
+    if (name === AWAY && (userId || accountId || session?.user_id || session?.account_id)) delete props.path;
 
     // The event comes first, because its key says whether the same beacon was here before. Then everything about it was stored with the first one.
     if (isEvent(name) && name !== LEAD && !(await insertEvent(db, {

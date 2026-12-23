@@ -491,6 +491,34 @@ describe("an event for a visit", () => {
   });
 });
 
+describe("a click on a link that leads away", () => {
+  const clicks = async () => (await sql("select props from frondsight.events where name = 'outbound_link_clicked' order by ts")).map(row => row.props), click = (to: string, path?: unknown) => ({ p: { to, ...(path === undefined ? {} : { path }) } });
+  it("says which page it was, cleaned the way our own pages are", async () => {
+    const site = await makeSite(), visitor = browser(site);
+    await visitor("10:00"); await visitor("10:01", "outbound_link_clicked", click("partner.example", "/invite/3f2b8c1e-1111-4222-8333-abcdefabcdef?token=secret#me")); await visitor("10:02", "outbound_link_clicked", click("partner.example", "/")); await visitor("10:03", "outbound_link_clicked", click("partner.example"));
+    await visitor("10:04", "outbound_link_clicked", click("partner.example", `/users/anna@example.com/${"long-".repeat(100)}/end`)); await visitor("10:05", "outbound_link_clicked", click("partner.example", 7));
+    const all = await clicks();
+    expect(all.slice(0, 3)).toEqual([{ to: "partner.example", path: "/invite/:id" }, { to: "partner.example", path: "/" }, { to: "partner.example" }]);
+    expect(all[3].path).toMatch(/^\/users\/:redacted\/(long-)+\/end$/); expect(all[3].path.length).toBeLessThanOrEqual(110); expect(all[4]).toEqual({ to: "partner.example", path: 7 });
+    expect((await sql("select custom_events from frondsight.sessions"))[0].custom_events).toBe(5);
+  });
+  it("is told without the page as soon as somebody is signed in", async () => {
+    const site = await makeSite(), visitor = browser(site), room = click("meet.example", "/acme-board-meeting");
+    await visitor("10:00"); await visitor("10:01", "outbound_link_clicked", room); await visitor("10:02", "$identify", { uid: "u1" });
+    await visitor("10:03", "outbound_link_clicked", room); await visitor("10:04", "outbound_link_clicked", { ...room, uid: "u1" });
+    expect(await clicks()).toEqual([{ to: "meet.example", path: "/acme-board-meeting" }, { to: "meet.example" }, { to: "meet.example" }]);
+  });
+  it("is no event when it stays on the site, and the page hears nothing of it", async () => {
+    const site = await makeSite("s1", { hostnames: ["shop.example"], joined: ["other.example"] }), visitor = browser(site);
+    await visitor("10:00"); for (const to of ["shop.example", "www.shop.example", "app.shop.example", "SHOP.example", "other.example", "blog.other.example"]) expect(await visitor("10:01", "outbound_link_clicked", click(to))).toBe("ok");
+    expect(await clicks()).toEqual([]); expect((await sql("select custom_events from frondsight.sessions"))[0].custom_events).toBe(0);
+    for (const to of ["notshop.example", "shop.example.net", "another.example"]) await visitor("10:02", "outbound_link_clicked", click(to));
+    expect((await clicks()).map(props => props.to)).toEqual(["notshop.example", "shop.example.net", "another.example"]);
+    // Without a list of hosts every page is let in, and only the host of the page itself is the site.
+    const open = browser({ ...site, hostnames: [], joined: [] }); await open("11:00", "outbound_link_clicked", click("shop.example")); await open("11:01", "outbound_link_clicked", click("app.shop.example")); expect(await clicks()).toHaveLength(4);
+  });
+});
+
 describe("signing out", () => {
   const AD = { u: "https://shop.example/pricing", us: "google", um: "cpc", uc: "spring" };
   const visits = async (columns = "user_id, pageviews, ended, channel") => sql(`select ${columns} from frondsight.sessions order by started_at, last_at`);
