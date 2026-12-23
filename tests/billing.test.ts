@@ -499,7 +499,7 @@ describe("asking Stripe", () => {
     const other = await gone();
     stripe.invoices.get(other.left).status = "open";
     let asked = 0;
-    stripe.before = ({ method, path }) => { if (`${method} ${path}` === "GET /v1/invoices" && !asked++) stripe.invoices.get(other.left).status = "uncollectible"; return undefined; };
+    stripe.after = ({ method, path }) => { if (`${method} ${path}` === "GET /v1/invoices" && !asked++) stripe.invoices.get(other.left).status = "uncollectible"; };
     await refreshSubscription(other.workspace);
     expect([asked, stripe.invoices.get(other.left).status]).toEqual([2, "void"]);
     // One that Stripe never voids is for a person here too.
