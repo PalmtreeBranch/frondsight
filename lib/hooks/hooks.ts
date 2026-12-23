@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
-import { OutsideProblem, publicAddresses } from "../core/outside.ts";
+import { onlyOutside, OutsideProblem, publicAddresses } from "../core/outside.ts";
 import { decrypt, encrypt } from "../core/secret.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { cleanName } from "../ingest/privacy.ts";
@@ -46,8 +46,7 @@ async function allowed(address: unknown, by: By): Promise<Address & { stored: st
   const to = readHook(address);
   if (hosted() || to.kind !== "own") return { ...to, stored: encrypt(to.url) };
   if (by.admin) return { ...to, stored: encrypt(`${to.url} inside`) };
-  try { await publicAddresses(new URL(to.url).hostname); }
-  catch (error) { throw error instanceof OutsideProblem && error.why === "private" ? new Error("This address leads into your own network. Ask an admin to add it.") : error; }
+  await onlyOutside(new URL(to.url).hostname);
   return { ...to, stored: encrypt(to.url) };
 }
 const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;

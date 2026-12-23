@@ -24,7 +24,7 @@ import { isSourceKind, SOURCES, type SourceKind } from "./types.ts";
  * something in, so it takes the right "share".
  */
 export interface CodeSettings extends Wanted { /** The project it is connected to, once that has said so. */ name?: string; /** For a GitLab before 19.0, which sends its secret as it is and signs nothing. */ plain?: boolean }
-export interface FeedSettings { url: string; as: "release" | "mention"; name?: string }
+export interface FeedSettings { url: string; as: "release" | "mention"; name?: string; /** No admin named it, so on an install of one's own it may not lead into the own network, today or later. */ outside?: true }
 /** Beside the domains of the site, which are always looked for. */
 export interface WatchSettings { words: string[]; without: string[] }
 export type Settings = Partial<CodeSettings & FeedSettings & WatchSettings>;
@@ -118,19 +118,20 @@ export const isWelcome = (hit: Pick<Hit, "words">, { without = [] }: Settings) =
  * Adds a source, or gives back the one that is there where one is enough. GitHub gets a secret from here. GitLab makes a token of
  * its own, which `changeSource` takes, except where somebody chose `plain`. A feed is read first, so nobody follows a page that is none.
  */
-export async function addSource(site: Site, kind: SourceKind, input: Settings, by: By): Promise<SourceView> {
+export async function addSource(site: Site, kind: SourceKind, input: Settings, by: By, outside?: true): Promise<SourceView> {
   if (!isSourceKind(kind)) throw new Error("There is no such source.");
   let settings: Settings = {}, secret: string | null = null;
   if (kind === "github" || kind === "gitlab") { settings = codeSettings(input); secret = kind === "github" || settings.plain ? randomToken(32) : null; }
   if (kind === "posts") secret = randomToken(32);
   if (kind === "hackernews" || kind === "bluesky") { settings = { ...readWords(input) }; if (!wordsOf(site, kind, settings).length) throw new Error("Say which address the site has, or write a word to look for."); }
-  if (kind === "feed") { const { address, title } = await findFeed(site, input.url, input.as === "release"); settings = { url: address, as: input.as === "release" ? "release" : "mention", ...(title ? { name: title } : {}) }; }
+  if (kind === "feed") { const { address, title } = await findFeed(site, input.url, input.as === "release", outside); settings = { url: address, as: input.as === "release" ? "release" : "mention", ...(title ? { name: title } : {}), ...(outside ? { outside } : {}) }; }
   const id = await tx(async db => {
     // The workspace is held, so two at once cannot both take the last place.
     await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [site.workspace_id]);
-    const same = (await db.query("select s.id from frondsight.note_sources s where s.site_id = $1 and s.kind = $2 and ($3 or s.kind = 'feed' and s.settings->>'url' = $4) limit 1", [site.id, kind, SINGLE.includes(kind), settings.url ?? null])).rows[0];
-    if (same && kind === "feed") throw new Error("This feed is followed already.");
-    if (same) { await db.query("update frondsight.note_sources set settings = settings || $2, enabled = true where id = $1", [same.id, JSON.stringify(settings)]); return same.id as string; }
+    const same = (await db.query("select s.id, s.settings ? 'outside' as outside from frondsight.note_sources s where s.site_id = $1 and s.kind = $2 and ($3 or s.kind = 'feed' and s.settings->>'url' = $4) limit 1", [site.id, kind, SINGLE.includes(kind), settings.url ?? null])).rows[0];
+    // An admin who names the same feed vouches for it.
+    if (same && kind === "feed" && (outside || !same.outside)) throw new Error("This feed is followed already.");
+    if (same) { await db.query("update frondsight.note_sources set settings = settings - 'outside' || $2, enabled = true where id = $1", [same.id, JSON.stringify(settings)]); return same.id as string; }
     await roomForSource(db, site);
     return (await db.query("insert into frondsight.note_sources (site_id, kind, settings, secret_enc, created_by) values ($1, $2, $3, $4, $5) returning id", [site.id, kind, JSON.stringify(settings), secret && encrypt(secret), by.kind === "member" ? by.id : null])).rows[0].id as string;
   });
@@ -201,15 +202,15 @@ function feedIn(html: string, base: string): string | null {
   return null;
 }
 /** Finds the feed behind an address that somebody typed: the address itself, the feed that a page names, or the one of a project or a channel. */
-export async function findFeed(site: Site, address: unknown, own = false): Promise<{ address: string; title: string; entries: Entry[] }> {
+export async function findFeed(site: Site, address: unknown, own = false, outside?: true): Promise<{ address: string; title: string; entries: Entry[] }> {
   slowly(site);
   const typed = typeof address === "string" ? address.trim() : "", given = knownFeed(/^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`);
-  try { readAddress(given); } catch (error) { throw typed ? error : new Error("Paste the address of a feed, or of a page that has one."); }
-  try { return await feedAt(given, own); }
-  catch (error) { const inside = error instanceof NoFeed && feedIn(error.page.html, error.page.address); if (!inside) throw error; return feedAt(inside, own); }
+  try { readAddress(given, undefined, outside); } catch (error) { throw typed ? error : new Error("Paste the address of a feed, or of a page that has one."); }
+  try { return await feedAt(given, own, outside); }
+  catch (error) { const inside = error instanceof NoFeed && feedIn(error.page.html, error.page.address); if (!inside) throw error; return feedAt(inside, own, outside); }
 }
-async function feedAt(address: string, own: boolean) {
-  const answer = await fetchFeed(address, { own });
+async function feedAt(address: string, own: boolean, outside?: true) {
+  const answer = await fetchFeed(address, { own, outside });
   if (answer === "same") throw new OutsideProblem("strange");
   // Kept is the address that was asked, or the one it leads on to, so next time there is one step less.
   return { address: answer.address, title: answer.feed.title, entries: answer.feed.entries };

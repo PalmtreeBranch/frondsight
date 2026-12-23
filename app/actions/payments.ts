@@ -1,13 +1,15 @@
 "use server";
 import { after } from "next/server";
 import { refresh } from "next/cache";
-import { openSite } from "@/lib/auth/access.ts";
+import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { onlyOutside } from "@/lib/core/outside.ts";
 import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret } from "@/lib/payments/connect.ts";
+import { shopAt } from "@/lib/payments/woocommerce.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
@@ -45,8 +47,11 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
 
 /** The other companies that take payments, such as Polar or Paddle. All of them are read in the background. */
 export const linkProvider = async (siteId: string, provider: string, form: FormData) => run(async () => {
-  const { member, site } = await openSite(siteId, "share");
-  await connectProvider(site.id, provider, Object.fromEntries([...form].filter(([, value]) => typeof value === "string")), member.id, await requestOrigin()); refresh();
+  const { member, site } = await openSite(siteId, "share"), given = Object.fromEntries([...form].filter(([, value]) => typeof value === "string"));
+  // A shop of this kind alone stands where somebody says it does. All others are asked at the address of their company.
+  const shop = provider === "woocommerce" && staysOutside(member) && shopAt(word(given.shop, 500));
+  if (shop) await onlyOutside(new URL(shop).hostname);
+  await connectProvider(site.id, provider, given, member.id, await requestOrigin()); refresh();
 });
 export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share"); await askProviderSoon(site.id, provider); refresh(); });
 export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });

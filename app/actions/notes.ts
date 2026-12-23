@@ -1,6 +1,6 @@
 "use server";
 import { refresh } from "next/cache";
-import { openSite } from "@/lib/auth/access.ts";
+import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { sql } from "@/lib/core/db.ts";
 import { forgetSite, type Site } from "@/lib/core/sites.ts";
@@ -40,7 +40,7 @@ const sends = (kind: SourceKind) => kind === "github" || kind === "gitlab" || ki
 export async function addNoteSource(siteId: string, kind: SourceKind, settings: Settings) {
   return run(async () => {
     const { member, site } = await openSite(siteId, "share"); if (!isSourceKind(kind)) throw new Error("Choose where the notes come from.");
-    const added = await addSource(site, kind, object(settings) as Settings, { kind: "member", id: member.id, name: member.email });
+    const added = await addSource(site, kind, object(settings) as Settings, { kind: "member", id: member.id, name: member.email }, staysOutside(member));
     await lookSoon(site, kind); refresh(); return { id: added.id, connection: sends(kind) ? await whole(await connectionOf(site, added.id)) : null };
   });
 }
@@ -55,7 +55,7 @@ export async function changeNoteSource(siteId: string, id: string, settings: Set
 export const showConnection = async (siteId: string, id: string, anew = false) => run(async () => { const { site } = await openSite(siteId, "share"), connection = await whole(await (anew === true ? renewSecret : connectionOf)(site, source(id))); if (anew === true) refresh(); return { connection }; });
 export const removeNoteSource = async (siteId: string, id: string, withNotes: boolean) => run(async () => { const { site } = await openSite(siteId, "share"); await removeSource(site, source(id), { withNotes: withNotes === true }); refresh(); });
 /** What a feed holds, before anybody follows it. */
-export const lookAtFeed = async (siteId: string, address: string) => run(async () => { const { site } = await openSite(siteId, "share"), { title, entries } = await findFeed(site, address); return { title, entries: entries.slice(0, 3).map(({ title, at }) => ({ title, at: at && new Date(at).toISOString() })) }; });
+export const lookAtFeed = async (siteId: string, address: string) => run(async () => { const { member, site } = await openSite(siteId, "share"), { title, entries } = await findFeed(site, address, false, staysOutside(member)); return { title, entries: entries.slice(0, 3).map(({ title, at }) => ({ title, at: at && new Date(at).toISOString() })) }; });
 /** What words would have found in the last thirty days, before anything is switched on. */
 export const lookForWords = async (siteId: string, service: "hackernews" | "bluesky", words: string, without: string) => run(async () => { const { site } = await openSite(siteId, "share"); return previewWords(site, { words, without, services: [service === "bluesky" ? "bluesky" : "hackernews"] }); });
 export const switchNewSites = async (siteId: string, on: boolean) => run(async () => { const { site } = await openSite(siteId, "manage"); await sql("update frondsight.sites set new_sites = $2 where id = $1", [site.id, on === true]); forgetSite(site.id); refresh(); });

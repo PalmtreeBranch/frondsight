@@ -1,4 +1,5 @@
 import { isUuid, one, pool, sql, type Queryable } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import type { Workspace } from "../workspace/workspaces.ts";
 import { can, onlyFor, type Right, type Role } from "./roles.ts";
@@ -67,6 +68,8 @@ export async function outOfLists(db: Queryable, sites: string[]): Promise<void> 
 /** Who adds a site is who runs sites, and is in for every one of them. Somebody who is in for some would not see the new one. */
 export const mayAddSite = ({ role, all }: Seat): boolean => all && can(role, "manage");
 export const ADDS = "Only an editor or an admin who is in for every site can add one.";
+/** On an install of one's own an address can lead to the machines beside it, and only an admin names such a one. A service asks nobody but the internet, whoever wants it. */
+export const staysOutside = ({ role }: Seat): true | undefined => (!hosted() && !can(role, "plan")) || undefined;
 /** On an install of one's own the settings of the server name the databases of all its sites, so choosing one is for whoever is in for every site. */
 export const CONNECTS = "Only an editor or an admin who is in for every site can connect a database here.";
 

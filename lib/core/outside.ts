@@ -65,6 +65,14 @@ export async function publicAddresses(host: string): Promise<string[]> {
   if (typeof found === "string") throw new OutsideProblem(found);
   return found;
 }
+/**
+ * On an install of one's own only an admin may name an address in the own network. What anybody else names is asked with `guard`,
+ * or is looked at here first where the call goes over https and follows nothing. This is what they hear.
+ */
+export const INSIDE = "This address leads into your own network. Ask an admin to add it.";
+export async function onlyOutside(host: string): Promise<void> {
+  try { await publicAddresses(host); } catch (error) { throw error instanceof OutsideProblem && error.why === "private" ? new Error(INSIDE) : error; }
+}
 
 /** What went wrong, from the many words that the network has for it. */
 function problemOf(error: unknown): OutsideProblem {
