@@ -20,9 +20,9 @@ const linksIn = (record: unknown) => [dig(record, "embed", "external", "uri"), d
 function hitOf(post: unknown): (Hit & { links: unknown[] }) | null {
   const [, id] = /^at:\/\/did:[^/]+\/app\.bsky\.feed\.post\/([\w.~:-]{1,100})$/.exec(text(post, "uri")) ?? [], did = text(post, "author", "did");
   if (!id || !/^did:[\w:.-]{3,200}$/.test(did) || isClosed(post)) return null;
-  const record = dig(post, "record"), wrote = instant(dig(record, "createdAt")), seen = instant(dig(post, "indexedAt"));
+  const record = dig(post, "record"), says = text(record, "text"), wrote = instant(dig(record, "createdAt")), seen = instant(dig(post, "indexedAt"));
   // An app can write any time it likes. Nobody can have read a post before it was there, so the earlier of the two is true.
-  return { at: wrote && seen ? new Date(Math.min(wrote.getTime(), seen.getTime())) : seen ?? wrote, link: `https://bsky.app/profile/${did}/post/${id}`, title: "", words: text(record, "text"), links: linksIn(record) };
+  return { at: wrote && seen ? new Date(Math.min(wrote.getTime(), seen.getTime())) : seen ?? wrote, link: `https://bsky.app/profile/${did}/post/${id}`, title: "", says, words: says, links: linksIn(record) };
 }
 /** The newest posts, at most a hundred. `more` says that even the oldest of them came after `since`, so there can be others that did. */
 async function search(params: Record<string, string>, limit: number, since?: Date, signal?: AbortSignal) {

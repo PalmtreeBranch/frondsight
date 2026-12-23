@@ -1,5 +1,6 @@
 import { callerOf, json, readBody } from "../api/http.ts";
 import { sql } from "../core/db.ts";
+import { Gate, isBusy } from "../core/gate.ts";
 import { standardId, standardKey, signedBy } from "../core/signature.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
@@ -25,7 +26,11 @@ import type { Found } from "./types.ts";
 const SIZE = { github: 8_000_000, gitlab: 8_000_000, posts: 1_000_000 };
 /** Names of accounts that a message leads to have to be asked for at Bluesky. Whoever sent it waits for ten seconds at most, some for five. */
 const NAMED = 10, PATIENCE = 4_000;
-const holder = globalThis as unknown as { __frondsightNoteHooks?: Limiter };
+/** Larger than this is only a push of many hundred commits. */
+const LARGE = 1_000_000;
+const holder = globalThis as unknown as { __frondsightNoteHooks?: Limiter; __frondsightLargeNotes?: Gate };
+/** Three of those are read at the same moment, and one for a workspace. The others wait before anything of theirs is taken in, so nobody fills the memory with them. */
+const inTurn = <T>(site: Site, work: () => Promise<T>) => (holder.__frondsightLargeNotes ??= new Gate({ each: 1, all: 3, line: 5, lineAll: 30, patience: 5_000 })).run(limitKey(site), work);
 /** For a site, or for a workspace when hosted. GitHub sends one message for each push. */
 const few = (site: Site) => (holder.__frondsightNoteHooks ??= new Limiter(120, 300)).allow(limitKey(site));
 
@@ -77,17 +82,25 @@ export async function answerHook(kind: "github" | "gitlab" | "posts", id: string
   const refused = () => (limits.badKey.allow(callerOf(request)) ? json({ error: STRANGER[kind] }, 401) : json({ error: "Too many tries with a wrong secret." }, 429, { "retry-after": "60" }));
   const given = kind === "posts" ? readKey(id || (request.headers.get("authorization") ?? "").replace(/^Bearer +/i, "").trim()) : { id, secret: undefined }, open = given && await openSource(given.id, kind);
   if (!open) return refused();
-  const { site, row } = open, raw = await readBody(request, SIZE[kind]);
-  if (raw === null) return json({ error: `This message is larger than ${SIZE[kind] / 1_000_000} MB, so nothing of it was read.` }, 413);
-  const signed = isSigned(row, request.headers, raw, given.secret);
-  if (!signed) { const answer = refused(); if (answer.status === 401) await noted(row); return answer; }
-  if (!row.enabled) return json({ notes: 0, skipped: "This source is switched off in FrondSight." });
-  // How full the month is counts events, and a note is none.
-  const no = await refusal(site, "key");
-  if (no && no.reason !== "full") return json({ notes: 0, skipped: no.text });
-  if (!few(site)) return json({ notes: 0, skipped: "More messages came in than one site can send." });
+  const { site, row } = open;
+  /** Everything for which the whole text has to be there. What comes out of it is small. */
+  const take = async (): Promise<Response | Told> => {
+    const raw = await readBody(request, SIZE[kind]);
+    if (raw === null) return json({ error: `This message is larger than ${SIZE[kind] / 1_000_000} MB, so nothing of it was read.` }, 413);
+    const signed = isSigned(row, request.headers, raw, given.secret);
+    if (!signed) { const answer = refused(); if (answer.status === 401) await noted(row); return answer; }
+    if (!row.enabled) return json({ notes: 0, skipped: "This source is switched off in FrondSight." });
+    // How full the month is counts events, and a note is none.
+    const no = await refusal(site, "key");
+    if (no && no.reason !== "full") return json({ notes: 0, skipped: no.text });
+    return few(site) ? read(row, request.headers, raw, signed.sent) : json({ notes: 0, skipped: "More messages came in than one site can send." });
+  };
+  // Whoever does not say how long a message is could send any length.
+  const isLarge = SIZE[kind] > LARGE && Number(request.headers.get("content-length") ?? Infinity) > LARGE;
+  const told = await (isLarge ? inTurn(site, take) : take()).catch(error => { if (isBusy(error)) return json({ error: error.message }, 503, { "retry-after": "60" }); throw error; });
+  if (told instanceof Response) return told;
   // One address can serve every project of an organization. Then the first of them, or the test after a change, gives it its name.
-  const told = read(row, request.headers, raw, signed.sent), { found, silent } = await numbered(told.found), name = row.settings.name && request.headers.get("x-github-event") !== "ping" ? undefined : told.name;
+  const { found, silent } = await numbered(told.found), name = row.settings.name && request.headers.get("x-github-event") !== "ping" ? undefined : told.name;
   return through(site, async () => {
     const { added, left } = found.length ? await saveFound(site, row, found) : { added: 0, left: 0 };
     await heardFrom(row.id, { name });

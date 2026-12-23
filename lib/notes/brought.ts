@@ -65,7 +65,7 @@ export async function brought(site: Site, note: Pick<Note, "kind" | "link" | "wo
   const [link] = note.linkId ? await sql<{ name: string }>("select name from frondsight.links where site_id = $1 and id = $2", [site.id, note.linkId]) : [], service = link ? null : serviceBehind(note);
   const figuresOf = (range: Range) => (link ? linkFigures(site, range, note.linkId!) : figures(site, range, service));
   // The same for everybody, and the amounts are taken out for whoever may not see them.
-  const { after, before } = await kept(site.id, `brought ${start.toISOString()} ${running} ${link ? note.linkId : service?.hosts.join() ?? "all"}`, running ? 60 : 300, async () => {
+  const { after, before } = await kept(site.id, `brought ${start.toISOString()} ${running} ${link ? note.linkId : service ? [...service.hosts, ...service.sources] : "all"}`, running ? 60 : 300, async () => {
     const [after, before] = await Promise.all([figuresOf(period(start, new Date(start.getTime() + passed))), figuresOf(period(new Date(start.getTime() - passed), start))]);
     return { after, before };
   });

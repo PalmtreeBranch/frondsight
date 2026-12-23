@@ -190,7 +190,7 @@ describe("the search of Hacker News", () => {
   it("asks for the words as they are, and looks at every hit again", async () => {
     serve([hit(1, { title: "Show HN: Acme", url: "https://www.example.com/launch" }), hit(2, { comment_text: "I use <a href=\"https:&#x2F;&#x2F;example.com\">example.com</a>" }), hit(3, { title: "Other", url: "https://my-example.com/" }), hit(4, { title: "Other", url: "https://example.com.org/" }), hit(5, { story_text: "an example. com" }), { objectID: "x" }, null, 5]);
     expect(await searchHackerNews("example.com", { since: new Date("2026-12-01T00:00:00Z") })).toEqual([
-      { at: new Date("2026-12-20T09:00:00Z"), link: "https://news.ycombinator.com/item?id=1", title: "Show HN: Acme", words: expect.stringContaining("https://www.example.com/launch") }, { at: new Date("2026-12-20T09:00:00Z"), link: "https://news.ycombinator.com/item?id=2", title: "", words: expect.stringContaining("example.com") },
+      { at: new Date("2026-12-20T09:00:00Z"), link: "https://news.ycombinator.com/item?id=1", title: "Show HN: Acme", says: "Show HN: Acme", words: expect.stringContaining("https://www.example.com/launch") }, { at: new Date("2026-12-20T09:00:00Z"), link: "https://news.ycombinator.com/item?id=2", title: "", says: "I use example.com", words: expect.stringContaining("I use example.com https://example.com") },
     ]);
     const asked = new URL(called[0]).searchParams;
     expect(Object.fromEntries(asked)).toMatchObject({ query: '"example.com"', tags: "(story,comment)", typoTolerance: "false", numericFilters: "created_at_i>1796083200" });
@@ -321,6 +321,10 @@ describe("sources", () => {
     // Nobody answers for Bluesky here.
     expect(silent).toEqual(["Bluesky"]);
     expect(await sql("select 1 from frondsight.notes")).toEqual([]);
+    // A comment comes as a page would hold it. People read its words, and its tags are none of the words that it must not hold.
+    hosts["hn.algolia.com"] = () => ({ body: { hits: [{ objectID: "3", created_at: inDays(-2).toISOString(), comment_text: "We moved to <a href=\"https:&#x2F;&#x2F;example.com&#x2F;a-long-way\" rel=\"nofollow\">https:&#x2F;&#x2F;example.com&#x2F;a...</a> &amp; like it.<p>Really." }] } });
+    expect((await previewWords(site, { without: ["nofollow", "href"] })).found.map(({ text }) => text)).toEqual(["We moved to https://example.com/a... & like it. Really."]);
+    expect((await previewWords(site, { without: ["long-way"] })).found).toEqual([]);
   });
 });
 
@@ -359,7 +363,7 @@ describe("sources on a hosted install", () => {
 
 describe("the addresses that others send to", () => {
   const push = { ref: "refs/heads/main", repository: { full_name: "acme/app", default_branch: "main", pushed_at: 1_766_484_000 }, commits: [{ id: "1", distinct: true, message: "New front page", url: "https://github.com/acme/app/commit/1", author: { name: "Jo Example", email: "jo@example.com" } }] };
-  const post = (body: string, headers: Record<string, string> = {}) => new Request("https://stats.example.com/api/hooks/x", { method: "POST", body, headers: { "content-type": "application/json", "x-forwarded-for": "192.0.2.7", ...headers } });
+  const post = (body: string, headers: Record<string, string> = {}) => new Request("https://stats.example.com/api/hooks/x", { method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "x-forwarded-for": "192.0.2.7", ...headers } });
   const signed = (body: string, secret: string, event = "push") => post(body, { "x-github-event": event, "x-hub-signature-256": `sha256=${sign(secret, body)}` });
   const github = async () => { const { id } = await addSource(site, "github", { deployments: true }, person); return { id, secret: (await connectionOf(site, id)).secret! }; };
   const tell = async (answer: Response) => [answer.status, await answer.json()];
@@ -455,6 +459,34 @@ describe("the addresses that others send to", () => {
     expect(await tell(await answerHook("github", id, signed(large, secret)))).toEqual([200, { notes: 1 }]);
     expect(performance.now() - began).toBeLessThan(2_000);
     expect(await written()).toEqual([["commit", "5000 commits", "https://github.com/acme/app/compare/0...9"]]);
+  });
+  it("read one large message of a workspace at a time, and small ones all the while", async () => {
+    const { id, secret } = await github(), other = await makeSite("s2"), { id: second } = await addSource(other, "github", {}, person), large = (n: number) => JSON.stringify({ ...push, commits: [{ ...push.commits[0], id: `large${n}`, url: `https://github.com/acme/app/commit/large${n}`, added: ["x".repeat(1_500_000)] }] });
+    /** One that stands still in the middle until somebody lets it go on. */
+    const sent = (to: string, n: number, key: string | null = secret) => {
+      const text = large(n), begun = { it: false }; let go!: () => void;
+      const open = new Promise<void>(resolve => { go = resolve; }), halves = [text.slice(0, 700_000), text.slice(700_000)].map(half => new TextEncoder().encode(half));
+      const body = new ReadableStream<Uint8Array>({ async pull(controller) { const half = halves.shift(); if (!half) return controller.close(); if (begun.it) await open; begun.it = true; controller.enqueue(half); } }, { highWaterMark: 0 });
+      const answer = answerHook("github", to, new Request("https://stats.example.com/x", { method: "POST", body, duplex: "half", headers: { "content-length": String(text.length), "x-github-event": "push", "x-hub-signature-256": `sha256=${sign(key!, text)}` } } as RequestInit)).then(tell);
+      return { answer, begun, go };
+    };
+    const first = sent(id, 1), next = sent(id, 2), foreign = sent(second, 3, (await connectionOf(other, second)).secret), later = () => new Promise(resolve => setTimeout(resolve, 100));
+    await later();
+    expect([first.begun.it, next.begun.it, foreign.begun.it]).toEqual([true, false, true]);
+    expect(await tell(await answerHook("github", id, signed(JSON.stringify(push), secret)))).toEqual([200, { notes: 1 }]);
+    first.go();
+    expect(await first.answer).toEqual([200, { notes: 1 }]);
+    await later();
+    expect(next.begun.it).toBe(true);
+    next.go(); foreign.go();
+    expect(await Promise.all([next.answer, foreign.answer])).toEqual([[200, { notes: 1 }], [200, { notes: 1 }]]);
+    // Whoever sends more than that gets no place in the line, and hears it at once.
+    const many = Array.from({ length: 8 }, (_, n) => sent(id, 10 + n));
+    await later();
+    many.forEach(({ go }) => go());
+    const answers = await Promise.all(many.map(({ answer }) => answer));
+    expect(answers.map(([status]) => status).sort()).toEqual([200, 200, 200, 200, 200, 200, 503, 503]);
+    expect(answers.find(([status]) => status === 503)![1]).toEqual({ error: "There is a lot going on right now. Try again in a few seconds." });
   });
   it("do nothing while they are switched off, and slow down a site that sends without end", async () => {
     const { id, secret } = await github(), body = JSON.stringify(push);

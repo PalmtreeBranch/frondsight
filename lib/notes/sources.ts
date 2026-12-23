@@ -221,7 +221,7 @@ export async function previewWords(site: Site, input: { words?: unknown; without
   slowly(site);
   const settings = readWords(input), since = new Date(Date.now() - 30 * 86_400_000), signal = AbortSignal.timeout(20_000), silent = new Set<string>(), found = new Map<string, Preview>();
   await Promise.all((input.services ?? ["hackernews", "bluesky"]).flatMap(service => wordsOf(site, service, settings).map(async word => {
-    try { for (const hit of await (service === "bluesky" ? searchBluesky : searchHackerNews)(word, { since, signal })) if (isWelcome(hit, settings) && !found.has(hit.link)) found.set(hit.link, { service, word, at: hit.at?.toISOString() ?? null, link: hit.link, text: line(hit.title || hit.words, 200) }); }
+    try { for (const hit of await (service === "bluesky" ? searchBluesky : searchHackerNews)(word, { since, signal })) if (isWelcome(hit, settings) && !found.has(hit.link)) found.set(hit.link, { service, word, at: hit.at?.toISOString() ?? null, link: hit.link, text: line(hit.says, 200) }); }
     catch (error) { if (!isRefused(error) && !(error instanceof Error)) throw error; silent.add(SOURCES[service]); }
   })));
   return { found: [...found.values()].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")), silent: [...silent] };

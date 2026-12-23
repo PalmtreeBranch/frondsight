@@ -29,9 +29,11 @@ export async function searchHackerNews(word: string, { since, signal }: { since?
   const body = answer.json();
   if (!Array.isArray(dig(body, "hits"))) throw new OutsideProblem("strange");
   return list(body, "hits").slice(0, 100).flatMap(hit => {
-    const id = text(hit, "objectID"), title = text(hit, "title"), url = text(hit, "url"), words = decode(text(hit, "comment_text") || text(hit, "story_text"));
+    const id = text(hit, "objectID"), title = text(hit, "title"), url = text(hit, "url"), html = text(hit, "comment_text") || text(hit, "story_text"), wrote = plain(html).trim();
+    // A long address is cut off where people read it, and whole only behind that.
+    const words = `${wrote} ${[...html.matchAll(/\shref="([^"]{1,1000})/g)].map(([, link]) => decode(link)).join(" ")}`;
     if (!/^\d{1,12}$/.test(id) || !(domain ? isOnHost(url, word) || holdsWord(words, word) : holdsWord(title, word) || holdsWord(words, word) || holdsWord(url, word))) return [];
-    return [{ at: instant(dig(hit, "created_at")), link: itemLink(id), title, words: `${title} ${url} ${words}` }];
+    return [{ at: instant(dig(hit, "created_at")), link: itemLink(id), title, says: title || wrote, words: `${title} ${url} ${words}` }];
   });
 }
 

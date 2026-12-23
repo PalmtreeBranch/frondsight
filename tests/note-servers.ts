@@ -31,7 +31,7 @@ export async function closeWorld() { delete holder.__frondsightOutside; server?.
 export function freshWorld() {
   for (const host of Object.keys(hosts)) delete hosts[host];
   called.length = 0;
-  for (const name of ["Bluesky", "HackerNews", "GitLab", "Sure", "NoteHooks"]) delete (globalThis as unknown as Record<string, unknown>)[`__frondsight${name}`];
+  for (const name of ["Bluesky", "HackerNews", "GitLab", "Sure", "NoteHooks", "LargeNotes"]) delete (globalThis as unknown as Record<string, unknown>)[`__frondsight${name}`];
 }
 export const calledAt = (host: string) => called.filter(address => new URL(address).host === host);
 

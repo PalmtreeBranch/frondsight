@@ -13,7 +13,7 @@ export class Refused extends Error {
 }
 export const isRefused = (error: unknown): boolean => (error as { refused?: unknown } | null)?.refused === true;
 
-/** What a search found, before a site decides whether it wants it. `words` is all of it, only to look for words in, and never kept. */
-export interface Hit { at: Date | null; link: string; title: string; words: string }
+/** What a search found, before a site decides whether it wants it. Only the headline may be kept. */
+export interface Hit { at: Date | null; link: string; title: string; /** What somebody reads there, to show it once. */ says: string; /** All of it with its links, to look for words in. */ words: string }
 /** One post, asked for by its address. `closed` is one that only somebody who is signed in over there may see. */
 export type Look = { state: "there"; link: string; at: Date | null; title: string; words: string } | { state: "gone" } | { state: "closed" };
