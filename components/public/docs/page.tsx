@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import { ui } from "@/components/app/ui";
+import { signInPath } from "@/lib/auth/rules.ts";
 import { plain, type Block } from "@/lib/docs/markdown.ts";
 import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
+import { tryingOf, type Trying } from "@/lib/docs/trying.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
 import { Blocks, Say, type Around } from "./blocks";
@@ -11,6 +13,7 @@ import styles from "./docs.module.css";
 import { noteOf, partsOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
 import { Search } from "./search";
+import { Try } from "./try";
 
 export function sheetMetadata(path: string): Metadata {
   const one = library().all.get(path) ?? notFound(), said = publicMetadata(`/docs/${path}`, one.title, one.description);
@@ -23,7 +26,9 @@ export const around = ({ filling, way, place }: Reading, one: Pick<Sheet, "path"
 /** One page of the documentation. What is made from the code and belongs to a chapter is listed below its text, and `children` after that. */
 export async function DocsPage({ path, children }: { path: string; children?: ReactNode }) {
   const now = await reading(), one = library().all.get(path) ?? notFound(), { before, after } = beside(one), chapter = one.above ? library().all.get(one.above) : undefined, note = noteOf(one.group);
-  const parts = one.blocks.flatMap(block => (block.kind === "heading" && block.level < 4 ? [block] : [])), contents = parts.length > 1 && <Contents parts={parts} />, own = around(now, one);
+  // A report can be asked right after the lines that ask it, and before what each setting means.
+  const trying = path.startsWith("api/") ? tryingOf(path.slice("api/".length)) : undefined, at = trying ? one.blocks.findIndex(block => block.kind === "heading" && block.id === "settings") : -1, all = at < 0 ? one.blocks : [...one.blocks.slice(0, at), TRY, ...one.blocks.slice(at)];
+  const parts = all.flatMap(block => (block.kind === "heading" && block.level < 4 ? [block] : [])), contents = parts.length > 1 && <Contents parts={parts} />, own = around(now, one);
   return <>
     <article className={styles.text}>
       <header>
@@ -33,7 +38,9 @@ export async function DocsPage({ path, children }: { path: string; children?: Re
         <Choice now={now} text={one.text} />
       </header>
       {contents && <details className={styles.fold}><summary>On this page</summary>{contents}</details>}
-      <Blocks blocks={one.blocks} around={own} about={one.title} />
+      <Blocks blocks={all.slice(0, at + 1)} around={own} about={one.title} />
+      {at >= 0 && <Asking now={now} report={path.slice("api/".length)} trying={trying!} />}
+      <Blocks blocks={all.slice(at + 1)} around={own} about={one.title} />
       {partsOf(one.below).map(([part, sheets]) => <Fragment key={part}>
         {part && <h3 id={`list-${idOf(part)}`}><a href={`#list-${idOf(part)}`}>{part}</a></h3>}
         <ul className={styles.below}>{sheets.map(inner => <li key={inner.path}><a className={ui.link} href={now.way(`/docs/${inner.path}`)}>{inner.name}</a>{part && <> <code>{inner.path.split("/").at(-1)}</code></>}{inner.about && <p>{inner.about}</p>}</li>)}</ul>
@@ -49,6 +56,14 @@ export async function DocsPage({ path, children }: { path: string; children?: Re
     </article>
     {contents && <nav className={styles.aside} aria-label="On this page"><p>On this page</p>{contents}</nav>}
   </>;
+}
+
+const TRY: Block = { kind: "heading", level: 2, id: "try-it", words: ["Try it"] };
+/** For whoever has a site. Everybody else has the answer of the made-up site further down. */
+function Asking({ now: { member, sites, site, filling, here }, report, trying }: { now: Reading; report: string; trying: Trying }) {
+  if (!member) return <p><a className={ui.link} href={signInPath(here)}>Sign in</a> to ask with your own numbers. What a made-up site answers stands further down.</p>;
+  if (!sites.length) return <p>As soon as there is <a className={ui.link} href="/new">a site</a>, you can ask for its numbers here. What a made-up one answers stands further down.</p>;
+  return <><noscript><p>This form needs scripts. The lines above ask the same from a command line.</p></noscript><Try report={report} sites={sites.map(({ id, name }) => ({ id, name }))} site={site?.id} trying={trying} address={filling.address ?? ""} /></>;
 }
 
 const Contents = ({ parts }: { parts: Extract<Block, { kind: "heading" }>[] }) => <ul>{parts.map(({ id, level, words }) => <li key={id} data-level={level}><a href={`#${id}`}>{plain(words)}</a></li>)}</ul>;

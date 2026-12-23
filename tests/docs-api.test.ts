@@ -61,6 +61,19 @@ it("says something about every report, and about none that is not there", () => 
   for (const [name, { about }] of Object.entries(ANSWERS)) expect(about, name).toMatch(/^[A-Z].{10,108}[.]$/);
 });
 
+it("says what every setting means, and what a report takes when it is left out", async () => {
+  const site = (await siteById("demo", true))!, still = (answer: unknown) => JSON.stringify(answer).replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, "then");
+  for (const { name, input, run } of reports) {
+    const { settings = {}, ask } = ANSWERS[name], silent = Object.entries(input.properties as Record<string, { description?: string }>).filter(([, { description }]) => !description).map(([setting]) => setting);
+    // Words that the report has by now are said once, there.
+    expect(Object.keys(settings).toSorted(), name).toEqual(silent.toSorted());
+    for (const [setting, says] of Object.entries(settings)) {
+      expect(says, `${name}: ${setting}`).toMatch(/^[A-Z`].{8,}[.]$/); const [, taken] = /Left out, it is `?(\w+)/.exec(says) ?? []; expect(Boolean(taken), `${name}: ${setting}`).toBe(!input.required?.includes(setting)); if (!taken) continue;
+      const { [setting]: _, ...rest } = Object.fromEntries(Object.entries(ask).map(([key, value]) => [key, value.startsWith(":") ? known[value.slice(1)] : value])); expect(still(await run(site, { ...rest, [setting]: taken })), `${name}: ${setting}`).toBe(still(await run(site, rest)));
+    }
+  }
+});
+
 describe("the answer of", () => {
   it.each(reports.map(report => report.name))("%s holds what the reference says", async name => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));

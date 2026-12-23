@@ -14,6 +14,7 @@ export interface Answered {
   /** For the list of all reports. */ about: string; /** Under which heading it stands there. */ part: Part;
   /** What the example asks. A word that begins with a colon is an id, which the script finds in the made-up site. */ ask: Record<string, string>;
   /** The chapters that explain what stands in it, as Markdown. */ more: string;
+  /** What a setting means that the report itself leaves without a word, as Markdown. */ settings?: Record<string, string>;
   /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true;
 }
 /** The headings in the list of all reports, in their order. */
@@ -141,6 +142,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_breakdown: {
     part: "Visitors", about: "Visitors split by page, country, campaign, device and more, with what each row brought.", ask: { by: "page", range: "30d" },
     more: "[What came of visits](../figures.md#what-came-of-visits) explains the figures of a row.",
+    settings: { by: "What visits are split by. `page` is every page that was seen, `entry` the first one of a visit and `exit` the last.", limit: "How many rows. Left out, it is 25." },
     answer: {
       ...MONEY, ...PERIOD, note: sometimes(text("How exact places are. Only with `by=region` and `by=city`.")), places_from: sometimes(list("Whose data the places are from. Only with `by=region` and `by=city`.", "text")), truncated: sometimes(yes(MORE_THAN_READ)),
       rows: list("The ones with the most visitors, and then those that brought the most.", {
@@ -205,6 +207,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_sources: {
     part: "Customers and money", about: "Which channels, sites and campaigns brought visitors, leads, signups and revenue.", ask: { by: "channel", range: "30d" },
     more: "[Where customers come from](../attribution.md) explains channels, and which visit gets the credit.",
+    settings: { limit: "How many rows. Left out, it is 50." },
     answer: {
       by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), goal: maybe(text("The event that you named in `goal`.")),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), earned: number("Revenue of the channels that it was spent on.") })), ...MONEY, ...PERIOD,
@@ -282,6 +285,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_event: {
     part: "What people do", about: "One event over time, by its properties, and who did it most.", ask: { event: "report_exported", range: "30d" },
     more: "[Events](../events.md) shows the same on a page.",
+    settings: { limit: "How many values to list. Left out, it is 25." },
     answer: {
       event: text("The name."), sentFrom: list("Where it comes from: `Website`, `Server`, `Database` or `Stripe`.", "text"), first: moment("When it came for the first time ever."), last: moment("When it came last."), ...PERIOD,
       totals: group("The period.", { count: number("How often it happened."), accounts: number("How many accounts did it."), visitors: number("How many visitors did it, for an event that the website sends."), revenue: number("What it brought, in the currency of the site.") }),
@@ -334,6 +338,10 @@ export const ANSWERS: Record<string, Answered> = {
   get_retention: {
     part: "What people do", about: "How many accounts or people come back in the weeks after they began.", ask: { period: "week", cohorts: "4" },
     more: "[Retention and journeys](../retention.md) explains how to read the table.",
+    settings: {
+      entity: "Who is followed. Left out, it is `account`.", period: "How long a group, and each step after it, lasts. Left out, it is `week`.", cohorts: "How many groups, with the one that is still running. Left out, it is 8.",
+      mode: "`on` counts who came back in exactly that period, and `after` who came back in it or in a later one. Left out, it is `on`.",
+    },
     answer: {
       ...GAP, cohorts: list("Everybody who began in the same week, month or on the same day, the oldest first.", {
         start: day("The first day of it."), size: number("How many began."), counts: holes(list("How many were back, first in the period they began in, then in each one after. Null for one that has not come yet.", "number")), partial: maybe(number("Which entry of `counts` still goes on, counted from 0. Null when none does.")),
@@ -344,6 +352,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_journeys: {
     part: "What people do", about: "The most common orders in which pages or events follow each other.", ask: { range: "30d", depth: "3" },
     more: "[Retention and journeys](../retention.md#journeys) shows the same as a picture.",
+    settings: { unit: "Whose steps are followed: those of one visit, or those of an account in the whole period. Left out, it is `session`, which is a visit.", show: "Left out, it is `pages`.", depth: "How many steps. Left out, it is 4." },
     answer: {
       ...PERIOD, total: number("How many visits or accounts there were."), paths: list("The twelve most common ways.", { steps: list("What followed what.", "text"), count: number("How many went this way.") }),
       links: list("The 40 most common moves from one step to the next.", { from: text("From here. `Other` holds everything rare."), to: text("To there. `Stopped` when nothing followed."), value: number("How many.") }),
@@ -353,6 +362,10 @@ export const ANSWERS: Record<string, Answered> = {
   list_accounts: {
     part: "Accounts", about: "Accounts with their properties, activity, channel and revenue.", ask: { sort: "likely" },
     more: "[Accounts](../accounts.md) says what active, quiet and inactive mean, and [Who is likely to pay](../score.md) where `likely` comes from.",
+    settings: {
+      status: "`active` was seen in the last 7 days, `quiet` in the last 30 but not the last 7, and `inactive` not for 30 days or more. `excluded` ones count in no report, and `all` is everybody but them. Left out, it is `all`.",
+      sort: "What comes first: who was seen last, the newest, the most events in the last 30 days, the most revenue, or who is most likely to pay. Left out, it is `last_seen`.", page: "An answer holds 50 accounts. With `page=2` come the next 50. Left out, it is 1.",
+    },
     answer: {
       ...GAP, counts: group("How many accounts there are.", { all: number("All that are not left out."), active: number("Did something in the last 7 days."), quiet: number("Did something in the 23 days before those."), inactive: number("Did nothing for 30 days, or never did."), excluded: number("Left out of all reports.") }),
       total: number("How many match what you asked. A page holds 50, and `page` takes you to the next."),
@@ -366,6 +379,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_account: {
     part: "Accounts", about: "Everything about one account: how it came, what it did and what it paid.", ask: { account_id: ":account", limit: "3" },
     more: "[Accounts](../accounts.md#one-account) shows the same on a page.",
+    settings: { account_id: "The id that your product gave it, as `list_accounts` has it.", limit: "How many entries of the timeline to list. Left out, it is 50." },
     answer: {
       account: group("The account.", {
         site_id: text("The id of the site."), id: text("Your own id for it."), props: PROPS, created_at: maybe(moment("When it was created, as you told it.")), first_seen_at: maybe(moment("When something was heard of it for the first time.")), last_seen_at: maybe(moment("And for the last.")),
@@ -400,6 +414,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_stuck_accounts: {
     part: "Accounts", about: "Which accounts did one step of a funnel and not the next.", ask: { funnel_id: ":funnel", step: "2", limit: "2" },
     more: "[Funnels and alerts](../funnels.md) says how to be told of them.",
+    settings: { limit: "How many accounts to list. Left out, it is 50." },
     answer: {
       ...GAP, funnel: text("The name of the funnel, or `Not saved`."), total: number("How many stopped there."), waiting: number("How many of them still have time."),
       accounts: list("The latest of them.", {
@@ -433,6 +448,7 @@ export const ANSWERS: Record<string, Answered> = {
   get_bot_pages: {
     part: "Everything else", about: "Which pages bots read, what they looked for in vain, and what they never opened.", ask: { range: "30d", limit: "3" },
     more: "[Visits of bots](../bots.md) shows the same on a page.",
+    settings: { limit: "How many pages to list. Left out, it is 50." },
     answer: {
       ...PERIOD,
       pages: list("The most fetched first.", { path: text("The page. `(other pages)` holds those that were too many to keep one by one."), fetches: number("How often it was fetched."), before: FETCHES_BEFORE, bots: list("Who came, the most active first.", "text"), answers: list("What your server answered.", { status: number("The status, such as 200 or 404."), fetches: number("How often.") }) }),
@@ -443,6 +459,7 @@ export const ANSWERS: Record<string, Answered> = {
   list_notes: {
     part: "Everything else", about: "What happened on which day: your own notes, releases, mentions and new sites.", ask: { range: "30d" },
     more: "[Notes](../notes.md) says where they come from. The text of releases, commits and mentions was written by others.",
+    settings: { limit: "How many notes to list. Left out, it is 50." },
     answer: {
       ...GAP, period: group("The days that were asked for, both included.", { from: day("The first."), to: day("The last.") }), unusual: sometimes(maybe(text("In which way the day was unlike others. Only for a single day, and null when it was not."))),
       notes: list("The newest first.", {

@@ -65,7 +65,7 @@ if (process.argv[1]?.endsWith("api-docs.ts")) {
   await ready(); await prepared();
   try {
     const all = Object.entries(await answers()).map(([name, { ask, answer }]) => [name, { ask, answer: shortened(answer) }]);
-    writeFileSync(new URL("../lib/docs/examples.json", import.meta.url), `${tidy(Object.fromEntries(all))}\n`);
+    writeFileSync(new URL("../lib/docs/examples.json", import.meta.url), `${tidy(Object.fromEntries(all), 88)}\n`);
     console.log(`Wrote the answers of ${all.length} reports.`);
   } finally { await tidied(); await pool().end(); }
 }

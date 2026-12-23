@@ -4,6 +4,7 @@
  */
 import { reports, type Report } from "../reports/registry.ts";
 import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
+import { askedWith } from "./asking.ts";
 import given from "./examples.json" with { type: "json" };
 import { TAKES } from "./sending.ts";
 import { tidy } from "./tidy.ts";
@@ -52,30 +53,21 @@ const COMMON: Record<string, (schema: Schema) => string> = {
   goal: () => "The name of an event. Everybody who did it is counted beside signups and payments, as `goals`.",
 };
 const NARROW = "Only visits that match, such as `filter.channel=Email` or `filter.country=SE`. [All names, and how to leave something out](../reports.md#filters).";
-function settingOf(name: string, schema: Schema, names: string[]): [string, string] {
+function settingOf(name: string, schema: Schema, names: string[], ours = ""): [string, string] {
   if (name === "filters") return ["filter.<name>", NARROW];
   if (COMMON[name] && (!schema.enum || schema.enum.length > 2)) return [name, COMMON[name](schema)];
-  const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = "" } = schema, said = marked(description, names);
+  const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, said = description === ours ? ours : marked(description, names);
   if (type === "array" && items) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
   // Some descriptions name their values themselves.
   const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
   return [name, [values, said].filter(Boolean).join(" ")];
 }
 function settings(report: Report): string {
-  const needed = new Set(report.input.required ?? []), names = [...namesIn(ANSWERS[report.name].answer), ...Object.keys(report.input.properties)], rows = Object.entries(report.input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
+  const needed = new Set(report.input.required ?? []), names = [...namesIn(ANSWERS[report.name].answer), ...Object.keys(report.input.properties)], rows = Object.entries(report.input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, ANSWERS[report.name].settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
   if (!rows.length) return "This report has no settings.";
   return ["| Setting | |", "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
 }
 
-/** How to ask, on a command line and in JavaScript. Several settings stand one by one, so that each of them can be seen and changed. */
-export function askedWith(name: string, ask: Record<string, string>): { curl: string; js: string } {
-  const address = `${ADDRESS}/api/v1/reports/${name}`, given = Object.entries(ask), plainly = given.length < 2 && given.every(([, value]) => encodeURIComponent(value) === value), key = '-H "Authorization: Bearer $FRONDSIGHT_READ_KEY"', header = "headers: { Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}` }";
-  const whole = `${address}${given.map(([key, value]) => `?${key}=${value}`)}`;
-  return plainly ? { curl: `curl "${whole}" \\\n  ${key}`, js: `const url = "${whole}";\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();` } : {
-    curl: [`curl -G ${address}`, key, ...given.map(([key, value]) => (/^[\w.:/-]+$/.test(value) ? `-d ${key}=${value}` : `--data-urlencode '${key}=${value.replaceAll("'", "'\\''")}'`))].join(" \\\n  "),
-    js: `const settings = new URLSearchParams(${tidy(Object.fromEntries(given), 88, 0, 37).replace(/"([A-Za-z_]\w*)": /g, "$1: ")});\nconst url = \`${address}?\${settings}\`;\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();`,
-  };
-}
 const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
 
 function pageOf(report: Report): ReferenceSheet {

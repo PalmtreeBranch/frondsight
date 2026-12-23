@@ -9,9 +9,9 @@ const LIKE: Record<string, string> = { ts: "js", tsx: "js", php: "js", ini: "bas
 /** Text in quotes. In a shell it goes over several lines, and in a page an apostrophe is no quote. */
 const quoted = (language: string) => (language === "html" ? `"[^"\\n]*"` : language === "bash" ? `"(?:[^"\\\\]|\\\\[\\s\\S])*"|'[^']*'` : `"(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\[\\s\\S])*\``);
 
-/** Comments stand back and text in quotes has a colour of its own. Everything else is left as it is, so nothing can be painted wrong. */
+/** Comments stand back and text in quotes has a colour of its own. Everything else is left as it is, so nothing can be painted wrong. A very long answer stays plain, because each word in quotes is a part of the page. */
 export function paint(code: string, language: string): ReactNode {
-  const like = LIKE[language]; if (!like) return code;
+  const like = LIKE[language]; if (!like || code.length > 100_000) return code;
   const parts: ReactNode[] = [], comment = COMMENTS[like], find = new RegExp(comment ? `(${comment})|(${quoted(like)})` : `(\\b\\B)|(${quoted(like)})`, "gm"); let at = 0;
   for (const found of code.matchAll(find)) { parts.push(code.slice(at, found.index), <span key={found.index} className={found[1] ? styles.comment : styles.quote}>{found[0]}</span>); at = found.index + found[0].length; }
   return [...parts, code.slice(at)];

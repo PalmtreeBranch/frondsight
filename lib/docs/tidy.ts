@@ -1,5 +1,5 @@
-/** JSON that can be read: whatever fits on a line stands on one, and the rest is broken up. */
-export function tidy(value: unknown, width = 88, inset = 0, before = 0): string {
+/** JSON that can be read: whatever fits on a line stands on one, and the rest is broken up. A box of the documentation holds 71 letters. */
+export function tidy(value: unknown, width = 71, inset = 0, before = 0): string {
   const line = inline(value);
   if (value === null || typeof value !== "object" || inset + before + line.length <= width) return line;
   const inner = " ".repeat(inset + 2), list = Array.isArray(value), parts = list ? value.map(one => tidy(one, width, inset + 2, 1)) : Object.entries(value).map(([key, one]) => `${JSON.stringify(key)}: ${tidy(one, width, inset + 2, key.length + 5)}`);

@@ -2,9 +2,8 @@ import type { ReactNode } from "react";
 import { ui } from "@/components/app/ui";
 import { plain, type Block, type Words } from "@/lib/docs/markdown.ts";
 import { fill, leads, type Filling } from "@/lib/docs/read.ts";
-import { Copy } from "./copy";
+import { Code } from "./code";
 import styles from "./docs.module.css";
-import { paint } from "./paint";
 
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
@@ -19,11 +18,6 @@ export function Say({ words, around }: { words: Words; around: Around }): ReactN
     if ("picture" in word) return word.picture.startsWith("/") ? <img key={i} src={word.picture} alt={word.alt} loading="lazy" /> : word.alt;
     return <a key={i} className={ui.link} href={around.way(leads(fill(word.to, around.filling), around.from))}><Say words={word.words} around={around} /></a>;
   });
-}
-
-/** Lines to copy. The box scrolls by itself, by keyboard too, and the page stays as wide as the screen. */
-export function Code({ code, language, about }: { code: string; language: string; about: string }) {
-  return <figure className={styles.code} data-language={language}><pre tabIndex={0} role="group" aria-label={about}><code>{paint(code, language)}</code></pre><Copy value={code} /></figure>;
 }
 
 /** The name of a field, what kind it is and what it says, as the pages of the API write it: `name` (kind): sentence. */

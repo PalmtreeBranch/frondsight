@@ -21,8 +21,8 @@ function fieldOf(field: Field, asked: boolean): Json {
 
 const FILTERS = { name: "filters", in: "query", style: "form", explode: true, description: "Only visits that match. Each filter is a setting of its own: `filter.channel=Email`, `filter.country=SE`. With `.not` behind the name it leaves the value out, with `.has` it looks for a part of the text, with `.hasnt` for none of it.", schema: { type: "object", additionalProperties: { type: "string" } }, example: { "filter.channel": "Email" } };
 /** The settings of a report. A list of steps goes along as JSON, everything else as it is. */
-function parameters({ input }: Report): Json[] {
-  return Object.entries(input.properties as Record<string, Json>).map(([name, { description, ...schema }]) => (name === "filters" ? { $ref: "#/components/parameters/filters" } : {
+function parameters({ name: report, input }: Report): Json[] {
+  return Object.entries(input.properties as Record<string, Json>).map(([name, { description = ANSWERS[report].settings?.[name], ...schema }]) => (name === "filters" ? { $ref: "#/components/parameters/filters" } : {
     name, in: "query", ...(input.required?.includes(name) && { required: true }), ...(description ? { description } : {}), ...(schema.type === "array" ? { content: { "application/json": { schema } } } : { schema }),
   }));
 }
