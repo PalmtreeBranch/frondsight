@@ -67,3 +67,17 @@ The settings say how many payments have not found their customer.
 ## Disconnect
 
 Payments and refunds that were read stay. Subscriptions leave, because nobody would say any more when one ends. Connecting the same account again brings them back, and nothing counts twice.
+
+## Several currencies
+
+Reports count in one currency, that of the site. Amounts in another one are left out of the sums and listed apart, because adding dollars to euros gives a number that means nothing.
+
+Under **Settings → Site**, switch on **Count other currencies as well** to have them converted:
+
+- Each payment counts by the last rate that the European Central Bank had published before its day. The one of the day itself comes in the afternoon, and sums would change after that.
+- A refund takes the rate of the payment that it gives back, so both together are nothing.
+- A subscription keeps the rate of the day on which it began. With a new rate for each change, an old customer would look like an upgrade.
+- What each amount was stays beside it. So you can switch it off again, or change the currency of the site, and everything is worked out anew from there.
+- The bank has rates for about thirty currencies, from 1999 on. Amounts in any other one stay apart.
+
+The rates are fetched once a day for the whole install. On your own install that begins when the first site switches it on.

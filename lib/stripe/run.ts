@@ -8,6 +8,7 @@ import { withLease } from "../core/lease.ts";
 import { decrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { cleanProps } from "../ingest/privacy.ts";
+import { countSubscriptions } from "../money/counted.ts";
 import { factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { supportEmail } from "../operator.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
@@ -283,10 +284,11 @@ class Reader {
         for (const [index, bill] of bills.entries()) {
           const { rows } = await db.query(
             `insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how) select $1, $2, $3, $4, $5, 'bill' where exists (select 1 from frondsight.subscriptions where site_id = $1 and id = $2)
-             on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), plan = excluded.plan, how = 'bill' where c.how in ('start', 'bill')
+             on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), was_monthly = case when excluded.monthly is null then c.was_monthly end, was_currency = case when excluded.monthly is null then c.was_currency end, plan = excluded.plan, how = 'bill' where c.how in ('start', 'bill')
              returning ${grown("subscription_changes", "c", "before.subscription_id = c.subscription_id and before.at = c.at")}`, [this.site.id, `st:${bill.subscription}`, bill.at, bill.monthly === null ? null : Math.min(bill.monthly, 1e11), plans[index]]);
           tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
         }
+        if (this.site.convert) await countSubscriptions(db, this.site.id, bills.map(bill => `st:${bill.subscription}`));
       } };
     };
   }
@@ -322,6 +324,7 @@ class Reader {
         const paid = facts.findLast(fact => fact.how === "bill" && fact.monthly);
         if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval) * 30.4375 * DAY));
         await saveFacts(db, this.site.id, sub, facts, settled(facts, sub, now, timeOf(this.link.counts.changed?.[id]) ?? undefined), now);
+        if (this.site.convert) await countSubscriptions(db, this.site.id, [id], now);
       } }), done => ({ after_id: done.at(-1), counts: { ...this.link.counts, history: (this.link.counts.history ?? 0) + done.length } }));
       if (this.over()) return false;
     }

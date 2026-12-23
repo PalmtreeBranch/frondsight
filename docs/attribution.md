@@ -108,5 +108,5 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
 - Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
 - Payments that name no account count as later payments, and the page says how much that is.
-- Only payments in the site's currency are added up. Others are listed below the table, not converted.
+- Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.

@@ -2,6 +2,7 @@ import type { Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
+import { countedAll } from "../money/counted.ts";
 import { sizeOf, tally } from "../usage/meter.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
@@ -12,8 +13,8 @@ export interface StoredEvent {
   props?: Props; revenue?: number | null; currency?: string | null; dedupe?: string | null;
 }
 
-const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = coalesce(excluded.account_id, events.account_id)
-     where (events.ts, events.name, events.props, events.revenue, events.currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, coalesce(excluded.account_id, events.account_id))`;
+const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, was = excluded.was, was_currency = excluded.was_currency, account_id = coalesce(excluded.account_id, events.account_id)
+     where (events.ts, events.name, events.props, events.revenue, events.currency, events.was, events.was_currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.was, excluded.was_currency, coalesce(excluded.account_id, events.account_id))`;
 
 interface Written { day: string; browser: boolean; bytes: number; /** The day and the bytes of what stood there before. */ before?: [day: string, bytes: number] | null }
 const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`, counted = (row: string) => `${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes`;
@@ -30,14 +31,15 @@ export function tallyEvents(db: Queryable, rows: Written[]) {
 export const tallyStored = async (db: Queryable, siteId: string, key: string, at: Date) =>
   tallyEvents(db, (await db.query(`select ${counted("e")} from frondsight.events e where e.site_id = $1 and e.dedupe_key = $2 and e.ts = $3`, [siteId, key, at])).rows);
 
-/** Channel is copied from the session, so a breakdown never needs a join. `replace` is for a better record of the same thing. */
+/** Channel is copied from the session, so a breakdown never needs a join. An amount goes in as it was told, and stands in the currency of the site where that is wanted. `replace` is for a better record of the same thing. */
 export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
+  const [money] = (event.revenue ?? null) !== null && event.currency ? await countedAll(db, event.siteId, [{ amount: event.revenue!, currency: event.currency, at: event.ts, payment: event.props?.payment }]) : [];
   const result = await db.query(
-    `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where site_id = $1 and id = $6)),$12,$13,$14,$15,$16,$17)
+    `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key, was, was_currency)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where site_id = $1 and id = $6)),$12,$13,$14,$15,$16,$17,$18,$19)
      on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"} ${toCount("events", replace)}`,
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
-      event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, event.revenue ?? null, event.currency ?? null, event.dedupe ?? null]);
+      event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, money?.amount ?? event.revenue ?? null, money?.currency ?? event.currency ?? null, event.dedupe ?? null, money?.was ?? null, money?.wasCurrency ?? null]);
   tallyEvents(db, result.rows);
   return (result.rowCount ?? 0) > 0;
 }

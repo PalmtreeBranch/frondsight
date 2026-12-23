@@ -11,6 +11,7 @@ export interface Site {
   /** Visits may be looked at one by one. */ single_visits: boolean;
   /** Whether accounts are rated by how likely they are to pay. Null is by itself, which means where accounts are not single people. */ score: boolean | null; own_accounts: boolean;
   /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
+  /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
 }

@@ -91,7 +91,7 @@ describe("saving costs", () => {
     await expect(save([cost(), day("2026-12-22", { currency: "USD" })])).rejects.toThrow("These costs were not saved: the amount is in USD, and this site counts in SEK."); expect(await stored()).toEqual([]);
     // A 0 is a 0 in every currency.
     await expect(save([cost({ currency: "USD", amount: 0 })])).resolves.toMatchObject({ added: 1 }); await sql("delete from frondsight.spend");
-    const asked: string[] = [];
+    await sql("update frondsight.sites set convert = true"); const asked: string[] = [];
     const exchange = (rate: number | null): Exchange => async (_site, currency, day) => { asked.push(`${currency} ${day}`); return { of: amount => (rate ? { amount: Math.round(amount * rate * 100) / 100, was: amount, wasCurrency: currency } : { amount: 0, was: amount, wasCurrency: currency }) }; };
     const rows = [cost({ currency: "USD", amount: 10 }), cost({ currency: "USD", amount: 5, campaignId: "120000000000000002" }), day("2026-12-22", { amount: 7 })];
     await save(rows, { exchange: exchange(10.5) });

@@ -1,3 +1,4 @@
+import { countSome } from "../money/counted.ts";
 import { createHmac } from "node:crypto";
 import { one, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
@@ -91,7 +92,11 @@ export async function saveCharge(db: Queryable, site: Site, charge: any, room?: 
   if (!id || !payment || !at || charge.status !== "succeeded" || charge.captured === false || minor <= 0 || charge.invoice) return;
   const known = (await db.query("select id, name, ts from frondsight.events where site_id = $1 and source = 'stripe' and props ->> 'payment' = $2 and name in ('invoice_paid', 'checkout_paid') limit 1", [site.id, payment])).rows[0];
   if (!known) await keep(db, site, charge, idOf(charge.customer), [{ key: payment, name: "payment_received", minor, at, payment }], at, true, room);
-  else if (known.name === "checkout_paid" && known.ts.getTime() !== at.getTime()) tallyEvents(db, (await db.query(`update frondsight.events e set ts = $3 where e.site_id = $1 and e.id = $2 ${toCount("e", true)}`, [site.id, known.id, at])).rows);
+  else if (known.name === "checkout_paid" && known.ts.getTime() !== at.getTime()) {
+    tallyEvents(db, (await db.query(`update frondsight.events e set ts = $3 where e.site_id = $1 and e.id = $2 ${toCount("e", true)}`, [site.id, known.id, at])).rows);
+    // Another day can have another rate.
+    if (site.convert) await countSome(db, site.id, [known.id]);
+  }
 }
 
 const CALLED_OFF = new Set(["failed", "canceled"]);
@@ -149,7 +154,7 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
     // "when applicable", and to the refunds that are here already.
     const payment = idOf(object.payment_intent) ?? id, currency = currencyOf(object);
     await oneAtATime(db, site.id, payment);
-    const { rows } = await db.query("select -sum(revenue) as total from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2", [site.id, payment]);
+    const { rows } = await db.query("select -sum(coalesce(was, revenue)) as total from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2", [site.id, payment]);
     const minor = cents(object.amount_refunded) - Math.max(cents(event.data.previous_attributes?.amount_refunded), toMinor(rows[0].total ?? 0, currency ?? ""));
     return keep(db, site, object, customer, minor > 0 ? [{ key: eventId, name: "refund", minor: -minor, at, payment }] : [], at, false, room);
   });

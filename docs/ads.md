@@ -38,7 +38,7 @@ Not every business has system users at Meta. If yours has none, bring in a file.
 
 Choose the file that you downloaded at the platform. FrondSight knows the exports of Google, Microsoft, Meta, LinkedIn, TikTok, Reddit and X by their columns, and shows what it understood before anything is saved. For a table of your own, one row for each day with `date`, `source`, `campaign` and `amount` is best.
 
-An amount in another currency than that of your site is not saved. Change it first.
+An amount in another currency than that of your site is only saved when the site [counts other currencies as well](payments.md#several-currencies). Otherwise change it first.
 
 ## From a program of yours
 

@@ -365,7 +365,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
     plan.since ??= [plan.from && plan.from < on(last, 1 - DAYS) ? plan.from : on(last, 1 - DAYS), oldest].sort()[1];
     const until = plan.until, since = [plan.since, on(until, 1 - plan.step)].sort()[1], known = settings.campaigns?.[account.id] ?? [];
     try {
-      if (account.currency !== site.currency && !((site as Site & { convert?: boolean }).convert && exchange)) throw new MetaProblem("currency", `The ad account ${account.name} counts in ${account.currency}, and this site in ${site.currency}. Let this site count other currencies as well, in its settings, and the costs come.`);
+      if (account.currency !== site.currency && !site.convert) throw new MetaProblem("currency", `The ad account ${account.name} counts in ${account.currency}, and this site in ${site.currency}. Let this site count other currencies as well, in its settings, and the costs come.`);
       if (plan.report) {
         const done = await reportDone(session, plan.report.id);
         if (done === "failed" || (!done && now.getTime() - Date.parse(plan.report.asked) > 30 * MINUTE)) {

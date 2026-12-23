@@ -17,6 +17,7 @@ import type { Site } from "../core/sites.ts";
 import { insertEvent } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
+import { countSubscriptions } from "../money/counted.ts";
 import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import type { Visit } from "../ingest/visit.ts";
 import { monthsIn } from "../stripe/amounts.ts";
@@ -376,6 +377,8 @@ class Keeper {
 
   private async write() {
     const { db, site } = this, changed = [...this.lines.values()].filter(line => look(line) !== line.was);
+    // A refund takes the rate of its payment, so that has to be there first.
+    changed.sort((a, b) => Number(a.amount < 0) - Number(b.amount < 0));
     if (this.dropped.size) await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, [...this.dropped]]);
     for (const line of changed) {
       await insertEvent(db, { siteId: site.id, ts: line.at, name: line.name, source: this.provider as "stripe", accountId: line.account, userId: line.user, revenue: line.amount, currency: line.currency, props: line.props, dedupe: line.key }, true);
@@ -402,9 +405,9 @@ class Keeper {
       if (bill.of) { const { months, payment } = bill.of, usual = monthsIn(sub.props.interval as string | undefined); if (this.lines.get(this.key(payment))?.props.reason === "change" || !((Number.isInteger(months) && months > 0) || Math.abs(months - usual) <= .1 * usual)) monthly = null; }
       // A bill that names no plan is about the same one as before, as long as the amount is.
       await this.db.query(`insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how)
-          select $1, $2, $3, $4::numeric, coalesce($5, (select case when abs(p.monthly - $4::numeric) <= .01 * greatest(p.monthly, $4::numeric) then p.plan end from frondsight.subscription_changes p where p.site_id = $1 and p.subscription_id = $2 and p.at <= $3 order by p.at desc limit 1)), 'bill'
+          select $1, $2, $3, $4::numeric, coalesce($5, (select case when abs(coalesce(p.was_monthly, p.monthly) - $4::numeric) <= .01 * greatest(coalesce(p.was_monthly, p.monthly), $4::numeric) then p.plan end from frondsight.subscription_changes p where p.site_id = $1 and p.subscription_id = $2 and p.at <= $3 order by p.at desc limit 1)), 'bill'
           where exists (select 1 from frondsight.subscriptions where site_id = $1 and id = $2)
-        on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), plan = coalesce(excluded.plan, c.plan), how = 'bill' where c.how in ('start', 'bill')`,
+        on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), was_monthly = case when excluded.monthly is null then c.was_monthly end, was_currency = case when excluded.monthly is null then c.was_currency end, plan = coalesce(excluded.plan, c.plan), how = 'bill' where c.how in ('start', 'bill')`,
         [this.site.id, id, bill.at, monthly === null ? null : Math.min(round(monthly, 4), MOST), bill.plan && this.nameOf([{ id: null, name: bill.plan }])]);
       touched.add(id);
     }
@@ -424,11 +427,13 @@ export async function settle(db: Queryable, siteId: string, ids: string[], now =
     if (!sub || !known.some(fact => fact.how === "bill")) continue;
     const { rough, ...props } = sub.props ?? {};
     // Its price alone did not tell what it is worth. The last bill did.
-    if (rough && paid) { Object.assign(sub, { monthly: paid.monthly, props }); await db.query("update frondsight.subscriptions set monthly = $3, props = props - 'rough' where site_id = $1 and id = $2", [siteId, id, paid.monthly]); }
+    if (rough && paid) { Object.assign(sub, { monthly: paid.monthly, props }); await db.query("update frondsight.subscriptions set monthly = $3, currency = $4, was_monthly = null, was_currency = null, props = props - 'rough' where site_id = $1 and id = $2", [siteId, id, paid.monthly, sub.currency]); }
     // Nobody says when an old one was paused. It was paid for until the end of its last period.
     if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval as string | undefined) * MONTH));
     await saveFacts(db, siteId, sub, known, settled(known, sub, now), now);
   }
+  // Bills were written down in the currency that they are paid in.
+  await countSubscriptions(db, siteId, ids, now);
 }
 
 type Also<T> = (db: Queryable, result: T) => Promise<unknown>;

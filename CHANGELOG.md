@@ -24,6 +24,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
 - Connecting the same assistant for a second site no longer ends its connection to the first one.
 - A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
+- A site that sells in several currencies can have all of them counted in its own, by the last rate that the European Central Bank had published before the day. A refund takes the rate of its payment.
 - A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
 - The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.
 - The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.

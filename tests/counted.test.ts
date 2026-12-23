@@ -390,9 +390,9 @@ describe("a subscription", () => {
   }
   beforeEach(async () => { await keepRates([whole]); for (const [day, rate] of [["2026-06-01", "1.25"], ["2026-09-01", "1.4"], ["2026-12-01", "1.5"]]) await flat(day, { USD: rate, SEK: "10" }); });
   it("keeps one rate for all that it was ever worth, and its events tell the same", async () => {
-    await makeSite("s1", { currency: "EUR", convert: true }); await story();
+    await makeSite("s1", { currency: "EUR" }); await story();
     const before = await everything();
-    await chore();
+    await set("s1", { convert: true }); await chore();
     const now = await everything();
     expect(now.subs).toEqual([{ id: "st:sub_1", monthly: "48.0000", currency: "EUR", was_monthly: "60", was_currency: "USD" }]);
     expect(now.facts.map(({ monthly, was_monthly, was_currency }) => [monthly, was_monthly, was_currency])).toEqual([["32.0000", "40", "USD"], ["48.0000", "60", "USD"], ["0.0000", "0", "USD"]]);
@@ -431,7 +431,8 @@ describe("a subscription", () => {
     await sql("insert into frondsight.subscription_changes (site_id, subscription_id, at, monthly, plan, how) select site_id, id, started_at, monthly, plan, 'start' from frondsight.subscriptions");
     await chore();
     expect((await sql("select count(*) as n, bool_and(s.monthly = round(s.was_monthly / 1.25, 4) and s.currency = 'EUR' and c.monthly = s.monthly and c.was_monthly = s.was_monthly) as good from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id"))[0]).toEqual({ n: 2300, good: true });
-    expect((await subscriptionByIdIn("st:sub_7"))!.monthly).toBe(5.6);
+    // Whoever goes on working with it gets what it was.
+    expect(await subscriptionByIdIn("st:sub_7")).toMatchObject({ monthly: 7, currency: "USD" });
   });
   const subscriptionByIdIn = (id: string) => tx(db => subscriptionById(db, "s1", id));
 });

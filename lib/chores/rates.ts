@@ -1,5 +1,6 @@
 import { one } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
+import { countAgain, TO_COUNT } from "../money/counted.ts";
 import { fetchRates } from "../money/rates.ts";
 import type { Chore } from "./types.ts";
 
@@ -12,4 +13,13 @@ export const rates: Chore = {
   async run(_, { now, signal }) {
     if (await ratesWanted()) await fetchRates({ now, signal });
   },
+};
+
+/**
+ * Counts amounts again by the settings of now and the rates that have come since. A site that converts keeps its line also when
+ * nothing is left to do, because it says how far everything is. Without it, all would be counted from the start each time.
+ */
+export const money: Chore = {
+  id: "money", everyMinutes: 30, sites: `select id from frondsight.sites where convert union ${TO_COUNT}`,
+  run: (site, { now, signal }) => countAgain(site!.id, { now, signal }),
 };

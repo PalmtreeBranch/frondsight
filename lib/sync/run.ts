@@ -1,3 +1,4 @@
+import { countedAll } from "../money/counted.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
@@ -167,16 +168,17 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
       }
       let fresh = 0;
       if (kept.length) {
+        const money = await countedAll(db, site.id, kept.map(event => ({ amount: event.revenue, currency: event.currency, at: event.ts })));
         const column = (key: keyof Keyed) => kept.map(event => (key === "props" ? JSON.stringify(event.props) : event[key]));
         // A changed row updates its event, so a status or an amount that is filled in later is not lost.
         const { rows } = await db.query(
-          `insert into frondsight.events as e (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key)
-           select $1, t.ts, t.name, 'sync', t.user_id, t.account_id, t.props::jsonb, t.revenue, t.currency, t.key
-           from unnest($2::timestamptz[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::text[], $9::text[]) as t (ts, name, user_id, account_id, props, revenue, currency, key)
-           on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = excluded.account_id, user_id = excluded.user_id
-           where (e.ts, e.name, e.props, e.revenue, e.currency, e.account_id, e.user_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.account_id, excluded.user_id)
+          `insert into frondsight.events as e (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key, was, was_currency)
+           select $1, t.ts, t.name, 'sync', t.user_id, t.account_id, t.props::jsonb, t.revenue, t.currency, t.key, t.was, t.was_currency
+           from unnest($2::timestamptz[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::text[], $9::text[], $10::numeric[], $11::text[]) as t (ts, name, user_id, account_id, props, revenue, currency, key, was, was_currency)
+           on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, was = excluded.was, was_currency = excluded.was_currency, account_id = excluded.account_id, user_id = excluded.user_id
+           where (e.ts, e.name, e.props, e.revenue, e.currency, e.was, e.was_currency, e.account_id, e.user_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.was, excluded.was_currency, excluded.account_id, excluded.user_id)
            ${toCount("e", true) || "returning case when xmax <> 0 then 1 end as before"}`,
-          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), column("revenue"), column("currency"), column("key")]);
+          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), kept.map((event, i) => money[i]?.amount ?? event.revenue), kept.map((event, i) => money[i]?.currency ?? event.currency), column("key"), money.map(one => one?.was ?? null), money.map(one => one?.wasCurrency ?? null)]);
         tallyEvents(db, hosted() ? rows : []);
         fresh = rows.filter(row => row.before === null).length;
       }

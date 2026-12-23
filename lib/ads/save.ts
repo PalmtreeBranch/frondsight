@@ -97,7 +97,7 @@ export async function saveCosts(siteId: string, rows: readonly Cost[], { window,
     for (const cost of costs) {
       let counted: Pick<Row, "amount" | "was" | "wasCurrency"> = { amount: cost.amount, was: null, wasCurrency: null };
       if (cost.currency !== now.currency && cost.amount) {
-        if (!exchange) throw new Error(`These costs were not saved: ${otherCurrency(cost.currency!, now.currency)}`);
+        if (!now.convert) throw new Error(`These costs were not saved: ${otherCurrency(cost.currency!, now.currency)}`);
         const key = `${cost.currency} ${cost.from}`, rate = known.get(key) ?? await exchange(now, cost.currency!, cost.from, db), { amount, was, wasCurrency } = rate.of(cost.amount, "cost");
         known.set(key, rate); counted = { amount, was, wasCurrency };
       }
