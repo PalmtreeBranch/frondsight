@@ -8,6 +8,7 @@ import * as growth from "../app/actions/growth.ts";
 import { GET as status } from "../app/api/app/[site]/status/route.ts";
 import Alert from "../app/[site]/alerts/[id]/page.tsx";
 import Alerts from "../app/[site]/alerts/page.tsx";
+import FunnelPage from "../app/[site]/funnels/[id]/page.tsx";
 import Funnels from "../app/[site]/funnels/page.tsx";
 import Overview from "../app/[site]/page.tsx";
 import Sources from "../app/[site]/sources/page.tsx";
@@ -17,11 +18,13 @@ import { Busy } from "../lib/core/gate.ts";
 import { saveRules, sorted } from "../lib/core/rules.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { BUSY } from "../lib/query/busy.ts";
+import * as insights from "../lib/query/funnel-insights.ts";
 import * as funnels from "../lib/query/funnels.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { written } from "../lib/usage/meter.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
+vi.mock("../lib/query/funnel-insights.ts", async load => { const real = await load<typeof import("../lib/query/funnel-insights.ts")>(); return { ...real, drivers: vi.fn(real.drivers) }; });
 vi.mock("../lib/query/funnels.ts", async load => { const real = await load<typeof import("../lib/query/funnels.ts")>(); return { ...real, runFunnel: vi.fn(real.runFunnel) }; });
 vi.mock("../lib/alerts/rules.ts", async load => { const real = await load<typeof import("../lib/alerts/rules.ts")>(); return { ...real, countMatches: vi.fn(real.countMatches) }; });
 const { countMatches } = await import("../lib/alerts/rules.ts");
@@ -61,14 +64,18 @@ describe("a history that is still being sorted", () => {
   });
 });
 
-describe("the list of funnels", () => {
+describe("the funnels", () => {
   const steps = [{ event: "signup" }, { event: "live" }], funnel = (name: string) => insert("funnels", { site_id: "s1", name, steps: JSON.stringify(steps) });
-  it("shows the others when one cannot be worked out in time", async () => {
+  it("shows the others of the list when one cannot be worked out in time", async () => {
     const { ann } = await open(); for (const id of ["a", "b"]) await happened("signup", 1, id); await happened("live", .5, "a"); await funnel("First"); await funnel("Second");
     const busy = vi.mocked(funnels.runFunnel).mockRejectedValueOnce(new Busy()), said = await read(ann, Funnels);
     expect(busy).toHaveBeenCalled(); expect(said).toContain(BUSY); expect(said).toContain("1 of 2 accounts finished"); expect(said).toContain("First"); expect(said).toContain("Second");
     // Anything else is a mistake, and belongs to the page for those.
     vi.mocked(funnels.runFunnel).mockRejectedValueOnce(new Error("broken")); await expect(ann.show(Funnels, { site: "s1" })).rejects.toThrow("broken");
+  });
+  it("shows the rest of a funnel when what goes together with it has to wait", async () => {
+    const { ann } = await open(); for (const id of ["a", "b"]) await happened("signup", 1, id); await happened("live", .5, "a"); const { id } = await funnel("First");
+    vi.mocked(insights.drivers).mockRejectedValueOnce(new Busy()); const said = await read(ann, FunnelPage, { id }); expect(said).toContain(`What goes together with finishing ${BUSY}`); expect(said).toContain("Who gets further"); expect(said).toContain("What they did instead");
   });
 });
 
