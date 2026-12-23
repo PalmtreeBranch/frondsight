@@ -32,6 +32,7 @@ function Guide({ guide, siteId, target, address, report }: Way & { guide: PathGu
       <CodeBlock language={guide.language} filename={guide.file} code={guide.code(target)} />
       {guide.also && <><p>{guide.also.where}</p><CodeBlock language={guide.also.language} filename={guide.also.file} code={guide.also.code} /></>}
       {(guide.blind || guide.refused || guide.note) && <p className={ui.hint}>{[guide.blind, guide.refused, guide.note].filter(Boolean).join(" ")}</p>}
+      {guide.key === "other" && <p className={ui.hint}>The <a className={ui.link} href="/docs/own-domain#any-other-server">documentation</a> has the same in a table, and says what a wrong answer means.</p>}
       {guide.metered && <p className={ui.hint}>Each visit is also a request at your host, which can cost something there. A name with a DNS record costs nothing.</p>}
       <p className={ui.hint}>{guide.tried && <>{guide.tried} If it does not work for you, <a className={ui.link} href={report}>tell us</a>. </>}The address in it holds a key for this site. Whoever has the key can make up visits here and can read nothing, so keep it on your server.</p></div></li>
     <li><strong>Put this on your pages, in place of the old tag</strong><p className={ui.hint}>What you had added to the old one, such as <span className={ui.code}>data-track</span>, goes along.</p>

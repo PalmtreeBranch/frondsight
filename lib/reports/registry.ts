@@ -42,6 +42,7 @@ import { FILTERS, filtersOf, object } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
+import { domainReport, namesStatus } from "../domain/report.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -381,11 +382,16 @@ const every: Report[] = [
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, known] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
-        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
+      const [databases, stripe, known, names] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
+        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe, ...names];
     },
+  },
+  {
+    name: "get_domain", title: "Custom domain", input: object({}),
+    description: "Names of the site's own, such as stats.example.com, that the script can load from, so that fewer blockers stop it. For each one: how it stands, what to do next, the DNS record it needs, until when its certificate holds, and the last visit through it. script is where the tag of the site loads from now. throughSite says when a visit last came through the server of the site itself, the other way past blockers. It is known since the last start of the server, so null means that none came since. Use it when visits are missing, or when somebody asks how to lose fewer of them. Names are added and removed on the page under open.",
+    run: async site => tidy({ ...await domainReport(site), open: linkTo(site, "/settings?tab=domain") }),
   },
 ];
 

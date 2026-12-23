@@ -13,6 +13,7 @@ It takes one server, one person and about an hour. One script does the work, `de
 | A message says that a disk is filling up | [Make room](#a-disk-is-filling-up) |
 | A message says that a backup is missing | [The backups do not work](#the-backups-do-not-work) |
 | Somebody saw data they should not have seen | [A breach](#a-breach) |
+| Certificates for names of customers do not come | [Names of customers](#names-of-customers) |
 | A customer asks for something | [When a customer writes](#when-a-customer-writes) |
 
 ## What you need
@@ -207,6 +208,34 @@ This puts in the one before again, in about a minute, and keeps all data. `start
 
 Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for up to half a minute then, and the address itself is away for a few seconds, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
 
+## Names of customers
+
+Customers can let the script come from a name of their own, such as `stats.example.com`. They make one DNS record that leads to your service, and Caddy gets a certificate for that name from Let's Encrypt. [Visits through your own domain](own-domain.md) is what they read about it. Under such a name nothing answers but the script and the way in for visits.
+
+Where their records lead stands in `OWN_DOMAIN_TARGET`, and without it, that is `DOMAIN`. **Choose it before the first customer does, because it can never change.** It stands in the DNS of every one of them. Best is a domain that you use for nothing else, such as `names.example.net`:
+
+- It has an `A` record that leads to this server, and no `AAAA` record, because Caddy answers on IPv4 only here.
+- It has the `CAA` record `0 issue "letsencrypt.org"`. It counts for every name that leads there. So nobody else can have certificates made for those names, and a customer whose own domain allows other companies only has one thing less to do.
+- Its DNS is not at Cloudflare. A customer who has their own domain there may get an error from Cloudflare instead of your service.
+- It is paid for years ahead and locked against a transfer. Whoever got hold of it could put a script of theirs on the sites of all your customers.
+
+With `OWN_DOMAIN_TARGET=off` nobody can add a name. Set that when something else than the Caddy from `deploy/hosted` stands in front, because then nobody would get the certificates.
+
+Let's Encrypt gives 300 certificates for new names within three hours. FrondSight orders no more than 200, at most 40 for one customer who pays and 10 for one who does not. The next one waits for its turn, and the page of the customer says so. Renewing one does not count.
+
+When a customer writes that their name does not work, `./service.sh workspaces stats.example.com` finds them, and `./service.sh workspace <id>` shows what stands on their page. It nearly always is their record. When several do not come, look here:
+
+- `docker compose logs caddy` says what Let's Encrypt answered.
+- Port 80 or 443 is closed from outside, or the name in `OWN_DOMAIN_TARGET` leads somewhere else.
+- [Let's Encrypt itself has a problem](https://letsencrypt.status.io). Then they come later by themselves.
+
+Four things to know before you change something:
+
+- **Never start Caddy anew while the app is away.** Caddy then asks FrondSight about each name again, and until there is an answer, the names do not work. `./service.sh` does it in the right order.
+- **The certificates are in no backup.** On a new server they come again by themselves, each when somebody visits, 300 within three hours. When you move with more names than that, copy the volume `caddy` to the new server first.
+- **When `APP_SECRET` changes**, the texts that customers have copied for [their own server](own-domain.md#through-your-own-site) hold a wrong key, and their visits are missing. Tell them to copy the text again.
+- **Update Caddy in January 2027.** Let's Encrypt begins with a new kind of certificate in February and asks everybody to have the newest program by then. `./service.sh update all` fetches it.
+
 ## Watching it
 
 The service looks after itself once an hour and writes to `SUPPORT_EMAIL`, at most once a day, when a disk is more than 70% or 85% full, when the last backup is older than 26 hours, when the storage no longer takes what the database writes, when some [small work](#small-work-in-the-background) fails again and again, and when something about a customer needs a person, such as a plan that was paid twice.
@@ -353,6 +382,7 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 - [ ] `./service.sh rehearse` has worked, and you know how long it took.
 - [ ] `./service.sh views` has seen an update and missed nothing.
 - [ ] `./service.sh mail` has sent a message that did not land among the spam.
+- [ ] `OWN_DOMAIN_TARGET` names a domain that you will keep for good, and a name of a site of yours that leads there has become ready.
 - [ ] A service somewhere else asks for the two addresses of [Watching it](#watching-it), and has written to you when you stopped `web`.
 - [ ] Messages to `SUPPORT_EMAIL` reach a person every day, also when you are away.
 - [ ] You have signed up, bought a plan, changed it and cancelled it. Everything that only the Dashboard can set is set.

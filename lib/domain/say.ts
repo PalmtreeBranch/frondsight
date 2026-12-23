@@ -43,7 +43,7 @@ export interface NameView {
 export function viewOf(row: NameRow, target: string, timezone: string, now = new Date()): NameView {
   const { name, state, error, found } = row, { fact, way } = obstacle(row, target), against = `${fact} ${way}`, until = row.certificate_until && row.certificate_until > now ? row.certificate_until : null, day = (at: Date) => date(at, timezone);
   const cname: NameRecord = { type: "CNAME", name: shortName(name, found), whole: name, value: target }, whose: NameRecord = { type: "TXT", name: shortName(proofName(name), found), whole: proofName(name), value: proofOf(row.site_id, name) };
-  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || error === "caa" && !until ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again });
+  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || (stage === "broken" && state === "good") || (error === "caa" && !until) ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again });
   if (row.gone_at) return view("removed", error === "moved" ? against : `Removed. Its place is free again on ${day(new Date(row.gone_at.getTime() + 7 * DAY))}.`);
   if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);
@@ -55,11 +55,14 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
       : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`;
     return view("ready", says, warning);
   }
+  const again = row.again ? `We try again ${row.again.getTime() - now.getTime() < DAY / 2 ? `at ${clock(row.again, timezone)}` : `on ${dateTime(row.again, timezone)}`}` : "We try again by ourselves", slow = !!row.asked_at && now.getTime() - row.asked_at.getTime() > 90_000, unsure = error === "silent" || error === "uneven";
+  // Visits came through it until its certificate got lost, so by now some are missing.
+  if (row.seen_at && (!error || unsure)) return view("broken", `${name} has no certificate right now. ${LOST} ${row.waits === "room" ? "There were many new certificates just now, so a new one waits for its turn, in three hours at the latest" : row.waits === "rest" ? again : `A new one is on its way${slow ? " and takes longer than usual" : ""}`}. ${MEANWHILE}`);
   // Nothing can be asked for as long as the record is not right.
-  if (error) return view(error === "silent" || error === "uneven" ? "certificate" : "waiting", against);
+  if (error) return view(unsure ? "certificate" : "waiting", against);
   if (row.waits === "room") return view("certificate", `${name} leads to FrondSight. There were many new certificates just now, so this one waits for its turn. It comes by itself, in three hours at the latest.`);
-  if (row.waits === "rest") return view("certificate", `${name} leads to FrondSight, but the certificate did not come. ${row.again ? `We try again ${row.again.getTime() - now.getTime() < DAY / 2 ? `at ${clock(row.again, timezone)}` : `on ${dateTime(row.again, timezone)}`}` : "We try again by ourselves"}, and your old tag goes on counting until then.`);
-  return view("certificate", `${name} leads to FrondSight. The certificate is on its way, ${row.asked_at && now.getTime() - row.asked_at.getTime() > 90_000 ? "and takes longer than usual. There is nothing for you to do" : "which takes a minute at most"}.`);
+  if (row.waits === "rest") return view("certificate", `${name} leads to FrondSight, but the certificate did not come. ${again}, and your old tag goes on counting until then.`);
+  return view("certificate", `${name} leads to FrondSight. The certificate is on its way, ${slow ? "and takes longer than usual. There is nothing for you to do" : "which takes a minute at most"}.`);
 }
 
 /** The words for a name that stopped leading here, for whoever gets the messages of the site. */

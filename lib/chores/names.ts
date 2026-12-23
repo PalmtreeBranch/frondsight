@@ -28,11 +28,15 @@ export const names: Chore = {
   },
 };
 
-/** What whoever runs this has to hear of. The same is told once a day. */
+/** What whoever runs this has to hear of, with the names and customers it is about. The same is told once a day. */
 async function watch() {
-  const [now] = await sql<{ tries: number; missed: number; ending: number }>(`select coalesce(sum(${COST}) filter (where asked_at > now() - interval '3 hours'), 0)::int as tries, count(*) filter (where waits = 'rest' and asked_at > now() - interval '3 hours') as missed,
-    count(*) filter (where certificate_until between now() and now() + interval '14 days' and state = 'good' and gone_at is null and error is null) as ending from frondsight.site_names n`), day = new Date().toISOString().slice(0, 10);
-  if (now.tries >= MOST / 2) await tellOperator(`names many ${day}`, `Customers added many names of their own at once. Their certificates took ${now.tries} orders within three hours, where one that fails counts for four. The authority takes 300, and here the next one waits after ${MOST}. If that is no rush of new customers, look who it is.`);
-  if (now.missed >= 3) await tellOperator(`names missed ${day}`, `${several(now.missed, "certificate")} for names of customers did not come within three hours. When it is always the same for all of them, something is wrong on this server: see "Names of customers" in docs/service.md.`);
-  if (now.ending) await tellOperator(`names ending ${day}`, `${several(now.ending, "certificate")} for names of customers ${now.ending === 1 ? "ends" : "end"} within 14 days. Caddy should have a new one long before. See "Names of customers" in docs/service.md.`);
+  const lately = "n.asked_at > now() - interval '3 hours'", missed = `n.waits = 'rest' and ${lately}`, ending = "n.certificate_until between now() and now() + interval '14 days' and n.state = 'good' and n.gone_at is null and n.error is null", first = (which: string) => `(array_agg(n.name order by n.name) filter (where ${which}))[1:5]`;
+  const [now] = await sql<{ tries: number; missed: number; missing: string[]; ending: number; soon: string[] }>(`select coalesce(sum(${COST}) filter (where ${lately}), 0)::int as tries, count(*) filter (where ${missed}) as missed, ${first(missed)} as missing, count(*) filter (where ${ending}) as ending, ${first(ending)} as soon from frondsight.site_names n`);
+  const day = new Date().toISOString().slice(0, 10), some = (names: string[], all: number) => `${names.join(", ")}${all > names.length ? ` and ${all - names.length} more` : ""}`;
+  if (now.tries >= MOST / 2) {
+    const most = await sql<{ id: string; name: string; tries: number }>(`select w.id, w.name, sum(${COST})::int as tries from frondsight.site_names n join frondsight.sites s on s.id = n.site_id join frondsight.workspaces w on w.id = s.workspace_id where ${lately} group by w.id order by tries desc, w.id limit 3`);
+    await tellOperator(`names many ${day}`, `Customers added many names of their own at once. Their certificates took ${now.tries} orders within three hours, where one that fails counts for four. The authority takes 300, and here the next one waits after ${MOST}. Most came from ${most.map(one => `${one.name} (${one.id}): ${one.tries}`).join(", ")}.`);
+  }
+  if (now.missed >= 3) await tellOperator(`names missed ${day}`, `${several(now.missed, "certificate")} for names of customers did not come within three hours: ${some(now.missing, now.missed)}. When it is always the same for all of them, something is wrong on this server: see "Names of customers" in docs/service.md.`);
+  if (now.ending) await tellOperator(`names ending ${day}`, `${several(now.ending, "certificate")} for names of customers ${now.ending === 1 ? "ends" : "end"} within 14 days: ${some(now.soon, now.ending)}. Caddy should have a new one long before. See "Names of customers" in docs/service.md.`);
 }

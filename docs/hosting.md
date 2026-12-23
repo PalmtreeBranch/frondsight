@@ -8,7 +8,7 @@ This page is for an install of your own, for one team. To offer FrondSight to ma
 
 ## On a server with a domain
 
-Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
+Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. For sites on other domains, [each can have a name of its own](own-domain.md#on-an-install-of-your-own) that leads to the same server. Then, on the server:
 
 ```bash
 git clone https://github.com/PalmtreeBranch/frondsight.git
@@ -168,7 +168,7 @@ Make a [backup](#back-up) first. An older version does not know the new tables. 
 
 ## Back up
 
-The database holds everything but one secret, which encrypts what Slack and Stripe need.
+The database holds everything but one secret. It encrypts what Slack and Stripe need, and it makes the keys for visits that come [through your own site](own-domain.md#through-your-own-site).
 
 ```bash
 docker compose exec db pg_dump -U frondsight -n frondsight --exclude-table-data=frondsight.daily_salts -f /tmp/frondsight.sql frondsight

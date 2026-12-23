@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { addOwnName, checkOwnName, removeOwnName, testPath } from "../app/actions/names.ts";
 import { GET as asks } from "../app/api/app/[site]/names/route.ts";
@@ -11,7 +12,8 @@ import { settledNames } from "../lib/domain/names.ts";
 import { leftOf } from "../lib/domain/say.ts";
 import { assistantPrompt, GUIDES } from "../lib/install.ts";
 import { LEAD_TAGS } from "../lib/lead-tags.ts";
-import { pathKey } from "../lib/through/path.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { notePassed, pathKey } from "../lib/through/path.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { MadeUpCaddy } from "./caddy.ts";
@@ -69,6 +71,21 @@ describe("The tab for a domain of one's own", () => {
   });
 });
 
+describe("What programs are told", () => {
+  const ask = async (name: string) => (await reportByName(name)!.run((await siteById("shop"))!, {})) as any;
+  it("is what the page says, with the record and without the key of the other way", async () => {
+    expect(await ask("get_domain")).toEqual({ script: "https://stats.example.com/f.js", takesNames: true, names: [], throughSite: null, open: "https://stats.example.com/shop/settings?tab=domain" }); expect(await ask("get_data_status")).toEqual([]);
+    await ann.run(() => addOwnName("shop", "stats.acme.com")); notePassed("shop", true);
+    const waiting = await ask("get_domain"); expect(waiting).toMatchObject({ script: "https://stats.example.com/f.js", names: [{ name: "stats.acme.com", state: "waiting", warning: null, records: [{ type: "CNAME", name: "stats.acme.com", value: GOAL }], certificateUntil: null, lastVisit: null }], throughSite: { visitorKnown: false } });
+    expect(waiting.names[0].says).toBe((await watch(vic)).names[0].says); expect(JSON.stringify(waiting)).not.toContain(pathKey("shop")); expect(await ask("get_data_status")).toEqual([]);
+    dns.set("stats.acme.com", { cname: GOAL }); await sql("update frondsight.site_names set checked_at = now() - interval '9 seconds'"); await watch(ann); await sql("update frondsight.site_names set seen_at = now()");
+    expect(await ask("get_domain")).toMatchObject({ script: "https://stats.acme.com/f.js", names: [{ state: "ready", says: "Visits arrive through stats.acme.com.", certificateUntil: expect.any(String), lastVisit: expect.any(String) }] }); expect(await ask("get_data_status")).toEqual([{ name: "stats.acme.com", enabled: true, last_ok_at: expect.any(Date), last_error: null, warnings: [] }]);
+    // What explains a number that looks too low.
+    await sql("update frondsight.site_names set state = 'lost', error = 'missing'"); expect(await ask("get_data_status")).toEqual([expect.objectContaining({ last_error: expect.stringMatching(/^There is no record for stats\.acme\.com any more\. The script cannot load there, so visits are missing\./) })]); expect((await ask("get_domain")).script).toBe("https://stats.example.com/f.js");
+  });
+  it("is that there are none, where an install takes no names", async () => { const undo = hostedOn({ OWN_DOMAIN_TARGET: "off" }); try { expect(await ask("get_domain")).toMatchObject({ script: "https://stats.example.com/f.js", takesNames: false, names: [] }); } finally { undo(); } });
+});
+
 describe("The way through the site itself", () => {
   const holder = globalThis as unknown as { __frondsightOutside?: { instead(url: URL): string } };
   it("is tested at a domain of the site, by those who may see its key, and not all the time", async () => {
@@ -90,6 +107,11 @@ it("tells whoever deletes a site what stays behind at their domain", async () =>
   await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good" }); await insert("site_names", { site_id: "shop", name: "typed.acme.com" }); await insert("site_names", { site_id: "shop", name: "old.acme.com", state: "good", gone_at: new Date() });
   expect((await settledNames(["shop", "nobody"])).map(row => row.name)).toEqual(["stats.acme.com"]); expect(leftOf([])).toBeUndefined();
   expect(leftOf(["stats.acme.com"])).toBe("You do not need the DNS record of stats.acme.com after that. Delete it too, and take the tag out of your pages."); expect(leftOf(["a.acme.com", "b.acme.com"])).toContain("the DNS records of a.acme.com and b.acme.com after that. Delete them too"); expect(leftOf(["a", "b", "c", "d"])).toContain("of your 4 names");
+});
+
+it("The tab leads to parts of the documentation that exist", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), parts = [...read("docs/own-domain.md").matchAll(/^#+ (.+)$/gm)].map(([, words]) => words.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-"));
+  const asked = ["domain", "through"].flatMap(name => [...read(`components/settings/${name}.tsx`).matchAll(/\/docs\/own-domain#([\w-]+)/g)].map(([, part]) => part)); expect(asked).toHaveLength(2); for (const part of asked) expect(parts).toContain(part);
 });
 
 describe("A tag that loads from a name of one's own", () => {

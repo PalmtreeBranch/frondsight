@@ -239,9 +239,11 @@ describe("Certificates", () => {
     // A Caddy that is away for a while has lost nothing.
     try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await go(); await go(); } finally { world.__frondsightNames = here; } expect((await row())).toMatchObject({ misses: 0, certificate_until: expect.any(Date) });
     caddy.forget(); caddy.days = null; await go(); expect((await row())).toMatchObject({ misses: 1, certificate_until: expect.any(Date) }); expect((await row()).again!.getTime() - Date.now()).toBeLessThan(11 * MINUTE);
-    await go(); expect((await row())).toMatchObject({ misses: 0, waits: "room", certificate_until: null }); expect(await tagOrigin(site.id, OURS)).toBe(OURS); caddy.giveUp(); await go(); expect((await view(site))!.stage).toBe("certificate"); expect(box.letters).toEqual([]);
+    await go(); expect((await row())).toMatchObject({ misses: 0, waits: "room", certificate_until: null }); expect(await tagOrigin(site.id, OURS)).toBe(OURS); caddy.giveUp(); await go();
+    // The old tag is gone from the pages, so nothing goes on counting there, and the record is as it should be.
+    expect(await view(site)).toMatchObject({ stage: "broken", records: [], says: "stats.acme.com has no certificate right now. The script cannot load there, so visits are missing. A new one is on its way. Until then, use the tag that Settings, Tracking shows." }); expect(box.letters).toEqual([]);
     // Only now is anything missing for longer than a few minutes.
-    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s);
+    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s); expect((await view(site))!.says).toMatch(/^stats\.acme\.com has no certificate right now\. The script cannot load there, so visits are missing\. We try again at \d\d:\d\d\. Until then, use the tag/);
     await earlier(61 * MINUTE); caddy.days = 90; await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("many at once wait for their turn, and those who pay come first", async () => {
@@ -347,7 +349,10 @@ describe("In the background", () => {
     const notes = async () => (await sql<{ key: string; text: string }>("select key, text from frondsight.operator_notes order by key")).map(({ key, text }) => `${key.replace(/ \d{4}-.*$/, "")}: ${text}`);
     await run(); expect(await notes()).toEqual([]);
     await add(3, "now(), 'rest', null"); await sql("update frondsight.site_names set misses = 1 where waits = 'rest'"); await add(85, "now(), null, now() + interval '90 days'"); await add(1, "now() - interval '1 day', null, now() + interval '3 days'"); await run(); await run();
-    expect(await notes()).toEqual([expect.stringMatching(/^names ending: 1 certificate for names of customers ends within 14 days\./), expect.stringMatching(/^names many: .+ took 100 orders within three hours, where one that fails counts for four\..+ waits after 200\./), expect.stringMatching(/^names missed: 3 certificates/)]);
+    const [ending, many, missed] = await notes();
+    expect(ending).toMatch(/^names ending: 1 certificate for names of customers ends within 14 days: \S+1\.crowd\.com\. Caddy should/); expect(missed).toMatch(/^names missed: 3 certificates for names of customers did not come within three hours: \S+1\.crowd\.com, \S+2\.crowd\.com, \S+3\.crowd\.com\. When/);
+    // It names the customer, because "look who it is" is no help at night.
+    expect(many).toMatch(/^names many: .+ took 100 orders within three hours, where one that fails counts for four\..+ waits after 200\. Most came from .+ \([0-9a-f-]{36}\): 100\.$/);
   });
   it("does nothing at all where no names are taken", async () => { const undo = hostedOn({ OWN_DOMAIN_TARGET: "off" }); try { await customer("a"); expect(await run()).toEqual({}); expect(dns.asked).toEqual([]); } finally { undo(); } });
 });
