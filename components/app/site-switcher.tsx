@@ -36,7 +36,8 @@ export function SiteSwitcher({ sites, siteId, to, after, onClose }: { sites: Lis
   const keys = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     const last = paths.length - 1, next = event.key === "ArrowDown" ? (at >= last ? 0 : at + 1) : event.key === "ArrowUp" ? (at <= 0 ? last : at - 1) : many ? undefined : event.key === "Home" ? 0 : event.key === "End" ? last : undefined;
-    if (event.key === "Tab") onClose(false);
+    // The browser goes on from the name at the top, as if the list had never been open.
+    if (event.key === "Tab") onClose(true);
     else if (event.key === "Enter" && paths[at]) { event.preventDefault(); open(paths[at]); }
     else if (next !== undefined) { event.preventDefault(); setAt(next); }
   };

@@ -34,9 +34,10 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
 }) {
   const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), [, start] = useTransition(), [asking, setAsking] = useState(false);
   const top = useRef<HTMLElement>(null);
-  // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before.
+  // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before. A link to a part of a page shows that part.
   useEffect(() => {
-    toTop(top.current);
+    const part = document.getElementById(location.hash.slice(1));
+    if (part && part !== top.current) part.scrollIntoView(); else toTop(top.current);
     if (shown !== undefined && shown !== pathname) top.current?.focus({ preventScroll: true });
     shown = pathname;
   }, [pathname]);

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, insert, makeMember, makeSite, reset, workspaceIn } from "./helpers.ts";
 import { signedIn } from "./signed-in.ts";
+import Account from "../app/account/page.tsx";
+import { orderSites as orderMine } from "../app/actions/account.ts";
 import Home from "../app/page.tsx";
 import Sites from "../app/sites/page.tsx";
 import { keepPref, orderSites, prefsOf } from "../lib/auth/prefs.ts";
@@ -40,6 +42,19 @@ describe("all sites on one page", () => {
     await makeSite("one", { workspace_id: mine, name: "First shop" }); await makeSite("two", { workspace_id: other, name: "Not yours" }); await makeSite("old", { workspace_id: over, name: "Old shop" }); await came("one", 1, 5);
     const jo = await makeMember("jo@example.com", "viewer", mine); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [over, jo.id]);
     const text = plain(await (await signedIn(jo)).show(Sites, {}, {})); expect(text).toMatch(/Mine.*First shop.*Visitors 1/); expect(text).toMatch(/Over.*Old shop.*reports are closed/); expect(text).not.toContain("Not yours");
+  });
+
+  it("comes in the order that each gives it, and says where that is changed", async () => {
+    const jo = await makeMember(), names = async (Page: unknown) => [...String(await (await signedIn(jo)).show(Page as typeof Sites, {}, {})).matchAll(/<(?:article|li)[^>]*>.*?<\/(?:article|li)>/g)].map(([card]) => card.match(/<a[^>]*>([^<]+)<\/a>/)?.[1]).filter(Boolean), order = (ids: string[]) => signedIn(jo).then(who => who.run(() => orderMine(ids)));
+    await makeSite("one", { name: "First shop", hostnames: ["one.example"], created_at: new Date("2026-03-03T23:30:00Z"), timezone: "Europe/Stockholm", currency: "SEK" }); expect(plain(await (await signedIn(jo)).show(Sites, {}, {}))).not.toContain("The order of your sites");
+    await makeSite("two", { name: "Second shop", hostnames: ["xn--rksmrgs-5wao1o.example", "two.example", "three.example"], timezone: "America/New_York", currency: "USD" }); await makeSite("three", { name: "Third shop" });
+    expect(await names(Sites)).toEqual(["First shop", "Second shop", "Third shop", "First shop", "Second shop", "Third shop"]); expect(await order(["three", "one", "nowhere"])).toEqual({ ok: true }); expect(await names(Sites)).toEqual(["Third shop", "First shop", "Second shop", "Third shop", "First shop", "Second shop"]);
+    const text = plain(await (await signedIn(jo)).show(Sites, {}, {})); expect(text).toContain("First shop one.example Your role: Admin. Europe/Stockholm, SEK. Added 4 Mar 2026."); expect(text).toContain("Second shop räksmörgås.example and 2 more Your role: Admin. America/New York, USD. Added"); expect(text).toContain("Third shop No domain yet");
+    expect(await (await signedIn()).run(() => orderMine(["one"]))).toBe("/login");
+    // A service has a page for that, and there somebody can be in several workspaces.
+    off = hostedOn(); const mine = await workspaceIn("active", { name: "Mine" }), theirs = await workspaceIn("active", { name: "Theirs" }), kim = await makeMember("kim@example.com", "admin", mine); await makeSite("a", { workspace_id: mine, name: "A shop" }); await makeSite("b", { workspace_id: theirs, name: "B shop" });
+    const page = async () => String(await (await signedIn(kim)).show(Account)); expect(await page()).toContain('id="sites"'); expect(await page()).not.toContain("Move a site"); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role, only_sites) values ($1, $2, 'viewer', '{b}')", [theirs, kim.id]);
+    expect(plain(await page())).toMatch(/Your sites Every list of your sites has this order, and nobody else sees it\. Move a site, and it stays there\. All sites .*A shop No domain yet Mine\. Your role: Admin\. .*B shop No domain yet Theirs\. Your role: Viewer\. /); expect(await (await signedIn(kim)).show(Sites, {}, {})).toContain('href="/account#sites"');
   });
 
   it("is not where somebody starts: that is the site which was open last, or else the first of their own order", async () => {
