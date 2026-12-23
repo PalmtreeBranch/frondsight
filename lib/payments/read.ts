@@ -40,10 +40,13 @@ const readNewest = (site: Site, provider: PaymentProvider, link: Link, row: Conn
   glance(site, provider, link, row.after_id, new Date(Math.max((row.ok_at ?? now).getTime() - BACK, row.since?.getTime() ?? 0)), { since: row.since, signal }, db => note(db, row, `ok_at = now(), ${FINE}`));
 
 const FINE = "error = null, counts = counts - 'failed' - 'next' - 'more'";
+/** A round says how it was when it began. When it broke off, or had much to read, that can be longer ago. */
+const LONG = 5 * MINUTE;
 /** Reads on from where it stopped. True when there is more, which comes with the next turn. */
 async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Connection, until: number, signal: AbortSignal, now: Date): Promise<boolean> {
-  let { stage, after_id: place } = row;
-  const missing = "without = case when $5::text[] is null then without else $5 end";
+  let { stage, after_id: place } = row, began = row.counts.more === undefined ? now.getTime() : Number(row.counts.more);
+  // Until when the payments are known once a round is through. In the usual case that is now.
+  const late = () => now.getTime() - began > LONG, known = "case when $8::bigint is null then now() else to_timestamp($8::bigint / 1000.0) end", missing = "without = case when $5::text[] is null then without else $5 end";
   // While everything is asked for once more, what is new does not wait for the end of that. It has a place of its own until then, and is asked for once a minute.
   const { news: other, fresh = 0 } = row.counts, due = stage === "past" && other !== undefined && (row.asked_at === null || now.getTime() - fresh >= MINUTE);
   for (let news = other!, done = !due; !done;) {
@@ -53,19 +56,26 @@ async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Co
   }
   while (stage !== "settle") {
     const { page } = await turn(site, provider, link, place, { since: row.since, again: stage === "past" && row.counts.again !== undefined, signal }, (db, { page }) => {
-      const usual = stage === null;
+      const usual = stage === null, through = usual && page.done;
       stage = page.done && !usual ? "settle" : stage;
-      // Until a round is through, nobody can say that the payments are known up to now.
-      return note(db, row, `after_id = $3, stage = $4, ok_at = case when $6 then ok_at else now() end, ${FINE} || $7::jsonb, ${missing}`, [page.place, stage, page.without ?? null, usual && !page.done, JSON.stringify((usual ? page.done ? { whole: now.getTime() } : { more: true } : {}) satisfies Counts)]);
+      // Until a round is through, nobody can say more about the payments than before it.
+      return note(db, row, `after_id = $3, stage = $4, ok_at = case when $6 then ok_at else ${known} end, ${FINE} || $7::jsonb, ${missing}`, [page.place, stage, page.without ?? null, usual && !through, JSON.stringify((through ? { whole: late() ? began : now.getTime() } : { more: began }) satisfies Counts), through && late() ? began : null]);
     });
     place = page.place;
-    if (page.done && stage === null) return false;
+    if (page.done && stage === null) {
+      if (!late()) return false;
+      // The next one is due by the time at which this one began. Whoever pressed the button, or pasted another key, does not wait for that either.
+      if (row.asked_at !== null && row.counts.failed === undefined) return now.getTime() - began > (stripeMinutes() - 1) * MINUTE;
+      began = now.getTime();
+    }
     if (performance.now() > until) return true;
   }
   for (let after: string | null = row.counts.settled ?? ""; ;) {
     after = await settlePage(site, provider.id, after);
-    await note(own, row, after === null ? "stage = null, counts = counts - 'settled' - 'news' - 'fresh'" : "counts = counts || jsonb_build_object('settled', $3::text)", after === null ? [] : [after]);
-    if (after === null) { await settleSources(site.id); await toldAll(site.id); return false; }
+    // While the past came in for the first time, nobody asked for what is new.
+    const more = late() && row.counts.again === undefined;
+    await note(own, row, after !== null ? "counts = counts || jsonb_build_object('settled', $3::text)" : `stage = null, counts = counts - 'settled' - 'news' - 'fresh' - 'more'${more ? " || jsonb_build_object('more', $3::bigint), ok_at = to_timestamp($4::bigint / 1000.0)" : ""}`, after !== null ? [after] : more ? [now.getTime(), began] : []);
+    if (after === null) { await settleSources(site.id); await toldAll(site.id); return more; }
     if (performance.now() > until) return true;
   }
 }

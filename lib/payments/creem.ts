@@ -136,12 +136,16 @@ async function waiting(link: Link, question: Question): Promise<{ told: Told; st
     try { for (const id of ids) await get(link, `webhooks/${link.settings.queue}/events/${id}/ack`, [], { method: "POST", body: JSON.stringify({ status_code: 200 }), signal: question.signal, tries: 1, fast: true }); } catch (error) { if (!(error instanceof PaymentProblem)) throw error; }
   } } : {}) };
 }
-/** Somebody deleted the queue over there. The payments still come from the list. */
-const noQueue = (error: unknown) => { if (!(error instanceof PaymentProblem) || error.status === null) throw error; return null; };
+/** Somebody deleted the queue over there, or the key may not read it any more. The payments still come from the list. A key that has ended gets the same answer, so the list says which of the two it is. */
+const noQueue = (link: Link, question: Question) => async (error: unknown): Promise<null> => {
+  if (refused(error)) await pageOf(link, "transactions/search", [["page_size", "1"], ["page_number", "1"]], question);
+  else if (!(error instanceof PaymentProblem) || error.status !== 404) throw error;
+  return null;
+};
 
 /** The messages that wait, which say more, or what was paid since then. When there is more than fits in one answer, the rest waits for the next round. */
 async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
-  const heard = link.settings.queue ? await waiting(link, { signal }).catch(noQueue) : null, told = nothing();
+  const heard = link.settings.queue ? await waiting(link, { signal }).catch(noQueue(link, { signal })) : null, told = nothing();
   if (heard) return heard;
   for (const item of (await pageOf(link, "transactions/search", [["page_size", "100"], ["created_after", since.toISOString()], ["page_number", "1"]], { signal })).items.reverse()) reading(told, "payment", item, () => readPayment(told, item, link.test, new Date()));
   return { told };
@@ -152,13 +156,14 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   // A round begins with its first question. The place for it was written when the last one ended, and what was bought since then would wait for the round after this one.
   if (place.list === "queue") Object.assign(place, { began: now.toISOString(), daily: place.day !== now.toISOString().slice(0, 10) });
   const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, day = Date.parse(place.began), later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
-  const next = (list: List) => { place.list = list; place.page = 1; place.up = undefined; }, whole = past || place.daily || (place.many ?? 0) <= FEW, without: string[] = [];
+  const next = (list: List) => { place.list = list; place.page = 1; place.up = undefined; }, whole = past || place.daily || (place.many ?? 0) <= FEW;
+  let without: string[] | undefined;
   if (place.list === "queue" && (past || !settings.queue)) next(whole ? "subscriptions" : "transactions");
   let done = false, at: Date | null = null, stored: Page["stored"];
   if (place.list === "queue") {
-    const heard = await waiting(link, question).catch(noQueue);
-    if (heard) { Object.assign(told, heard.told); stored = heard.stored; }
-    else without.push("Creem no longer keeps its messages for us, so a purchase that is no subscription shows no visit. Connect Creem once more, and it does again.");
+    const heard = await waiting(link, question).catch(noQueue(link, question));
+    if (heard) { Object.assign(told, heard.told); stored = heard.stored; without = []; }
+    else without = ["Creem no longer keeps its messages for us, so a purchase that is no subscription shows no visit. Connect Creem once more, and it does again."];
     if (!heard?.full) next(whole ? "subscriptions" : "transactions");
   } else if (place.list === "subscriptions") {
     const { items, more } = await pageOf(link, "subscriptions/search", [["page_size", "100"], ["page_number", String(place.page)]], question);
@@ -180,7 +185,7 @@ async function list(link: Link, text: string | null, { since = null, now = new D
     }
     if (done && place.daily) place.day = place.began.slice(0, 10);
   }
-  return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at, ...(without.length ? { without } : {}), ...(stored ? { stored } : {}) };
+  return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at, ...(without ? { without } : {}), ...(stored ? { stored } : {}) };
 }
 
 const EVENTS = ["checkout.completed", "refund.created", "dispute.created", "subscription.paid", "subscription.active", "subscription.trialing", "subscription.update", "subscription.scheduled_cancel", "subscription.canceled", "subscription.past_due", "subscription.unpaid", "subscription.paused"];

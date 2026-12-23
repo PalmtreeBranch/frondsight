@@ -482,11 +482,12 @@ export async function readStripe(siteId: string, options: TurnOptions = {}): Pro
 async function turn(siteId: string, { forMs = Infinity, client = (key, until) => stripeClient(key, undefined, until) }: TurnOptions): Promise<Round> {
   const began = performance.now(), site = await siteById(siteId, true), link = site && await one<Connection>("update frondsight.stripe_connections set asked_at = now() where site_id = $1 returning *", [siteId]);
   if (!site || !link) return { skipped: true };
-  const say = (error: string | null, counts: string) => sql(`update frondsight.stripe_connections set error = $3, counts = ${counts}${error ? "" : ", ok_at = now()"} where site_id = $1 and connected_at = $2`, [siteId, link.connected_at, error]);
+  // As long as there is more to hear, nobody can say that the payments are known up to now.
+  const say = (error: string | null, counts: string, more = false) => sql(`update frondsight.stripe_connections set error = $3, counts = ${counts}${error ? "" : more ? ", ok_at = case when stage is null then ok_at else now() end" : ", ok_at = now()"} where site_id = $1 and connected_at = $2`, [siteId, link.connected_at, error]);
   let reader: Reader | undefined;
   const finish = async (more: boolean): Promise<Round> => {
     reader?.leave(more);
-    await say(null, `(counts - '{failed,more,told}'::text[])${more ? ` || case when stage is null then '{"more": true}'::jsonb else '{}' end` : ""}`);
+    await say(null, `(counts - '{failed,more,told}'::text[])${more ? ` || case when stage is null then '{"more": true}'::jsonb else '{}' end` : ""}`, more);
     return { more };
   };
   try {

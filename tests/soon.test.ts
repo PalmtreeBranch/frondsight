@@ -39,11 +39,12 @@ const readAll = async (now = new Date()) => { const site = (await siteById("s1")
 async function sells(provider: Other) { const shop = await new FAKES[provider](false).start(); shops.push(shop); shop.sell(3, Date.now() - 20 * DAY, DAY); await connectProvider("s1", provider, shop.given, ann, HERE); await readAll(); shop.asked.length = 0; return shop; }
 async function withStripe() { stripe = new FakeStripe(); process.env.STRIPE_API_URL = await stripe.start(); await connectStripe("s1", KEY, quick); await readStripe("s1", { client: quick }); stripe.asked = []; return stripe; }
 /** Time goes by for everything that was asked and answered. */
-const pass = async (minutes: number) => { forgetKept("s1"); for (const table of ["stripe_connections", "payment_connections"]) await sql(`update frondsight.${table} set asked_at = asked_at - $1 * interval '1 minute', ok_at = ok_at - $1 * interval '1 minute', heard_at = heard_at - $1 * interval '1 minute'`, [minutes]); await sql("update frondsight.payment_connections set counts = counts || jsonb_build_object('whole', (counts ->> 'whole')::float8 - $1 * 60000) where counts ? 'whole'", [minutes]); await sql("update frondsight.chores set next_at = next_at - $1 * interval '1 minute'", [minutes]); };
+const pass = async (minutes: number) => { forgetKept("s1"); for (const table of ["stripe_connections", "payment_connections"]) await sql(`update frondsight.${table} set asked_at = asked_at - $1 * interval '1 minute', ok_at = ok_at - $1 * interval '1 minute', heard_at = heard_at - $1 * interval '1 minute'`, [minutes]); for (const key of ["whole", "more"]) await sql(`update frondsight.payment_connections set counts = counts || jsonb_build_object('${key}', (counts ->> '${key}')::float8 - $1 * 60000) where counts ? '${key}'`, [minutes]); await sql("update frondsight.payment_connections set counts = counts || jsonb_build_object('next', (counts ->> 'next')::timestamptz - $1 * interval '1 minute') where counts ? 'next'", [minutes]); await sql("update frondsight.chores set next_at = next_at - $1 * interval '1 minute'", [minutes]); };
 /** A turn whose time is over as soon as one question was asked. */
 async function short() { const { asked } = shops[0], from = asked.length, clock = vi.spyOn(performance, "now").mockImplementation(() => (asked.length > from ? 1e12 : 0)); try { return await readProviders((await siteById("s1"))!, { signal: new AbortController().signal }); } finally { clock.mockRestore(); } }
 const waits = () => sql<{ provider: string; waits: boolean }>("select 'stripe' as provider, asked_at is null as waits from frondsight.stripe_connections union all select provider, asked_at is null from frondsight.payment_connections order by 1").then(rows => rows.filter(row => row.waits).map(row => row.provider));
 const ago = (at: string | null) => Math.round((Date.now() - Date.parse(at!)) / 60_000), soon = async () => { forgetKept("s1"); return askPaymentsSoon("s1"); };
+const stands = async () => (await sql("select * from frondsight.payment_connections"))[0];
 const here = async (key: string) => (await sql("select 1 from frondsight.events where dedupe_key = $1", [key])).length === 1;
 
 describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
@@ -85,9 +86,47 @@ describe("a look at the newest payments", () => {
     shop.trouble = []; shop.asked.length = 0; await pass(1); await soon(); expect(await waits()).toEqual([]); await askProviderSoon("s1", "polar"); await round(); expect(shop.asked.length).toBeGreaterThan(1); expect((await sql("select counts from frondsight.payment_connections"))[0].counts).not.toHaveProperty("look");
   }, 30_000);
   it("does not stand in for a round that takes longer than one turn", async () => {
-    own(); const shop = await sells("polar"); await pass(40); const paid = shop.sold(900, Date.now() - 1_000); expect((await short()).again).toBe(0); expect(await sql("select counts ->> 'more' as more from frondsight.payment_connections")).toEqual([{ more: "true" }]);
+    own(); const shop = await sells("polar"); await pass(40); const paid = shop.sold(900, Date.now() - 1_000); expect((await short()).again).toBe(0); expect((await stands()).counts).toHaveProperty("more");
     // Until it is through, nobody says that the payments are known up to now.
     expect(ago((await soon())!.at)).toBe(40); await pass(1); await soon(); let turns = 1; while (!(await short()).again) turns++; expect(turns).toBeLessThan(5); expect(await here(keyOf("polar", paid))).toBe(true); expect(ago((await soon())!.at)).toBe(0); expect((await sql("select counts from frondsight.payment_connections"))[0].counts).not.toHaveProperty("more");
+  }, 30_000);
+});
+
+describe("a round that broke off", () => {
+  it.each(Object.keys(FAKES) as Other[])("tells of the time at which it began, and the next one follows at once: %s", async provider => {
+    own(); const shop = await sells(provider), begin = async () => { shop.trouble = [null, ...Array(20).fill(503)]; await pass(40); await round(); shop.trouble = []; return (await stands()).counts; };
+    let counts = await begin(); if (!("more" in counts)) { expect(shop.asked).toHaveLength(1); return; }
+    expect(counts.failed).toBe(1);
+    // It waits for its time, goes on where it stopped, and does not say that all of today is known before that has been asked for.
+    const paid = shop.sold(900, Date.now() - 1_000); await pass(31); await round(); await vi.waitFor(async () => expect(await here(keyOf(provider, paid))).toBe(true)); ({ counts } = await stands()); expect(counts).not.toHaveProperty("more"); expect(counts).not.toHaveProperty("failed"); expect(ago((await soon())!.at)).toBe(0);
+    // Whoever presses the button in between, or pastes another key, sees what is new as well.
+    await begin(); const next = shop.sold(901, Date.now() - 1_000); await pass(10); await askProviderSoon("s1", provider); await round(); expect(await here(keyOf(provider, next))).toBe(true); expect(ago((await soon())!.at)).toBe(0);
+  }, 60_000);
+  it("or that had much to read says how far it goes, and rests until the next one is due", async () => {
+    own(); const shop = await sells("polar"); await pass(40); expect((await short()).again).toBe(0); await pass(10); const paid = shop.sold(900, Date.now() - 1_000); let turn = await short(); while (!turn.again) turn = await short();
+    // Its list of payments may have been read before the pause or after it. What it says goes for both.
+    expect(ago((await soon())!.at)).toBe(10); expect((await stands()).counts).not.toHaveProperty("more"); shop.asked.length = 0; await runChores("outside", { chores: [payments], fresh: true }); await pass(20); await round(); expect(await here(keyOf("polar", paid))).toBe(true); expect(ago((await soon())!.at)).toBe(0);
+  }, 30_000);
+  it("is told from the first one of all, after which what is new comes at once", async () => {
+    own(); const shop = await new FAKES.polar(false).start(); shops.push(shop); shop.sell(3, Date.now() - 20 * DAY, DAY); await connectProvider("s1", "polar", shop.given, ann, HERE); expect((await short()).again).toBe(0); expect(await stands()).toMatchObject({ stage: "past" });
+    let turns = 0; while ((await stands()).stage) { await pass(4); expect((await short()).again).toBe(0); expect(turns++).toBeLessThan(20); }
+    const { counts } = await stands(), paid = shop.sold(900, Date.now() - 1_000); expect(counts).toHaveProperty("more"); expect(ago((await soon())!.at)).toBeGreaterThan(5); await readAll(); expect(await here(keyOf("polar", paid))).toBe(true); expect((await stands()).counts).not.toHaveProperty("more"); expect(ago((await soon())!.at)).toBe(0);
+  }, 30_000);
+  it("at Creem is not taken for a queue that somebody deleted, when only the key has ended", async () => {
+    own(); const shop = new FakeCreem(false), keys = new Map(shop.keys), said = expect.stringMatching(/no longer keeps its messages/); shops.push(await shop.start()); await connectProvider("s1", "creem", shop.given, ann, "http://localhost:3000"); await readAll(); expect((await stands()).without).toEqual([]);
+    shop.keys.clear(); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], counts: { failed: 1 } }); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], error: expect.stringMatching(/does not take this key/) });
+    // The same key works again. What was bought meanwhile is there after one turn.
+    for (const [key, may] of keys) shop.keys.set(key, may); const paid = shop.sold(900, Date.now() - 1_000); await askProviderSoon("s1", "creem"); await round(); expect(await here(keyOf("creem", paid))).toBe(true); expect(await stands()).toMatchObject({ error: null, without: [] });
+    // A pause of Creem is no reason either. A queue that is gone is one, and a key that may not read it any more, and it is taken back once the queue answers.
+    shop.trouble = Array(9).fill(503); await pass(31); await round(); expect((await stands()).without).toEqual([]); shop.trouble = [];
+    const hooks = shop.hooks.splice(0); await askProviderSoon("s1", "creem"); await round(); expect(await stands()).toMatchObject({ error: null, without: [said] }); shop.hooks.push(...hooks); await askProviderSoon("s1", "creem"); await round(); expect((await stands()).without).toEqual([]);
+    shop.keys.set(shop.key, { rights: ["transactions:read", "subscriptions:read"] }); await askProviderSoon("s1", "creem"); await round(); expect(await stands()).toMatchObject({ error: null, without: [said] });
+  }, 30_000);
+  it("at Stripe never says that more is known than what it has heard", async () => {
+    const shop = await withStripe(), at = async () => (await sql("select ok_at from frondsight.stripe_connections"))[0].ok_at.getTime() as number; await pass(60 * 24); const before = await at(), clock = vi.spyOn(performance, "now");
+    shop.add("/v1/events", ...Array.from({ length: 20 }, (_, hour) => event("customer.updated", { id: `cus_${hour}`, object: "customer", created: seconds("2026-01-01"), metadata: {} }, new Date(Date.now() - (hour + 1) * 3_600_000).toISOString())));
+    let asked = 0; clock.mockImplementation(() => (shop.asked.length > asked ? 1e12 : 0)); asked = shop.asked.length; expect(await readStripe("s1", { client: quick, forMs: 1 })).toEqual({ more: true }); expect(await at()).toBe(before); clock.mockRestore();
+    expect(await readStripe("s1", { client: quick })).toEqual({ more: false }); expect(Date.now() - await at()).toBeLessThan(60_000);
   }, 30_000);
 });
 
