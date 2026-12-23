@@ -5,9 +5,10 @@ import { GET as cron } from "../app/api/cron/route.ts";
 import { GET as health } from "../app/api/health/route.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue } from "../lib/alerts/weekly.ts";
+import { getToKnow } from "../lib/core/db.ts";
 import { Gate } from "../lib/core/gate.ts";
 import { withLease } from "../lib/core/lease.ts";
-import { saveRules } from "../lib/core/rules.ts";
+import { applyRules, saveRules } from "../lib/core/rules.ts";
 import { dropOldData, lastRound, startScheduler, tick } from "../lib/core/scheduler.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
 import { settlePlanned } from "../lib/ingest/subscriptions.ts";
@@ -28,6 +29,7 @@ vi.mock("../lib/alerts/rules.ts", async original => { const real = await origina
 vi.mock("../lib/alerts/weekly.ts", async original => { const real = await original<typeof import("../lib/alerts/weekly.ts")>(); return { ...real, sendWeeklyIfDue: vi.fn(real.sendWeeklyIfDue) }; });
 vi.mock("../lib/ingest/identity.ts", async original => { const real = await original<typeof import("../lib/ingest/identity.ts")>(); return { ...real, dropOldSalts: vi.fn(real.dropOldSalts) }; });
 vi.mock("../lib/ingest/subscriptions.ts", async original => { const real = await original<typeof import("../lib/ingest/subscriptions.ts")>(); return { ...real, settlePlanned: vi.fn(real.settlePlanned) }; });
+vi.mock("../lib/core/db.ts", async original => { const real = await original<typeof import("../lib/core/db.ts")>(); return { ...real, getToKnow: vi.fn(real.getToKnow) }; });
 vi.mock("../lib/usage/meter.ts", async original => { const real = await original<typeof import("../lib/usage/meter.ts")>(); return { ...real, storing: vi.fn(real.storing) }; });
 
 const SECOND = 1_000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
@@ -252,6 +254,31 @@ describe("a round over the sites of a hosted install", () => {
     const before = came().sites; await pass(2 * MINUTE); expect(came().sites).toBe(before + 2); expect((await channel()).channel).toBe("Referral");
     await client.query("rollback"); await client.end();
     await until(async () => (await channel()).note === null); expect(await channel()).toEqual({ channel: "Friends", note: null }); expect(said).toEqual([]);
+  });
+});
+
+describe("a site that is new among many others", () => {
+  /** How many events Postgres believes that a site has. By that it decides how to answer. */
+  const believed = async (id: string) => (await sql("explain (format json) select 1 from frondsight.events where site_id = $1", [id]))[0]["QUERY PLAN"][0].Plan["Plan Rows"] as number;
+  const fill = (id: string, n: number) => sql("insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id) select $1, now() - i * interval '1 minute', '$pageview', 'browser', 'v' || i, md5($1 || i / 4)::uuid from generate_series(1, $2::int) i", [id, n]);
+  const others = async () => { await makeSite("old"); await fill("old", 20_000); await sql("analyze frondsight.events"); for (const [id, n] of [["s1", 6_000], ["s2", 400]] as const) { await makeSite(id); await fill(id, n); } expect(await believed("s2")).toBeLessThan(200); };
+
+  it("is not taken for an empty one for long, and nobody looks again because of a small one", async () => {
+    await others(); vi.mocked(evaluateAlerts).mockImplementation(async () => ({ fired: 0, delivered: 0 }));
+    await getToKnow("s2"); expect(await believed("s2")).toBeLessThan(200);
+    for (const go of [async () => { undo.push(hostedOn()); await tick(); }, async () => { undo.splice(0).forEach(back => back()); await tick(); }]) {
+      await reset(); await others(); await go();
+      expect(await believed("s1")).toBeGreaterThan(3_000); expect(await believed("s2")).toBeGreaterThan(50);
+    }
+  });
+
+  it("has its history sorted all the same", async () => {
+    await makeSite("old"); const visits = (id: string, n: number) => sql("insert into frondsight.sessions (site_id, id, visitor_id, started_at, last_at, channel, auto_channel, referrer_host) select $1, md5($1 || i)::uuid, 'v' || i, now() - i * interval '1 minute', now(), 'Referral', 'Referral', 'news.example.com' from generate_series(0, $2::int - 1) i", [id, n]);
+    await visits("old", 5_000); await fill("old", 20_000); await sql("analyze frondsight.events, frondsight.sessions"); await makeSite("s1"); await visits("s1", 7_500); await fill("s1", 30_000);
+    await saveRules("s1", [{ field: "referrer_host", op: "is", value: "news.example.com", channel: "Friends" }]);
+    // Even when nobody can look, because the tables belong to somebody else. A join of all visits with all events would take longer than a test may.
+    vi.mocked(getToKnow).mockImplementationOnce(async () => {}); expect(await applyRules("s1")).toBe(7_500);
+    expect(await sql("select site_id, channel, count(*)::int as n from frondsight.events group by 1, 2 order by 1, 2")).toEqual([{ site_id: "old", channel: null, n: 20_000 }, { site_id: "s1", channel: "Friends", n: 29_999 }, { site_id: "s1", channel: null, n: 1 }]);
   });
 });
 

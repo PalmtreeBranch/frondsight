@@ -2,7 +2,7 @@ import { idsOf, nameRows, ORIGINS, type Kept } from "../ingest/campaign.ts";
 import { channelNamed, comparable, RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
 import { cleanText } from "../ingest/privacy.ts";
 import { step } from "../query/ask.ts";
-import { one, Params, sql, tx, type Queryable } from "./db.ts";
+import { getToKnow, one, Params, sql, tx, type Queryable } from "./db.ts";
 import { withLease } from "./lease.ts";
 import { forgetSite, siteById, type Site } from "./sites.ts";
 
@@ -67,6 +67,16 @@ export async function sortSpend(db: Queryable, siteId: string, rules: RuleInput[
   await db.query(`update frondsight.spend set channel = ${channel} where site_id = ${params.add(siteId)} and channel is distinct from ${channel}`, params.values);
 }
 
+/**
+ * The events of a visit or of a lead say its channel too. They are asked for channel by channel. In one statement for all it
+ * would be a join, and that takes minutes for a step as long as Postgres takes a new site for an empty one.
+ */
+async function tellEvents(db: Queryable, siteId: string, table: "sessions" | "leads", ids: string[]) {
+  const [key, column] = table === "sessions" ? ["x.id", "session_id"] : ["'l:' || x.id", "dedupe_key"];
+  const { rows } = await db.query(`select x.channel, array_agg(${key}) as keys from frondsight.${table} x where x.site_id = $1 and x.id = any($2) and x.channel is not null group by 1`, [siteId, ids]);
+  for (const { channel, keys } of rows) await db.query(`update frondsight.events e set channel = $3 where e.site_id = $1 and e.${column} = any($2) and e.channel is distinct from $3`, [siteId, keys, channel]);
+}
+
 /** Sorts these visits with their events, or these accounts or leads. Gives back how many of them changed. */
 async function sortSome(db: Queryable, siteId: string, rules: RuleInput[], table: Kept, ids: string[]): Promise<number> {
   // The names first, because a rule can ask for one. They are right already, unless somebody was stopped while they were carried over.
@@ -74,8 +84,7 @@ async function sortSome(db: Queryable, siteId: string, rules: RuleInput[], table
   // Without a rule that fits, a row goes back to what was worked out when it arrived.
   const params = new Params(), channel = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: table === "sessions" ? "entry_path" : "landing_path" }, params)}, x.auto_channel, x.channel)`;
   const { rowCount } = await db.query(`update frondsight.${table} x set channel = ${channel} where x.site_id = ${params.add(siteId)} and x.id = any(${params.add(ids)}) and x.channel is not null and x.channel is distinct from ${channel}`, params.values);
-  if (table === "sessions") await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.site_id = $1 and s.id = any($2) and e.site_id = $1 and e.session_id = s.id and e.channel is distinct from s.channel", [siteId, ids]);
-  if (table === "leads") await db.query("update frondsight.events e set channel = l.channel from frondsight.leads l where l.site_id = $1 and l.id = any($2) and l.channel is not null and e.site_id = $1 and e.dedupe_key = 'l:' || l.id and e.channel is distinct from l.channel", [siteId, ids]);
+  if (table !== "accounts") await tellEvents(db, siteId, table, ids);
   return rowCount ?? 0;
 }
 
@@ -92,6 +101,7 @@ export const applyRules = (siteId: string) => withLease(`rules:${siteId}`, async
   const note = await noted(), site = await siteById(siteId, true);
   let changed = 0;
   if (!note || !site) return changed;
+  await getToKnow(siteId);
   for (const table of Object.keys(ORIGINS) as Kept[]) for await (const ids of idsOf(siteId, table)) {
     if ((await noted())?.mark !== note.mark) return changed;
     const some = await step(siteId, db => sortSome(db, siteId, site.channel_rules, table, ids));

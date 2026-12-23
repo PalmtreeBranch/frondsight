@@ -86,6 +86,22 @@ export async function gatherStatistics(tables?: string[]): Promise<void> {
   } catch (error) { console.warn("[frondsight] the database did not gather its statistics, so pages can be slow at first:", error instanceof Error ? error.message : error); }
 }
 
+/** What grows with every visitor, and how many rows of a site are too many to be taken for none. */
+const GROWING = ["events", "sessions", "accounts", "users", "leads"], MANY = 5_000;
+/**
+ * Postgres looks again by itself when a tenth of a table is new. Until then it takes a site that is new among many others for
+ * an empty one and compares each of its visits with each of its events, so its pages give up after a minute. This asks what
+ * Postgres believes, which costs next to nothing, and lets it look again only where that is far from true.
+ */
+export async function getToKnow(siteId: string): Promise<void> {
+  const unknown: string[] = [];
+  for (const name of GROWING) {
+    const [{ "QUERY PLAN": [{ Plan: plan }] }] = await sql(`explain (format json) select 1 from frondsight.${name} where site_id = $1`, [siteId]);
+    if (plan["Plan Rows"] < MANY / 10 && (await one(`select count(*) as n from (select 1 from frondsight.${name} where site_id = $1 limit ${MANY}) found`, [siteId]))!.n === MANY) unknown.push(name);
+  }
+  if (unknown.length) await gatherStatistics(unknown);
+}
+
 /** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */
 const plain = (values: unknown[]) => values.map(value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "") : value));
 

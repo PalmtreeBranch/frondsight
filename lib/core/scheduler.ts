@@ -16,7 +16,7 @@ import { syncSource } from "../sync/run.ts";
 import { storing } from "../usage/meter.ts";
 import { careForWorkspaces } from "../workspace/care.ts";
 import { standing } from "../workspace/standing.ts";
-import { sql, tx } from "./db.ts";
+import { getToKnow, sql, tx } from "./db.ts";
 import { hosted, numberEnv } from "./env.ts";
 import { cameRound, LATE, LOOPS, withLease, type Loop } from "./lease.ts";
 import { applyRules } from "./rules.ts";
@@ -47,16 +47,16 @@ const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] 
         from old, frondsight.sessions s where l.site_id = $1 and l.id = old.id and s.site_id = $1 and s.id = l.session_id and s.started_at < $2 returning l.id),
       told as (update frondsight.events e set visitor_id = null, session_id = null from kept where e.site_id = $1 and e.dedupe_key = 'l:' || kept.id)
     select (select count(*) from old) as found, (select count(*) from kept) as gone` },
-  { size: 5_000, visits: true, text: `with old as (select id from frondsight.events where site_id = $1 and ts < $2 and not ${LASTING} limit $3), gone as (delete from frondsight.events t using old where t.site_id = $1 and t.id = old.id returning 1)
+  { size: 5_000, visits: true, text: `with old as (select id from frondsight.events where site_id = $1 and ts < $2 and not ${LASTING} limit $3), gone as (delete from frondsight.events t where t.site_id = $1 and t.id = any(array(select id from old)) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
   // A lead that was tied to one of them just now is asked about it first, the next time.
-  { size: 5_000, visits: true, text: `with old as (select id from frondsight.sessions s where site_id = $1 and started_at < $2 and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.session_id = s.id) limit $3), gone as (delete from frondsight.sessions t using old where t.site_id = $1 and t.id = old.id returning 1)
+  { size: 5_000, visits: true, text: `with old as (select id from frondsight.sessions s where site_id = $1 and started_at < $2 and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.session_id = s.id) limit $3), gone as (delete from frondsight.sessions t where t.site_id = $1 and t.id = any(array(select id from old)) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
-  { size: 5_000, people: true, text: `with old as (select id from frondsight.users u where site_id = $1 and last_seen_at < $2 and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.user_id = u.id) limit $3), gone as (delete from frondsight.users t using old where t.site_id = $1 and t.id = old.id and t.last_seen_at < $2 returning 1)
+  { size: 5_000, people: true, text: `with old as (select id from frondsight.users u where site_id = $1 and last_seen_at < $2 and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.user_id = u.id) limit $3), gone as (delete from frondsight.users t where t.site_id = $1 and t.id = any(array(select id from old)) and t.last_seen_at < $2 returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
   // What was sent stays noted for as long as it can come up again: while the account is there, and with it the event that the alert counts from.
   { size: 5_000, people: true, text: `with old as (select f.id from frondsight.alert_firings f where f.site_id = $1 and f.fired_at < $2 and not (exists (select 1 from frondsight.accounts a where a.site_id = $1 and a.id = f.account_id)
-        and (f.dedupe = 'once' or exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = f.account_id and e.ts >= f.since and e.ts < f.since + interval '1 millisecond'))) limit $3), gone as (delete from frondsight.alert_firings t using old where t.id = old.id returning 1)
+        and (f.dedupe = 'once' or exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = f.account_id and e.ts >= f.since and e.ts < f.since + interval '1 millisecond'))) limit $3), gone as (delete from frondsight.alert_firings t where t.site_id = $1 and t.id = any(array(select id from old)) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
 ];
 
@@ -128,6 +128,7 @@ async function work(): Promise<TickReport> {
       if (result.error) entry.errors.push(`${name}: ${result.error}`);
     }
     await attempt(entry.errors, async () => { if (await stripeDue(site.id)) { const { error } = await readStripe(site.id, { forMs: STRIPE_TURN }); if (error) entry.errors.push(`Stripe: ${error}`); } });
+    await attempt(entry.errors, () => getToKnow(site.id));
     await careFor(site, entry);
     await attempt(entry.errors, () => dropOldData(site));
   }
@@ -160,6 +161,7 @@ async function careForSites(): Promise<Entry[]> {
       if (at < 0) return;
       const [site] = waiting.splice(at, 1), entry = entryOf(site), turn = turns.get(site.id)!, start = performance.now();
       entries.push(entry); taken.add(site.workspace_id);
+      if (start - turn.tidied > TIDY) await attempt(entry.errors, () => getToKnow(site.id));
       await careFor(site, entry, ASKS);
       if (start - turn.tidied > TIDY) await attempt(entry.errors, async () => { const from = performance.now(); await dropOldData(site, new Date(), DELETES); if (performance.now() - from < DELETES) turn.tidied = start; });
       tell(site.id, entry.errors);
