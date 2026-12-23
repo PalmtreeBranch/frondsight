@@ -3,12 +3,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Kbd } from "@/components/arc/kbd/kbd";
 import type { Found, Piece } from "@/lib/docs/search.ts";
 import { ui } from "@/components/app/ui";
-import styles from "./docs.module.css";
+import styles from "./search.module.css";
 
 /** Whoever finds nothing has this way on. */
 export interface WayOut { href: string; label: string }
 /** Every address of the documentation keeps the site that was chosen. */
-const to = (address: string, site?: string) => { const [path, hash] = address.split("#"); return `${path}${site ? `?site=${encodeURIComponent(site)}` : ""}${hash ? `#${hash}` : ""}`; };
+export const withSite = (address: string, site?: string) => { const [path, hash] = address.split("#"); return `${path}${site ? `?site=${encodeURIComponent(site)}` : ""}${hash ? `#${hash}` : ""}`; };
 export const Line = ({ line }: { line: Piece[] }) => line.map(([text, hit], i) => (hit ? <mark key={i}>{text}</mark> : text));
 
 /**
@@ -45,14 +45,14 @@ export function Search({ site, asked = "", out, shortcuts = false, apart = false
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && found?.all.length) { event.preventDefault(); if (!open) { setOpen(true); return; } setAt(now => (event.key === "ArrowDown" ? (now + 1) % there : now <= 0 ? there - 1 : now - 1)); return; }
     if (event.key === "Enter" && shown && at >= 0) { event.preventDefault(); document.getElementById(option(at))?.click(); }
   }
-  return <form role="search" action="/docs/search" target={apart ? "_blank" : undefined} className={styles.search} onSubmit={stop} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setAt(-1); } }}>
+  return <form role="search" action="/docs/search" target={apart ? "_blank" : undefined} className={styles.search} data-apart={apart || undefined} onSubmit={stop} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setAt(-1); } }}>
     <input ref={field} type="text" name="q" defaultValue={asked} maxLength={200} role="combobox" aria-label="Search the docs" aria-expanded={!!there} aria-controls={list} aria-autocomplete="list" aria-activedescendant={shown && at >= 0 ? option(at) : undefined} aria-keyshortcuts={shortcuts ? "/ Control+K Meta+K" : undefined}
       placeholder="Search the docs" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" onChange={event => look(event.currentTarget.value)} onFocus={() => setOpen(true)} onKeyDown={onKeyDown} />
     {shortcuts && <span className={styles.key} aria-hidden="true"><Kbd size="sm">/</Kbd></span>}
     {site && <input type="hidden" name="site" value={site} />}
     {/* The field keeps the focus while the mouse is in the list. */}
     <div className={styles.found} hidden={!shown} onMouseDown={event => { if (!(event.target as HTMLElement).closest("p")) event.preventDefault(); }}>
-      <div role="listbox" id={list} aria-label="Found in the docs">{shown && found.all.map((one, i) => <a key={one.to} id={option(i)} role="option" aria-selected={i === at} tabIndex={-1} href={to(one.to, site)} target={apart ? "_blank" : undefined} onMouseMove={() => setAt(i)} onClick={() => { setOpen(false); setAt(-1); }}>
+      <div role="listbox" id={list} aria-label="Found in the docs">{shown && found.all.map((one, i) => <a key={one.to} id={option(i)} role="option" aria-selected={i === at} tabIndex={-1} href={withSite(one.to, site)} target={apart ? "_blank" : undefined} onMouseMove={() => setAt(i)} onClick={() => { setOpen(false); setAt(-1); }}>
         <span>{one.page}{one.heading && <> <i aria-hidden="true">›</i> {one.heading}</>}</span><small><Line line={one.line} /></small>
       </a>)}</div>
       {shown && !there && <p>Nothing about “{found.asked}”. Try another word, or <a href={out.href}>{out.label}</a>.</p>}

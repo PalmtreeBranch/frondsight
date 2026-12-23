@@ -8,6 +8,7 @@ import { publicMetadata } from "../metadata.ts";
 import { Blocks, type Around } from "./blocks";
 import styles from "./docs.module.css";
 import { reading } from "./reading.ts";
+import { SawNews } from "./saw-news";
 
 /** Feed readers find the feed by this line in the head. An install of one's own has none, because a reader cannot sign in. */
 const withFeed = (metadata: Metadata): Metadata => (hosted() ? { ...metadata, alternates: { ...metadata.alternates, types: { "application/atom+xml": [{ url: "/news/feed.xml", title: "What is new in FrondSight" }] } } } : metadata);
@@ -26,6 +27,7 @@ export async function NewsPage() {
       {service ? <p>Every version with what it brought. <a href="/news/feed.xml">The feed</a> tells a feed reader when there is another one.</p>
         : <p>This is version {VERSION}. Newer ones stand <a href={`${REPOSITORY}/blob/main/CHANGELOG.md`}>at GitHub</a>, and <a href="/docs/hosting#update">Hosting</a> says how to update.</p>}
     </header>
+    <SawNews />
     {releases().map(one => <section key={one.version} className={styles.release} aria-labelledby={`v${one.version}`}>
       <div><h2 id={`v${one.version}`}><a href={`/news/${one.version}`}>{one.version}</a></h2><When one={one} /></div>
       <div className={styles.text}><Parts one={one} around={around} level="h3" /></div>
@@ -37,6 +39,7 @@ export async function ReleasePage({ version }: { version: string }) {
   const { filling, way, place } = await reading(), all = releases(), at = all.findIndex(release => release.version === version), one = all[at] ?? notFound(), later = all[at - 1], earlier = all[at + 1];
   return <article className={styles.news} data-arc-density="comfortable">
     <header><p className={styles.back}><a href="/news">← What is new</a></p><h1>What is new in {one.version}</h1><p><When one={one} /></p></header>
+    {!later && <SawNews />}
     <div className={styles.text}><Parts one={one} around={{ from: FROM, filling, way, place }} level="h2" />
       {(later || earlier) && <footer className={styles.foot}><nav aria-label="Other versions">
         {earlier ? <a href={`/news/${earlier.version}`}><span>Before</span> {earlier.version}</a> : <i />}

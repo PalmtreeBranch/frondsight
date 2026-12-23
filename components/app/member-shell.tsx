@@ -1,14 +1,14 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { CopyButton } from "@/components/arc/copy-button/copy-button";
-import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
 import { signOut } from "@/app/actions/auth";
+import { pageAt, type Here } from "@/lib/help.ts";
 import { letGo } from "@/lib/push/client.ts";
+import { VERSION } from "@/lib/version.ts";
+import { Help } from "./help";
 import { icons } from "./icons";
-import { Mailto } from "./mailto";
-import { useService, useTheme } from "./providers";
+import { useNews, useService, useTheme } from "./providers";
 import { toTop } from "./to-top";
 import { ui } from "./ui";
 
@@ -23,13 +23,13 @@ export function useGo() {
 
 /**
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
- * that goes along to a new page, and what belongs to that person. An item without an address asks for help.
+ * that goes along to a new page, what belongs to that person, and Help at the end of the menu.
  */
 export function MemberShell({ skip, email, detail, entries = [], places, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
   /** What the link past the menu says. */ skip: string; email: string; detail?: string; /** What the menu of the person starts with. */ entries?: ScreenShellMenuItem[];
   /** The workspace at hand, or all of theirs when none is. */ places: Place[]; address: (id: string) => string | undefined;
 }) {
-  const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), [, start] = useTransition(), [asking, setAsking] = useState(false);
+  const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
   const top = useRef<HTMLElement>(null), shown = useRef(pathname);
   // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before.
   useEffect(() => {
@@ -37,39 +37,28 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
     if (shown.current !== pathname) { shown.current = pathname; top.current?.focus({ preventScroll: true }); }
   }, [pathname]);
 
+  const { workspace, nav, sections } = shell, item = { id: "help", label: "Help", icon: icons.help };
+  // Where somebody is, is looked up when they ask, because a tab changes the address without a new page.
+  const help = () => { setAsking({ page: pageAt(location.pathname, location.search), fresh: news.fresh }); setOpen(true); news.open(); };
+  // The pages of a site have a section for what else belongs to it. Everywhere else Help stands with the first few.
+  const manage = sections?.some(({ id }) => id === "manage"), site = pathname.split("/")[1] === workspace.activeId ? { id: workspace.activeId, name: workspace.name } : undefined;
   return <div className={ui.frame}>
     <a className={ui.skip} href="#content" onClick={event => { event.preventDefault(); top.current?.focus(); }}>{skip}</a>
-    <ScreenShell aria-label="FrondSight" search={false} {...shell} itemHref={id => address(id) ?? ""} onNavigate={id => { const path = address(id); if (path) go(path); else setAsking(true); }}
+    <ScreenShell aria-label="FrondSight" search={false} {...shell} nav={manage ? nav : [...nav, { ...item, dot: news.fresh }]} sections={manage ? sections!.map(section => (section.id === "manage" ? { ...section, items: [...section.items, { ...item, unread: news.fresh }] } : section)) : sections}
+      itemHref={id => (id !== "help" && address(id)) || ""} onNavigate={id => { const path = id !== "help" && address(id); if (path) go(path); else help(); }}
       account={{
         name: email, detail,
         menu: [
           ...entries,
           ...(places.length === 1 ? [{ id: "workspace", label: "Workspace", icon: icons.workspace, onSelect: () => go(`/workspace/${places[0].id}`) }] : []),
           ...(hosted ? [{ id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") }] : []),
-          ...(support ? [{ id: "help", label: "Help", icon: icons.help, onSelect: () => setAsking(true) }] : []),
+          { ...item, onSelect: help }, { id: "news", label: "What is new", icon: icons.news, onSelect: () => go("/news") },
           { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle },
           { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) },
         ],
       }}>
       <main id="content" ref={top} tabIndex={-1} className={ui.main}>{children}</main>
     </ScreenShell>
-    {support && <Help support={support} places={places} open={asking} onOpenChange={setAsking} />}
+    {asking && <Help asking={{ page: asking.page, version: VERSION, site, workspaces: places }} support={support} fresh={asking.fresh} open={open} onOpenChange={setOpen} />}
   </div>;
-}
-
-/** Whom to write to, and what they need to know. It opens from a menu that has closed by then, so it finds the way back itself. */
-function Help({ support, places, open, onOpenChange }: { support: string; places: Place[]; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const from = useRef<Element | null>(null);
-  return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent title="Help" onOpenAutoFocus={() => { from.current = document.activeElement; }} onCloseAutoFocus={event => {
-      event.preventDefault();
-      for (const target of [from.current, document.querySelector("main")]) if (target instanceof HTMLElement) { target.focus({ preventScroll: true }); if (document.activeElement === target) return; }
-    }}>
-      <div className={ui.stack}>
-        <p>Write to <Mailto address={support} /> about anything that does not work, or that you cannot find.</p>
-        {places.length > 0 && <p className={ui.hint}>Add the id of the workspace it is about, so nobody has to ask. The id is not a secret.</p>}
-        {places.map(place => <div key={place.id} className={ui.section} style={{ gap: 6 }}><span>{place.name}</span><div className={ui.address}><span>{place.id}</span><CopyButton value={place.id} label={`Copy the id of ${place.name}`} iconOnly variant="plain" /></div></div>)}
-      </div>
-    </DialogContent>
-  </Dialog>;
 }
