@@ -2,6 +2,8 @@
 
 Everything that happened besides page views: signups, exports, invitations, payments, whatever you send. **Events** lists what has arrived, so it is also the first place to look when you have just built something in.
 
+What another tool calls a goal or a conversion is an event here. Choose one with **Count an event** on the overview, and every channel, page and country says how many did it.
+
 ## Where they come from
 
 | Sent from | How |
