@@ -221,6 +221,18 @@ describe("buying", () => {
     expect((await buy(other)).customer).not.toBe("cus_gone");
   });
 
+  it("leaves nothing to pay for the plan before", async () => {
+    const workspace = await workspaceIn("ended"), before = await buy(workspace, "starter");
+    // Stripe gave up, and nobody has told us.
+    stripe.card(before.customer, "declined"); stripe.pass(31); stripe.giveUp(before.id);
+    expect(invoices("open")).toHaveLength(1);
+    const address = await startCheckout(workspace, "growth", "month", JO);
+    expect(invoices("open")).toEqual([]);
+    stripe.card(before.customer, "ok"); stripe.pay(address);
+    await refreshSubscription(workspace);
+    expect(await now(workspace)).toMatchObject({ state: "active", plan: "growth" });
+  });
+
   it("is stopped when somebody begins again and again", async () => {
     const workspace = await workspaceIn("ended"), other = await workspaceIn("ended");
     for (let i = 0; i < 10; i++) await startCheckout(workspace, "growth", "month", JO);
@@ -454,6 +466,30 @@ describe("asking Stripe", () => {
     await refreshSubscription(other.workspace);
     expect((await row(other.workspace)).status).toBe("canceled");
     expect((await notes()).at(-1)).toMatch(/^The plan of invoice in_\d+ is over, but Stripe does not void it\. Do it by hand, or it can still be paid\./);
+  });
+  it("voids nothing else, and nothing while somebody is at it", async () => {
+    const { workspace, sub } = await bought();
+    stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id);
+    // Somebody buys again and the bank wants to know something. And the operator has sent an invoice for something else.
+    const [open] = invoices("open"), begun = another(sub, { status: "incomplete" }), first = { ...structuredClone(open), id: "in_first" }, other = { ...structuredClone(open), id: "in_other", parent: null };
+    first.parent.subscription_details.subscription = begun.id;
+    for (const invoice of [first, other]) stripe.invoices.set(invoice.id, invoice);
+    await sql("insert into frondsight.leases (name, holder, until) values ($1, 'somebody', now() + interval '1 minute')", [`billing:${workspace}`]);
+    await refreshSubscription(workspace);
+    expect([(await row(workspace)).status, invoices("open").length]).toEqual(["canceled", 3]);
+    await sql("delete from frondsight.leases");
+    await refreshSubscription(workspace);
+    expect(invoices("open").map(({ id }) => id)).toEqual([first.id, other.id]);
+    expect(open.status).toBe("void");
+  });
+  it("asks one question about a plan that runs, and everybody knows the answer at once", async () => {
+    const { workspace } = await bought(), known = async () => (await standing(workspace)).state;
+    expect(await known()).toBe("ended");
+    await refreshSubscription(workspace);
+    expect(await known()).toBe("active");
+    stripe.asked.length = 0;
+    await refreshSubscription(workspace);
+    expect(stripe.asked.map(({ method, path }) => `${method} ${path}`)).toEqual(["GET /v1/subscriptions"]);
   });
 
   it("has nothing to ask about without a customer or a key", async () => {
@@ -1549,6 +1585,10 @@ describe("coming back to the page", () => {
     await sql("update frondsight.billing set period_end = now() - interval '1 hour'");
     expect([await asks(), await asks()]).toEqual([true, false]);
     expect((await row(workspace)).period_end).toEqual(at(ends(sub)));
+    // Nor is there anything new about a plan that is over, however often somebody looks.
+    stripe.giveUp(sub.id); stripe.pass(40);
+    await refreshSubscription(workspace);
+    expect([(await row(workspace)).status, (await row(workspace)).period_end! < new Date(), await asks()]).toEqual(["canceled", true, false]);
   });
 
   it("opens whatever Stripe does, and takes the answer when it comes", async () => {

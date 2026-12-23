@@ -255,6 +255,8 @@ export async function startCheckout(workspaceId: string, planId: PlanId, interva
     if (found?.unknown && lives(found.row)) throw unclear();
     if (runs(found?.counts)) throw new Error("This workspace has a plan already. Change that one, so that nobody pays twice.");
     if (owes(found?.counts)) throw new Error("A payment for the plan of this workspace is still open. Pay it, or end the plan first.");
+    // Or somebody could pay for the plan before as well.
+    if (found) await voidLeftovers(found);
     const price = await priceOf(plan, interval), first = firstPayment(workspace, plan);
     if (first === "never") throw new Error("This workspace has as much as this plan for free, so there is nothing to pay.");
 
