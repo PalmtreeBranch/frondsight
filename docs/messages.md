@@ -11,7 +11,7 @@ FrondSight writes when an alert finds something, and with a summary of each week
 | Your own program | An address over https that takes JSON. |
 | Phone or browser | A page served over https, and the switch on that device. |
 
-An address for a chat or a program gets a test when you add it, and messages once that test has arrived. What does not arrive is tried again for a day, with longer and longer pauses.
+An address for a chat or a program gets a test when you add it, and messages once that test has arrived. What does not arrive is tried again for a day, with longer and longer pauses. On a hosted service a workspace sends up to 2,000 messages a day to such addresses, tries included, and a tenth of that during a trial. What goes beyond it waits, and is tried again as well.
 
 When nothing has arrived for five days, or the other side says that the address is gone, it is switched off and the admins get a mail. The list under **Settings → Notifications** says why. Put it right, send a test, and turn it on again.
 

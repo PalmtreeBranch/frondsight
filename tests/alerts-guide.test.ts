@@ -13,6 +13,7 @@ import { sayAccounts, sayHappened } from "../lib/alerts/words.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { ownBody } from "../lib/hooks/shapes.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { changes } from "../lib/reports/changes.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { makeSite, reset, stop } from "./helpers.ts";
@@ -35,6 +36,7 @@ describe("the guide to alerts", () => {
   it("names every kind that the form offers", () => expect(table(alerts, "When").map(([kind]) => kind)).toEqual(Object.entries(KINDS).filter(([kind]) => kind !== "shield").map(([, { label }]) => label)));
   it("lists every field, and no other", () => expect(table(alerts, "Field").flatMap(([names]) => quoted(names)).sort()).toEqual([...Object.keys(FIELDS).map(name => `{{${name}}}`), "{{property:name}}"].sort()));
   it("says how much is sent in an hour and in a day", () => expect(/After (\d+) messages.* up to (\d+) messages a day, and those of a workspace up to (\d+) mails/.exec(alerts)!.slice(1).map(Number)).toEqual([HOURLY, DAILY, MAILS]));
+  it("says how much goes to web addresses in a day", () => { const most = Number(/up to ([\d,]+) messages a day to such addresses/.exec(messages)![1].replace(",", "")); expect([limits.hooks.allow("guide", most + 1), limits.hooks.allow("guide", most), limits.hooks.allow("guide")]).toEqual([false, true, false]); });
   it("shows a request that works, and what comes back", async () => {
     const [call] = blocks(alerts, "bash"), [answer] = blocks(alerts, "json"), said = JSON.parse(answer.replace(/0b0f…/g, "ID")); expect(call).toContain("/api/v1/changes/save_alert");
     const { status, body } = await send("save_alert", JSON.parse(/-d '([\s\S]*?)'/.exec(call)![1])); expect(status).toBe(200); expect({ ...body, id: "ID", open: body.open.replace(body.id, "ID") }).toEqual(said);
