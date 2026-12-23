@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Site } from "../lib/core/sites.ts";
-import { makeSite, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { datafastWorld, dayAfter, sumsBy, visitsFor, world, type Asked, type DatafastWorld, type Said, type Sums, type Visit } from "./history-services.ts";
 import { TABLES } from "./history-tables.ts";
 
-const { datafast } = await import("../lib/history/datafast.ts"), { goOn, lookByKey, newKey, startReading } = await import("../lib/history/keys.ts"), { planOf } = await import("../lib/history/plan.ts"), store = await import("../lib/history/store.ts");
+const { datafast } = await import("../lib/history/datafast.ts"), { goOn, lookByKey, newKey, startReading } = await import("../lib/history/keys.ts"), { planOf, planText } = await import("../lib/history/plan.ts"), store = await import("../lib/history/store.ts");
 
 const NOW = new Date("2026-11-11T09:00:00Z"), KEY = "dft" + "_abcdefgh12345678", WEBSITE = "665f0b3c4d2e1a0012345678", given = { key: KEY, website: WEBSITE };
 let site: Site, end: (() => Promise<void>) | undefined;
@@ -265,6 +265,46 @@ describe("when DataFast does not answer as it should", () => {
     // Then nobody knows which website it was, so it has to be said again.
     await expect(newKey(site, id, { key: KEY }, { now: NOW })).rejects.toThrow("Give the id of the one that this import is about as well.");
     await newKey(site, id, given, { now: NOW });
+    expect(await through(id)).toBe("ready");
+    await isRight(visits);
+  });
+});
+
+describe("the room of a workspace", () => {
+  const visits = visitsFor("2026-09-20", 45), rows = async (id: number) => (await sql("select count(*) as n from frondsight.imported where import_id = $1", [id]))[0].n;
+  let back: () => void, workspace: string;
+  /** Another site of the same workspace has taken all of it but so many rows. */
+  const leave = async (left: number) => { const { id } = await store.beginImport(await makeSite("s2", { workspace_id: workspace }), { source: "csv", days: [["2025-01-01", "2025-01-31"]], mark: "x" }, NOW); await sql("update frondsight.imports set rows = $2 where id = $1", [id, 200_000 - left]); return id; };
+  beforeEach(async () => { back = hostedOn(); workspace = await workspaceIn("trial"); await sql("delete from frondsight.sites"); site = await makeSite("s1", { hostnames: ["example.com"], timezone: "America/New_York", workspace_id: workspace }); });
+  afterEach(() => back());
+  it("ends on the way, and then the oldest days go", async () => {
+    const there = await opened({ visits });
+    await leave(700);
+    const { look, plan, id } = await begin();
+    // How much it is nobody knows before it is read, so nothing is left out yet.
+    expect(plan).toMatchObject({ tight: true, full: 0, days: [["2026-09-20", "2026-11-03"]] });
+    expect(planText("datafast", look, await store.whatIsThere(site, NOW), plan)).toContain("There may be more in it than there is room for. Then the oldest days stay out, and this page says from which day on.");
+    expect(await through(id)).toBe("ready");
+    const [{ days, notes, rows: n }] = await store.listImports(site), [[first, last]] = days;
+    expect(last).toBe("2026-11-03"); expect(first > "2026-09-25" && first < "2026-10-25").toBe(true);
+    expect(notes).toEqual([`There was room from ${Number(first.slice(8))} ${first.slice(5, 7) === "10" ? "October" : "September"} 2026 on.`]);
+    expect(n).toBe(await rows(id)); expect(n).toBeLessThanOrEqual(700);
+    await isRight(visits.filter(({ day }) => day >= first));
+    // The lists that came later were asked for with fewer days.
+    expect(there.asked.at(-1)!.query.get("startAt")! > look.first).toBe(true);
+    expect((await store.whatIsThere(site, NOW)).room!.left).toBe(700 - n);
+  });
+  it("can be full from the beginning, or before one day has found its place", async () => {
+    await opened({ visits });
+    const other = await leave(0);
+    await expect(begin()).rejects.toThrow("There is no room left for an import. Take another one back first.");
+    await sql("update frondsight.imports set rows = rows - 1 where id = $1", [other]);
+    const { id } = await begin();
+    expect(await through(id)).toBe("stopped");
+    expect(await store.listImports(site)).toMatchObject([{ rows: 0, error: "Your workspace has room for 200,000 rows of history during the trial. Choose fewer days, or take back an import that you no longer need." }]);
+    // Once somebody has made room, it goes on.
+    expect(await store.takeBack((await sql("select * from frondsight.sites where id = 's2'"))[0] as unknown as Site, other)).toBe(true);
+    await store.tryAgain(site, id);
     expect(await through(id)).toBe("ready");
     await isRight(visits);
   });

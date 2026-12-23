@@ -85,9 +85,11 @@ export async function goOn(site: Site, id: number, { forMs = 15_000, clock = () 
     if (there.state.wait) { if (Date.parse(there.state.wait) > clock().getTime()) return "waiting"; } else if (there.error) return "stopped";
     const key = decrypt(there.secret_enc), stop = async (text: string | null, wait?: Date): Promise<Outcome> => { await noteTrouble(site, id, text, wait); return wait ? "waiting" : "stopped"; };
     if (key === null) return stop("The key of this import cannot be read any more, because APP_SECRET of this server has changed. Paste the key once more.");
-    let read: Read;
-    try { read = await (READERS[there.source] as Reader).next(key, { ...at, days: daysOf(there), cursor: there.state.cursor ?? null, until }); }
-    catch (caught) {
+    try {
+      const { lines, cursor, done, of, whole, open, drop, full, notes = [] }: Read = await (READERS[there.source] as Reader).next(key, { ...at, days: daysOf(there), cursor: there.state.cursor ?? null, until });
+      const state: Progress = { cursor, done, of, ...(whole ? { whole, open: open ?? [] } : {}), ...(notes.length ? { notes: [...new Set([...(there.state.notes ?? []), ...notes])].slice(0, 30) } : {}) };
+      if (await keepAnswer(site, id, lines, state, { from: there.state.step ?? 0, drop }) && full) await settleDays(site, id, ...full);
+    } catch (caught) {
       // Our own time is up, so nobody over there did anything wrong.
       if (signal?.aborted) return "more";
       // A mistake of ours, or an answer that nobody thought of. The page says that it stands still, and the log says why.
@@ -95,8 +97,6 @@ export async function goOn(site: Site, id: number, { forMs = 15_000, clock = () 
       const error = isPause(caught) ? caught : new Pause("Something went wrong here while reading. It is tried again by itself.", 15, true), tries = there.state.tries ?? 0, minutes = error.minutes === null || (error.grows && tries >= TRIES) ? null : error.grows ? Math.min(LONGEST, error.minutes * 2 ** tries) : error.minutes;
       return stop(error.message || null, minutes === null ? undefined : new Date(clock().getTime() + minutes * 60_000));
     }
-    const { lines, cursor, done, of, whole, open, drop, full, notes = [] } = read, state: Progress = { cursor, done, of, ...(whole ? { whole, open: open ?? [] } : {}), ...(notes.length ? { notes: [...new Set([...(there.state.notes ?? []), ...notes])].slice(0, 30) } : {}) };
-    if (await keepAnswer(site, id, lines, state, { from: there.state.step ?? 0, drop }) && full) await settleDays(site, id, ...full);
     if (signal?.aborted || !left()) return "more";
   }
 }
