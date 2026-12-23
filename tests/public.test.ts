@@ -10,7 +10,7 @@ import { hostedOn, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
 import { link, pictures } from "../components/public/pictures.ts";
 import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
-import { facts } from "../lib/legal/facts.ts";
+import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
 
@@ -19,6 +19,7 @@ const asked = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
 const { FrontPage, frontMetadata } = await import("../components/public/front-page.tsx");
 const { default: Pricing, generateMetadata } = await import("../app/(public)/pricing/page.tsx"), { default: PublicLayout } = await import("../app/(public)/layout.tsx");
+const { LegalPage } = await import("../components/public/legal.tsx");
 const { default: robots } = await import("../app/robots.ts"), { default: sitemap } = await import("../app/sitemap.ts");
 
 let off = () => {};
@@ -26,11 +27,12 @@ afterEach(() => { off(); off = () => {}; });
 afterAll(stop);
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
 
-const PAGES = ["/", "/pricing"] as const;
+const PAGES = ["/", "/pricing"] as const, LEGAL = ["/terms", "/privacy", "/dpa"] as const;
 /** A page as it leaves the server. */
-async function show(path: (typeof PAGES)[number]) {
+async function show(path: (typeof PAGES | typeof LEGAL)[number]) {
   asked.headers = { "x-path": `${path}?utm_source=news`, "x-nonce": "a-nonce" };
-  const page = path === "/" ? createElement(FrontPage) : createElement(PublicLayout, { children: createElement(Pricing) });
+  const inside = path === "/terms" || path === "/privacy" || path === "/dpa" ? createElement(LegalPage, { name: path.slice(1) as "terms" | "privacy" | "dpa" }) : createElement(Pricing);
+  const page = path === "/" ? createElement(FrontPage) : createElement(PublicLayout, { children: inside });
   return (await new Response((await prerender(page)).prelude).text()).replaceAll("<!-- -->", "");
 }
 /** What somebody reads on it. */
@@ -103,12 +105,14 @@ describe("what search engines see of a service", () => {
 describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
   it("are whole, whatever is missing", async () => {
     service(SERVICES[name]);
-    const ids = Object.fromEntries(await Promise.all(PAGES.map(async path => [path, attributes(await show(path), "id")])));
-    for (const path of PAGES) {
+    const all = [...PAGES, ...LEGAL], ids = Object.fromEntries(await Promise.all(all.map(async path => [path, attributes(await show(path), "id")])));
+    for (const path of all) {
       const html = await show(path), text = words(html);
-      expect(text, path).not.toMatch(/undefined|null|NaN|\[object|—|–|!| {2}| \.|[A-Z]+_[A-Z]+/);
-      // The legal texts cannot keep what these words promise.
-      expect(text.toLowerCase()).not.toMatch(/anonymous|gdpr compliant|no personal data|no consent|cookie banner|never stored|for good/);
+      if (path === "/" || path === "/pricing") {
+        expect(text, path).not.toMatch(/undefined|null|NaN|\[object|—|–|!| {2}| \.|[A-Z]+_[A-Z]+/);
+        // The legal texts cannot keep what these words promise.
+        expect(text.toLowerCase()).not.toMatch(/anonymous|gdpr compliant|no personal data|no consent|cookie banner|never stored|for good/);
+      }
       expect(html, path).not.toMatch(/<(p|dd|dt|li|h[1-6]|figcaption|td|th|a|span|strong)\b[^>]*>\s*<\/\1>/);
       // One title, and no level is left out on the way down.
       const levels = [...html.matchAll(/<h([1-6])\b/g)].map(match => Number(match[1]));
@@ -117,9 +121,9 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
       expect(new Set(ids[path]).size, path).toBe(ids[path].length);
       expect(ids[path]).toEqual(expect.arrayContaining(attributes(html, "aria-labelledby")));
       for (const href of attributes(html, "href")) {
-        if (/^(mailto:|https:\/\/github\.com\/PalmtreeBranch\/frondsight$)/.test(href)) continue;
-        const [to, part] = href.split("#");
-        expect([...PUBLIC_PAGES, "/login", "/signup", ""], `${path}: ${href}`).toContain(to);
+        if (/^(mailto:|https:\/\/github\.com\/PalmtreeBranch\/frondsight$|https:\/\/stripe\.com\/privacy$)/.test(href)) continue;
+        const [to] = href.split(/[?#]/), [, part] = href.split("#");
+        expect([...PUBLIC_PAGES, "/login", "/signup", "", ...LEGAL.map(text => `${text}/text`)], `${path}: ${href}`).toContain(to);
         // A part of the prices can be left out, and then nothing leads there.
         if (part) expect(ids[to || path], `${path}: ${href}`).toContain(part);
       }
@@ -163,6 +167,15 @@ describe("the prices", () => {
     for (const html of [front, prices]) { expect(words(html)).not.toMatch(/€|\btrial\b|(your|a|larger|every) plan\b|checkout|VAT\b(?! number)/i); expect(html).toMatch(/<a href="\/signup"[^>]*>Create an account</); expect(words(html)).toContain(facts().selfhost); }
     expect(generateMetadata().description).toBe("Nothing can be bought here yet.");
   });
+});
+
+it("says before anybody signs up where the data is, and that there are no backups when there are none", async () => {
+  service();
+  expect(words(await show("/"))).toContain("Your data and its backups are kept in Germany."); expect(words(await show("/"))).not.toContain(NO_BACKUPS);
+  service({ BACKUP_DAYS: "0" });
+  expect(words(await show("/"))).toContain(`Your data is kept in Germany. ${facts().companies} ${NO_BACKUPS}`);
+  service({ BACKUP_DAYS: "0", DATA_REGION: "none", SUBPROCESSORS: "none" });
+  expect(words(await show("/"))).toContain(`\n${facts().companies} ${NO_BACKUPS}\n`);
 });
 
 describe("signing up", () => {

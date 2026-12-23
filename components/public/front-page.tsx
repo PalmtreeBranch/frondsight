@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
-import { facts, word } from "@/lib/legal/facts.ts";
+import { facts, NO_BACKUPS, word } from "@/lib/legal/facts.ts";
 import { billingReady, operator } from "@/lib/operator.ts";
 import { MODELS } from "@/lib/query/attribution-math.ts";
 import { PublicFrame } from "./frame";
@@ -19,7 +19,7 @@ export const frontMetadata = (): Metadata => publicMetadata("/", { absolute: `Fr
 
 /** What visitors of a hosted install see at "/": the way of one customer down the page, and at each station what FrondSight shows about all of them. */
 export function FrontPage() {
-  const fact = facts();
+  const fact = facts(), where = [fact.region, fact.companies, operator()?.backupDays === 0 && NO_BACKUPS].filter(Boolean).join(" ");
   return <PublicFrame>
     <div className={page.page} data-arc-density="comfortable">
       <section className={page.field} aria-labelledby="title"><div className={cx(page.inside, styles.hero)}>
@@ -96,7 +96,7 @@ export function FrontPage() {
           <div><dt>Coming back</dt><dd>{fact.cookies} Without that, whoever comes back on another day counts as new.</dd></div>
           <div><dt>IP addresses</dt><dd>{fact.address} {fact.mistakes}</dd></div>
           <div><dt>How long</dt><dd>{fact.history}</dd></div>
-          {(fact.region || fact.companies) && <div><dt>Where</dt><dd>{fact.region} {fact.companies}</dd></div>}
+          {where && <div><dt>Where</dt><dd>{where}</dd></div>}
           <div><dt>Leaving</dt><dd>{fact.leave}</dd></div>
         </dl>
       </section>
