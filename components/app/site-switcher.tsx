@@ -56,6 +56,8 @@ export function SiteSwitcher({ sites, siteId, to, after, onClose }: { sites: Lis
       {!shown.length && <p className={styles.none} role="status">No site is called that.</p>}
       {after.length > 0 && <div role="group" aria-label="More" className={styles.after}>{after.map(({ id, label, icon: Glyph }, i) => <a key={id} {...entry(shown.length + i)} aria-selected={false}><span className={styles.glyph}><Glyph size={16} strokeWidth={1.75} /></span><span className={styles.text}>{label}</span></a>)}</div>}
     </div>
+    {/* Somebody who was let in for one site would otherwise look for the others. */}
+    {sites.length === 1 && !after.length && <p className={styles.none}>This is the only site you can see.</p>}
     <span className={ui.unseen} role="status">{wanted && shown.length ? `${shown.length} of ${sites.length}` : ""}</span>
   </div>;
 }
