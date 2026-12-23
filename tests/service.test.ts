@@ -15,7 +15,7 @@ import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { everything } from "./races.ts";
 import { expectCounted } from "./recount.ts";
 import { front, leave, network } from "./strangers.ts";
-import { askForSignup, joinWorkspace, welcome } from "../app/actions/auth.ts";
+import { askForSignup, joinWorkspace, signIn, welcome } from "../app/actions/auth.ts";
 import { linkStripe, saveStripe, unlinkStripe } from "../app/actions/payments.ts";
 import { invite } from "../app/actions/people.ts";
 import { createKey, createSite, deleteSite, eraseAccount } from "../app/actions/site.ts";
@@ -38,7 +38,7 @@ import { setUpBilling } from "../lib/billing/setup.ts";
 import { tallyEvents, toCount } from "../lib/ingest/event.ts";
 import { stripeState } from "../lib/stripe/connect.ts";
 import { listSources } from "../lib/sync/status.ts";
-import { storing, usageOf, written } from "../lib/usage/meter.ts";
+import { storing, usageByMonth, usageOf, written } from "../lib/usage/meter.ts";
 import { closeWorkspace } from "../lib/workspace/close.ts";
 import { standing } from "../lib/workspace/standing.ts";
 
@@ -81,6 +81,8 @@ async function signUp(name = "anna"): Promise<Customer> {
   await done(person.run(() => saveStripe(site, form({ secret: SECRET }))));
   return { person, email, id, site, write: (await done(person.run(() => createKey(site, "Server", "write")))).key, read: (await done(person.run(() => createKey(site, "Claude", "read")))).key, knocks: 0 };
 }
+/** Nobody stays signed in for longer than 30 days. */
+const signInAgain = async ({ person, email }: Customer) => { expect(await person.run(() => signIn(null, form({ email, password: PASSWORD })))).toMatch(/^\//); };
 /** Pays in the checkout, and has not come back from there yet. */
 const pay = async ({ id, email }: Customer, plan: PlanId) => stripe.pay(await startCheckout(id, plan, "month", email));
 const buy = async (who: Customer, plan: PlanId) => { await pay(who, plan); await refreshForPage(who.id, "stripe"); };
@@ -135,9 +137,14 @@ async function look(who: Customer) {
   return { state: [state, until?.toISOString().slice(0, 10), cancels && "cancels"].filter(Boolean).join(" "), title: view.title, facts: view.facts, month: view.month?.text, steps: view.steps.map(step => step.does).join(" "), banner: banner && [banner.text, banner.step?.label], viewer: viewer?.text, mails, charged: charged(), doors: open };
 }
 
+/** How many events count where: of the time before the workspace was made, and of each month since. Behind it what was turned away. */
+const used = async ({ id }: Customer) => { const { past } = await usageOf(id); return [past, ...(await usageByMonth(id)).map(({ month, events, refused }) => `${month}: ${events}${refused ? `, ${refused} refused` : ""}`)]; };
+
 const OPEN = { script: "202 counted", key: "open", payments: "200 recorded", erase: "open", reports: "open", claude: "open", stored: 4 }, QUIET = { month: undefined, steps: "", banner: null, viewer: undefined, mails: [], charged: [], doors: OPEN };
 /** Nobody outside can read at the script how a customer stands, so its answer is the same. What asks to forget somebody is always heard. */
 const SHUT = { ...OPEN, script: "202 not counted", stored: 0 };
+const locked = (what: "plan" | "trial") => `The ${what} of this workspace has ended. Its reports open as soon as an admin chooses a plan.`;
+const over = (what: "plan" | "trial") => ({ ...SHUT, key: `402 The ${what} of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.`, payments: "200 refused", reports: `402 ${locked(what)}`, claude: locked(what) });
 
 describe("a customer, from the first day to the last", () => {
   it("is told the same on the page, in the mail and at every door, and what is said beforehand is what comes", async () => {
@@ -178,16 +185,15 @@ describe("a customer, from the first day to the last", () => {
 
     await on("2026-03-20"); await cancelPlan(id);
     expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24 cancels", title: "Starter", facts: ["The plan Starter was cancelled and ends on 24 Mar 2026. Until then everything stays as it is. After that the reports close until an admin chooses a plan. Events are taken in until 7 Apr 2026, and what is stored is deleted on 23 May 2026."], steps: "keep portal", month: "4 of 1,000 events this month." });
-    await on("2026-03-24"); const ended = "The plan Starter has ended, so the reports are closed.", locked = "The plan of this workspace has ended. Its reports open as soon as an admin chooses a plan.";
+    await on("2026-03-24"); const ended = "The plan Starter has ended, so the reports are closed.";
     expect(await look(acme)).toEqual({
       ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "Events are taken in until 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal", month: "8 of 1,000 events this month.",
-      banner: [`${ended} Events are taken in until 7 Apr 2026.`, "Choose a plan"], viewer: `${ended} Events are taken in until 7 Apr 2026. An admin can choose a plan.`, mails: ['anna@example.com: The plan of "Acme AB" has ended'], doors: { ...OPEN, reports: `402 ${locked}`, claude: locked },
+      banner: [`${ended} Events are taken in until 7 Apr 2026.`, "Choose a plan"], viewer: `${ended} Events are taken in until 7 Apr 2026. An admin can choose a plan.`, mails: ['anna@example.com: The plan of "Acme AB" has ended'], doors: { ...OPEN, reports: `402 ${locked("plan")}`, claude: locked("plan") },
     });
     await on("2026-04-08"); const kept = `${ended} What is stored is kept until 23 May 2026, and then deleted.`;
     expect(await look(acme)).toEqual({
       ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "No events have been taken in since 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal",
-      banner: [kept, "Choose a plan"], viewer: `${kept} An admin can choose a plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits and events'],
-      doors: { ...SHUT, key: "402 The plan of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.", payments: "200 refused", reports: `402 ${locked}`, claude: locked },
+      banner: [kept, "Choose a plan"], viewer: `${kept} An admin can choose a plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits and events'], doors: over("plan"),
     });
 
     // Comes back, and pays less what was left over.
@@ -204,4 +210,50 @@ describe("a customer, from the first day to the last", () => {
     expect(Object.keys(left).filter(table => left[table].some(row => row.includes(site)))).toEqual(["removed"]);
     await on("2026-08-10"); expect(await sql("select email from frondsight.members")).toEqual([]);
   }, 120_000);
+});
+
+describe("a month that is really full", () => {
+  const FULL = "This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 March. An admin can choose a larger plan.";
+  it("stops the read of a database in its middle, until something is given back or there is a larger plan", async () => {
+    const acme = await signUp(), { person: anna, site } = acme, doing = async () => (await listSources(site)).map(source => [source.doing, ...source.warnings]); await buy(acme, "starter"); await on("2026-01-24");
+    // 39 orders are from before the workspace was made, 301 from January, and 4,500 from the ten days of February, which has room for 3,000. A page has a thousand.
+    await rows("orders", 40, "2025-12-01T08:00:00Z", 1_440); await rows("orders", 300, "2026-01-10T12:00:00Z", 60); await rows("orders", 4_500, "2026-02-01T00:00:00Z", 3); await rows("logins", 600, "2026-02-01T00:00:00Z", 10);
+    await on("2026-02-10"); await signInAgain(acme); const source = await connect(acme, orders(), logins), change = (...events: object[]) => done(anna.run(() => saveSource(site, source, { name: "Shop", url_env: ADDRESS, mapping: mapping(...events), forget: true })));
+    await round(); expect(await doing()).toEqual([["stopped", FULL]]); expect(await used(acme)).toEqual([39, "2026-01: 301", "2026-02: 3660"]); expect((await look(acme)).doors).toEqual({ ...SHUT, key: `402 ${FULL}`, stored: 1 });
+    // Without that line there is room again at once, also for the one that comes after it.
+    await change(logins); expect(await used(acme)).toEqual([0, "2026-01: 0", "2026-02: 1, 3 refused"]); expect(await look(acme)).toMatchObject({ banner: null, doors: OPEN });
+    await round(); expect(await doing()).toEqual([["read"]]); expect(await used(acme)).toEqual([0, "2026-01: 0", "2026-02: 605, 3 refused"]);
+    await change(orders(), logins); await round(); expect(await doing()).toEqual([["stopped", FULL]]); expect((await used(acme))[2]).toBe("2026-02: 3265, 3 refused");
+    // It goes on where it stopped.
+    await take(acme, "growth"); await turn(3 * MINUTE); await round(); expect(await doing()).toEqual([["read"]]); expect(await used(acme)).toEqual([39, "2026-01: 301", "2026-02: 5105, 3 refused"]); expect((await look(acme)).doors).toEqual(OPEN);
+    expect(await done(anna.run(() => deleteSource(site, source, true)))).toMatchObject({ events: 5_440 }); expect(await used(acme)).toEqual([0, "2026-01: 0", "2026-02: 9, 3 refused"]); expect(await look(acme)).toMatchObject({ banner: null, doors: OPEN });
+  }, 60_000);
+  it("leaves out payments of a month that is over, and brings them in with a larger plan", async () => {
+    const acme = await signUp(), { person: anna, site } = acme, SANDBOX = "rk_test_working1234567890"; await buy(acme, "starter"); await on("2026-01-24"); shop.keys.add(SANDBOX);
+    const names = async () => (await sql("select ts, name from frondsight.events where site_id = $1 and source = 'stripe' order by ts, name", [site])).map(({ ts, name }) => `${ts.toISOString().slice(0, 10)} ${name}`), says = async () => { const { stopped, error, left, payments, subscriptions } = (await stripeState(site))!; return { stopped, error, left, payments, subscriptions }; };
+    shop.add("/v1/charges", charge(1_000, "2025-12-20"), charge(2_000, "2026-01-20"), charge(3_000, "2026-02-03"), charge(4_000, "2026-02-05"), charge(5_000, "2026-03-01")); shop.add("/v1/products", { id: "prod_pro", object: "product", name: "Pro", created: seconds("2025-01-01") });
+    shop.add("/v1/subscriptions", subscription(shop.add("/v1/customers", customer("2026-02-01", { account_id: "acme" })), [[shop.add("/v1/prices", price(10_000, { product: "prod_pro" }))]], "2026-02-04"));
+    // Payments have room for 10,000 more than everything else, so that a sum has no holes. Whoever connects an account in a month that is really full waits for the next one.
+    await on("2026-02-10"); await signInAgain(acme); await many(acme, 13_000); await done(anna.run(() => linkStripe(site, form({ key: SANDBOX })))); await round(); expect(await says()).toEqual({ stopped: true, error: FULL, left: 0, payments: 0, subscriptions: 0 });
+    // Then February stays without payments. When a subscription began is what every later month goes by, so that is never left out.
+    await on("2026-03-02"); expect(await says()).toEqual({ stopped: false, error: null, left: 2, payments: 3, subscriptions: 1 }); expect(await names()).toEqual(["2025-12-20 payment_received", "2026-01-20 payment_received", "2026-02-04 subscription_started", "2026-03-01 payment_received"]);
+    expect(await used(acme)).toEqual([1, "2026-01: 1", "2026-02: 13001, 2 refused", "2026-03: 1"]); await expectCounted(acme.id);
+    await take(acme, "growth"); await turn(31 * MINUTE); await round(); expect(await says()).toEqual({ stopped: false, error: null, left: 0, payments: 5, subscriptions: 1 }); expect(await used(acme)).toEqual([1, "2026-01: 1", "2026-02: 13003", "2026-03: 1"]); await expectCounted(acme.id);
+    // It was a sandbox. With the key of the real account goes all that came from there, and what is real stays when that key goes as well.
+    for (const list of shop.lists.values()) list.length = 0; shop.add("/v1/charges", charge(7_000, "2026-02-20")); await done(anna.run(() => linkStripe(site, form({ key: KEY })))); expect(await names()).toEqual([]); expect(await used(acme)).toEqual([0, "2026-01: 0", "2026-02: 13000", "2026-03: 0"]);
+    await round(); await done(anna.run(() => unlinkStripe(site))); expect(await names()).toEqual(["2026-02-20 payment_received"]); expect(await used(acme)).toEqual([0, "2026-01: 0", "2026-02: 13001", "2026-03: 0"]); await expectCounted(acme.id);
+  }, 60_000);
+});
+
+describe("a payment for a workspace that takes in nothing any more", () => {
+  const back = ({ id }: Customer) => refreshForPage(id, "stripe"), lost = async () => { told = stripe.events.length; await turn(60 * MINUTE); await round(); };
+  it.each<[string, (who: Customer) => Promise<unknown>, (who: Customer) => Promise<unknown>]>([
+    ["at once when somebody comes back from the checkout before Stripe has told us", back, news], ["at once when Stripe tells us before somebody comes back", news, back], ["within the hour when nobody comes back and Stripe is not heard", lost, back],
+  ])("opens every door %s", async (_, first, then) => {
+    const acme = await signUp(), runs = { ...QUIET, state: "active 2026-03-08", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 8 Mar 2026."], steps: "cancel portal" }; await on("2026-01-24"); await on("2026-02-08"); mail();
+    // How a workspace stands is remembered for some seconds, and that must not hold up whoever has just paid.
+    await pay(acme, "starter"); expect(await doors(acme)).toEqual(over("trial")); await first(acme); expect(await look(acme)).toEqual({ ...runs, month: "0 of 1,000 events this month.", charged: [625] });
+    // Whoever says it second changes nothing.
+    await then(acme); await round(); expect(await look(acme)).toEqual({ ...runs, month: "4 of 1,000 events this month." }); expect(stripe.subscriptions.size).toBe(1);
+  }, 60_000);
 });

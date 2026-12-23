@@ -1474,7 +1474,8 @@ describe("what a page says", () => {
   const rowOf = (workspace: object, bought?: object) => ({ ...(bought === begun ? begun : bought ? { ...growth, ...bought } : bare), ...made, ...workspace }) as unknown as WorkspaceRow;
   const used = (events: number, more: Partial<Usage> = {}): Usage => ({ month: "2026-12", events, browser: 0, bytes: 0, browserBytes: 0, refused: 0, past: 0, pastBytes: 0, ...more });
   const see = (workspace: object, bought?: object, events = 0, sells = true) => viewOf(rowOf(workspace, bought), used(events), Math.max(90_000, events), sells, today);
-  const inTrial = { trial_ends_at: days(9) }, never = { trial_ends_at: null }, noTrial = { trial_ends_at: made.created_at }, suspended = { suspended_at: days(-1) };
+  // A trial ends at any moment, and what Stripe says about it is a whole second, which is up to one earlier.
+  const inTrial = { trial_ends_at: new Date(days(9).getTime() + 999) }, never = { trial_ends_at: null }, noTrial = { trial_ends_at: made.created_at }, suspended = { suspended_at: days(-1) };
 
   const portal = "[Invoices and payment] portal", has = "This is the plan you have.", tab = "/workspace/w?tab=plan", closes = "After that the reports close until an admin chooses a plan. Events are taken in until";
   const BEGUN = "A purchase was begun, and no payment has arrived yet. If somebody has paid, look again in a minute. Choosing a plan again starts over.";
