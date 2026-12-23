@@ -10,7 +10,7 @@
 export LC_ALL=C
 umask 077
 log=$1 site=${2-} dir=${FRONDSIGHT_STATE:-/var/lib/frondsight}
-[ -s "$log" ] || exit 0
+[ -f "$log" ] || exit 0
 mkdir -p "$dir" || exit 1
 mark=$dir/$(printf %s "$log" | tr -c 'A-Za-z0-9.' _) began=$(date +%s)
 if command -v flock > /dev/null; then exec 9> "$mark.lock"; flock -n 9 || exit 0; fi
@@ -33,7 +33,10 @@ file=$(ls -i "$log" | awk '{ print $1 }') whole=$(wc -c < "$log")
 was='' from=0
 [ -f "$mark" ] && read -r was from < "$mark"
 # Another file, or a shorter one: the log was rotated. A long one that is read for the first time begins 100 MB before its end.
-if [ "$was" != "$file" ] || [ "$whole" -lt "$from" ]; then from=0; [ -z "$was" ] && [ "$whole" -gt 100000000 ] && from=$((whole - 100000000)); fi
+if [ "$was" != "$file" ] || [ "$whole" -lt "$from" ]; then
+  from=0; [ -z "$was" ] && [ "$whole" -gt 100000000 ] && from=$((whole - 100000000))
+  echo "$file $from" > "$mark"
+fi
 printf 'header = "Authorization: Bearer %s"\n' "$FRONDSIGHT_BOTS_KEY" > "$mark.key"
 
 while [ "$from" -lt "$whole" ]; do
