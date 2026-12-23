@@ -86,7 +86,7 @@ export function lay(site: Site, row: Pick<Row, "rule" | "kind" | "events" | "abo
   if (message) return { note: { ...message, subject: begin + message.subject }, phone: { subject: begin + message.subject, body: message.intro } };
   if (about.held || about.counted) {
     const n = row.events.toLocaleString("en-US"), one = row.events === 1;
-    const words: Words = about.held ? { subject: `${n} ${one ? "alert was" : "alerts were"} held back`, body: row.rule ? `More came from "${row.rule}" in an hour than anybody can read, so this is one message for the rest of them.` : `${site.name} has sent as many messages as fit into a day, so this is one message for the rest of them.` }
+    const words: Words = about.held ? { subject: `${n} ${one ? "alert was" : "alerts were"} held back`, body: row.rule ? `More came from "${row.rule}" in an hour than anybody can read, so this is one message for the rest of them.` : `${about.mails ? "Your workspace has sent as many mails" : `${site.name} has sent as many messages`} as fit into a day, so this is one message for the rest of them.` }
       : { subject: `${about.event}: ${one ? "once" : `${n} times`} in the last hour`, body: "" };
     return { note: { subject: words.subject, intro: words.body, lines: [], ...(whose && (about.counted || row.rule) ? { footer: whose } : {}), ...link(about.held ? "See all of them" : undefined) }, phone: words };
   }

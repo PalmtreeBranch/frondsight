@@ -31,7 +31,7 @@ export interface Said extends Values {
   /** The page that shows all of its kind, for when several came at once. */ all?: string;
   /** Our words. */ words?: Words; /** Those that went out, once it was tried. */ went?: Went;
   /** Ready as it is. */ message?: Message;
-  /** It only says how many were held back, or how often something happened. */ held?: true; counted?: true;
+  /** It only says how many were held back, or how often something happened. */ held?: true; counted?: true; /** They were held back because the workspace had no mail left for that day. */ mails?: true;
 }
 
 const day = (at: Date, timeZone: string, now: Date) => { const year = (when: Date) => new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }).format(when); return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", ...(year(at) === year(now) ? {} : { year: "numeric" }) }).format(at); };

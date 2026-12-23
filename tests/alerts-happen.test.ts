@@ -3,7 +3,9 @@ import { sendDue } from "../lib/alerts/due.ts";
 import { forgetMessages } from "../lib/alerts/forget.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
 import { awaitsOf, type Only } from "../lib/alerts/kinds.ts";
+import { MAILS, put } from "../lib/alerts/put.ts";
 import { evaluateAlerts, parseRule } from "../lib/alerts/rules.ts";
+import { placesFor, waysOf } from "../lib/alerts/where.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
@@ -130,6 +132,21 @@ describe("somebody pays", () => {
     for (let n = 0; n < 200; n++) await insert("sent", { site_id: "s1", rule_id: row.id, kind: "payment", key: `x${n}`, place: "slack", at: ago(120), delivered_at: ago(120), about: "{}", try_at: null });
     await happen(pays("a", 10), pays("b", 20)); await tellWhatHappened(); const [held] = (await rows()).filter(row => row.about.held); expect(held).toMatchObject({ events: 2, place: `mail:${jo.id}`, account_id: null }); expect(held.key).toMatch(/^held:\d{4}-\d\d-\d\d$/);
     await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet); expect(box.letters.at(-1)!.headers.subject).toBe("2 alerts were held back"); expect(box.letters.at(-1)!.text).toContain("Shop has sent as many messages as fit into a day");
+  });
+  it("keeps to the mails that a workspace has for a day, each person counted, and tells every other place at once", async () => {
+    back.push(hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" })); await reset(); const { site, slack } = await shop(), people = [await makeMember("jo@example.com", "admin", site.workspace_id), await makeMember("kim@example.com", "admin", site.workspace_id)].map(({ id }) => id);
+    // Another site of theirs has sent nearly all of them. What went to a chat is not counted, and neither is what other customers sent, or what is older than a day.
+    await makeSite("s2", { workspace_id: site.workspace_id }); await makeSite("s3");
+    for (const [id, place, n, at] of [["s2", "mail:x", MAILS - 2, 60], ["s2", "slack", 5, 60], ["s2", "mail:y", 5, 60 * 25], ["s3", "mail:x", 5, 60]] as const) await sql("insert into frondsight.sent (site_id, kind, key, place, at, delivered_at, try_at) select $1, 'week', $2 || n, $2, $4, $4, null from generate_series(1, $3::int) n", [id, place, n, ago(at)]);
+    await rule("payment", { which: "all" }, { to_whom: JSON.stringify({ slack: true, members: people }) }); await happen(pays("a", 10)); await go(); expect([slack.seen.length, box.letters.length]).toEqual([1, 2]);
+    await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour' where site_id = 's1'"); await happen(pays("b", 20)); await go(); expect([slack.seen.length, box.letters.length]).toEqual([2, 2]);
+    // The next one waits for the end of the minute, and the one after it joins that message, which has no mail that could tell of it.
+    for (const account of ["c", "d"]) { await happen(pays(account, 30)); await tellWhatHappened(); }
+    const held = (await rows()).filter(row => row.about?.held); expect(held.map(row => [row.place, row.events, row.about.mails]).sort()).toEqual(people.map(id => [`mail:${id}`, 3, true]).sort()); expect((await rows()).at(-1)).toMatchObject({ place: "slack", events: 2 });
+    await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet); expect([slack.seen.length, box.letters.length]).toEqual([3, 4]); expect(box.letters.at(-1)!.headers.subject).toBe("3 alerts were held back"); expect(box.letters.at(-1)!.text).toContain("Your workspace has sent as many mails as fit into a day");
+    // What is wrong with the site itself waits for no other day.
+    const { row } = await rule("traffic", { stop: true }), here = (await siteById("s1"))!, target = placesFor(await waysOf(here), { members: people }), said = { words: { subject: "Nobody came for two hours", body: "Look at it." }, type: "alert.traffic", path: "/s1/live" };
+    await tx(db => put(db, here, row as never, [{ key: "silence:x", said }], target, { alone: true })); await sendDue(quiet); expect(box.letters.slice(4).map(letter => letter.headers.subject)).toEqual(Array(2).fill("Nobody came for two hours"));
   });
 });
 

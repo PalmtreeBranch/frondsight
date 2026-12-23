@@ -34,7 +34,7 @@ There are shorter ways too: **Tell me when this happens** stands on the page of 
 
 ### Never a flood
 
-The first message goes at once. Whatever follows within a minute becomes one message that says how many more there were. After 20 messages of one alert in an hour the rest is counted, and that number comes in one message when the hour is over. On a hosted service the alerts of a site send up to 200 messages a day.
+The first message goes at once. Whatever follows within a minute becomes one message that says how many more there were. After 20 messages of one alert in an hour the rest is counted, and that number comes in one message when the hour is over. On a hosted service the alerts of a site send up to 200 messages a day, and a workspace up to 500 mails, where each person counts. The rest is counted there too, and comes in one message when the day is over. Alerts about the traffic, and those that say that something stopped working, never wait for that.
 
 ## Words of your own
 

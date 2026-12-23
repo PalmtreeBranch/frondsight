@@ -4,6 +4,7 @@ import { POST } from "../app/api/v1/changes/[name]/route.ts";
 import { FIELDS } from "../lib/alerts/fill.ts";
 import { KINDS, ONLY, OPS, type Kind } from "../lib/alerts/kinds.ts";
 import type { Happening } from "../lib/alerts/match.ts";
+import { DAILY, HOURLY, MAILS } from "../lib/alerts/put.ts";
 import { listRules } from "../lib/alerts/rules.ts";
 import { saveRule } from "../lib/alerts/save.ts";
 import { summaryOf } from "../lib/alerts/summary.ts";
@@ -33,6 +34,7 @@ const send = async (name: string, body: unknown) => { const answer = await POST(
 describe("the guide to alerts", () => {
   it("names every kind that the form offers", () => expect(table(alerts, "When").map(([kind]) => kind)).toEqual(Object.entries(KINDS).filter(([kind]) => kind !== "shield").map(([, { label }]) => label)));
   it("lists every field, and no other", () => expect(table(alerts, "Field").flatMap(([names]) => quoted(names)).sort()).toEqual([...Object.keys(FIELDS).map(name => `{{${name}}}`), "{{property:name}}"].sort()));
+  it("says how much is sent in an hour and in a day", () => expect(/After (\d+) messages.* up to (\d+) messages a day, and a workspace up to (\d+) mails/.exec(alerts)!.slice(1).map(Number)).toEqual([HOURLY, DAILY, MAILS]));
   it("shows a request that works, and what comes back", async () => {
     const [call] = blocks(alerts, "bash"), [answer] = blocks(alerts, "json"), said = JSON.parse(answer.replace(/0b0f…/g, "ID")); expect(call).toContain("/api/v1/changes/save_alert");
     const { status, body } = await send("save_alert", JSON.parse(/-d '([\s\S]*?)'/.exec(call)![1])); expect(status).toBe(200); expect({ ...body, id: "ID", open: body.open.replace(body.id, "ID") }).toEqual(said);
