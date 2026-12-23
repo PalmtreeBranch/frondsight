@@ -1,0 +1,65 @@
+# Settings
+
+**Settings** stands at the end of the menu and belongs to one site. An admin sees all of its tabs and can change them. A viewer sees the script and the way to connect Claude.
+
+Three fields are worth a look on the first day: the time zone, the currency and the signup event. Every report depends on them.
+
+## Site
+
+A new site asks for its name, its domains, the time zone, the currency and your word for a customer. All of that can be changed later.
+
+| Field | What it does |
+| --- | --- |
+| Name | Stands in the menu, in messages and on pages that you share. |
+| Domains | Where visits may come from, each with everything below it: `example.com` lets `app.example.com` in as well. Visits from elsewhere are ignored. Leave it empty to accept any. |
+| Time zone | When a day begins. Past days are cut anew as well. |
+| Currency | In what every amount is added up. Payments in another one stand apart until you switch on **Count other currencies as well** ([how it converts](payments.md#several-currencies)). |
+| What is a customer called? | Company, team, shop, member. The menu and the reports use your word. |
+| Signup event | The event that you send when somebody signs up. It gives an account its first day and ties it to the visit before. Change it before the first signups arrive, because it holds for those that come after. |
+| Property shown with the id, and the link to a customer | Make [a list of accounts](accounts.md) easier to read. |
+| Main figure of the overview | What visitors are held against: revenue, signups, leads or an event of yours. Everybody can choose another one while they look. |
+| Keep visits and events | Older ones are deleted. Payments, leads and accounts stay. |
+| A subscription that ends soon after it began | A test that ended the same day looks like a customer who left. This leaves it out. |
+
+Below the form you switch [the score](score.md) and [single visits](visits.md) on or off, bring [the history of another tool](history.md) along, and delete the site.
+
+## The other tabs
+
+| Tab | What you do there |
+| --- | --- |
+| Tracking | Copy the script, read [the guide for your platform](install.md), send visits [through your own site](tracking.md#through-your-own-site), and make keys that can only send. |
+| Database | Connect [your own Postgres](database.md). |
+| Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md). |
+| Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out). |
+| Bots | See [which bots read your pages](bots.md). |
+| Sharing | Make [a link for people without an account](sharing.md), or a figure for your own website. |
+| Claude | Connect [an assistant](claude.md), and make keys that can only [ask for reports](api.md). |
+| Notifications | Say where [alerts and the weekly summary](messages.md) go. |
+
+## Team
+
+On an install of your own, this tab lists everybody who may sign in. An admin enters an address and gets a password to pass on, which is shown once. Everybody sees every site of the install.
+
+You change your own password here, and see the phones and browsers that get your messages. On a service both stand on [your account](#your-account), and people belong to [the workspace](#workspace).
+
+## Server
+
+On an install of your own, this tab looks up what usually goes wrong when FrondSight is put online. It checks the address, https, whether visitors can be told apart, mail, the database and the version. Open it after every change to the proxy in front.
+
+[Hosting](hosting.md) has the rest.
+
+## Workspace
+
+On a service your sites belong to a workspace, which has a page of its own in the menu.
+
+- **Plan** shows what you have used this month, and is where an admin changes the plan, the card or the invoices.
+- **People** is where an admin invites somebody, changes what they may do, or removes them. The invitation works for seven days.
+- **Data** is for taking everything along as files, erasing one customer, and deleting a site or the whole workspace. It also keeps the agreement that you accepted.
+
+A viewer reads every report and changes nothing. An admin does the rest.
+
+## Your account
+
+On a service your account is yours and belongs to no workspace, so you can be in several. Its page is where you change your address and your password, leave a workspace, stop the mails of a site, and disconnect an app that reads in your name.
+
+Deleting the account takes your address and your place in every workspace away at once. The data of your sites stays with the others there. If nobody else is an admin, make somebody one first, or delete the workspace.

@@ -11,6 +11,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 - [Send events from your server](server.md): Signups, payments and leads that no ad blocker can stop.
 - [Read from your own Postgres](database.md): Customers, subscriptions and events that your database already has, with their past.
 - [Privacy](privacy.md): What is stored, what never is, and how to delete somebody.
+- [Settings](settings.md): What each tab holds, and which fields to set on the first day.
 
 ## Coming from another tool
 

@@ -2,7 +2,7 @@
 import { parse, plain, type Block } from "./markdown.ts";
 import { read } from "./read.ts";
 
-export interface Release { version: string; /** As in "2027-01-14". */ day: string; /** The same in words. */ when: string; /** What belongs together, with its name. Holes that were closed come first. */ parts: { title?: string; blocks: Block[] }[]; /** One sentence for lists and search engines. */ about: string }
+export interface Release { version: string; /** As in "2027-01-14". */ day: string; /** The same in words. */ when: string; /** What belongs together, with its name. Holes that were closed come first. */ parts: { title?: string; blocks: Block[] }[]; /** The names of those that say something. */ names: string[]; /** One sentence for lists and search engines. */ about: string }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 January 2027" as "2027-01-14". Empty for anything else. */
@@ -14,7 +14,7 @@ export function releasesIn(text: string): Release[] {
   for (const block of parse(text).blocks) {
     if (block.kind === "heading" && block.level <= 2) {
       const [, version, when = ""] = /^(\d+\.\d+\.\d+)(?:, (.+))?$/.exec(plain(block.words)) ?? [];
-      open = version ? { version, when, day: dayIn(when), parts: [], about: "" } : null;
+      open = version ? { version, when, day: dayIn(when), parts: [], names: [], about: "" } : null;
       if (open) all.push(open);
     } else if (open) {
       const [word] = block.kind === "text" && block.words.length === 1 ? block.words : [];
@@ -23,10 +23,9 @@ export function releasesIn(text: string): Release[] {
     }
   }
   for (const one of all) {
-    const names = one.parts.flatMap(({ title }) => (title && title !== "Also new" ? [title] : []));
-    one.parts.sort((a, b) => Number(b.title === "Security") - Number(a.title === "Security"));
-    let said = names.length ? `What came with FrondSight ${one.version}: ${names[0]}` : `Everything that changed in version ${one.version} of FrondSight, for whoever uses it and whoever runs it`;
-    for (const name of names.slice(1)) { if (said.length + name.length > 140) break; said += `, ${name.charAt(0).toLowerCase()}${name.slice(1)}`; }
+    one.parts.sort((a, b) => Number(b.title === "Security") - Number(a.title === "Security")); one.names = one.parts.flatMap(({ title }) => (title && title !== "Also new" ? [title] : []));
+    let said = one.names.length ? `What came with FrondSight ${one.version}: ${one.names[0]}` : `Everything that changed in version ${one.version} of FrondSight, for whoever uses it and whoever runs it`;
+    for (const name of one.names.slice(1)) { if (said.length + name.length > 140) break; said += `, ${name}`; }
     one.about = `${said}.`;
   }
   return all;

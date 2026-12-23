@@ -26,8 +26,18 @@ export const read = (...path: string[]) => readFileSync(join(/* turbopackIgnore:
 /** What search engines show: the first sentences, long enough to say something and short enough to be shown whole. `about` is there for a chapter that begins with a very short or a very long one. */
 export function summary(blocks: Block[], about = ""): string {
   const first = blocks.slice(0, Math.max(0, blocks.findIndex(block => block.kind === "heading")) || blocks.length); let said = "";
-  for (const sentence of first.flatMap(block => (block.kind === "text" ? plain(block.words).replace(/:$/, ".").split(/(?<=[.?]) (?=[\p{Lu}`"“])/u) : []))) { if (said.length > 90 || said.length + sentence.length > 158) break; said = said ? `${said} ${sentence}` : sentence; }
-  return said.length >= 50 ? said : about;
+  for (const sentence of first.flatMap(block => (block.kind === "text" ? plain(block.words).split(/(?<=[.?]) (?=[\p{Lu}`"“])/u) : []))) {
+    // What leads into a list says little without it, so it stands last or not at all.
+    if (said.length > 90 || said.length + sentence.length > 158 || (said && sentence.endsWith(":")) || (said.length >= 50 && said.endsWith(":"))) break;
+    said = said ? `${said} ${sentence}` : sentence;
+  }
+  return said.length >= 50 ? said.replace(/:$/, ".") : about;
+}
+/** What a place in the documentation says first, for a word about it elsewhere. A place is a chapter, or one part of it as in `visits#one-visit`. */
+export function opening(at: string): { page: string; part?: string; text: string; to: string } | undefined {
+  const [path, id] = at.split("#"), one = library().all.get(path), from = id ? one?.blocks.findIndex(block => block.kind === "heading" && block.id === id) ?? -1 : -1, head = one?.blocks[from];
+  if (!one || (id && !head)) return undefined;
+  return { page: one.name, part: head?.kind === "heading" ? plain(head.words) : undefined, text: summary(one.blocks.slice(from + 1), one.about), to: `/docs/${at}` };
 }
 /** One page out of its text. */
 export function sheet(path: string, text: string, rest: Pick<Sheet, "group"> & Partial<Sheet>, strange: string[] = []): Sheet {
