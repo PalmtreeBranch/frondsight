@@ -22,6 +22,8 @@ import { periodOf } from "./period.ts";
 export const PRESENT = "5 minutes";
 /** Of each list the largest, of the people the latest, and of the places those with the most people. */
 export const LISTED = 8, PEOPLE = 100, PLACES = 300, EVENTS = 40;
+/** Among how many of the latest visits it looks for those that pass a filter. */
+const LOOKED = 5_000;
 const STEP = 15 * 60_000, HOURS = 8, PROPS = 6, LONG = 80;
 
 /** One row of a list. `key` is the filter that a click on it sets, and without one it cannot be clicked. */
@@ -124,8 +126,9 @@ export const liveNow = (site: Site, viewer: Viewer, only: LiveOnly = {}): Promis
     ${narrow ? `join frondsight.sessions s on s.id = e.session_id and ${passed(times, only)}` : ""}
     where e.site_id = ${site2} and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.source = 'browser' and e.visitor_id is not null and ${notExcluded("e")} group by 1`;
   const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, late = `e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
-  // The latest events of some visits stand in the latest of these visits, since each of them ends with one.
-  const events = narrow ? `with v as materialized (select s.id from frondsight.sessions s where s.site_id = ${site3} and s.last_at > now() - interval '24 hours' and ${passed(log, only)} order by s.last_at desc limit ${EVENTS})
+  // The latest events of some visits stand in the latest of these visits, since each of them ends with one. How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day.
+  const events = narrow ? `with near as materialized (select s.* from frondsight.sessions s where s.site_id = ${site3} and s.last_at > now() - interval '24 hours' order by s.last_at desc limit ${LOOKED}),
+      v as materialized (select s.id from near s where ${passed(log, only)} order by s.last_at desc limit ${EVENTS})
       select ${columns} from v cross join lateral (select * from frondsight.events e where e.session_id = v.id and e.site_id = ${site3} order by e.ts desc, e.id desc limit ${EVENTS}) e ${account} where ${late}`
     : `select ${columns} from frondsight.events e ${account} where e.site_id = ${site3} and e.ts > now() - interval '24 hours' and ${late}`;
   const [now, bars, latest, picked] = await Promise.all([
@@ -160,14 +163,16 @@ const TRAITS = [...new Set(Object.values(DIMENSIONS).map(({ column }) => column 
 /** The last eight hours in steps of a quarter, worked out in one go and at most once a minute. Who it was is not part of it. */
 export const liveHistory = (site: Site, only: Pick<LiveOnly, "filters"> = {}, now = new Date()): Promise<LiveMoment[]> => kept(site.id, asked(`history ${Math.floor(now.getTime() / STEP)}`, { kind: "member", role: null, money: false, visits: false, accounts: false }, only), 60, async () => {
   const params = new Params(), to = Math.floor(now.getTime() / STEP) * STEP, from = to - HOURS * 3_600_000, id = params.add(site.id), start = params.add(new Date(from)), end = params.add(new Date(to));
-  // The last page of a visit is, at that moment, the page of the last thing they had done by then.
+  // The last page of a visit is, at that moment, the page of the last thing they had done by then. The windows never touch, so
+  // whatever happened belongs to one moment at most, and the visits it belongs to are among those that ended after the first one.
   const found = await askOne<{ steps: { at: string; n: number }[]; counts: Count[]; spots: Spot[] }>(site.id, `
     with here as materialized (select s.* from (
-      select distinct on (t.at, e.visitor_id) t.at, s.id, s.site_id, e.ts as last_at, coalesce(e.path, s.exit_path) as exit_path, ${TRAITS.map(column => `s.${column}`).join(", ")}
-      from generate_series(${start}::timestamptz, ${end}::timestamptz, interval '15 minutes') t(at)
-      join frondsight.events e on e.site_id = ${id} and e.ts > t.at - interval '${PRESENT}' and e.ts <= t.at and e.source = 'browser' and e.visitor_id is not null
-      join frondsight.sessions s on s.id = e.session_id and ${notExcluded("s")}
-      order by t.at, e.visitor_id, e.ts desc, e.id desc) s where ${passed(params, only)})
+      select distinct on (e.at, e.visitor_id) e.at, s.id, s.site_id, e.ts as last_at, coalesce(e.path, s.exit_path) as exit_path, ${TRAITS.map(column => `s.${column}`).join(", ")}
+      from (select e.*, date_bin('15 minutes', e.ts - interval '1 microsecond', ${start}::timestamptz) + interval '15 minutes' as at from frondsight.events e
+        where e.site_id = ${id} and e.ts > ${start}::timestamptz - interval '${PRESENT}' and e.ts <= ${end} and e.source = 'browser' and e.visitor_id is not null) e
+      join frondsight.sessions s on s.id = e.session_id and s.site_id = ${id} and s.last_at > ${start}::timestamptz - interval '${PRESENT}' and ${notExcluded("s")}
+      where e.ts > e.at - interval '${PRESENT}'
+      order by e.at, e.visitor_id, e.ts desc, e.id desc) s where ${passed(params, only)})
     select ${all("select at, count(*)::int as n from here group by 1")} as steps, ${all(LISTS)} as counts, ${all(SPOTS)} as spots`, params.values);
   const steps = byMoment(found!.steps), counts = byMoment(found!.counts), spots = byMoment(found!.spots);
   return Array.from({ length: (HOURS * 3_600_000) / STEP + 1 }, (_, i) => { const at = new Date(from + i * STEP).toISOString(); return { at, visitors: steps.get(at)?.[0].n ?? 0, lists: lists(counts.get(at) ?? []), places: places(spots.get(at) ?? []) }; });
