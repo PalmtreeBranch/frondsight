@@ -1,0 +1,81 @@
+# People and roles
+
+Who may open which site, and what they may do there. Somebody who only wants to look at one overview needs no account. For them there is [a link](sharing.md).
+
+## Three roles
+
+| | Viewer | Editor | Admin |
+| --- | --- | --- | --- |
+| Read every report, with single visits, accounts and revenue | Yes | Yes | Yes |
+| Connect Claude or another assistant, which reads for them | Yes | Yes | Yes |
+| Write and delete notes, bring in what ads cost | | Yes | Yes |
+| Change funnels, alerts, channel rules and the settings of a site | | Yes | Yes |
+| Connect databases, payments, ad accounts, Search Console and the numbers of another tool | | Yes | Yes |
+| Choose where messages go, make links and widgets | | Yes | Yes |
+| Add a site | | Whoever is in for all sites | Yes |
+| Make keys | | For bots and ad costs | Yes |
+| End keys | | | Yes |
+| Download everything about a site, on a service | | | Yes |
+| Erase a lead, an account or a person | | | Yes |
+| Delete a site, or numbers that came from a database or another tool | | | Yes |
+| Let somebody in, change what they may do, remove them | | | Yes |
+| The plan of a service, and how long visits are kept | | | Yes |
+
+Nobody is shown a button that they may not press. Where somebody needs more, the page names the owner, whom they can ask.
+
+## All sites, or some of them
+
+Everybody is in for all sites, also for those that come later, or only for the ones that an admin ticked. That suits a client who should see their own site and no other.
+
+Whoever is in for some sites finds no trace of the rest: not in a list or a total, not in a message, and not with a key or an assistant of theirs. They do not see who else works there either, apart from the owner. An admin is always in for all sites.
+
+A site that is deleted leaves every list. Somebody who was in for that one alone sees nothing any more, until an admin gives them another.
+
+## The owner
+
+One of the admins is the owner: whoever made the workspace, or the first account of an install. They may do what every admin may. The difference is that nobody can remove them or change their role.
+
+Only the owner can hand this over, to another admin and with their own password: **Make owner**, in the menu beside a name. On a service all admins get a mail about it. The one before stays an admin, and can be removed from then on.
+
+When the owner is gone:
+
+- On an install of your own, `docker compose exec app node scripts/frondsight.ts owner you@example.com` makes you the owner.
+- On a service, write to whoever runs it.
+
+## Let somebody in
+
+**On a service** this is on the page of your workspace, under **People**. Enter an address, choose the role and the sites, and send the invitation. It works for seven days, and only for that address. Whoever has an account signs in with it, because one account can be in several workspaces. Everybody else sets a password first. **Settings → Sharing** of a site leads to the same form, with that site ticked.
+
+An open invitation stands in the list of people. It can be sent again or taken back, and it counts as one of the 50 people that a workspace has room for.
+
+**On an install of your own** this is under **Settings → Team**. Nobody gets a mail. You see a first password once and pass it on, and they change it after signing in.
+
+## Change or remove somebody
+
+Both count at once, also for somebody who is signed in at that moment.
+
+What somebody made can go on without them: a key still opens, a link still shows, an address still gets messages. So the question before it lists all of that, with where it counts and when it was used last. What stays ticked ends. What you leave unticked goes on in your name, and a key does no more than it did before.
+
+- **A key does what its maker may do at that moment.** When an admin becomes a viewer, a key of theirs that sent events is refused from then on. When somebody loses a site, their keys and connected apps lose it too. An old key whose maker nobody wrote down goes on as it was.
+- **Notes and funnels** stay. They belong to the site.
+- **Alerts and summaries** stop coming to them, by mail and on their phone.
+- **The connection to Search Console** ends when it stands on their Google account.
+- **A channel in a chat** has members of its own. Look whether they can still read it.
+
+On a service somebody who is removed keeps their account, because it can be in other workspaces. On an install of your own it is deleted.
+
+Nobody can change or remove themselves, so there is always an admin.
+
+## Leave
+
+On a service anybody can go by themselves: **Your account**, **Workspaces**, **Leave**. Their keys end, because they know them. Links and addresses that others use go over to the owner. The admins get a mail that lists both.
+
+When the owner leaves, the admin who has been there the longest becomes the owner. The only admin cannot leave. They make somebody else an admin first, or delete the workspace.
+
+## Your own order of sites
+
+Everybody has their own, and nobody else sees it. On a service it is under **Your account**, on an install of your own at the end of **All sites**. Drag a site to its place. With the keyboard, the space bar takes it, the arrows move it, the space bar puts it down, and Escape puts it back. Every list of your sites follows. New sites come at the end.
+
+FrondSight opens with the site that you looked at last.
+
+The small picture beside a site is the one that a browser shows in its tab. Your FrondSight asks the website for it now and then, and at once for a new domain, and keeps a copy. A site without one has its first letter.

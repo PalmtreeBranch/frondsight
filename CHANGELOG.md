@@ -23,7 +23,10 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
 - Connecting the same assistant for a second site no longer ends its connection to the first one.
-- A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
+- A page with all sites, each with its visitors, revenue and a small chart.
+- Three roles instead of two: a viewer reads, an editor runs sites, and an admin also looks after people, keys, the plan and whatever deletes for good. Everybody is in for all sites or only for some. One admin is the owner, whom nobody can remove: the first account of an install, or whoever made the workspace. Admins stay admins and viewers stay viewers. [People and roles](docs/people.md) says who may do what.
+- Removing somebody asks what becomes of the keys, links and addresses that they made. A key does no more than its maker may do at that moment. Keys from before go on as they were.
+- Everybody can put their sites in an order of their own and find them by name, and the picture of each website stands beside it. FrondSight opens with the site that you looked at last.
 - A site that sells in several currencies can have all of them counted in its own, by the last rate that the European Central Bank had published before the day. A refund takes the rate of its payment.
 - A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
 - The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.

@@ -12,7 +12,7 @@ export interface ApiKey { id: string; site_id: string; name: string; kind: KeyKi
 export const listKeys = (siteId: string) => sql<ApiKey>(`select k.id, k.site_id, k.name, k.kind, k.prefix, k.created_at, k.last_used_at, k.created_by, m.email as maker from frondsight.api_keys k join frondsight.sites s on s.id = k.site_id
   left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = k.created_by left join frondsight.members m on m.id = p.member_id where k.site_id = $1 order by k.created_at desc`, [siteId]);
 
-/** The key is shown once. Only its hash is stored. `by` is the member who made it: keys go on working when somebody leaves, so it has to be known which ones were theirs. */
+/** The key is shown once. Only its hash is stored. `by` is the member who made it, and from then on it does no more than they may, see siteForKey. */
 export async function createKey(siteId: string, name: string, kind: KeyKind, by?: string, db?: Queryable, only?: KeyRight): Promise<string> {
   const key = `fs_${kind}_${randomToken(24)}`, values = [siteId, name.trim().slice(0, 60) || `${kind} key`, kind, key.slice(0, kind.length + 8), sha256(key), by ?? null, only ? [only] : null];
   const text = "insert into frondsight.api_keys (site_id, name, kind, prefix, hash, created_by, rights) values ($1, $2, $3, $4, $5, $6, $7)";

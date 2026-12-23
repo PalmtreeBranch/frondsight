@@ -1,4 +1,6 @@
 /** Who may do what on which sites, wherever nobody opens a page: keys, connected apps, messages, and what becomes of the lists of sites. Pages, actions and routes stand in access.test.ts. */
+import { readdirSync, readFileSync } from "node:fs";
+import { join as path } from "node:path";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
@@ -54,6 +56,12 @@ describe("the table of rights", () => {
     expect(rolesWith("manage")).toEqual(["editor", "admin"]); for (const { label, hint } of Object.values(ROLES)) expect(`${label} ${hint}`).toMatch(/^[A-Z].*\.$/);
     // There is no bill on an install of one's own, so nobody reads of one there.
     expect(hintOf("editor", true)).toContain("no bill"); expect(hintOf("editor", false)).toBe("Runs sites: funnels, alerts, notes, goals, links and connections. No people, and nothing is deleted for good."); expect(hintOf("admin", false)).toBe("Does everything, with people, keys and the data."); expect(hintOf("viewer", false)).toBe(ROLES.viewer.hint);
+  });
+  it("is the only place that says what a role is good for", () => {
+    // Whatever compares a role with a word forgets somebody as soon as there is one more role: `can` knows them all. These few ask who somebody is, and not what they may do.
+    const who = ["lib/accounts/people.ts", "lib/accounts/words.ts", "lib/workspace/close.ts", "scripts/operator.ts"], root = path(import.meta.dirname, "..");
+    const files = ["app", "components", "lib", "scripts"].flatMap(name => readdirSync(path(root, name), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file)).map(file => `${name}/${file}`));
+    expect(files.filter(file => /\brole\s*[!=]==?\s*["'](admin|editor|viewer)["']/.test(readFileSync(path(root, file), "utf8"))).sort()).toEqual(who);
   });
 });
 

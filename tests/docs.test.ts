@@ -2,12 +2,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { makeSite, reset, sql, stop } from "./helpers.ts";
+import { can, RIGHTS as ALL, ROLES, type Right, type Role } from "../lib/auth/roles.ts";
+import { INVITE_DAYS } from "../lib/billing/plans.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { parseMapping } from "../lib/sync/mapping.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { parseSpend } from "../lib/spend.ts";
 import { RIGHTS } from "../lib/stripe/client.ts";
+import { PER_WORKSPACE } from "../lib/workspace/caps.ts";
 
 /** What somebody copies out of a guide has to work, so the guides are held against the code. */
 const root = join(import.meta.dirname, ".."), read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -65,6 +68,19 @@ describe("settings", () => {
     for (const name of table) expect(code, name).toMatch(new RegExp(`data\\.${name}\\b|on\\("${name}"\\)|off\\("${name}"\\)`));
     expect([...new Set([...code.matchAll(/\bdata\.([a-z]+)\b|\bon\("([a-z]+)"\)/g)].map(match => match[1] ?? match[2]))].filter(name => !table.includes(name))).toEqual([]);
   });
+});
+
+it("says of each role what it may do, and leaves nothing out", () => {
+  // What each row of the table is about, in the same order.
+  const about: Right[][] = [["read", "visits", "money"], ["read"], ["notes", "spend"], ["manage"], ["share"], ["share"], ["manage"], ["keys"], ["keys"], ["export"], ["erase"], ["delete"], ["people"], ["plan"]];
+  const guide = read("docs/people.md"), [head, , ...rows] = guide.split("\n").filter(line => line.startsWith("|")).map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
+  expect(head.slice(1)).toEqual(Object.values(ROLES).map(role => role.label)); expect(rows.length).toBe(about.length);
+  // An empty cell is a no. Where a role may do a part of it, or not everybody may, the cell says which.
+  rows.forEach(([what, ...cells], i) => (Object.keys(ROLES) as Role[]).forEach((role, n) => { if (/^(Yes)?$/.test(cells[n])) expect(about[i].every(right => can(role, right)), `${what}: ${role}`).toBe(cells[n] === "Yes"); }));
+  expect(rows.flatMap(([, ...cells]) => cells).filter(cell => !/^(Yes)?$/.test(cell))).toEqual(["Whoever is in for all sites", "For bots and ad costs"]);
+  // A key for those two is made by whoever may send the same by hand.
+  expect([can("editor", "bots"), can("editor", "spend"), can("editor", "keys")]).toEqual([true, true, false]);
+  expect((Object.keys(ALL) as Right[]).filter(right => !about.flat().includes(right))).toEqual(["send", "bots"]); expect(guide).toContain(`one of the ${PER_WORKSPACE.people} people`); expect([INVITE_DAYS, /works for seven days/.test(guide)]).toEqual([7, true]);
 });
 
 describe("examples", () => {
