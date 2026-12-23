@@ -70,9 +70,9 @@ export function useEdgeFade<T extends HTMLElement>(axis: "y" | "x" = "y") {
 
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_400, 28_800, 86_400];
 
-/** Round numbers for the axis: whole ones for counts, clock ones for time, and never more than 100% for a share. */
-export function niceScale(min: number, max: number, unit: Metric["unit"]) {
-  const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / 3;
+/** Round numbers for the axis: whole ones for counts, clock ones for time, and never more than 100% for a share. `steps` is about how many there are. */
+export function niceScale(min: number, max: number, unit: Metric["unit"], steps = 3) {
+  const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / steps;
   const mag = Math.max(unit === "count" ? 1 : 0, 10 ** Math.floor(Math.log10(raw)));
   const step = (unit === "seconds" ? TIME_STEPS : (unit === "count" && mag === 1 ? [1, 2, 3, 4, 5, 10] : [1, 2, 2.5, 5, 10]).map(m => m * mag)).find(s => s >= raw * .9999) ?? raw;
   const ticks = [Math.floor(lo / step + 1e-9) * step], fewest = unit === "count" && max < 3 ? Math.max(2, Math.ceil(max) + 1) : 4;
@@ -84,7 +84,7 @@ export function niceScale(min: number, max: number, unit: Metric["unit"]) {
 /** Monotone cubic path: smooth without overshooting past the real data points. */
 export const smoothPath = (pts: [number, number][]) => smoothParts(pts).join(" ");
 /** The same path with one part per point, so it can be cut where the numbers are not final yet. */
-function smoothParts(pts: [number, number][]): string[] {
+export function smoothParts(pts: [number, number][]): string[] {
   if (pts.length < 3) return pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
   const n = pts.length;
   const slope = pts.slice(1).map(([x, y], i) => (y - pts[i][1]) / (x - pts[i][0]));
