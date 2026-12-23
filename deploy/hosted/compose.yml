@@ -26,8 +26,6 @@ x-settings: &settings
   BACKUP_DAYS: ${BACKUP_DAYS:-35}
   # Regions and cities. The worker fetches their file once a month, and web only reads it.
   PLACES: ${PLACES:-dbip}
-  # Where the DNS records of customers lead. The Caddyfile gets the certificates for their names.
-  OWN_DOMAIN_TARGET: ${OWN_DOMAIN_TARGET:-${DOMAIN}}
   # Node takes half of the memory by itself, and a download of a large site needs more.
   NODE_OPTIONS: --max-old-space-size-percentage=75
   # Whoever gets into the app must not get at the backups as well.
