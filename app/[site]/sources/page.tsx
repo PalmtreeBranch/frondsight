@@ -9,9 +9,11 @@ import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/
 import { LinkActions, LinkBuilder } from "@/components/app/link-builder";
 import { LinkButton } from "@/components/app/link-button";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
+import { Sorting } from "@/components/app/sorting";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
+import { sortingText } from "@/lib/core/rules.ts";
 import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, money, part, percent } from "@/lib/format.ts";
@@ -37,9 +39,10 @@ const CREDIT = Object.entries(MODELS).map(([value, { label }]) => ({ value, labe
 const BY = Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label }));
 
 export default async function Sources({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), view = VIEWS.find(item => item.value === text(query.view))?.value ?? "sources", editable = member.role === "admin";
+  const { site, member, range, query } = await openPage(params, searchParams), view = VIEWS.find(item => item.value === text(query.view))?.value ?? "sources", editable = member.role === "admin", sorting = sortingText(site);
   return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{view === "sources" && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
+    {sorting && <Sorting siteId={site.id} text={sorting} />}
     {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
