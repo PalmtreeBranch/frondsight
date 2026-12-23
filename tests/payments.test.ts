@@ -456,7 +456,7 @@ describe("the address for webhooks on a hosted install", () => {
     expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "recorded" }]); expect(afterwards).toHaveLength(1); await afterwards[0]();
     expect(await sql("select events from frondsight.usage where day = '2026-12-20'")).toEqual([{ events: 1 }]); expect(await counted()).toBe(1);
     expect(await said(await send("{", {}))).toEqual([200, null, { result: "ignored" }]); expect(await said(await send(JSON.stringify({ id: "evt_1", object: "v2.core.event" })))).toEqual([400, null, { error: expect.stringContaining("Snapshot") }]);
-    expect((await send(JSON.stringify(sale("in_1")), { site: "s9" })).status).toBe(404); expect((await send("x".repeat(1_000_001))).status).toBe(400); expect(await counted()).toBe(1);
+    expect((await send(JSON.stringify(sale("in_1")), { site: "s9" })).status).toBe(400); expect((await send("x".repeat(1_000_001))).status).toBe(413); expect(await counted()).toBe(1);
   });
   it("answers 200 and stores nothing for a workspace that has stopped", async () => {
     await sql("update frondsight.workspaces set suspended_at = now()"); forget(); expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "refused" }]); await afterwards[0](); expect(await refused()).toEqual({ "2026-12-20": 1 }); expect(await counted()).toBe(0);
