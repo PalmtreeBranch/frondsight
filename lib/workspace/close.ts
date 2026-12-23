@@ -64,9 +64,11 @@ export async function closeWorkspace(workspaceId: string, by?: string): Promise<
   await say(workspaceId, { by, until: until.toISOString(), plan: owes(before) || ["active", "trialing"].includes(before.status) ? "yes" : undefined });
 }
 
+/** A minute early, because the clocks of two machines are never quite the same. */
+const STILL = "delete_after > now() + interval '1 minute'";
 /** The operator brings one back, as long as nothing of it is gone. When its plan is over, its time starts anew. */
 export async function reopenWorkspace(workspaceId: string): Promise<void> {
-  const [open] = isUuid(workspaceId) ? await sql("update frondsight.workspaces set closed_at = null, delete_after = null, ended_at = null where id = $1 and delete_after > now() returning id", [workspaceId]) : [];
+  const [open] = isUuid(workspaceId) ? await sql(`update frondsight.workspaces set closed_at = null, delete_after = null, ended_at = null where id = $1 and ${STILL} returning id`, [workspaceId]) : [];
   if (!open) throw new Error("There is no closed workspace with this id that can still be opened. Once its day has come, a part of its data may be gone.");
   for (const { id } of await sql("select id from frondsight.sites where workspace_id = $1", [workspaceId])) forgetSite(id);
   forgetStanding(workspaceId);
@@ -83,22 +85,24 @@ export async function closeSite(siteId: string, by?: string): Promise<void> {
   await say(site.workspace_id, { by, site: site.name, until: site.delete_after.toISOString() });
 }
 export async function reopenSite(siteId: string): Promise<void> {
-  const [open] = await sql("update frondsight.sites set closed_at = null, delete_after = null where id = $1 and delete_after > now() returning id", [siteId]);
+  const [open] = await sql(`update frondsight.sites set closed_at = null, delete_after = null where id = $1 and ${STILL} returning id`, [siteId]);
   if (!open) throw new Error("There is no closed site with this id that can still be opened. Once its day has come, a part of its data may be gone.");
   forgetSite(siteId);
 }
 
+/** Whether the data of a workspace has been kept long enough by now, or that and so many days more. Without an end that was written down it has not. */
+export const isOver = (row: WorkspaceRow, now: Date, more = 0) => { const at = row.ended_at && standingOf(row, row, billingReady(), now).deletesAt; return !!at && later(at, more) <= now; };
 /**
  * Closes a workspace whose time is over, to be deleted at once. Its admins must have been told of this very end long enough
  * ago, and Stripe is asked once more whether somebody has paid after all.
  */
 export async function closeOver(workspaceId: string, now: Date): Promise<void> {
-  const row = await openWorkspace(workspaceId), goes = (row: WorkspaceRow) => (row.ended_at ? standingOf(row, row, billingReady(), now).deletesAt : null), over = (row: WorkspaceRow) => { const at = goes(row); return !!at && at <= now; };
-  if (!row || !over(row)) return;
+  const row = await openWorkspace(workspaceId);
+  if (!row || !isOver(row, now)) return;
   if (!(await one("select 1 from frondsight.notices where workspace_id = $1 and kind = 'deleting' and period = $2 and sent_at <= $3", [workspaceId, dayOf(row.ended_at!), later(now, -WARN_DAYS)]))) return;
   await closeCheckout(workspaceId);
   // A checkout that is still noted can have been paid a moment ago. Its plan runs within a day, or never.
-  await shut(workspaceId, now, now, again => over(again) && +again.ended_at! === +row.ended_at! && (!again.checkout_id || later(goes(again)!, 2) <= now));
+  await shut(workspaceId, now, now, again => isOver(again, now, again.checkout_id ? 2 : 0) && +again.ended_at! === +row.ended_at!);
 }
 
 /** So many rows go at once. More would keep others waiting who write into the same tables. */
@@ -126,7 +130,7 @@ async function empty(siteId: string, end: number): Promise<boolean> {
 
 /** What was deleted is noted, so it can be deleted again after a backup was put back. */
 const NOTED = "on conflict (kind, id) do update set at = excluded.at";
-const dropSites = (db: Queryable, which: string, id: string, now: Date) => db.query(`with gone as (delete from frondsight.sites where ${which} = $1 returning id) insert into frondsight.removed (kind, id, at) select 'site', id, $2 from gone ${NOTED}`, [id, now]);
+const dropSites = (db: Queryable, which: string, id: string, now: Date) => db.query(`with gone as (delete from frondsight.sites where ${which} returning id) insert into frondsight.removed (kind, id, at) select 'site', id, $2 from gone ${NOTED}`, [id, now]);
 /** Deletes those of these people who are in no workspace. Whoever is being taken into one at this moment is waited for first, and then stays. */
 export async function dropPeople(db: Queryable, ids: string[], now: Date): Promise<void> {
   await db.query("select 1 from frondsight.members where id = any($1) order by id for update", [ids]);
@@ -144,7 +148,7 @@ export async function removeClosed(now: Date, limit = Infinity): Promise<void> {
   const end = Date.now() + limit, isOver = () => Date.now() >= end;
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.sites where delete_after <= $1 order by delete_after, id", [now])) {
     if (isOver()) return;
-    try { if (!(await empty(id, end))) return; await tx(db => dropSites(db, "id", id, now)); }
+    try { if (!(await empty(id, end))) return; await tx(db => dropSites(db, "id = $1 and delete_after <= $2", id, now)); }
     catch (error) { await stuck("site", id, delete_after, now, error); }
   }
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.workspaces where delete_after <= $1 order by delete_after, id", [now])) {
@@ -152,7 +156,7 @@ export async function removeClosed(now: Date, limit = Infinity): Promise<void> {
     try {
       // Nothing is deleted while this fails, or somebody would go on paying for nothing.
       await endSubscription(id);
-      for (const site of await sql("select id from frondsight.sites where workspace_id = $1 order by id", [id])) { if (!(await empty(site.id, end))) return; await tx(db => dropSites(db, "id", site.id, now)); }
+      for (const site of await sql("select id from frondsight.sites where workspace_id = $1 order by id", [id])) { if (!(await empty(site.id, end))) return; await tx(db => dropSites(db, "id = $1", site.id, now)); }
       await removeWorkspace(id, now);
     } catch (error) { await stuck("workspace", id, delete_after, now, error); }
   }
@@ -166,7 +170,7 @@ async function removeWorkspace(id: string, now: Date): Promise<void> {
     const people: { id: string; email: string; role: string }[] = (await db.query("select m.id, m.email, p.role from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email", [id])).rows;
     // Somebody who deletes a workspace gets some days to think it over. One that is due at once was closed for its age.
     const admins = people.filter(person => person.role === "admin"), byAge = +row.delete_after! <= +row.closed_at!, note = goneNote(row, admins, false);
-    await dropSites(db, "workspace_id", id, now);
+    await dropSites(db, "workspace_id = $1", id, now);
     await db.query("update frondsight.agreements set workspace_deleted_at = $2 where workspace_id = $1", [id, now]);
     await db.query(`insert into frondsight.removed (kind, id, at) values ('workspace', $1, $2) ${NOTED}`, [id, now]);
     await db.query("delete from frondsight.workspaces where id = $1", [id]);

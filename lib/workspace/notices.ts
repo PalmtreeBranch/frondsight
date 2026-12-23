@@ -1,4 +1,4 @@
-import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, planById, plans, WARN_DAYS } from "../billing/plans.ts";
+import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, PAST_DUE_DAYS, planById, plans, WARN_DAYS } from "../billing/plans.ts";
 import { isUuid, one, sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
@@ -28,7 +28,7 @@ const day = (at: Date) => at.toLocaleDateString("en-GB", { day: "numeric", month
 /** With the time, because in America it is still the day before. Nobody should find their data gone too early. */
 const moment = (at: Date) => `${day(at)} at ${clock(at, "UTC")} UTC`;
 const nextMonth = (now: Date) => day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
-const named = (name: string) => `“${printable(name)}”`;
+const named = (name: string) => `"${printable(name)}"`;
 /** A sentence with the address to write to. Without one it is left out. */
 const write = (text: (email: string) => string) => { const email = supportEmail(); return email && text(email); };
 
@@ -36,12 +36,12 @@ const over = ({ plan }: Standing) => (plan ? "plan" : "trial");
 const holder = ({ plan, state }: Standing) => planById(plan)?.name ?? (state === "trial" ? "the trial" : "the plan");
 /** What happens once nobody has a plan any more. */
 const without = ({ stopsAt, deletesAt }: Standing, now: Date) => [
-  stopsAt && stopsAt > now && `Visits and events are taken in until ${day(stopsAt)}, so nothing is missing if you choose a plan before then.`,
+  stopsAt && stopsAt > now && `Visits and events are still taken in until ${day(stopsAt)}, so nothing is missing if you choose a plan before then.`,
   deletesAt && `The data is kept until ${day(deletesAt)}. Then it is deleted.`,
   "Until then you can download it on the Data tab.",
 ];
 const outside = () => write(email => `If these events are not yours, write to ${email}. The id of a site can be read by everybody, so somebody else may be sending them.`);
-const largest = () => write(email => `There is no larger plan on the list. Please write to ${email} for one.`);
+const ask = () => write(email => `For a larger plan than that, please write to ${email}.`);
 const megabytes = (size: number) => `${count(size / 1_000_000)} MB`;
 /** The smallest plan that holds so many events and more than there is room for now, or else the largest. Nothing for whoever has the largest. */
 const larger = ({ state, limit }: Standing, events: number) => { const more = plans.filter(plan => state === "trial" || plan.events > limit!); return more.find(plan => plan.events >= events) ?? more.at(-1); };
@@ -57,19 +57,23 @@ const WORDS: Record<string, (about: About) => Words> = {
     return {
       subject: `The free plan of ${named(row.name)} ends on ${day(until!)}`, go: ["plan", then.endedAt ? "Choose a plan" : "See your plan"],
       intro: first + (then.endedAt ? `${choose} Without one nobody can read the reports from then on.` : then.state === "trial" ? ` From then on your trial goes on, until ${day(then.until!)}.` : ` From then on the plan counts that you pay for: ${holder(then)}, with ${count(then.limit!)} events a month.`),
-      lines: then.endedAt ? without(then, now) : [then.state === "past_due" && `A payment for it is open. Please pay it by ${day(then.until!)}.`],
+      lines: then.endedAt ? without(then, now) : [then.state === "past_due" && `A payment for it is open. Please pay it by ${moment(then.until!)}.`, then.state === "trial" ? "To go on after that, choose a plan." : "If that is not enough, choose a larger plan before then."],
     };
   },
-  "payment-failed": ({ row, stands }) => ({
-    subject: `A payment for ${named(row.name)} did not go through`, intro: `The payment for ${stands.plan ? `the plan ${holder(stands)}` : "your plan"} is open. Please pay it by ${day(stands.until!)}. Until then everything goes on as before.`,
-    lines: ["The Plan tab takes you to your invoices. There you can pay the open one, with the same card or another one.", "If it stays open, the plan ends on that day and nobody can read the reports any more. Nothing more is charged then."], go: ["plan", "Pay the invoice"],
-  }),
+  "payment-failed": ({ row }) => {
+    // A free plan can go on beside it, so this looks at what was bought.
+    const by = later(row.past_due_since!, PAST_DUE_DAYS), plan = planById(row.plan)?.name, then = standingOf({ ...row, suspended_at: null, ended_at: null }, { ...row, status: "canceled" }, true, later(by, 1 / 86_400));
+    return {
+      subject: `A payment for ${named(row.name)} did not go through`, intro: `The payment for ${plan ? `the plan ${plan}` : "your plan"} is open. Please pay it by ${moment(by)}. Until then everything goes on as before.`,
+      lines: ["The Plan tab takes you to your invoices. There you can pay the open one, with the same card or another one.", `If it stays open, the plan ends${then.endedAt ? " and nobody can read the reports any more" : ""}. Nothing more is charged then.`], go: ["plan", "Pay the invoice"],
+    };
+  },
   ended: ({ row, stands, now }) => ({
-    subject: `The ${over(stands)} of ${named(row.name)} has ended`, intro: `Nobody can read the reports since ${day(stands.endedAt!)}. They open again as soon as an admin chooses a plan.`,
+    subject: `The ${over(stands)} of ${named(row.name)} has ended`, intro: `It ended on ${day(stands.endedAt!)}, and nobody can read the reports any more. They open again as soon as an admin chooses a plan.`,
     lines: without(stands, now), go: ["plan", "Choose a plan"],
   }),
   stopped: ({ row, stands, now }) => ({
-    subject: `${named(row.name)} takes in nothing any more`, intro: `The ${over(stands)} ended on ${day(stands.endedAt!)}, and nobody has chosen a plan since. What your sites and servers send from ${day(stands.stopsAt!)} on is turned away, and will be missing.`,
+    subject: `${named(row.name)} takes in no more visits and events`, intro: `The ${over(stands)} ended on ${day(stands.endedAt!)}, and there has been no plan since. What your sites and servers send from ${day(stands.stopsAt!)} on is turned away, and will be missing.`,
     lines: ["As soon as an admin chooses a plan, the reports open again and everything is taken in as before.", ...without(stands, now)], go: ["plan", "Choose a plan"],
   }),
   deleting: ({ row, stands, now }) => {
@@ -77,10 +81,10 @@ const WORDS: Record<string, (about: About) => Words> = {
     const at = new Date(Math.max(+stands.deletesAt!, +later(now, WARN_DAYS))), held = !!row.suspended_at;
     return {
       subject: `The data of ${named(row.name)} will be deleted on ${day(at)}`,
-      intro: `${stands.state === "new" ? "The workspace has no plan." : `The ${over(stands)} ended on ${day(stands.endedAt!)}, and nobody has chosen a plan since.`} On ${moment(at)} we delete the workspace with everything in it: sites, visits, events, accounts and settings. That cannot be undone.`,
+      intro: `${stands.state === "new" ? "The workspace has no plan." : `The ${over(stands)} ended on ${day(stands.endedAt!)}, and there has been no plan since.`} On ${moment(at)} we delete the workspace with everything in it: sites, visits, events, accounts and settings. That cannot be undone.`,
       lines: [
         held ? write(email => `To keep it, write to ${email} before then. The workspace is suspended, so no plan can be chosen.`) : "To keep it, choose a plan before then.",
-        "To take the data along, download it on the Data tab before then.", "Accounts of people who are in no other workspace are deleted with it.", backups(at),
+        "To take the data along, download it on the Data tab before then.", "Everybody's own account here is deleted with it, unless they are in another workspace too.", backups(at),
       ], go: held ? ["data", "Download the data"] : ["plan", "Choose a plan"],
     };
   },
@@ -99,20 +103,22 @@ const WORDS: Record<string, (about: About) => Words> = {
     return {
       subject: `${named(row.name)} has used up the events of its ${over(stands)}`, intro: `Since the month began it has taken in ${count(events)} events, and ${holder(stands)} holds ${count(stands.limit!)}. We keep counting, and there is never a bill for extra use.`,
       lines: [
-        more ? `Please choose a larger plan. ${more.name} holds ${count(more.events)} events a month.` : largest(),
+        more ? `Please choose a larger plan. ${more.name} holds ${count(more.events)} events a month.` : ask(),
         `At ${count(ceilingIn(stands, row, usage!.month)!)} events collecting stops until ${nextMonth(now)}. That is a guard against loops and abuse.`, outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
   "usage-full": ({ row, stands, usage, now }) => {
-    const { events, bytes: size } = usage!, ceiling = ceilingIn(stands, row, usage!.month)!, more = larger(stands, Math.max(events, size / EVENT_BYTES)), next = nextMonth(now);
+    const { events, bytes: size } = usage!, ceiling = ceilingIn(stands, row, usage!.month)!, used = Math.max(events, size / EVENT_BYTES), next = nextMonth(now);
+    // Servers and databases go on beyond the ceiling, so the next plan can be too small as well.
+    const more = [larger(stands, used)].find(plan => plan && standingOf({ ...row, suspended_at: null, gift_plan: plan.id, gift_until: null }, row, true, now).ceiling! > used);
     return {
       subject: `${named(row.name)} takes in no more visits until ${next}`,
       intro: events >= ceiling ? `Since the month began it has taken in ${count(events)} events. At ${count(ceiling)} collecting stops, as a guard against loops and abuse.`
         : `Since the month began it has taken in ${count(events)} events that take up ${megabytes(size)}. At ${megabytes(ceiling * EVENT_BYTES)} collecting stops, as a guard against loops and abuse. That is ${EVENT_BYTES / 1_000} kB for each of ${count(ceiling)} events.`,
       lines: [
         `Visits, and everything else that browsers send, are turned away until ${next}. They will be missing from the reports.`, "What your servers send with a key and what is read from your databases still comes in, until it is that much by itself.",
-        more ? `As soon as you choose ${more.name}, collecting goes on. It holds ${count(more.events)} events a month.` : largest(), outside(),
+        more ? `As soon as you choose ${more.name}, collecting goes on. It holds ${count(more.events)} events a month.` : ask(), outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
@@ -123,12 +129,12 @@ const WORDS: Record<string, (about: About) => Words> = {
     const at = new Date(until);
     return {
       subject: site ? `The site ${named(site)} was deleted` : `The workspace ${named(row.name)} was deleted`,
-      intro: `${by ?? "We"} deleted ${site ? `the site ${named(site)} of the workspace ${named(row.name)}` : `the workspace ${named(row.name)} with all of its sites`}. Nobody can open it any more, and it takes in nothing.`,
+      intro: `${by ? printable(by) : "We"} deleted ${site ? `the site ${named(site)} of the workspace ${named(row.name)}` : `the workspace ${named(row.name)} with all of its sites`}. Nobody can open it any more, and it takes in nothing.`,
       lines: [`On ${moment(at)} its data is deleted for good.`, write(email => `If that was a mistake, write to ${email} before then, and we bring it back.`), plan && "Its plan ends with it. Nothing more is charged.", backups(at)],
     };
   },
   suspended: ({ row, stands, facts }) => ({
-    subject: `The workspace ${named(row.name)} is suspended`, intro: `Nobody can read its reports for now, and it takes in nothing. The reason: ${printable(facts.reason ?? row.suspended_for ?? "")}`,
+    subject: `The workspace ${named(row.name)} is suspended`, intro: `Nobody can read its reports for now, and it takes in nothing. The reason: ${printable(facts.reason || row.suspended_for || "none was given.")}`,
     lines: [
       write(email => `To sort it out, write to ${email}.`), stands.cancels && !stands.gift && `Its plan was cancelled and ends on ${day(stands.until!)}. Nothing more is charged.`,
       stands.endedAt ? `Its data is kept until ${day(stands.deletesAt!)}. Then it is deleted.` : stands.until && `When its ${over(stands)} is over, its data is kept for ${KEEP_DAYS} days and then deleted. We write to you before that.`,
@@ -139,7 +145,7 @@ const WORDS: Record<string, (about: About) => Words> = {
     subject: `The workspace ${named(row.name)} is open again`,
     intro: stands.endedAt ? "It has no plan, so nobody can read its reports until an admin chooses one." : "Everybody in it can read its reports again, and it takes in visits and events as before.",
     lines: [
-      "What your sites and servers sent while it was closed is missing.", stands.cancels && !stands.gift && `Its plan was cancelled and ends on ${day(stands.until!)}. To keep it, take that back on the Plan tab before then.`,
+      "What your sites and servers sent in the meantime is missing.", stands.cancels && !stands.gift && `Its plan was cancelled and ends on ${day(stands.until!)}. To keep it, take that back on the Plan tab before then.`,
       ...(stands.endedAt ? without(stands, now) : []),
     ], go: ["plan", stands.endedAt ? "Choose a plan" : stands.cancels && !stands.gift ? "Keep the plan" : "Open the workspace"],
   }),
@@ -148,7 +154,7 @@ const WORDS: Record<string, (about: About) => Words> = {
     subject: `The workspace ${named(row.name)} is deleted`, intro: `On ${moment(now)} we deleted the workspace ${named(row.name)} for good, with everything in it: sites, visits, events, accounts, leads, payments and settings.`,
     lines: [
       backups(now), `We keep the agreement about handling your data for ${AGREEMENT_YEARS} years, because we have to be able to show it.`,
-      facts.byAge ? "Accounts of people who were in no other workspace are deleted with it." : `Your own account stays. When it is in no workspace, it is deleted after ${ALONE_DAYS} days.`,
+      facts.byAge ? "Everybody's own account here is deleted with it, unless they are in another workspace too." : `Your own account here stays. Once it has been in no workspace for ${ALONE_DAYS} days, it is deleted.`,
     ],
   }),
 };
@@ -188,10 +194,10 @@ async function deliver(to: { email: string }[], mail: Mail, what: string, taken?
  * server has taken the first one, and only one process at a time looks for it. After a crash in between it goes out again,
  * because a message that comes twice is better than one that never came.
  */
-export async function tell(row: WorkspaceRow, kind: string, given: { facts?: Record<string, string>; period?: string; now?: Date; usage?: Usage } = {}): Promise<Outcome> {
-  const { facts = {}, period, now = new Date() } = given, what = `"${kind}" for workspace ${row.id}`;
+export async function tell(row: WorkspaceRow, kind: string, { facts = {}, period, now = new Date() }: { facts?: Record<string, string>; period?: string; now?: Date } = {}): Promise<Outcome> {
+  const what = `"${kind}" for workspace ${row.id}`;
   const send = async (taken?: () => Promise<unknown>) => {
-    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: given.usage ?? (kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined) });
+    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined });
     const outcome = await deliver(await adminsOf(row.id), mail, what, taken);
     if (outcome !== "sent" && !period) await tellOperator(`untold ${kind} ${row.id}`, `Nobody could be told by mail: ${mail.subject}. Write to the admins yourself. The command workspace ${row.id} shows who they are.`);
     return outcome;
