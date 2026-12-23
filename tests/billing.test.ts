@@ -664,11 +664,13 @@ describe("changing", () => {
     for (const change of [{ prorationDate: start }, { prorationDate: start - 1 }, { prorationDate: seconds() - 3_700 }, { prorationDate: seconds() + 3_700 }, { prorationDate: NaN }, { prorationDate: undefined }, { prorationDate: `${seen.prorationDate}` }, { prorationDate: seconds() - 3_700, due: undefined }, { prorationDate: start, due: undefined }, { price: priceOf("growth").id }, { price: undefined }, { due: seen.due - 1 }, { due: "0" }])
       await expect(changePlan(workspace, "starter", "month", { ...seen, ...change } as any)).rejects.toThrow(old);
     for (const nothing of [undefined, null, {}]) await expect(changePlan(workspace, "starter", "month", nothing as any)).rejects.toThrow(old);
-    // Nor a day after the period, when it is nearly over.
-    const [item] = sub.items.data, end = item.current_period_end;
-    item.current_period_end = seconds() + 600;
-    await expect(changePlan(workspace, "starter", "month", { ...seen, prorationDate: seconds() + 1_200 })).rejects.toThrow(old);
-    item.current_period_end = end;
+    // Nor a moment outside of the period, when it is nearly over, or when the next one began while the dialog was open.
+    const [item] = sub.items.data, whole = { current_period_start: item.current_period_start, current_period_end: item.current_period_end };
+    for (const [period, prorationDate] of [[{ current_period_end: seconds() + 600 }, seconds() + 1_200], [{ current_period_start: seconds() - 600 }, seconds() - 1_200]] as const) {
+      Object.assign(item, period);
+      await expect(changePlan(workspace, "starter", "month", { ...seen, prorationDate })).rejects.toThrow(old);
+      Object.assign(item, whole);
+    }
     // The operator changed the price a moment ago.
     priceOf("starter").unit_amount = 400;
     await setUpBilling(() => {});
