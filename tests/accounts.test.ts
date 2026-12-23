@@ -20,7 +20,7 @@ import { siteById } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { renderEmail } from "../lib/mail.ts";
 import { standing } from "../lib/workspace/standing.ts";
-import { NOT_OFFERED } from "../lib/workspace/workspaces.ts";
+import { checkParty, NOT_OFFERED } from "../lib/workspace/workspaces.ts";
 
 let box: Mailbox, off = () => {};
 const waiting: (() => Promise<void>)[] = [];
@@ -145,9 +145,11 @@ describe("the link for signing up", () => {
     expect(await count("members")).toBe(0);
     await signUp(right);
   });
-  it("offers every country once, by its name", () => {
+  it("offers every country once, by its name, and each can be chosen", () => {
     expect([COUNTRIES.length, new Set(COUNTRIES).size, COUNTRIES.filter(name => name.length < 4)]).toEqual([249, 249, []]);
     expect(COUNTRIES.indexOf("Åland Islands")).toBeLessThan(COUNTRIES.indexOf("Albania"));
+    // The form takes some signs out of what is typed. A name with one of those would be refused for ever.
+    expect(COUNTRIES.map(country => checkParty({ company: "Acme AB", country, acceptedBy: "jo@example.com" }).country)).toEqual(COUNTRIES);
   });
   it("lets one of two through who press at the same moment, with the same link or with two", async () => {
     const first = await signupLink("jo@example.com"), second = await signupLink("jo@example.com"), press = (token: string) => signUp({ token, password: PASSWORD, ...COMPANY, headers });
