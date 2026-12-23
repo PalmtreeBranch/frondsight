@@ -38,11 +38,27 @@ export async function* gather(steps: AsyncIterable<Step>, most = HELD): AsyncGen
   yield { ...last, groups: letGo(0) };
 }
 
+/** What a list is called by where it is shown before it is stored: a page, or the host or the tag that somebody came with. */
+const called = ({ kind, value, utm_source }: Line): string | null => value ?? (kind === "source" ? utm_source ?? "Direct" : null);
+export type Largest = [name: string, visitors: number][];
+const FEW = 5, NAMES = 20_000;
+/** Adds up names, of which a file can have any number. When there are too many of them the small half goes, because only the largest ones are of interest. */
+export function largestOf(): { add(lines: Line[]): void; few(): Largest } {
+  let sums = new Map<string, number>();
+  const sorted = () => [...sums].sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1));
+  return {
+    add(lines) { for (const line of lines) { const name = line.rest ? null : called(line); if (name) sums.set(name, (sums.get(name) ?? 0) + (line.visitors ?? 0)); } if (sums.size > NAMES) sums = new Map(sorted().slice(0, NAMES / 2)); },
+    few: () => sorted().slice(0, FEW),
+  };
+}
+
 /** One day before anything is stored. `rows` is how much room it takes up. */
 export type DayLook = [day: string, visitors: number, visits: number, pageviews: number, rows: number];
 export interface Look {
   /** What a file or a service has, from its first day to its last. `missing` are the lists that it does not have. */
   first: string; last: string; days: DayLook[]; sums: Pick<Counts, "visitors" | "visits" | "pageviews">; lists: Kind[]; missing: Kind[];
+  /** The five largest sources and pages with their visitors, so that somebody sees whether it is the right one. Google Analytics has none, because there they would cost questions. */
+  largest: { source: Largest; page: Largest };
   /** The days it speaks for. Where nothing was counted for a week or longer, another import may have something. */
   stretches: Days;
   /** Days with more rows than there is room for in a day, and how many of each kind they keep. */
@@ -68,12 +84,14 @@ export function lookOf(days: DayLook[], more: Omit<Look, "first" | "last" | "day
 export async function lookThrough(opened: Opened, onStep?: (done: number, all: number) => void): Promise<Look> {
   const totals = new Map<string, Counts>(), rows = new Map<string, number[]>(), marks = new Map<string, string>();
   const marked: Opened = { ...opened, parts: opened.parts.map(part => ({ ...part, bytes: async function* () { let sum = 0; for await (const chunk of part.bytes()) { sum = crc32(chunk, sum); yield chunk; } marks.set(part.name, `${part.size}.${sum}`); } })) };
+  const sources = largestOf(), pages = largestOf();
   let bad = 0, problems: string[] = [];
   for await (const step of gather(linesOf(marked))) {
     for (const { day, kind, lines } of step.groups) {
       let counts = rows.get(day);
       if (!counts) rows.set(day, counts = KINDS.map(() => 0));
       counts[KINDS.indexOf(kind)] += lines.length;
+      if (kind === "source") sources.add(lines); else if (kind === "page") pages.add(lines);
       if (kind === "all") for (const line of lines) { const sum = totals.get(day) ?? totals.set(day, Object.fromEntries(COUNTS.map(name => [name, 0])) as Counts).get(day)!; for (const name of COUNTS) sum[name] += line[name] ?? 0; }
     }
     ({ bad, problems } = step);
@@ -88,5 +106,5 @@ export async function lookThrough(opened: Opened, onStep?: (done: number, all: n
     return [day, visitors, visits, pageviews, kept.reduce((sum, n) => sum + n, 0)];
   });
   const text = [...marks.values()].sort().join(" ");
-  return lookOf(days, { lists: KINDS.filter(kind => lists.has(kind)), crowded, bad, problems, without: rows.size - totals.size, mark: `1.${opened.size}.${crc32(new TextEncoder().encode(text)).toString(16)}` });
+  return lookOf(days, { lists: KINDS.filter(kind => lists.has(kind)), crowded, bad, problems, largest: { source: sources.few(), page: pages.few() }, without: rows.size - totals.size, mark: `1.${opened.size}.${crc32(new TextEncoder().encode(text)).toString(16)}` });
 }

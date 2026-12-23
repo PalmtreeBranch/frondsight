@@ -65,6 +65,10 @@ describe("a website at DataFast", () => {
     const month = visits.filter(({ day }) => day >= dayAfter(look.last, -29)), people = new Set(month.map(({ who }) => who)).size;
     expect(look.notes).toEqual([`DataFast says ${people} visitors for the last 30 days that it has. The sum of its days is ${sumsBy(month, () => ["all"]).all.visitors}, and that is how we count.`]);
     expect(look.minutes).toBeGreaterThan(0);
+    // DataFast counts everybody once over all the days, and a page once for each of its hosts.
+    const seen = (has: (visit: (typeof visits)[number]) => boolean) => new Set(visits.filter(has).map(({ who }) => who)).size, page = (name: string) => ["example.com", "app.example.com"].reduce((sum, on) => sum + seen(({ pages }) => pages.some(([host, path]) => host === on && path === name)), 0);
+    const sorted = (list: [string, number][]) => list.sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1));
+    expect(look.largest).toEqual({ source: sorted([["Direct", "Direct / None"], ["google.com", "Google"], ["news.ycombinator.com", "Hacker News"], ["news.example.org", "news.example.org"]].map(([ours, theirs]) => [ours, seen(({ referrer }) => referrer === theirs)])), page: sorted(["/", "/pricing", "/blog/saddles", "/start"].map(name => [name, page(name)])) });
     const first = there.asked.length;
     expect(await goOn(site, id, { forMs: 0, clock: () => NOW })).toBe("more");
     // The totals of all days are there after one question.

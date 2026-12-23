@@ -1,8 +1,8 @@
 import type { Answer } from "../core/outside.ts";
 import { TAGS, type Tag } from "../links.ts";
 import { isoDate } from "../query/range.ts";
-import { countryCode } from "./clean.ts";
-import { lookOf, type DayLook, type Look } from "./look.ts";
+import { countryCode, tidy } from "./clean.ts";
+import { largestOf, lookOf, type DayLook, type Look } from "./look.ts";
 import { askOutside, countOf, isPause, listIn, objectIn, Pause, wordsOf, type Asking, type Choice, type Given, type Read, type Reader, type Reading } from "./reader.ts";
 import { each, isDay, moveDay, shared, type Days, type Kind, type Line } from "./rows.ts";
 
@@ -183,9 +183,10 @@ async function begin(key: string, at: Reading): Promise<Read> {
 /** How long every list is. The first pages are taken from the list of pages. */
 async function lengths(key: string, at: Asking & { until?: number }, over: Span, there: Partial<Lengths> = {}): Promise<Partial<Lengths>> {
   const found = await together(LONG.filter(name => there[name] === undefined), async name => {
-    const ask = (limit: number) => askDatafast(key, `/analytics/${name in LISTS ? LISTS[name as List].path : name}`, { ...within(over, at.timezone), limit }, at), { data, pagination } = await ask(1);
+    const ask = (limit: number) => askDatafast(key, `/analytics/${name in LISTS ? LISTS[name as List].path : name}`, { ...within(over, at.timezone), limit }, at), { data, pagination } = await ask(5);
+    at.memory.set(`first ${name}`, listIn(data));
     // When they do not say how long it is, it has to be counted.
-    return [name, typeof pagination?.total === "number" ? countOf(pagination.total) : listIn(data).length && listIn((await ask(MOST)).data).length] as const;
+    return [name, typeof pagination?.total === "number" ? countOf(pagination.total) : listIn(data).length < 5 ? listIn(data).length : listIn((await ask(MOST)).data).length] as const;
   }, at.until), long = { ...there, ...Object.fromEntries(found) };
   return { ...long, ...(long.page === undefined ? {} : { entry: long.page }) };
 }
@@ -327,8 +328,14 @@ async function look(key: string, at: Asking): Promise<Look> {
   if (!all.length) throw nothing();
   const over = { first: all[0], last: all.at(-1)! }, long = await lengths(key, at, over) as Lengths, few = (list: List, n: number) => Math.min(VALUES[list], long[list], n);
   const month = span(shared([[over.first, over.last]], [[moveDay(over.last, -29), over.last]])), people = countOf(listIn((await askDatafast(key, "/analytics/overview", { ...within(month, at.timezone), fields: "visitors" }, at)).data)[0]?.visitors), sum = [...days].reduce((sum, [day, [visitors]]) => (day >= month.first ? sum + visitors : sum), 0);
+  // The first few of each list have come with its length.
+  const largest = (list: "source" | "page") => {
+    const sums = largestOf(), { field } = LISTS[list];
+    sums.add(listIn(at.memory.get(`first ${list}`)).flatMap(row => tidy({ day: over.last, kind: list, value: typeof row?.[field] === "string" ? row[field] : null, visitors: countOf(row?.visitors) }) ?? []));
+    return sums.few();
+  };
   return lookOf([...days].map(([day, [visitors, visits, pageviews]]): DayLook => [day, visitors, visits, pageviews, 1 + ORDER.reduce((rows, list) => rows + few(list, isSeen(list) ? pageviews : visits), 0) + Math.min(long.goals, visits)]), {
-    lists: ["all", ...ORDER.filter(list => long[list]), ...(long.goals ? ["event" as const] : [])], crowded: {}, bad: 0, problems: [], without: 0, about: true, mark: markFor(domain), name: domain, timezone: at.timezone,
+    lists: ["all", ...ORDER.filter(list => long[list]), ...(long.goals ? ["event" as const] : [])], crowded: {}, bad: 0, problems: [], largest: { source: largest("source"), page: largest("page") }, without: 0, about: true, mark: markFor(domain), name: domain, timezone: at.timezone,
     minutes: Math.ceil(Object.values(questions(long, [[over.first, over.last]])).reduce((sum, n) => sum + n, 0) / 55),
     notes: people && people < sum ? [`DataFast says ${people.toLocaleString("en")} visitors for the last ${month.first === over.first ? "days" : "30 days"} that it has. The sum of its days is ${sum.toLocaleString("en")}, and that is how we count.`] : [],
   });

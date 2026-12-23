@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Site } from "../lib/core/sites.ts";
+import type { Import } from "../lib/history/store.ts";
 import { hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { datafastWorld, visitsFor, world, type Asked, type Said } from "./history-services.ts";
 import { TABLES } from "./history-tables.ts";
 
-const { importChore } = await import("../lib/history/chore.ts"), { lookByKey, startReading } = await import("../lib/history/keys.ts"), { rowText } = await import("../lib/history/csv.ts"), { COLUMNS } = await import("../lib/history/rows.ts"), store = await import("../lib/history/store.ts");
+const { importChore, newsOf } = await import("../lib/history/chore.ts"), { goOn, lookByKey, startReading } = await import("../lib/history/keys.ts"), { rowText } = await import("../lib/history/csv.ts"), { COLUMNS } = await import("../lib/history/rows.ts"), store = await import("../lib/history/store.ts");
 
 const visits = visitsFor("2026-09-20", 12), given = { key: "dft" + "_abcdefgh12345678", website: "665f0b3c4d2e1a0012345678" };
 let site: Site, end: (() => Promise<void>) | undefined, asked: Asked[], told: [site: string, key: string, news: { subject: string; lines: string[]; go: string }][];
@@ -84,6 +85,55 @@ describe("the background work for imports", () => {
     expect(await due()).toEqual([]);
     // Somebody sat in front of these, so nobody gets a mail.
     expect(told).toEqual([]);
+  });
+  it("ends one that nobody has cared for after thirty days: it counts with what is there, or goes", async () => {
+    // One key ends when some of the days are complete, and the other one before a single day is.
+    let ended = false;
+    await opened(({ path }) => (ended && path.endsWith("/overview") ? { status: 401, body: {} } : undefined));
+    const lists = await begin(), other = await makeSite("s2", { hostnames: ["example.com"] }), days = await begin(other), one = async (on: Site) => (await store.listImports(on))[0], since = (id: number, by: number) => sql("update frondsight.imports set state = state || jsonb_build_object('stopped', now() - make_interval(days => $2)) where id = $1", [id, by]);
+    while (!(await one(site)).enough) await goOn(site, lists, { forMs: 1 });
+    await goOn(other, days, { forMs: 1 });
+    const { whole } = (await sql("select state from frondsight.imports where id = $1", [lists]))[0].state, last = visits.at(-1)!.day;
+    expect([whole > visits[0].day, whole <= last]).toEqual([true, true]);
+    ended = true;
+    await run(); await run(other);
+    expect(told.map(([on, key, { lines }]) => [on, key.split(":")[2], lines.at(-1)])).toEqual([["s1", "stopped", "When nobody does anything for 30 days, what is there counts by itself."], ["s2", "stopped", "When nobody does anything for 30 days, it is taken back by itself."]]);
+    for (const on of [site, other]) expect(Date.parse((await one(on)).ends!) - Date.now()).toBeCloseTo(30 * 86_400_000, -5);
+    await since(lists, 29); await since(days, 29);
+    expect(await due()).toEqual([]);
+    // Whoever tries again begins the thirty days anew.
+    await since(days, 31); await store.tryAgain(other, days);
+    expect([(await one(other)).ends, await due()]).toEqual([null, ["s2"]]);
+    await run(other);
+    expect([(await one(other)).status, await due()]).toEqual(["arriving", []]);
+    told = []; await since(lists, 31); await since(days, 31);
+    expect(await due()).toEqual(["s1", "s2"]);
+    const at = asked.length;
+    for (let i = 0; (await due()).length; i++) { expect(i).toBeLessThan(5); await run(); await run(other); }
+    // Nobody at DataFast is asked for that, and no key is left.
+    expect([asked.length, await store.listImports(other)]).toEqual([at, []]);
+    expect(await sql("select secret_enc, state from frondsight.imports")).toEqual([{ secret_enc: null, state: { name: "example.com", wants: expect.anything(), notes: ["It stood still for 30 days, so what was there by then counts."] } }]);
+    expect(await store.listImports(site)).toMatchObject([{ id: lists, status: "ready", days: [[whole, last]], ends: null, error: null }]);
+    expect((await sql("select sum(visits) as visits, min(day) as first from frondsight.imported where kind = 'all'"))[0]).toEqual({ visits: visits.filter(({ day }) => day >= whole).length, first: whole });
+    expect(told.map(([on, key, { lines }]) => [on, key.split(":")[2], lines.at(-1)])).toEqual([["s1", "ready", "It stood still for 30 days, so what was there by then counts."]]);
+  });
+  it("brings customers along when somebody stores them, and says how far it is", async () => {
+    const customers = Array.from({ length: 3 }, (_, i) => ({ id: `visitor-000${i}`, days: ["2026-09-25"], acquisition: { referrer: "Google" } })), kept: [string, number][] = [];
+    const there = await world(datafastWorld({ visits, customers }).say); end = there.close; asked = there.asked;
+    const found = await lookByKey(site, "datafast", given), look = "look" in found ? found.look : null!, keeps = importChore(undefined, async (_, { id }, rows) => { kept.push([id, rows.length]); return rows.length; });
+    await startReading(site, { source: "datafast", given, days: look.stretches, mark: look.mark, customers: true });
+    const far: (number | null)[] = [];
+    for (let i = 0; (await due()).length; i++) { expect(i).toBeLessThan(400); await goOn(site, (await store.listImports(site))[0].id, { forMs: 1, keep: async (_, { id }, rows) => { kept.push([id, rows.length]); return rows.length; } }); const [{ asked, status }] = await store.listImports(site); if (status === "arriving" && asked) { expect(asked.minutes).toBe(Math.ceil((asked.of - asked.done) / 55)); far.push(asked.done / asked.of); } else if (status === "ready") break; }
+    expect(kept).toEqual([["s1", 3]]);
+    expect(far.length).toBeGreaterThan(5);
+    expect(far).toEqual([...far].sort((a, b) => a! - b!));
+    await run(site, keeps);
+    expect(await store.listImports(site)).toMatchObject([{ status: "ready", customers: 3, asked: null, untold: false }]);
+  });
+  it("says so when another import has all the days by now", () => {
+    const one: Import = { id: 1, source: "datafast", name: "DataFast", about: null, status: "ready", days: [], rows: 9, timezone: null, byKey: false, done: null, asked: null, waits: null, error: null, notes: ["A note."], ends: null, customers: null, enough: false, untold: true, at: new Date() };
+    expect(newsOf({ name: "Acme" }, one, true)).toEqual({ subject: "Acme: your history from DataFast is in", lines: ["The numbers from DataFast are in, but another import has all of its days by now. So nothing of them counts.", "A note."], go: "settings" });
+    expect(newsOf({ name: "Acme" }, one, false).lines[0]).toBe("It cannot go on by itself.");
   });
   it("does not let one that is broken hold up another", async () => {
     await opened();

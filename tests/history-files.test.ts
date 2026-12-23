@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placeOf, rowFor, tidy } from "../lib/history/clean.ts";
 import { rowsIn, rowsOf, rowText } from "../lib/history/csv.ts";
 import { linesOf, openFiles, type Chosen, type Opened } from "../lib/history/files.ts";
-import { gather, lookThrough } from "../lib/history/look.ts";
+import { gather, largestOf, lookThrough } from "../lib/history/look.ts";
 import { fold, linesIn, piecesOf } from "../lib/history/pieces.ts";
 import { cameIn, customersIn, CUSTOMERS_TEMPLATE, originFrom } from "../lib/history/origins.ts";
 import { daysText, planOf, planText, type There } from "../lib/history/plan.ts";
@@ -242,11 +242,19 @@ describe("a look", () => {
     const steps: number[] = [], look = await lookThrough(await open(export_), (done, all) => { steps.push(done / all); });
     expect(look).toMatchObject({ first: "2026-11-01", last: "2026-11-05", sums: { visitors: 14, visits: 15, pageviews: 23 }, missing: ["host"], stretches: [["2026-11-01", "2026-11-05"]], crowded: {}, bad: 0, without: 0 });
     expect(look.days[1]).toEqual(["2026-11-02", 4, 5, 8, 29]);
+    // Whoever came back from paying came from nowhere else, and an address with an id in it is one page with the others.
+    expect(look.largest).toEqual({ source: [["Direct", 5], ["google.com", 4], ["chatgpt.com", 1], ["com.google.android.gm", 1], ["facebook", 1]], page: [["/", 7], ["/pricing", 6], ["/blog/how-to-choose", 3], ["/docs", 2], ["/signup", 2]] });
     expect(steps.at(-1)).toBe(1);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     // Packed in another way it is the same file, and another file is another one.
     expect((await lookThrough(await open(again))).mark).toBe(look.mark);
     expect((await lookThrough(await open(zipOf({ ...FILES, "imported_visitors_20261101_20261105.csv": FILES["imported_visitors_20261101_20261105.csv"].replace(",4,6,", ",5,6,") })))).mark).not.toBe(look.mark);
+  });
+  it("finds the largest pages among more of them than it can hold", () => {
+    const sums = largestOf(), page = (value: string | null, visitors: number, rest = false): Line => ({ day: "2026-11-01", kind: "page", value, visitors, rest });
+    for (let day = 0; day < 60; day++) sums.add([...Array.from({ length: 1_000 }, (_, i) => page(`/once/${day}-${i}`, 1)), page("/", 40), page("/pricing", 30), page(null, 90), page(null, 90, true), ...(day % 2 ? [page("/blog", 12)] : [])]);
+    expect(sums.few()).toEqual([["/", 2_400], ["/pricing", 1_800], ["/blog", 360], ["/once/50-0", 1], ["/once/50-1", 1]].map(([name, n], i) => (i < 3 ? [name, n] : [expect.stringMatching(/^\/once\//), n])));
+    expect(largestOf().few()).toEqual([]);
   });
   it("finds the stretches without anything, and days without a total", async () => {
     const day = (n: number) => `2026-03-${String(n).padStart(2, "0")}`, days = [1, 2, 9, 17, 18];

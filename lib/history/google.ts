@@ -145,7 +145,7 @@ async function look(text: string, at: Asking): Promise<Look> {
   for (let i = 0; i < others.length; i += AT_ONCE) counted.push(...await reports(key, at, others.slice(i, i + AT_ONCE).map(report => [report, days[0], days.at(-1)!, 1, 0])));
   const rows = counted.map(({ rowCount }) => countOf(rowCount)), each = 1 + Math.ceil(rows.reduce((sum, n) => sum + n, 0) / days.length), timezone = typeof whole.metadata?.timeZone === "string" ? whole.metadata.timeZone.slice(0, 60) : undefined;
   return lookOf(totals.map(({ day, visitors, visits, pageviews }): DayLook => [day, visitors!, visits!, pageviews!, each]), {
-    lists: ["all", ...others.filter((_, i) => rows[i]).map(report => REPORTS[report].kind)], crowded: {}, bad: 0, problems: [], without: 0, about: true, mark: markFor(key.property), name: key.property, timezone,
+    lists: ["all", ...others.filter((_, i) => rows[i]).map(report => REPORTS[report].kind)], crowded: {}, bad: 0, problems: [], largest: { source: [], page: [] }, without: 0, about: true, mark: markFor(key.property), name: key.property, timezone,
     notes: [...(timezone && timezone !== at.timezone ? [`Google Analytics counts its days in ${timezone}, and this site in ${at.timezone}. So a day can hold some hours of the one before or after it.`] : []), ...notesOf([whole])],
   });
 }
