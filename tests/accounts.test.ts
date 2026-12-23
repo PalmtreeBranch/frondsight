@@ -68,9 +68,10 @@ describe("asking for a link to sign up", () => {
       expect(() => askForPassword({ email, headers: from("10.0.1.1") }, later)).toThrow(/^Several mails to/);
     }
   });
-  it("takes a few from one address in a minute", () => {
-    for (let n = 0; n < 10; n++) askToSignUp({ email: `n${n}@example.com`, headers }, later);
-    expect(() => askToSignUp({ email: "new@example.com", headers }, later)).toThrow("Too many tries. Wait a minute and try again.");
+  it("takes a few from one address in a minute, together with those for a new password", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let n = 0; n < 5; n++) { askToSignUp({ email: `n${n}@example.com`, headers }, later); askForPassword({ email: `n${n}@example.com`, headers }, later); }
+    for (const ask of [askToSignUp, askForPassword]) expect(() => ask({ email: "new@example.com", headers }, later)).toThrow("Too many tries. Wait a minute and try again.");
     expect(askToSignUp({ email: "new@example.com", headers: from("5.6.7.8") }, later)).toBe("new@example.com");
   });
   it("is closed as long as a setting is missing, also for a link from before, and says so without the details", async () => {
@@ -156,11 +157,16 @@ describe("the link for signing up", () => {
     await expect(signUp({ token, password: "something else entirely", ...COMPANY, headers })).rejects.toThrow("There is an account for jo@example.com already. Sign in with its password.");
     expect(await everything()).toEqual(before);
   });
-  it("counts whoever presses again and again", async () => {
+  it("counts whoever presses again and again, as every other link does", async () => {
+    const jo = await member(), token = "x".repeat(43), forms: [press: (headers: Headers) => Promise<unknown>, sentence: string][] = [
+      [headers => signUp({ token, password: PASSWORD, headers }), DEAD.signup], [headers => newPassword({ token, password: PASSWORD, headers }), DEAD.reset], [headers => confirmAddress(jo.id, { token, headers }, later), DEAD.email],
+    ];
     // The clock stands still, or a slow computer would earn another try on the way.
     vi.useFakeTimers({ toFake: ["Date"] });
-    for (let n = 0; n < 40; n++) await expect(signUp({ token: "x".repeat(43), password: PASSWORD, headers })).rejects.toThrow(DEAD.signup);
-    await expect(signUp({ token: "x".repeat(43), password: PASSWORD, headers })).rejects.toThrow("Too many tries.");
+    for (const [n, [press, sentence]] of forms.entries()) {
+      for (let tries = 0; tries < 40; tries++) await expect(press(from(`10.0.0.${n}`))).rejects.toThrow(sentence);
+      await expect(press(from(`10.0.0.${n}`))).rejects.toThrow("Too many tries. Wait a minute and try again.");
+    }
   });
 });
 
@@ -231,9 +237,9 @@ describe("a new password", () => {
     expect(await confirmPage(linkTo("new@example.com"), jo.id)).toBeUndefined();
   });
   it("is still possible after one that was too short, and for one of two who press at the same moment", async () => {
-    const jo = await member(), token = await resetFor("jo@example.com"), press = (password: string) => newPassword({ token, password, headers });
-    await expect(press("short")).rejects.toThrow("Use at least 10 characters");
-    expect((await together(press("the first of the two"), press("the second of the two"))).sort()).toEqual([DEAD.reset, "done"]);
+    const jo = await member(), first = await resetFor("jo@example.com"), second = await resetFor("jo@example.com"), press = (token: string, password: string) => newPassword({ token, password, headers });
+    await expect(press(first, "short")).rejects.toThrow("Use at least 10 characters");
+    expect((await together(press(first, "the first of the three"), press(first, "the second of the three"), press(second, "with the other link"))).sort()).toEqual([DEAD.reset, DEAD.reset, "done"]);
     expect(await sql("select session_epoch from frondsight.members")).toEqual([{ session_epoch: jo.session_epoch + 1 }]);
   });
   it("cannot be set with a link that went to an address the account no longer has", async () => {
@@ -320,6 +326,7 @@ describe("another address", () => {
     expect(answers.filter(answer => answer === "done")).toHaveLength(1);
     expect(answers.filter(answer => answer !== "done").every(answer => answer === DEAD.email || answer.startsWith("There is another account with new@example.com already"))).toBe(true);
     expect(await count("members", "email = 'new@example.com'")).toBe(1);
+    expect([await confirmPage(forJo, jo.id), await confirmPage(forSam, sam.id)]).toEqual([undefined, undefined]);
     const lena = await member("lena@example.com");
     await ask(lena.id, "third@example.com"); await member("third@example.com");
     const before = await everything();
@@ -333,10 +340,12 @@ describe("another address", () => {
     expect(await whileItWaits(() => confirmAddress(jo.id, { token: linkTo("new@example.com"), headers }, later), `frondsight.workspaces where id = '${boss.workspace}'`, `delete from frondsight.workspace_members where member_id = '${jo.id}'`)).toBe("done");
     expect((await accountPage(jo.id)).invitations).toHaveLength(1);
   });
-  it("cannot be used to write to one stranger after the other", async () => {
-    const jo = await member();
+  it("cannot be used to write to one stranger after the other, or to one again and again", async () => {
+    const jo = await member(), sam = await member("sam@example.com");
     for (let n = 0; n < 5; n++) await askForAddress(jo.id, { email: `n${n}@example.com`, password: PASSWORD }, later);
     await expect(askForAddress(jo.id, { email: "n6@example.com", password: PASSWORD }, later)).rejects.toThrow("You asked for several addresses today. Try again tomorrow, or write to support@example.com.");
+    for (let n = 0; n < 5; n++) askToSignUp({ email: "new@example.com", headers }, later);
+    await expect(askForAddress(sam.id, { email: "new@example.com", password: PASSWORD }, later)).rejects.toThrow("Several mails to new@example.com were asked for today. Look in the spam folder, try again tomorrow, or write to support@example.com.");
   });
 });
 
@@ -348,6 +357,9 @@ describe("the account page", () => {
     await makeSite("s1", { workspace_id: jo.workspace, name: "Shop", alert_emails: ["jo@example.com"] }); await makeSite("s2", { workspace_id: other, name: "Blog", alert_emails: ["sam@example.com"] });
     await makeSite("s3", { workspace_id: jo.workspace, name: "Old", alert_emails: ["jo@example.com"], closed_at: inDays(-1) });
     await connection(jo, "s1", "Mine"); await connection({ ...jo, workspace: other }, null, "All of it"); await connection(sam, "s2", "Not mine");
+    // One that was never finished and one that has run out can read nothing.
+    await connection(jo, "s1", "Never finished"); await connection(jo, "s1", "Run out");
+    await sql("update frondsight.oauth_grants set turn = 0 where client_id = 'Never finished'"); await sql("update frondsight.oauth_grants set refresh_expires_at = now() where client_id = 'Run out'");
     const page = await accountPage(jo.id);
     expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], messages: [{ site_id: "s1", site: "Shop", workspace: "Acme" }], alone: null });
     expect(page.apps.map(app => [app.name, app.site, app.workspace]).sort()).toEqual([["All of it", null, "Second"], ["Mine", "Shop", "Acme"]]);
@@ -357,6 +369,9 @@ describe("the account page", () => {
     expect((await accountPage(jo.id)).alone).toEqual({ until: null });
     await sql("update frondsight.members set alone_since = now() - interval '10 days'");
     expect(((await accountPage(jo.id)).alone!.until!.getTime() - Date.now()) / 86_400_000).toBeCloseTo(80, 2);
+    // A workspace that somebody deleted is none, also as long as the operator could still bring it back.
+    const sam = await member("sam@example.com", "admin", await workspaceIn("closed"));
+    expect([(await accountPage(sam.id)).alone, (await newWorkspacePage(sam.id)).alone]).toEqual([{ until: null }, true]);
   });
   it("takes somebody off the messages of a site they are in, and of no other", async () => {
     const jo = await member(), other = await workspaceIn("active");
