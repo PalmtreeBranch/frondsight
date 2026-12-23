@@ -1,6 +1,6 @@
 import { TAGS } from "../links.ts";
 import { rowsOf } from "./csv.ts";
-import { isDay, LISTS, type Kind, type Line } from "./rows.ts";
+import { COUNTS, isDay, LISTS, type Counts, type Kind, type Line } from "./rows.ts";
 import { bytesOf, filesIn, isZip, MOST_BYTES, unpack } from "./zip.ts";
 
 /** A file that somebody chose: `{ name: file.name, blob: file }` for each file of a form field. */
@@ -62,7 +62,7 @@ export async function openFiles(chosen: Chosen[], most = MOST_BYTES): Promise<Op
 
 const DATE = ["date", "day"], VISITORS = ["visitors", "visits", "sessions", "pageviews", "page_views"];
 /** A column can have more than one name. The first that a file has is the one. */
-const COUNTED: Record<string, string[]> = { visitors: ["visitors"], visits: ["visits", "sessions", "entrances", "exits"], pageviews: ["pageviews", "page_views"], bounces: ["bounces"], seconds: ["visit_duration", "seconds"], events: ["events"] };
+const COUNTED: Record<keyof Counts, string[]> = { visitors: ["visitors"], visits: ["visits", "sessions", "entrances", "exits"], pageviews: ["pageviews", "page_views"], bounces: ["bounces"], seconds: ["visit_duration", "seconds"], events: ["events"] };
 const KNOWN_LISTS: Record<string, Kind> = { ...LISTS, totals: "all", all: "all", referrer: "source", sources: "source", pages: "page", landing_page: "entry", entry: "entry", exit: "exit", countries: "country", devices: "device", browsers: "browser", os: "os", system: "os", operating_systems: "os", hostname: "host", hosts: "host", goal: "event", events: "event" };
 
 /** In 3/4/2026 either number can be the month. The first date with a number above 12 settles it for the whole file. */
@@ -99,7 +99,8 @@ export async function* linesOf({ parts, size }: Opened): AsyncGenerator<Step> {
   let before = 0, bad = 0, problems: string[] = [];
   for (const part of parts) {
     const slashes = await slashesIn(part), theirs = part.list ? THEIRS[part.list] : null;
-    let columns: Record<string, number> | undefined, number = 0;
+    // Rows of one day stand together, so a day is looked at only when it is another one.
+    let columns: Record<string, number> | undefined, number = 0, given: string | undefined, day: string | null = null;
     const wrong = (text: string) => { bad++; if (problems.length < 5) problems.push(`${part.name}, row ${number.toLocaleString("en")}: ${text}`); };
     for await (const { rows, read } of rowsOf(part.bytes())) {
       const lines: Line[] = [];
@@ -112,10 +113,12 @@ export async function* linesOf({ parts, size }: Opened): AsyncGenerator<Step> {
           if (missing) throw new Error(`${part.name} has no column "${missing}". ${AS_IT_CAME}`);
           continue;
         }
-        const has = (name: string): string | undefined => row[columns![name]], day = dayIn(has("day") ?? "", slashes);
+        const has = (name: string): string | undefined => row[columns![name]];
+        if (has("day") !== given) day = dayIn((given = has("day")) ?? "", slashes);
         if (!day) { wrong(`there is no day "${(has("day") ?? "").slice(0, 40)}".`); continue; }
-        const counts = Object.fromEntries(Object.keys(COUNTED).map(name => [name, numberIn(has(name))]));
-        const strange = Object.keys(counts).find(name => Number.isNaN(counts[name]));
+        const counts = {} as Counts;
+        for (const name of COUNTS) counts[name] = numberIn(has(name));
+        const strange = COUNTS.find(name => Number.isNaN(counts[name]));
         if (strange) { wrong(`${strange} cannot be "${(has(strange) ?? "").slice(0, 40)}".`); continue; }
         if (!theirs) {
           const list = has("list"), kind = columns.list < 0 ? "all" : KNOWN_LISTS[(list ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_")];

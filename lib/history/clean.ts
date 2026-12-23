@@ -66,7 +66,8 @@ const host = remembered((text: string): string | null | undefined => {
   return found && passedThrough(found) ? null : found ?? undefined;
 });
 
-const numbers = (line: Line): Counts => Object.fromEntries(COUNTS.map(name => [name, Math.min(line[name] ?? 0, name === "seconds" ? 1e12 : 1e9)])) as Counts;
+/** Written out, because it runs three times for each of a million rows. */
+const most = (n = 0, top = 1e9) => Math.min(n, top), numbers = ({ visitors, visits, pageviews, bounces, seconds, events }: Line): Counts => ({ visitors: most(visitors), visits: most(visits), pageviews: most(pageviews), bounces: most(bounces), seconds: most(seconds, 1e12), events: most(events) });
 
 /** One line as it may be kept, or null when it says nothing or is an event of the other tool itself. */
 export function tidy(line: Line): Line | null {
