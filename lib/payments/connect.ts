@@ -19,7 +19,8 @@ import { takenOut } from "./twice.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
-export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number; /** When everything was begun to be asked for once more, in milliseconds. */ again?: number; /** Where what is new goes on in the meantime, and when it was asked for last. */ news?: string; fresh?: number }
+export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number; /** When everything was begun to be asked for once more, in milliseconds. */ again?: number; /** Where what is new goes on in the meantime, and when it was asked for last. */ news?: string; fresh?: number;
+  /** A round is not through yet, and goes on with the next turn. */ more?: boolean; /** When the last one was through, in milliseconds. */ whole?: number; /** Somebody looks right now, so the newest payments are enough for this time. */ look?: boolean }
 export interface Connection {
   id: string; site_id: string; provider: Other; name: string | null; key_enc: string | null; key_end: string | null; key_until: Date | null; secret_enc: string | null; settings: Record<string, string>; test: boolean;
   connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[]; /** `past` while everything since the first day is read, `settle` while the past of subscriptions is put together, null after that. */ stage: "past" | "settle" | null;
@@ -115,7 +116,7 @@ export async function disconnectProvider(siteId: string, id: unknown): Promise<v
 
 /** Has it asked as soon as somebody is free, also when it failed and should wait. */
 export async function askProviderSoon(siteId: string, id: unknown): Promise<void> {
-  if (await one("update frondsight.payment_connections set asked_at = null, counts = counts - 'next' where site_id = $1 and provider = $2 returning 1", [siteId, known(id).id])) await runSoon(PAYMENTS, siteId);
+  if (await one("update frondsight.payment_connections set asked_at = null, counts = counts - 'next' - 'look' where site_id = $1 and provider = $2 returning 1", [siteId, known(id).id])) await runSoon(PAYMENTS, siteId);
 }
 
 /** What the messages are signed with, pasted by a person. Without one they are turned away. */

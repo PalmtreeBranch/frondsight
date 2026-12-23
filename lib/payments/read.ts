@@ -9,7 +9,7 @@ import { refusal } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
 import { PaymentProblem } from "./ask.ts";
 import { connections, linkOf, type Connection, type Counts } from "./connect.ts";
-import { save, settlePage, turn } from "./keep.ts";
+import { glance, save, settlePage, turn } from "./keep.ts";
 import { PAYMENTS } from "./names.ts";
 import { settleSources } from "./owner.ts";
 import { toldAll } from "./twice.ts";
@@ -17,6 +17,8 @@ import type { Link, Message, PaymentProvider, Verified } from "./types.ts";
 import { endWords } from "./words.ts";
 
 const MINUTE = 60_000, DAY = 86_400_000;
+/** Who looks right now sees what was paid since the last answer, and what took its buyer up to an hour. */
+const BACK = 60 * MINUTE;
 /** Another key was pasted in the meantime, or it was disconnected. What was read with the old one is not kept. */
 class Replaced extends Error {}
 /** Writes down how it stands, as long as it is still the same connection. */
@@ -33,21 +35,28 @@ async function beginAgain(row: Connection, now: Date) {
   Object.assign(row, { stage: "past", after_id: null, again_at: null, counts: { ...counts, again, ...(row.after_id === null ? {} : { news: row.after_id }) } } satisfies Partial<Connection>);
 }
 
+/** Only what was paid just now, for somebody who looks at it. Everything else keeps to its own time. */
+const readNewest = (site: Site, provider: PaymentProvider, link: Link, row: Connection, signal: AbortSignal, now: Date): Promise<void> =>
+  glance(site, provider, link, row.after_id, new Date(Math.max((row.ok_at ?? now).getTime() - BACK, row.since?.getTime() ?? 0)), { since: row.since, signal }, db => note(db, row, `ok_at = now(), ${FINE}`));
+
+const FINE = "error = null, counts = counts - 'failed' - 'next' - 'more'";
 /** Reads on from where it stopped. True when there is more, which comes with the next turn. */
 async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Connection, until: number, signal: AbortSignal, now: Date): Promise<boolean> {
   let { stage, after_id: place } = row;
-  const fine = "ok_at = now(), error = null, counts = counts - 'failed' - 'next'", missing = "without = case when $5::text[] is null then without else $5 end";
+  const missing = "without = case when $5::text[] is null then without else $5 end";
   // While everything is asked for once more, what is new does not wait for the end of that. It has a place of its own until then, and is asked for once a minute.
   const { news: other, fresh = 0 } = row.counts, due = stage === "past" && other !== undefined && (row.asked_at === null || now.getTime() - fresh >= MINUTE);
   for (let news = other!, done = !due; !done;) {
-    const { page } = await turn(site, provider, link, news, { since: row.since, signal }, (db, { page }) => note(db, row, `${fine} || jsonb_build_object('news', $3::text, 'fresh', $4::bigint), ${missing}`, [page.place, page.done ? now.getTime() : fresh, page.without ?? null]));
+    const { page } = await turn(site, provider, link, news, { since: row.since, signal }, (db, { page }) => note(db, row, `ok_at = now(), ${FINE} || jsonb_build_object('news', $3::text, 'fresh', $4::bigint), ${missing}`, [page.place, page.done ? now.getTime() : fresh, page.without ?? null]));
     ({ place: news, done } = page);
     if (!done && performance.now() > until) return true;
   }
   while (stage !== "settle") {
     const { page } = await turn(site, provider, link, place, { since: row.since, again: stage === "past" && row.counts.again !== undefined, signal }, (db, { page }) => {
-      stage = page.done ? (stage === "past" ? "settle" : null) : stage;
-      return note(db, row, `after_id = $3, stage = $4, ${fine}, ${missing}`, [page.place, stage, page.without ?? null]);
+      const usual = stage === null;
+      stage = page.done && !usual ? "settle" : stage;
+      // Until a round is through, nobody can say that the payments are known up to now.
+      return note(db, row, `after_id = $3, stage = $4, ok_at = case when $6 then ok_at else now() end, ${FINE} || $7::jsonb, ${missing}`, [page.place, stage, page.without ?? null, usual && !page.done, JSON.stringify((usual ? page.done ? { whole: now.getTime() } : { more: true } : {}) satisfies Counts)]);
     });
     place = page.place;
     if (page.done && stage === null) return false;
@@ -69,16 +78,18 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
   // Nothing is taken in for now. It goes on where it stopped once there is room again.
   if (hosted() && await refusal(site, "payments", now)) return { again, told };
   for (const row of await connections(site.id)) {
-    const provider = providerBy(row.provider)!, next = row.counts.next ? Date.parse(row.counts.next) : row.asked_at && !row.stage ? row.asked_at.getTime() + (every - 1) * MINUTE : 0;
+    // Somebody who looks has the newest payments asked for in between, and a whole round comes in its own time all the same.
+    const provider = providerBy(row.provider)!, whole = (row.counts.whole ?? 0) + (every - 1) * MINUTE, usual = row.asked_at && !row.stage && !row.counts.more ? Math.min(row.asked_at.getTime() + (every - 1) * MINUTE, row.counts.whole ? whole : Infinity) : 0, next = row.counts.next ? Date.parse(row.counts.next) : usual;
     let problem: string | null = row.error;
     if (next > now.getTime()) again = Math.min(again, Math.max(1, Math.ceil((next - now.getTime()) / MINUTE)));
     else if (performance.now() > end) again = 0;
     else try {
       const link = linkOf(row);
       if (!link) throw new PaymentProblem("key", "The saved key cannot be read any more, because APP_SECRET on the server is another one now. Paste the key again.");
-      await note(own, row, "asked_at = now()");
+      await note(own, row, "asked_at = now(), counts = counts - 'look'");
       await beginAgain(row, now);
-      if (await readOn(site, provider, link, row, end, signal, now)) again = 0;
+      if (row.counts.look && provider.newest && !row.stage && !row.counts.more && whole > now.getTime()) { await readNewest(site, provider, link, row, signal, now); again = Math.min(again, Math.ceil((whole - now.getTime()) / MINUTE)); }
+      else if (await readOn(site, provider, link, row, end, signal, now)) again = 0;
       problem = null;
     } catch (error) {
       // It took too long, or somebody changed it while it was read. Both go on in a minute.

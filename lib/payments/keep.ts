@@ -462,3 +462,9 @@ export async function turn(site: Site, provider: PaymentProvider, link: Link, pl
   await page.stored?.();
   return { page, kept };
 }
+/** The newest payments alone, from `from` on, for a provider that can be asked for them with one question. */
+export async function glance(site: Site, provider: PaymentProvider, link: Link, place: string | null, from: Date, { signal, ...keeping }: Pick<Keeping, "since"> & { signal?: AbortSignal } = {}, also?: Also<Kept>): Promise<void> {
+  const asked = new Date(), { told, stored } = await provider.newest!(link, place, { since: from, signal });
+  await save(site, provider.id, told, { tests: link.test, ...keeping, sure: true, asked }, also);
+  await stored?.();
+}

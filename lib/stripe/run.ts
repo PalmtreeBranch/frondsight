@@ -529,7 +529,8 @@ export async function askStripeSoon(siteId: string): Promise<void> {
   await sql("update frondsight.stripe_connections set asked_at = null, counts = counts - 'tried' where site_id = $1", [siteId]);
 }
 
-export const stripeMinutes = () => numberEnv("STRIPE_EVERY_MINUTES", 30, 1, 1440);
+/** How often every provider of payments is asked what is new. The second name is from when there was only Stripe. */
+export const stripeMinutes = () => numberEnv("PAYMENTS_EVERY_MINUTES", numberEnv("STRIPE_EVERY_MINUTES", 30, 1, 1440), 1, 1440);
 /** Whether it is this site's turn: after half an hour, or at once while the past is still being read. */
 export async function stripeDue(siteId: string): Promise<boolean> {
   return !!(await one("select 1 from frondsight.stripe_connections where site_id = $1 and (stage is not null or asked_at is null or asked_at < now() - $2::int * interval '1 minute' + interval '1 minute')", [siteId, stripeMinutes()]));

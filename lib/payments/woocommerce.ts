@@ -116,6 +116,13 @@ async function datesFor(link: Link, orders: any[], question: Question, old = fal
   return dates;
 }
 
+/** The orders that changed since then, with a second question where money went back. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), question = { signal }, { old = false } = keptPlace<Place>(place) ?? {}, items = await listAt(link, "orders", [["per_page", String(sizeFor(lineFor("woocommerce", link.settings.shop), old ? 10 : 100))], ["page", "1"], ["orderby", "modified"], ["order", "desc"], ["dates_are_gmt", "true"], ["modified_after", plain(since.getTime())], ["include_meta", META], ["_fields", ORDER]], question), dates = await datesFor(link, items, question, old);
+  for (const item of items.reverse()) reading(told, "payment", item, () => readOrder(told, item, dates));
+  return { told };
+}
+
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
   const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, question = { signal, past }, line = lineFor("woocommerce", link.settings.shop);
   /** A server that cannot manage a hundred at once gets asked for fewer, from the same moment on. */
@@ -180,7 +187,7 @@ export const woocommerce: PaymentProvider = {
     if (/^subscription\./.test(headers.get("x-wc-webhook-topic") ?? "")) reading(told, "subscription", said, () => readSubscription(told, said, new Date()));
     else reading(told, "payment", said, () => readOrder(told, said));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["Order updated"], ours: true,
     words: address => ["In WordPress, open WooCommerce, Settings, Advanced, Webhooks, and press Add webhook.", "Give it a name, set Status to Active and Topic to Order updated.", `Paste this address as the Delivery URL: ${address}`, "Paste the secret that stands here, leave the API version as it is, and press Save webhook."],

@@ -17,7 +17,7 @@ Choose the provider. The steps to make a key stand there, with a button to the r
 | WooCommerce | Address of the shop, consumer key and consumer secret | Read |
 | Shopify | Address of the shop, client ID and client secret | Read orders and customers |
 
-Everything since your first day is read in the background. After that, each provider is asked every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that for all of them.
+Everything since your first day is read in the background. After that, each provider is asked every 30 minutes what is new, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes for all of them, Stripe too. On a hosted service Paddle stays at 30 minutes, because it counts the questions of all customers together. With its webhook a payment is there at once.
 
 A key can end by itself. The settings say so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works.
 

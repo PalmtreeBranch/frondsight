@@ -226,6 +226,13 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** The payments since then. The newest come first when no order is asked for. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), items = await itemsOf(link, "payments", [...(link.settings.brand ? [["brand_id", link.settings.brand]] : []) as Params, ["status", "succeeded"], ["created_at_gte", since.toISOString()], ["page_size", String(SIZE)], ["page_number", "0"]], { signal });
+  for (const item of items.reverse().map(thing)) reading(told, "payment", { id: item.payment_id, ...item }, () => readPayment(told, item, link.test));
+  return { told };
+}
+
 const EVENTS = ["payment.succeeded", "refund.succeeded", "refund.failed", "subscription.active", "subscription.updated", "subscription.renewed", "subscription.plan_changed", "subscription.on_hold", "subscription.past_due", "subscription.paused", "subscription.unpaused", "subscription.cancelled", "subscription.expired", "dispute.won", "dispute.lost", "dispute.accepted", "dispute.expired", "dispute.cancelled"];
 export const dodo: PaymentProvider = {
   id: "dodo", name: "Dodo Payments", rights: ["payments:read", "subscriptions:read", "refunds:read"],
@@ -268,7 +275,7 @@ export const dodo: PaymentProvider = {
     if (what === "subscription") reading(told, "subscription", { id: data.subscription_id, ...data }, () => readSubscription(told, data, test, at));
     if (what === "dispute") reading(told, "dispute", { id: data.dispute_id, ...data }, () => readDispute(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: EVENTS,
     words: (address, test = false) => [`Open app.dodopayments.com in ${test ? "Test Mode" : "Live Mode"}, go to Developer, Webhooks, and press Add endpoint.`, `Paste this address: ${address}`, "Choose the events that stand here. When none is chosen, all of them come, and that works too.", "Press Create endpoint. The signing secret stands on the tab Overview. Copy it and paste it here."],

@@ -260,7 +260,7 @@ export class FakeWooCommerce extends FakeProvider {
     if (size > 100) return this.no(400, "rest_invalid_param", "Invalid parameter(s): per_page");
     if (size > this.most) return { status: 500, body: "<html><body>There has been a critical error on this website.</body></html>", headers: { "content-type": "text/html" } };
     if (after && /Z$|[+-]\d\d:\d\d$/.test(after)) return { body: [], headers: { "x-wp-total": "0", "x-wp-totalpages": "0" } };
-    const changed = (item: any) => item.date_modified_gmt ?? "", byId = (a: any, b: any) => a.id - b.id, wanted = rows.filter(item => (!after || changed(item) > after) && (!include || include.includes(String(item.id)))).sort((a, b) => (query.get("orderby") === "modified" ? (changed(a) < changed(b) ? -1 : changed(a) > changed(b) ? 1 : byId(a, b)) : byId(a, b)));
+    const changed = (item: any) => item.date_modified_gmt ?? "", byId = (a: any, b: any) => a.id - b.id, wanted = rows.filter(item => (!after || changed(item) > after) && (!include || include.includes(String(item.id)))).sort((a, b) => (query.get("orderby") === "modified" ? (changed(a) < changed(b) ? -1 : changed(a) > changed(b) ? 1 : byId(a, b)) : byId(a, b)) * (query.get("order") === "desc" ? -1 : 1));
     const shown = (item: any) => { const all = { ...item, ...(meta && item.meta_data ? { meta_data: item.meta_data.filter((entry: any) => meta.includes(entry.key)) } : {}) }; return fields ? Object.fromEntries(fields.filter(name => name in all).map(name => [name, all[name]])) : all; };
     return { body: copy(wanted.slice((page - 1) * size, page * size).map(shown)), headers: { "x-wp-total": String(wanted.length), "x-wp-totalpages": String(Math.ceil(wanted.length / size)) } };
   }

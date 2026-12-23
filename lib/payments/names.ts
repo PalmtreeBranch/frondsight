@@ -4,6 +4,8 @@ export type Provider = keyof typeof PROVIDERS;
 export const isProvider = (value: unknown): value is Provider => typeof value === "string" && Object.hasOwn(PROVIDERS, value);
 /** Written out, so that Postgres can see that an index for payments fits. With a value in its place it cannot. */
 export const fromProvider = (alias: string) => `${alias}.source in (${Object.keys(PROVIDERS).map(name => `'${name}'`).join(", ")})`;
+/** Who counts our questions by our address, and not for each customer. A service asks them no more often than it has to, so there only a webhook brings a payment at once. */
+export const SELDOM: Provider[] = ["paddle"];
 /** The chore that reads all of them but Stripe. It stands here, because the files that need it lead to each other. */
 export const PAYMENTS = "payments";
 /** The chore that looks once a day whether one payment is told twice. */

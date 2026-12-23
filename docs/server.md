@@ -124,7 +124,7 @@ The last one is for a call to a number that stands only in one ad. When the call
 
 ## Stripe
 
-**Settings → Payments** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that.
+**Settings → Payments** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes.
 
 A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works with an install on your own computer.
 

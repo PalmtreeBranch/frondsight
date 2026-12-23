@@ -182,6 +182,13 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** The orders since then. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), { items } = await get(link, "orders", [...statuses, ["created_after", since.toISOString()], ["sorting", "-created_at"], ["page", "1"], ["limit", String(LIMIT)]], { signal }, { gone: keptPlace<Place>(place)?.gone });
+  for (const item of items.reverse()) reading(told, "payment", item, () => readOrder(told, item, link.test));
+  return { told };
+}
+
 export const polar: PaymentProvider = {
   id: "polar", name: "Polar", rights: RIGHTS,
   fields: [{ name: "key", label: "Access token", example: "polar_oat_…", secret: true }],
@@ -220,7 +227,7 @@ export const polar: PaymentProvider = {
     if (what === "dispute") reading(told, "dispute", data, () => readDispute(told, data, test));
     if (what === "subscription") reading(told, "subscription", data, () => readSubscription(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["order.paid", "order.refunded", "refund.created", "refund.updated", "subscription.created", "subscription.updated", "subscription.migrated", "dispute.updated"],
     words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],

@@ -1,11 +1,13 @@
 import { Section } from "@/components/app/ui";
 import { isPublic } from "@/lib/checks.ts";
+import { hosted } from "@/lib/core/env.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
 import { PAYMENT_PROVIDERS, providerBy } from "@/lib/payments/all.ts";
 import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/connect.ts";
+import { SELDOM } from "@/lib/payments/names.ts";
 import type { Other, PaymentProvider } from "@/lib/payments/types.ts";
-import { endWords } from "@/lib/payments/words.ts";
+import { endWords, oftenWords } from "@/lib/payments/words.ts";
 import { stripeMinutes } from "@/lib/stripe/run.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { AddProvider, ProviderCard, type Guide, type ProviderRow } from "./payment-card";
@@ -20,7 +22,7 @@ const PLACE: Record<Other, string> = {
 
 /** Everybody who takes payments beside Stripe. Several can be connected at the same time. */
 export async function OtherPayments({ site, origin }: { site: Site; origin: string }) {
-  const [states, place] = await Promise.all([providerStates(site), standing(site.workspace_id)]), locked = !place.reports, now = Date.now(), free = PAYMENT_PROVIDERS.filter(({ id }) => !states.some(state => state.provider === id));
+  const [states, place] = await Promise.all([providerStates(site), standing(site.workspace_id)]), locked = !place.reports, now = Date.now(), minutes = stripeMinutes(), free = PAYMENT_PROVIDERS.filter(({ id }) => !states.some(state => state.provider === id));
   if (locked && !states.length) return null;
   const said = (state: ProviderState) => {
     const had = `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"}`;
@@ -34,11 +36,11 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
       ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.again || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
       until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? endWords(state.until, site.timezone, new Date(now)) : null,
       alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id],
+      slow: hosted() && SELDOM.includes(state.provider) && ["none", "broken"].includes(state.hook) ? `${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.` : null,
       hook: { state: state.hook, said: heard, steps: hook.words(hookAddress(origin, site.id, provider.id), state.test), events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin) },
     };
   };
-  const minutes = stripeMinutes();
-  return <Section id="providers" title="Other payment providers" hint={`Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. Everything since your first day, and what is new every ${minutes === 1 ? "minute" : `${minutes} minutes`}. Names, emails and cards are never stored.`}>
+  return <Section id="providers" title="Other payment providers" hint={`Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. Everything since your first day. ${oftenWords(minutes)} Names, emails and cards are never stored.`}>
     {states.map(state => <ProviderCard key={state.provider} siteId={site.id} row={row(state)} locked={locked} />)}
     {!locked && free.length > 0 && <AddProvider key={free.length} siteId={site.id} guides={free.map(guideOf)} />}
   </Section>;

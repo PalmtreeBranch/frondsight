@@ -14,6 +14,9 @@ export const sums = (amounts: Sums): string => and.format(Object.entries(amounts
 /** Where the shop tells of its own payments. */
 export const ownPlaces = (own: readonly string[]): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : "your server and your database");
 
+/** How often a provider is asked what is new. */
+export const oftenWords = (minutes: number): string => `What is new comes every ${minutes === 1 ? "minute" : `${minutes} minutes, and every minute while somebody looks at Live`}.`;
+
 /** A key is for another account than the payments that are here. In the end stands what becomes of the subscriptions, whatever somebody answers. */
 export function otherWords(name: string, { others, mixes }: Others): { title: string; text: string } {
   const one = others === 1, many = one ? "One payment" : `${count(others)} payments`;

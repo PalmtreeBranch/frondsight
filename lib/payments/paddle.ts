@@ -175,6 +175,13 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** What was paid since then. When there is more than fits in one answer, the older ones wait for the next round. */
+async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), { items } = await pageOf(link, "transactions", [["status", "completed"], ["order_by", "updated_at[DESC]"], ["updated_at[GTE]", since.toISOString()], ["per_page", "30"]], { signal });
+  for (const item of items.reverse()) reading(told, "payment", item, () => readTransaction(told, item, link.test));
+  return { told };
+}
+
 export const paddle: PaymentProvider = {
   id: "paddle", name: "Paddle", rights: RIGHTS,
   fields: [{ name: "key", label: "API key", example: "pdl_live_apikey_…", secret: true }],
@@ -214,7 +221,7 @@ export const paddle: PaymentProvider = {
     if (what === "subscription") reading(told, "subscription", data, () => readSubscription(told, data, test));
     if (what === "adjustment") reading(told, "refund", data, () => readAdjustment(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["transaction.completed", "subscription.created", "subscription.updated", "subscription.canceled", "subscription.imported", "adjustment.created", "adjustment.updated"],
     words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],

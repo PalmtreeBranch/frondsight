@@ -127,6 +127,26 @@ async function pageOf(link: Pick<Link, "key" | "test">, path: string, params: Pa
   return { items: said.items, pages: Number.isSafeInteger(total_pages) && total_pages >= 0 ? total_pages : null, more: Number(next_page) > 0 };
 }
 
+/** The messages that wait in the queue. */
+async function waiting(link: Link, question: Question): Promise<{ told: Told; stored?: Page["stored"]; full: boolean }> {
+  const items = listOf(thing(await get(link, `webhooks/${link.settings.queue}/events/pending`, [["limit", String(FETCH)]], question)).items), ids = items.flatMap(item => idOf(thing(item).id) ?? []), told = nothing();
+  for (const item of items) for (const [name, list] of Object.entries(tellTo(String(thing(item).body), (told, said) => readEvent(told, said, link.test)))) told[name as keyof Told].push(...list as never[]);
+  return { told, full: items.length >= FETCH && ids.length > 0, ...(ids.length ? { stored: async () => {
+    // One that is not confirmed only comes again.
+    try { for (const id of ids) await get(link, `webhooks/${link.settings.queue}/events/${id}/ack`, [], { method: "POST", body: JSON.stringify({ status_code: 200 }), signal: question.signal, tries: 1, fast: true }); } catch (error) { if (!(error instanceof PaymentProblem)) throw error; }
+  } } : {}) };
+}
+/** Somebody deleted the queue over there. The payments still come from the list. */
+const noQueue = (error: unknown) => { if (!(error instanceof PaymentProblem) || error.status === null) throw error; return null; };
+
+/** The messages that wait, which say more, or what was paid since then. When there is more than fits in one answer, the rest waits for the next round. */
+async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const heard = link.settings.queue ? await waiting(link, { signal }).catch(noQueue) : null, told = nothing();
+  if (heard) return heard;
+  for (const item of (await pageOf(link, "transactions/search", [["page_size", "100"], ["created_after", since.toISOString()], ["page_number", "1"]], { signal })).items.reverse()) reading(told, "payment", item, () => readPayment(told, item, link.test, new Date()));
+  return { told };
+}
+
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
   const place = keptPlace<Place>(text) ?? begin(now);
   // A round begins with its first question. The place for it was written when the last one ended, and what was bought since then would wait for the round after this one.
@@ -136,25 +156,10 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   if (place.list === "queue" && (past || !settings.queue)) next(whole ? "subscriptions" : "transactions");
   let done = false, at: Date | null = null, stored: Page["stored"];
   if (place.list === "queue") {
-    let items: any[] = [];
-    try { items = listOf(thing(await get(link, `webhooks/${settings.queue}/events/pending`, [["limit", String(FETCH)]], question)).items); }
-    catch (error) {
-      // Somebody deleted it over there. The payments still come from the list.
-      if (!(error instanceof PaymentProblem) || error.status === null) throw error;
-      without.push("Creem no longer keeps its messages for us, so a purchase that is no subscription shows no visit. Connect Creem once more, and it does again.");
-    }
-    const ids: string[] = [];
-    for (const item of items) {
-      const id = idOf(thing(item).id);
-      if (id) ids.push(id);
-      const { payments, refunds, subscriptions, people, bills, unread } = tellTo(String(thing(item).body), (told, said) => readEvent(told, said, test));
-      told.payments.push(...payments); told.refunds.push(...refunds); told.subscriptions.push(...subscriptions); told.people.push(...people); told.bills.push(...bills); told.unread.push(...unread);
-    }
-    if (ids.length) stored = async () => {
-      // One that is not confirmed only comes again.
-      try { for (const id of ids) await get(link, `webhooks/${settings.queue}/events/${id}/ack`, [], { method: "POST", body: JSON.stringify({ status_code: 200 }), signal, tries: 1, fast: true }); } catch (error) { if (!(error instanceof PaymentProblem)) throw error; }
-    };
-    if (items.length < FETCH || !ids.length) next(whole ? "subscriptions" : "transactions");
+    const heard = await waiting(link, question).catch(noQueue);
+    if (heard) { Object.assign(told, heard.told); stored = heard.stored; }
+    else without.push("Creem no longer keeps its messages for us, so a purchase that is no subscription shows no visit. Connect Creem once more, and it does again.");
+    if (!heard?.full) next(whole ? "subscriptions" : "transactions");
   } else if (place.list === "subscriptions") {
     const { items, more } = await pageOf(link, "subscriptions/search", [["page_size", "100"], ["page_number", String(place.page)]], question);
     for (const item of items) reading(told, "subscription", item, () => readSubscription(told, item, test));
@@ -212,7 +217,7 @@ export const creem: PaymentProvider = {
     return { id, timed: false };
   },
   read: ({ body }, { test }) => tellTo(body, (told, said) => readEvent(told, said, test)),
-  list,
+  list, newest,
   hook: {
     events: EVENTS, queue: true,
     words: (address, test = false) => [`Open the dashboard of Creem${test ? " in Test Mode" : ""}, go to Developers, Webhooks, and add an endpoint.`, `Paste this address: ${address}`, "Choose the events that stand here, or all of them.", "Save it, copy the signing secret and paste it here."],

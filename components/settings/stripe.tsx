@@ -11,6 +11,7 @@ import type { Site } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
 import { signals } from "@/lib/ingest/signals.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { oftenWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
@@ -32,7 +33,7 @@ export async function StripeSettings({ site }: { site: Site; member: Insider }) 
       : [{ label: "Payments", count: state.payments }, { label: "Refunds", count: state.refunds }, { label: "Subscriptions", count: state.subscriptions + state.ended, note: `${count(state.subscriptions)} running, ${count(state.ended)} ended` }],
   };
   return <>
-    <Section title="Stripe" hint={`Payments, refunds and subscriptions since your first day, and every ${minutes === 1 ? "minute" : `${minutes} minutes`} what is new. The key can only read, so nothing in Stripe can change. Names, emails and cards are never stored.`}>
+    <Section title="Stripe" hint={`Payments, refunds and subscriptions since your first day. ${oftenWords(minutes)} The key can only read, so nothing in Stripe can change. Names, emails and cards are never stored.`}>
       {row ? <StripeCard siteId={site.id} state={row} keyPage={page} rights={rights} locked={locked} plan={place.state === "suspended" ? undefined : plan} /> : !locked && <ConnectStripe siteId={site.id} keyPage={page} rights={rights} />}
       {locked && !row?.stopped && <Locked standing={place} workspaceId={site.workspace_id} />}
       {state && state.left > 0 && <Alert tone="warning" title={state.left === 1 ? "One payment is left out" : `${count(state.left)} payments and refunds are left out`}>There was no more room for the time {state.left === 1 ? "it is" : "they are"} from, so its sums are too low. Once <Link className={ui.link} href={plan}>your plan</Link> has more room, all of it is read again by itself.</Alert>}

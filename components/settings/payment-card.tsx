@@ -19,7 +19,7 @@ import { Select } from "@/components/arc/select/select";
 
 export interface Guide { id: string; name: string; fields: { name: string; label: string; example: string; secret: boolean }[]; steps: string[]; /** Where the key is made over there. */ page: string | null }
 export interface ProviderRow extends Guide {
-  test: boolean; shop: string | null; said: string; reading: boolean; stopped: boolean; error: string | null; without: string[]; /** That the key ends, when the day is near. */ until: string | null; alone: string | null; /** Where the checkout can say whose payment it is. */ place: string;
+  test: boolean; shop: string | null; said: string; reading: boolean; stopped: boolean; error: string | null; without: string[]; /** That the key ends, when the day is near. */ until: string | null; alone: string | null; /** Why a payment takes longer than one would think. */ slow: string | null; /** Where the checkout can say whose payment it is. */ place: string;
   hook: { state: "made" | "set" | "broken" | "none"; said: string; steps: string[]; events: string[]; secret: string | null; ours: boolean; reachable: boolean };
 }
 
@@ -75,6 +75,7 @@ export function ProviderCard({ siteId, row, locked }: { siteId: string; row: Pro
     {row.without.map(text => <Alert key={text} tone="info" title={text} />)}
     {row.alone && <Alert tone="info" title={row.alone}>They count as revenue, but nobody can tell what led to them. {row.place}</Alert>}
     {changing && <KeyForm siteId={siteId} guide={row} again onDone={() => setChanging(false)} />}
+    {!locked && row.slow && <p className={ui.hint}>{row.slow}</p>}
     {!locked && <Hook siteId={siteId} row={row} />}
     <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${name}?`} confirm="Disconnect" done={`${name} disconnected`} action={() => unlinkProvider(siteId, row.id)}
       text={row.test ? "The key is removed, and so are the payments and subscriptions from the sandbox." : "The key is removed. Payments and refunds that were read stay. Subscriptions leave, because nobody would say when one ends. Connecting again brings them back."} />
