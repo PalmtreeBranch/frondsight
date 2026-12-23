@@ -122,13 +122,14 @@ const VALUES: Record<List, number> = { device: 10, browser: 60, os: 40, country:
 const isSeen = (list: List) => list === "page" || list === "host";
 
 /** The values of a list over all the days. Equal ones could change places from one answer to the next, so they get an order of our own. It is asked for once in a round. */
-async function valuesOf(key: string, at: Asking, list: List, over: Span): Promise<any[]> {
+async function valuesOf(key: string, at: Asking, list: List, over: Span): Promise<unknown[]> {
   const { path, field } = LISTS[list], name = `${path} ${VALUES[list]} ${over.first} ${over.last}`, known = at.memory.get(name);
-  if (known) return known as any[];
-  const text = (row: any) => JSON.stringify([row?.[field], row?.hostname]), said = await askDatafast(key, `/analytics/${path}`, { ...within(over, at.timezone), limit: VALUES[list] }, at);
-  const values = listIn(said.data).slice(0, VALUES[list]).sort((a, b) => countOf(b?.visitors) - countOf(a?.visitors) || (text(a) < text(b) ? -1 : 1)), is = (name: string) => (row: any) => String(row?.browser ?? "").trim().toLowerCase() === name;
+  if (known) return known as unknown[];
+  const said = await askDatafast(key, `/analytics/${path}`, { ...within(over, at.timezone), limit: VALUES[list] }, at), rows = listIn(said.data).slice(0, VALUES[list]).map(row => [row?.[field], countOf(row?.visitors)] as const);
+  // Two hosts can have the same page, and here as there a page is its path.
+  const values = [...new Set(rows.sort(([a, n], [b, m]) => m - n || (String(a) < String(b) ? -1 : 1)).map(([value]) => value))], is = (name: string) => (value: unknown) => typeof value === "string" && value.trim().toLowerCase() === name;
   // Whoever asks for Safari gets Mobile Safari with it.
-  const kept = list === "browser" && values.some(is("safari")) ? values.filter(row => !is("mobile safari")(row)) : values;
+  const kept = list === "browser" && values.some(is("safari")) ? values.filter(value => !is("mobile safari")(value)) : values;
   at.memory.set(name, kept);
   return kept;
 }
@@ -237,14 +238,13 @@ const AT_ONCE = 12;
 const batchFor = (at: Reading) => Math.min(AT_ONCE, Math.max(1, Math.floor((rateOf(at)?.most ?? 60) * .6 / pagesFor(at.days))));
 /** Some values of a list, each with a series of its own. */
 async function listOf(key: string, at: Reading, cursor: Cursor): Promise<Read> {
-  const list = cursor.part as List, { field, filter } = LISTS[list], values = cursor.long[list] ? await valuesOf(key, at, list, cursor.over!) : [], some = values.slice(cursor.at!, cursor.at! + batchFor(at));
+  const list = cursor.part as List, { filter } = LISTS[list], values = cursor.long[list] ? await valuesOf(key, at, list, cursor.over!) : [], some = values.slice(cursor.at!, cursor.at! + batchFor(at));
   hasRoom(at, some.length * pagesFor(at.days));
   let sum = cursor.sum ?? 0, odd = cursor.odd ?? 0;
-  const heard = await together(some, async (row): Promise<Line[]> => {
-    const value = row?.[field], word = wordFor(list, value), host = (list === "entry" || list === "page") && cursor.long.host > 1 ? wordFor("host", row?.hostname) : null;
-    const found = word && await series(key, at, { [`filter_${filter}`]: word, ...(host ? { filter_hostname: host } : {}) });
+  const heard = await together(some, async (value): Promise<Line[]> => {
+    const word = wordFor(list, value), found = word && await series(key, at, { [`filter_${filter}`]: word });
     if (!found) { if (value) odd++; return []; }
-    return [...found].map(([day, three]) => { sum += three[1]; return isSeen(list) ? { day, kind: list, value, visitors: three[0] } : lineFor(day, list, three, { value }); });
+    return [...found].map(([day, three]) => { sum += three[1]; return isSeen(list) ? { day, kind: list, value: value as string, visitors: three[0] } : lineFor(day, list, three, { value: value as string }); });
   }, at.until), next: Cursor = { ...cursor, at: cursor.at! + heard.length, sum, odd };
   return listed(next, at, heard.flat(), next.at! >= values.length);
 }
@@ -256,7 +256,7 @@ async function sourcesOf(key: string, at: Reading, cursor: Cursor): Promise<Read
   for (let asked = 0; asked < 2 * AT_ONCE && next.at! < values.length && !isTooMany(next) && (!asked || performance.now() < (at.until ?? Infinity));) {
     let one: Awaited<ReturnType<typeof sourceOf>>;
     // What is there already is stored before it waits, or it would be asked for again and again.
-    try { one = await sourceOf(key, at, next, values[next.at!]?.referrer); } catch (error) { if (next !== cursor && isPause(error)) break; throw error; }
+    try { one = await sourceOf(key, at, next, values[next.at!]); } catch (error) { if (next !== cursor && isPause(error)) break; throw error; }
     lines.push(...one.lines); next = one.cursor; asked += one.asked;
   }
   return listed(next, at, lines, next.at! >= values.length);
