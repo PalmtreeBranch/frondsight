@@ -64,11 +64,9 @@ export async function sendWeeklyIfDue(site: Site, now = new Date()): Promise<boo
     // Before the first visit, and in the first days after it, there is no week to sum up. Whoever got the last summary hears no more until something comes in.
     if (!sign || (over && site.summaries_ended_at) || !(await counted(site, span, now))) continue;
     const about = { type: `summary.${span}`, path: `/${encodeURIComponent(site.id)}`, ...(over ? { message: lastOne(site) } : await summaryOf(site, span, now)) };
-    // The day is claimed together with the messages, so two processes cannot both send and none is lost in between.
+    // The day is claimed together with the messages, so two processes cannot both send and none is lost in between. The end is said once, also when a week and a month end on the same day.
     told = await tx(async db => !!(await db.query(`update frondsight.sites set ${last} = $2, summaries_ended_at = $3 where id = $1 and ${open}${over ? " and summaries_ended_at is null" : ""}`, [site.id, today, over ? now : null])).rowCount
       && !!(await tellSite(db, site, ways, { kind, key: `${span}:${today}`, about, from: { day: today, hour: OUT, timezone: site.timezone } }))) || told;
-    // A week and a month that end on the same day end the summaries once.
-    if (over) break;
   }
   if (told) await runSoon("messages", null);
   return told;

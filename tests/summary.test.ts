@@ -181,6 +181,10 @@ describe("when they go out", () => {
     // What began this morning has no week behind it yet.
     await come(at("2026-12-21T01:00:00Z"), 3, {}, "s3"); expect(await sendWeeklyIfDue(empty.site, MONDAY)).toBe(false); expect(await rows()).toEqual([]); await come(at("2026-12-20T20:00:00Z"), 1, {}, "s3"); expect(await sendWeeklyIfDue(empty.site, MONDAY)).toBe(true);
   });
+  it("does not begin with what was brought along from another tool, only with a visit of its own", async () => {
+    const { site } = await shop(), { id } = await insert("imports", { site_id: "s1", source: "csv", first_day: "2026-11-01", last_day: "2026-12-20", ready: true }); for (const day of ["2026-12-08", "2026-12-15"]) await insert("imported", { import_id: id, site_id: "s1", day, kind: "all", visitors: 40, visits: 40, pageviews: 40, bounces: 0, seconds: 0 });
+    expect(await sendWeeklyIfDue(site, MONDAY)).toBe(false); await come(at("2026-12-20T20:00:00Z"), 1); expect(await sendWeeklyIfDue(site, MONDAY)).toBe(true);
+  });
   it("ends after four weeks without anything, with one last message, and begins again by itself", async () => {
     const { site, slack } = await shop({ monthly_summary: true, timezone: "UTC" }); await come(at("2026-05-03T12:00:00Z"), 4);
     expect(await sendWeeklyIfDue(site, at("2026-05-25T09:00:00Z"))).toBe(true); expect(await sendWeeklyIfDue(await fresh(), at("2026-06-01T09:00:00Z"))).toBe(true); expect((await rows()).map(row => row.key)).toEqual(["week:2026-05-25", "week:2026-06-01"]);
