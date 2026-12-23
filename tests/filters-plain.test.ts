@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, sql, stop } from "./helpers.ts";
 import { filtersOf, judge, KEYS, makeWorld, mixed, singles, type Judge, type Wanted, type World } from "./plain.ts";
 import { Params } from "../lib/core/db.ts";
-import { accountsWhere, eventsIn, sessionWhere, testsOf, type Filters } from "../lib/query/filters.ts";
+import { accountsWhere, eventsIn, linkedSql, sessionWhere, testsOf, userSql, type Filters } from "../lib/query/filters.ts";
 import { whom } from "../lib/query/whom.ts";
 
 /** Every field with every way to compare, against a slow plain look at each row. */
@@ -13,17 +13,22 @@ afterAll(stop);
 const FROM = new Date("2026-11-22T00:00:00Z"), TO = new Date("2026-12-21T00:00:00Z"), within = (at: Date) => at >= FROM && at < TO, ALL = { accounts: true, money: true };
 const ids = async (text: string, params: Params) => (await sql<{ id: string }>(text, params.values)).map(row => String(row.id)).sort();
 async function asked(filters: Filters) {
-  const visits = new Params(), events = new Params(), accounts = new Params();
+  const visits = new Params(), events = new Params(), accounts = new Params(), users = new Params(), subscriptions = new Params(), link = linkedSql(subscriptions, "s1", filters, "s");
   return {
     visits: await ids(`select s.id from frondsight.sessions s where ${sessionWhere(visits, "s1", FROM, TO, filters)}`, visits),
     events: await ids(`select e.id from ${eventsIn(events, "s1", FROM, TO, filters)}`, events),
     accounts: await ids(`select a.id from frondsight.accounts a where ${accountsWhere(accounts, "s1", filters)}`, accounts),
+    users: await ids(`select u.id from frondsight.users u where ${["u.site_id = 's1'", "not exists (select 1 from frondsight.accounts x where x.site_id = u.site_id and x.id = u.account_id and x.excluded)", ...userSql(users, "s1", filters)].join(" and ")}`, users),
+    // Some belong to an account that nobody named.
+    subscriptions: await ids(`select s.id from frondsight.subscriptions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id${link.beside} where ${["s.site_id = 's1'", "not coalesce(a.excluded, false)", ...link.tests].join(" and ")}`, subscriptions),
   };
 }
 const expected = (wanted: Wanted[]) => ({
   visits: world.visits.filter(visit => within(visit.started_at) && plain.visit(visit, wanted)).map(({ id }) => id).sort(),
   events: world.events.filter(event => within(event.ts) && plain.event(event, wanted)).map(({ id }) => String(id)).sort(),
   accounts: world.accounts.filter(account => plain.account(account, wanted)).map(({ id }) => id).sort(),
+  users: world.users.filter(user => plain.user(user, wanted)).map(({ id }) => id).sort(),
+  subscriptions: world.subscriptions.filter(({ account_id }) => plain.linked(account_id, wanted)).map(({ id }) => id).sort(),
 });
 
 describe("the same filter gives the same people everywhere", () => {
@@ -53,7 +58,7 @@ describe("the same filter gives the same people everywhere", () => {
     const everything = await asked({});
     for (const { key, values: list } of singles(world).filter(({ test, key }) => test === "is" && key !== "visits" && !key.startsWith("account:"))) {
       const [yes, no] = [await asked(filtersOf([{ key, test: "is", values: list }])), await asked(filtersOf([{ key, test: "not", values: list }]))];
-      for (const what of ["visits", "events", "accounts"] as const) expect([key, list, what, [...yes[what], ...no[what]].sort()]).toEqual([key, list, what, everything[what]]);
+      for (const what of ["visits", "events", "accounts", "users", "subscriptions"] as const) expect([key, list, what, [...yes[what], ...no[what]].sort()]).toEqual([key, list, what, everything[what]]);
     }
   }, 120_000);
 });
