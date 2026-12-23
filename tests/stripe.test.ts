@@ -158,6 +158,12 @@ describe("the past", () => {
     expect((await sql("select count(*) as n, sum(revenue) as total from frondsight.events"))[0]).toEqual({ n: 250, total: (250 * 1000 + 250 * 251 / 2) / 100 });
   });
 
+  it("goes on after the last thing that has a name, and then tells Postgres how much there is", async () => {
+    await makeSite(); await connect(); const looked = async () => (await sql("select analyze_count::int as n from pg_stat_user_tables where schemaname = 'frondsight' and relname = 'stripe_customers'"))[0].n as number, before = await looked(), [one, two] = [customer("2026-01-02"), customer("2026-01-01")]; shop.add("/v1/customers", one, two);
+    shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); expect(await read()).toEqual({ more: false });
+    expect(shop.asked.slice(0, 2)).toEqual(["/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
+  });
+
   it("counts an invoice that was paid in two parts, and one that was paid outside Stripe", async () => {
     await makeSite(); const buyer = shop.add("/v1/customers", customer("2026-10-01", { account_id: "org_a" })), plan = price(100000), sub = shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-10-01"));
     const parts = invoice(sub, [{ amount: 100000, from: "2026-10-01", to: "2026-11-01", price: plan }], { payment: "pi_part1", paid_at: "2026-10-20" }), [one] = parts.payments.data;

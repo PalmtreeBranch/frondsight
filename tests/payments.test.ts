@@ -298,10 +298,10 @@ describe("a workspace without room", () => {
     await startAnew(); await connect(); await through(); expect(await stored()).toEqual(whole);
   });
   it("still puts right what is there already", async () => {
-    const paid = shop.add("/v1/charges", charge(5_000, "2026-03-01")); await connect(); await through(); await fill("2026-03-02");
+    const paid = shop.add("/v1/charges", charge(5_000, "2026-03-01")), other = shop.add("/v1/charges", charge(3_000, "2026-03-02")); shop.add("/v1/refunds", refund(other, 1_000, "2026-03-03")); await connect(); await through(); await fill("2026-03-02");
     // Now the invoice for it turns up, and it takes the place of the payment. Another payment of that time finds no room.
     shop.add("/v1/invoices", invoice(null, [{ amount: 5_000, from: "2026-03-01", to: "2026-04-01", price: price(5_000), fee: true }], { payment: paid.payment_intent, billing_reason: "manual" })); shop.add("/v1/charges", charge(7_000, "2026-03-02"));
-    await disconnectStripe("s1"); await connect(); await through(); expect((await stored()).events.map(row => [row.name, row.revenue])).toEqual([["invoice_paid", 50]]); expect(await refused()).toEqual({ "2026-03-02": 1 });
+    await disconnectStripe("s1"); await connect(); await through(); expect((await stored()).events.map(row => [row.name, row.revenue]).sort()).toEqual([["invoice_paid", 50], ["payment_received", 30], ["refund", -10]]); expect(await refused()).toEqual({ "2026-03-02": 1 });
   });
   it("goes on in the next month after a full one, and then leaves out what is still missing of the old one", async () => {
     shop.add("/v1/charges", charge(1_000, "2026-12-03"), charge(2_000, "2026-12-04"), charge(3_000, "2026-11-20")); await connect(); await fill("2026-12-01");
@@ -515,6 +515,8 @@ describe("whose turn it is", () => {
     expect(await again()).toEqual([gone, 1, worked]); expect(await again()).toEqual([gone, 2, worked]); expect(await stripeState("s1")).toMatchObject({ error: gone, stopped: false });
     // A workspace without room has not failed, and once it has room again, neither has the key.
     await fill("2026-12-20"); expect((await again()).slice(1)).toEqual([undefined, worked]); await makeRoom(); expect(await stripeState("s1")).toMatchObject({ error: null }); shop.keys.add(KEY); expect((await again()).slice(0, 2)).toEqual([null, undefined]);
+    // Nor has it once it works again, or once somebody has pasted it again.
+    for (const helps of [again, connect]) { shop.keys.delete(KEY); expect((await again())[1]).toBe(1); shop.keys.add(KEY); await helps(); expect(await link()).toMatchObject({ stage: null, error: null }); expect((await link()).counts).not.toHaveProperty("failed"); }
   });
   it("leaves the reading to the scheduler", async () => { await connect(); await readStripeSoon("s1"); expect(shop.asked).toEqual([]); await read(); await askStripeSoon("s1"); expect((await link()).asked_at).toBeNull(); expect((await stripeState("s1"))!.waiting).toBe(true); });
 });
