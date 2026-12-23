@@ -386,7 +386,7 @@ describe("tables with subscriptions", () => {
   });
   it("offers the columns that could be it, and the id of a row when others may have made it", () => {
     const offered = (columns: string) => { const made = table("subscriptions", columns); return [theirIdColumns(made), theirKey(made)].map(list => list.map(column => column.name)); };
-    expect(offered("id text!, userId text, customerId text, customer_name text, customer_email text, productId text, checkoutId text, external_ref text, status text, seats int")).toEqual([["customerId", "external_ref"], ["id"]]);
+    expect(offered("id text!, userId text, customerId text, customer_name text, customer_email text, productId text, checkoutId text, external_ref text, status text, seats int, billing_interval text(month|year), billingPeriod text, payment_method text, provider text(paddle|polar)")).toEqual([["customerId", "external_ref"], ["id"]]);
     expect(offered("id int!, wc_order_id big, payment_provider_id uuid, billing_day int")).toEqual([["wc_order_id", "payment_provider_id"], []]); expect(offered("stripe_subscription_id text!, plan text")).toEqual([["stripe_subscription_id"], []]);
   });
   it("counts whole numbers next to an id of Polar or Paddle in cents, and next to one of WooCommerce it does not", () => {

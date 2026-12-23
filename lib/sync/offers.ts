@@ -49,8 +49,10 @@ export const planColumns = (table: Table, isPlans = false) => table.columns.filt
 export const statusColumns = (table: Table) => table.columns.filter(column => column.type === "boolean" || (isText(column) && (!!column.values?.length || /(^|_)(status|state)$/.test(snake(column.name)))));
 
 const THEIRS = /(^|_)(stripe|polar|paddle|dodo|dodopayments|creem|woocommerce|woo|wc|shopify|external|subscription|customer|billing|payments?|provider|processor|gateway)(_|$)/;
+/** What is said about one of them, such as "billing_interval" and "payment_method". */
+const ABOUT = /(^|_)(interval|period|cycle|frequency|status|state|type|kind|mode|plan|method|currency|reason|country|city|region|zip|postcode|locale|language|url|link)$/;
 /** Columns that could hold what a payment provider calls a customer or a subscription. */
-export const theirIdColumns = (table: Table) => table.columns.filter(column => isTheirId(column) && THEIRS.test(snake(column.name)) && !namesPerson(snake(column.name)));
+export const theirIdColumns = (table: Table) => table.columns.filter(column => isTheirId(column) && THEIRS.test(snake(column.name)) && !column.values?.length && !ABOUT.test(snake(column.name)) && !namesPerson(snake(column.name)));
 /** A table can also go by the id from there. */
 export const theirKey = (table: Table) => table.columns.filter(column => table.key?.length === 1 && column.name === table.key[0] && isTheirId(column) && !theirIdColumns(table).includes(column));
 
