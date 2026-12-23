@@ -15,7 +15,7 @@ export interface StuckConfig { after: Condition | "created"; until: Condition; h
 export interface QuietConfig { event: Condition | "any"; days: number }
 export type Rule = { id: string; site_id: string; name: string; enabled: boolean; created_at: Date } & ({ kind: "stuck"; config: StuckConfig } | { kind: "quiet"; config: QuietConfig });
 
-export const listRules = (siteId: string) => sql<Rule>("select * from frondsight.alert_rules where site_id = $1 order by created_at", [siteId]);
+export const listRules = (siteId: string) => sql<Rule>("select * from frondsight.alert_rules where site_id = $1 order by created_at, id", [siteId]);
 export const getRule = (siteId: string, id: unknown) => isUuid(id) ? one<Rule>("select * from frondsight.alert_rules where site_id = $1 and id = $2", [siteId, id]) : Promise.resolve(undefined);
 
 export function parseRule(input: any): Pick<Rule, "name" | "kind" | "config"> {
