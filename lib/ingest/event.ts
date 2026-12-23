@@ -67,6 +67,15 @@ export function readTime(value: unknown, now: Date): Date | string {
   return at;
 }
 
+/** From when on a site keeps its visits and events. Null when it keeps all of them. */
+export function keptSince({ retention_months: months }: Pick<Site, "retention_months">, now: Date): Date | null {
+  if (!months) return null;
+  const since = new Date(now);
+  since.setUTCMonth(since.getUTCMonth() - months);
+  // A month before the 31st can be a day that does not exist. It would come out later, and take a few days too many.
+  if (since.getUTCDate() !== now.getUTCDate()) since.setUTCDate(0);
+  return since;
+}
 /** What `dropOldData` never deletes, next to everything with revenue: leads, and what a subscription tells. */
 const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
 /**
@@ -75,9 +84,8 @@ const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
  * each time.
  */
 export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date()): boolean {
-  if (!hosted() || !site.retention_months || (event.revenue ?? null) !== null || KEPT.includes(event.name)) return false;
-  const oldest = new Date(now); oldest.setUTCMonth(oldest.getUTCMonth() - site.retention_months);
-  return event.ts < oldest;
+  const since = hosted() ? keptSince(site, now) : null;
+  return !!since && event.ts < since && (event.revenue ?? null) === null && !KEPT.includes(event.name);
 }
 
 /** Any id that is safe to keep. A long one, or one that names a person, is replaced by its hash and still tells doubles apart. */

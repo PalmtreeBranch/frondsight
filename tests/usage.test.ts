@@ -21,7 +21,7 @@ import { Busy } from "../lib/core/gate.ts";
 import { rememberPeers } from "../lib/core/peer.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
-import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
+import { dropEvents, insertEvent, tooOld, type StoredEvent } from "../lib/ingest/event.ts";
 import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
 import { inLine } from "../lib/ingest/lines.ts";
 import { dropLeads, recordLeads, saveLead } from "../lib/ingest/leads.ts";
@@ -477,6 +477,11 @@ describe("the doors that want a key, on a hosted install", () => {
     expect(await send("events", [order(old), order(old, { revenue: 0 }), order(old, { event: "lead" }), order(old, { event: "subscription_started" }), order(inDays(-300))])).toMatchObject({ status: 200, accepted: 4, errors: [{ index: 0, message: "timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site." }] });
     expect(await send("events", order(old))).toMatchObject({ status: 400, errors: [{ index: 0 }] }); expect(await send("leads", { id: 1, timestamp: old.toISOString() })).toMatchObject({ status: 200, added: 1 }); expect(await refused()).toEqual([]);
     off(); off = () => {}; expect(await recordServerEvents({ ...site, retention_months: 12 }, [order(old)])).toMatchObject({ accepted: 1, errors: [] });
+  });
+  it("go back to the last day of a month that is shorter than this one, like what deletes old data", () => {
+    const now = at("2026-03-31T12:00:00Z"), site = { retention_months: 13 }, order = (iso: string) => ({ ts: at(iso), name: "order", revenue: null });
+    expect([tooOld(site, order("2025-02-28T11:00:00Z"), now), tooOld(site, order("2025-02-28T13:00:00Z"), now), tooOld(site, order("2025-03-01T00:00:00Z"), now)]).toEqual([true, false, false]);
+    expect(tooOld({ retention_months: null }, order("2001-01-01T00:00:00Z"), now)).toBe(false);
   });
   it("stay open for a customer whose script is being flooded", async () => {
     const { workspace, site, send } = await open("active"), hit = async () => (await openE(new Request("http://localhost/api/e", { method: "POST", headers: from(), body: JSON.stringify({ s: site.id, n: "$pageview", u: "https://acme.com/", k: randomUUID() }) }))).status;
