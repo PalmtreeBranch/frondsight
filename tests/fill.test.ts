@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { asDiscord, asHtml, asJson, asSlack, asTeams, asText, checkWords, EXAMPLES, FIELDS, fill, fillLine, linesOf, noLink, type Field, type Values } from "../lib/alerts/fill.ts";
+import { plain, readDiscord } from "./chat-services.ts";
 
 const error = (work: () => unknown) => { try { work(); } catch (thrown) { return (thrown as Error).message; } return "it worked"; };
 const said = (words: string, values: Values = {}, locked = false) => asJson(fill(words, values, locked));
-const NONE = "\u200c";
 
 describe("words with fields", () => {
   it("are filled with what is known", () => {
@@ -91,19 +91,12 @@ describe("the check before words are saved", () => {
   });
 });
 
-/** What Discord makes of a text: a backslash before a sign makes it a letter, and any other of these signs means something. */
-function readDiscord(text: string) {
-  const links: string[] = [], signs: string[] = [];
-  const seen = text.replace(/\\([^\p{L}\p{N}\s])|\[((?:\\.|[^\]\\])*)\]\(<([^>]*)>\)|^[^\S\n]*(?:[-+]|\d+\.)(?=\s)|[*_~`|<>#@[\]]|https?:/gmu, (all, letter, label, url) => { if (letter) return letter; if (url) { links.push(url); return label.replace(/\\(.)/g, "$1"); } signs.push(all); return all; });
-  return { seen: seen.replaceAll(NONE, ""), links, signs };
-}
-
 describe("what a stranger wrote stays text", () => {
   const nasty = ["*bold* _it_ ~no~ `code` ||spoiler||", "<!channel> <!here> <@U123> <#C1> <https://evil.example|click>", "@everyone @here <@&1> <@1> <t:1> <:x:1>", "[click](https://evil.example)", "https://evil.example/x", "www.evil.example", "evil.example", "<img src=x onerror=\"alert('1')\">", "</p><script>alert(1)</script>",
     "# big", "> quote", ">>> all", "- one", "+ one", "1. one", "-# small", "{{DATE(2026-12-23,SHORT)}}", "&lt;b&gt; &amp;", "eve@evil.example", "\\*bold\\*", "a\\", "``` x"];
   it("in Discord", () => {
     for (const campaign of nasty) for (const words of ["{{campaign}}", "Came by {{campaign}} today", "One\n{{campaign}}\n{{link}}"]) {
-      const { seen, links, signs } = readDiscord(asDiscord(fill(words, { campaign, link: "https://stats.example.com/s1" })));
+      const { text: seen, links, signs } = readDiscord(asDiscord(fill(words, { campaign, link: "https://stats.example.com/s1" })));
       expect(signs, campaign).toEqual([]);
       expect(seen).toContain(campaign);
       expect(links).toEqual(words.includes("link") ? ["https://stats.example.com/s1"] : []);
@@ -115,7 +108,7 @@ describe("what a stranger wrote stays text", () => {
     for (const campaign of nasty) {
       const pieces = asSlack(fill("By {{campaign}}\n{{link}}", { campaign, link: "https://stats.example.com/s1" })) as { type: string; text: string; url?: string }[];
       expect(pieces.map(piece => piece.type)).toEqual(["text", "text", "text", "link"]);
-      expect(pieces[1].text.replaceAll(NONE, "")).toBe(campaign);
+      expect(plain(pieces[1].text)).toBe(campaign);
       expect(pieces[3]).toEqual({ type: "link", url: "https://stats.example.com/s1", text: "Open it in FrondSight" });
     }
     expect(asSlack([{ text: "x" }], true)).toEqual([{ type: "text", text: "x", style: { bold: true } }]);
@@ -125,7 +118,7 @@ describe("what a stranger wrote stays text", () => {
       const runs = asTeams(fill("{{campaign}}{{link}}", { campaign, link: "https://stats.example.com/s1" }), true) as { type: string; text: string }[];
       expect(runs.map(run => run.type)).toEqual(["TextRun", "TextRun"]);
       expect(runs[0].text).not.toContain("{{");
-      expect(runs[0].text.replaceAll(NONE, "")).toBe(campaign);
+      expect(plain(runs[0].text)).toBe(campaign);
       expect(runs[1]).toMatchObject({ weight: "Bolder", selectAction: { type: "Action.OpenUrl", url: "https://stats.example.com/s1" } });
     }
   });
@@ -133,7 +126,7 @@ describe("what a stranger wrote stays text", () => {
     for (const campaign of nasty) {
       const html = asHtml(fill("By {{campaign}}\nnow {{link}}", { campaign, link: "https://stats.example.com/s1?a=1&b=2" }));
       expect(html.match(/<[^>]*>/g)).toEqual(["<br>", '<a href="https://stats.example.com/s1?a=1&amp;b=2" style="color:inherit">', "</a>"]);
-      const seen = html.slice(3, html.indexOf("<br>")).replaceAll(NONE, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+      const seen = plain(html.slice(3, html.indexOf("<br>"))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
       expect(seen).toBe(campaign);
     }
   });
@@ -144,7 +137,7 @@ describe("what a stranger wrote stays text", () => {
     expect(asText(fill("{{source}}{{campaign}}", { source: "evil", campaign: ".example" }))).not.toMatch(guess);
     expect(asText(fill("{{source}}{{campaign}}", { source: "evil.", campaign: "example" }))).not.toMatch(guess);
     // What cannot be one stays as it is, so it can be copied, and so do the words of the customer.
-    for (const plain of ["acct_1024", "spring-sale", "EUR 1,049.00", "2.5", "/pricing", "a/b", "10:30"]) expect(noLink(plain)).toBe(plain);
+    for (const same of ["acct_1024", "spring-sale", "EUR 1,049.00", "2.5", "/pricing", "a/b", "10:30"]) expect(noLink(same)).toBe(same);
     expect(asText(fill("Look at https://admin.example.com/{{account}}", { account: "acct_7" }))).toBe("Look at https://admin.example.com/acct_7");
   });
   it("in JSON it is exactly what it was", () => {
