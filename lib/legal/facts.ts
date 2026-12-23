@@ -1,4 +1,80 @@
-import { HISTORY_MONTHS } from "../billing/plans.ts";
+import { CEILING, CLOSE_DAYS, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, PAST_DUE_DAYS, plans, TRIAL_DAYS, TRIAL_EVENTS } from "../billing/plans.ts";
+import { billingReady, billingSettings, operator, ownSite, supportEmail } from "../operator.ts";
 
-/** What the public pages and the legal texts claim, by name. A number in a claim comes from the constant or setting that enforces it. Stub: the public pages write them. */
-export const facts = (): Record<string, string> => ({ history: `Visits and events are kept for ${HISTORY_MONTHS} months at most.` });
+const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+/** A small number as a word, as in "three times". */
+export const word = (n: number) => WORDS[n] ?? n.toLocaleString("en");
+/** "1 day" and "14 days". */
+export const many = (n: number, what: string) => `${n.toLocaleString("en")} ${what}${n === 1 ? "" : "s"}`;
+/** When deleted data is gone from the backups as well. */
+export const goneAfter = (days: number) => (days ? `gone from our backups after at most ${many(days, "day")}` : "in no backup");
+
+/**
+ * What the public pages and the legal texts claim, by name. A number in a claim comes from the constant or the setting that
+ * enforces it, so what we say and what we do cannot drift apart. Every claim stands on its own and speaks to the customer.
+ * One that has nothing to say on this install is an empty text: a service without billing has no trial, for example.
+ */
+export function facts() {
+  const paid = billingReady(), { tax } = billingSettings(), who = operator(), support = supportEmail();
+  const withPlans = (text: string) => (paid ? text : "");
+  return {
+    // The trial.
+    trial: withPlans(`You can try everything for ${many(TRIAL_DAYS, "day")}. No card is needed.`),
+    trialEnds: withPlans("Nothing is charged after the trial unless you have chosen a plan."),
+    trialOnce: withPlans("Everybody gets one trial. A second workspace needs a plan from the start."),
+    trialRoom: withPlans(`The trial takes in up to ${many(TRIAL_EVENTS, "event")} a month, and as many from before it.`),
+
+    // What it costs, and who sells it.
+    price: paid ? `Plans start at €${plans[0].month} a month.` : "There are no plans here, and nothing to pay.",
+    yearly: withPlans(`A year costs as much as ${word(plans[0].year / plans[0].month)} months.`),
+    vat: withPlans(tax === "off" ? "Prices are in euros. No VAT is added to them." : "Prices are in euros and without VAT. Where VAT applies, it is added at checkout."),
+    seller: withPlans(tax === "managed" ? "Stripe sells the plans in its own name, through its service Link. LINK.COM stands on your card statement, and at checkout you may see the price in your own currency." : who ? `You buy from ${who.name}. Stripe takes the payment.` : ""),
+    renews: withPlans("A plan renews by itself, every month or every year, until you cancel it."),
+    cancel: withPlans("You can cancel on any day. The plan then runs to the end of the time you have paid for, and until that day you can change your mind."),
+    change: withPlans("You can change your plan on any day. What is left of the old one counts towards the new one, and you see the amount before you agree."),
+    failed: withPlans(`When a payment fails, you have ${many(PAST_DUE_DAYS, "day")} to pay it. Until then everything goes on as before.`),
+    refund: withPlans("Cancelling does not pay back what is left of a month or a year."),
+    business: "This service is for businesses, not for consumers.",
+
+    // What counts, and what happens when it is a lot.
+    counted: "An event is one thing that happened and was stored: a page view, an action you track, a lead, a payment, a refund, a change of a subscription, or an event read from your own database.",
+    free: "Accounts, people, bots, visits from domains that are not on your list, and anything that arrives twice do not count.",
+    month: "An event counts in the month in which it happened, in UTC.",
+    past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
+    over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
+    ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
+    slowed: withPlans("While a month is over your plan, some of the page views are left out when very many come from one address."),
+    gaps: withPlans("When something was left out, your reports name the days."),
+    room: "A workspace has room for 50 sites and 50 people.",
+    people: "Everybody in a workspace sees all of its sites.",
+
+    // Keeping, leaving and deleting.
+    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Payments, subscriptions, leads and accounts stay until you delete them.`,
+    ended: withPlans(`When a trial or a plan is over, the reports close. We go on collecting for ${many(COLLECT_DAYS, "day")} and keep your data for ${KEEP_DAYS}, so you can come back or take it with you.`),
+    leave: paid ? `You can leave on any day. Cancel your plan, and your data can be downloaded for ${many(KEEP_DAYS, "day")} after it ends. Delete your workspace, and it goes sooner.` : "You can leave on any day. Download your data, and delete your workspace.",
+    export: "An admin can download the data of a site on any day, one file for each kind of data, with every value as it is stored. FrondSight cannot read these files back in yet.",
+    deleting: `A site or a workspace that you delete is closed at once, and its data is deleted ${many(CLOSE_DAYS, "day")} later. Until then we can bring it back.`,
+    backups: who ? `What is deleted is ${goneAfter(who.backupDays)}.` : "",
+    erase: `You can erase one customer or one person by their id. What you erase can no longer be read here${who ? `, and it is ${goneAfter(who.backupDays)}` : ""}.`,
+
+    // Privacy.
+    region: who?.region ? `Your data and its backups are kept in ${who.region}.` : "",
+    companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
+    agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
+    cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser.",
+    address: "An IP address is used to work out an id for one day. It is not stored with your data.",
+    mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
+    pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
+
+    // Where the numbers come from.
+    database: "You can connect your own Postgres database. We read the columns that you pick, over an encrypted connection, with a user that can only read.",
+    stripe: "You can connect your own Stripe account, with a key that can only read. Names, emails and card details of your customers are not stored.",
+    secrets: "The address of your database and your Stripe key are stored encrypted, and they are not shown again.",
+    assistants: "You can connect Claude or another assistant. It sees the same reports as you do, and it can change nothing.",
+    blocked: "A browser can block the script, and anybody can send made-up events to a public address. What your server, your database and Stripe tell us does not have that weakness.",
+    selfhost: "You can also run FrondSight on your own server. It is the same code, it costs nothing, and there is no limit on events.",
+    support: support ? `Questions go to ${support}.` : "",
+  };
+}
+/** The name of a claim. */
+export type Fact = keyof ReturnType<typeof facts>;
