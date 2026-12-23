@@ -23,7 +23,7 @@ import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
 import { skip } from "./skipped.ts";
-import { whyInvalid, whyLeft } from "./why.ts";
+import { whyApp, whyHost, whyInvalid, whyLeft } from "./why.ts";
 import { claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
@@ -53,7 +53,9 @@ export type HitResult = "ok" | "bot" | "host" | "invalid";
 export type HitAnswer = HitResult | "unknown-site" | "site-full" | "busy";
 
 const hitOf = (text: string): (BrowserHit & { s: string }) | undefined => { const hit = parse(text); return hit && typeof hit === "object" && typeof hit.s === "string" && hit.s.length <= 80 ? hit : undefined; };
-const lastingId = (vid: unknown) => (typeof vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(vid) ? `p${vid}` : null);
+const lastingId = (vid: unknown, letter = "p") => (typeof vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(vid) ? `${letter}${vid}` : null);
+/** An app on a phone has no page. It says its own name and that of the screen. */
+export const isApp = (hit: BrowserHit) => typeof hit.u === "string" && /^app:\/\//i.test(hit.u);
 /** Who somebody is, that they signed out, and that a page is still open, is worth knowing but no event. */
 const isEvent = (name: string) => name === "$pageview" || !isCommand(name);
 const isCommand = (name: string) => (COMMANDS as readonly string[]).includes(name);
@@ -79,10 +81,9 @@ export async function takeHit(text: string, headers: Headers, told: string[] = [
   }
 }
 /** All that is kept in memory next to the text while it waits. Thousands can wait, and 16 kB of text can become a megabyte of objects. */
-function senderOf(text: string, headers: Headers) {
-  const hit = hitOf(text);
-  return hit && { site: hit.s, visitor: `${hit.s} ${lastingId(hit.vid) ?? `${clientIp(headers)} ${(headers.get("user-agent") ?? "").slice(0, 300)}`}` };
-}
+function senderOf(text: string, headers: Headers) { const hit = hitOf(text); return hit && { site: hit.s, visitor: whoSends(hit, headers) }; }
+/** Messages with the same one go one after the other. */
+export const whoSends = (hit: BrowserHit & { s: string }, headers: Headers) => `${hit.s} ${lastingId(hit.vid) ?? `${clientIp(headers)} ${(headers.get("user-agent") ?? "").slice(0, 300)}`}`;
 let away = 0;
 /** Says it at once, and a minute later how many it were. */
 function sayBusy() {
@@ -102,9 +103,9 @@ async function take(hit: BrowserHit & { s: string }, headers: Headers, told: str
   missed(site, hit, headers, now);
   return "site-full";
 }
-/** Too much came at once, and a page sends nothing a second time. So the reports say on which day something is missing. */
+/** Too much came at once, and a page sends nothing a second time. So the reports say on which day something is missing. An app sends it again. */
 function missed(site: Site, hit: BrowserHit, headers: Headers, now: Date) {
-  const seen = judge(site, hit, headers);
+  const seen = isApp(hit) ? "ok" : judge(site, hit, headers);
   if (typeof seen === "object" && isEvent(seen.name) && !unwanted(site, hit, seen.hostname, headers)) countUsage(site.workspace_id, now, { slowed: 1 });
 }
 
@@ -134,9 +135,10 @@ async function leftOut(site: Site, name: string, address: string, now: Date): Pr
 export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Headers, now = new Date(), patient: Patience = once, told: string[] = []): Promise<HitResult> {
   const seen = judge(site, hit, headers), guard = site.privacy_guard;
   if (seen === "host" && isEvent(cleanName(hit.n)!)) skip(site.id, `refused:${hostOf(hit.u)}`, now);
-  if (seen === "invalid") told.push(whyInvalid(hit));
+  if (seen === "invalid") told.push(whyInvalid(hit)); else if (seen === "host") told.push(whyHost(hostOf(hit.u)!));
   if (typeof seen === "string") return seen;
-  const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers), isIdentify = name === "$identify";
+  const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers), isIdentify = name === "$identify", app = isApp(hit), wrong = app && whyApp(hit, isEvent(name));
+  if (wrong) { told.push(wrong); return "invalid"; }
   const about = cleanProps(name === AWAY ? withPath(hit.p) : hit.p, guard), person = cleanProps(isIdentify ? hit.up : undefined, guard), user = cleanId(hit.uid, guard), account = cleanId(hit.aid, guard);
   // Said before anything of the site is looked at, or everybody could tell from it what the site leaves out and how its customer stands.
   told.push(...whyLeft(about, person, user, account));
@@ -148,23 +150,25 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   if (isEvent(name) || isIdentify) for (const what of [...about.why?.keys() ?? [], ...person.why?.keys() ?? [], ...(user.rejected ? ["userId"] : []), ...(account.rejected ? ["accountId"] : [])]) skip(site.id, `property:${what}`, now);
 
   // Whoever asks not to be recognised, or was erased, is counted by the day like any stranger, also when the script or a program of somebody else sends an id.
-  const store = (persistent: string | null) => storeHit(site, hit, headers, { name, hostname, ua, address, props: about.props, own: person.props, user: user.id, account: account.id, persistent }, now, patient);
-  const lasting = headers.get("sec-gpc") === "1" ? null : lastingId(hit.vid);
+  const at = app ? new Date(now.getTime() - ((hit.ago as number | undefined) ?? 0)) : now;
+  const store = (persistent: string | null) => storeHit(site, hit, headers, { name, hostname, ua, address, app, props: about.props, own: person.props, user: user.id, account: account.id, persistent }, at, patient);
+  const lasting = headers.get("sec-gpc") === "1" ? null : lastingId(hit.vid, app && hit.yes !== 1 ? "a" : "p");
   if (!(await store(lasting))) await store(null);
   return "ok";
 }
 
-interface Checked { name: string; hostname: string; ua: string; address: string; props: Props; /** What an `identify` says about the person, next to what it says about the account. */ own: Props; user: string | null; account: string | null; persistent: string | null }
-/** False when nothing was stored, because the visitor with this id was erased. */
-async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, hostname, ua, address, props, own, user: sentUser, account: sentAccount, persistent }: Checked, now: Date, patient: Patience): Promise<boolean> {
+interface Checked { name: string; hostname: string; ua: string; address: string; app: boolean; props: Props; /** What an `identify` says about the person, next to what it says about the account. */ own: Props; user: string | null; account: string | null; persistent: string | null }
+/** Stores what happened at `now`. False when nothing was stored, because the visitor with this id was erased. */
+async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, hostname, ua, address, app, props, own, user: sentUser, account: sentAccount, persistent }: Checked, now: Date, patient: Patience): Promise<boolean> {
   const path = scrubPath(hit.u!), isIdentify = name === "$identify";
   // Whoever tries again has to know later whether it is stored already.
   const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : patient === once ? null : `b:${randomUUID()}`;
-  const daily = persistent && hit.vn !== 1 ? null : await patient(() => visitorIds(site.id, address, ua, now.getTime()));
-  if (daily && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
+  // The id of a day comes from the address and the browser, and in an app from the one it sends: phones are never told apart by what they are.
+  const daily = persistent && (app || hit.vn !== 1) ? null : await patient(() => visitorIds(site.id, app ? "app" : address, app ? hit.vid as string : ua, now.getTime()));
+  if (daily && !app && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
   const visitorId = persistent ?? daily!.today;
-  // The same visit can stand under another id: yesterday's just after midnight, or today's when the visitor just agreed to a lasting one.
-  const known = [visitorId, ...(daily ? [daily.today, daily.yesterday] : [])].filter(Boolean);
+  // The same visit can stand under another id: yesterday's just after midnight, today's when the visitor just agreed to a lasting one, or that of an app from before the yes.
+  const known = [visitorId, ...(persistent && hit.yes === 1 ? [`a${persistent.slice(1)}`] : []), ...(daily ? [daily.today, daily.yesterday] : [])].filter(Boolean);
   const referrerHost = hostOf(hit.r);
   // A link between two of your own hostnames is not a referral, and campaign tags on such a link say nothing about where the visitor came from.
   const internal = !!referrerHost && (referrerHost === hostname || (site.hostnames.length > 0 && hostAllowed(site, referrerHost)));
@@ -174,8 +178,8 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
   // The mark of an ad says who sent the visitor, also when nobody wrote a source on the link.
   const utm = { source: cleanCampaign(given.us) ?? (clickId ? MARKS[clickId].source : null), medium: cleanCampaign(given.um), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
   const place = placeFor(headers, address), country = place.country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
-  const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
-  const clicks = persistent && site.keep_click_ids ? clickIdsOf(hit.ids) : null;
+  const { os, browser, device } = { ...parseUa(ua, typeof hit.w === "number" ? hit.w : undefined), ...(app && { browser: "App" }) };
+  const clicks = persistent?.startsWith("p") && site.keep_click_ids ? clickIdsOf(hit.ids) : null;
 
   return patient(again => storing(site, async (db): Promise<boolean> => {
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
@@ -253,7 +257,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
       await db.query(
-        `update frondsight.sessions set ended = false, last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
+        `update frondsight.sessions set ended = false, last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = case when last_at <= $3 then $6 else exit_path end,
            user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }

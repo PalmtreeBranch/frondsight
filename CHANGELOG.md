@@ -31,6 +31,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A property can hold 255 characters, and the name of a company. Before it was 200, and `company_name` was left out like the name of a person.
 - **Settings → Tracking** says what arrived and was not stored, with how often: domains that are not on the list, properties that can name a person, ids that are an email address, and visits that your server named and nobody knows. The answer to the script says it too, in the header `x-frondsight-why`. An event whose name starts with `$` is turned away.
 - Whoever agreed to be recognised can be erased, by the id in their browser: `visitorId` at `/api/v1/erase`. [How](docs/privacy.md#a-visitor-who-agreed). Whoever sends Global Privacy Control is counted by the day, also when an id comes along.
+- Apps on phones can send their screens and events, up to 100 at once and up to 48 hours later, when a phone had no network. [In an app on a phone](docs/tracking.md#in-an-app-on-a-phone) says how.
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
 - Connecting the same assistant for a second site no longer ends its connection to the first one.
 - A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.

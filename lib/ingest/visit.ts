@@ -9,10 +9,11 @@ export const visitKey = (value: unknown): string | null => (typeof value === "st
 
 /**
  * What the same person did before signing in belongs to them. A daily id can be shared by two people on one network, so
- * only this visit is linked. An id that the person agreed to keep links every visit.
+ * only this visit is linked. An id that the person agreed to keep links every visit, and so does that of an app.
  */
 export async function claimVisits(db: Queryable, siteId: string, visit: { sessionId: string; visitorId: string }, userId: string | null, accountId: string | null) {
-  const lasting = visit.visitorId.startsWith("p"), values = [siteId, userId, accountId, lasting ? visit.visitorId : visit.sessionId];
+  // The id that an app gives without a yes ends with the app, but it is that of one phone.
+  const lasting = /^[pa]/.test(visit.visitorId), values = [siteId, userId, accountId, lasting ? visit.visitorId : visit.sessionId];
   const claim = (table: string, visitColumn: string) => `update frondsight.${table} set user_id = coalesce(user_id, $2), account_id = coalesce(account_id, $3)
      where site_id = $1 and ${lasting ? "visitor_id" : visitColumn} = $4 and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`;
   for (const table of ["events", "leads"]) await db.query(claim(table, "session_id"), values);

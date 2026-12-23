@@ -158,6 +158,40 @@ Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-A
 - An answer of `404` with the header `x-frondsight: wrong-key` means that the key was cut off, or belongs to another site than the one in `data-site`.
 - With a content security policy, `'self'` in `script-src` and `connect-src` is enough.
 
+## In an app on a phone
+
+An app has no page for a script, so it sends the messages itself, to the same address and without a key. A screen counts like a page, and the app like a domain. When your site has a list of domains, put the name of the app on it.
+
+```http
+POST https://analytics.example.com/api/e
+Content-Type: application/json
+User-Agent: FrondSight-App/1.0 (iPhone; iOS 27.2)
+
+[
+  { "s": "your-site-id", "n": "$pageview", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "5406574f-d485-496f-9f33-81a52c31e1d9", "tz": "Europe/Stockholm", "ago": 90000 },
+  { "s": "your-site-id", "n": "order_started", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "1f0eab52-7a43-4c0f-9d0e-2c1f7a5b6d90", "tz": "Europe/Stockholm", "ago": 12000, "p": { "size": "L" } }
+]
+```
+
+| Name | Holds |
+| --- | --- |
+| `s` | The site id. |
+| `n` | `$pageview` for a screen, `$identify` when somebody signs in, `$reset` when they sign out, `lead`, or the name of an event of yours. |
+| `u` | The name of the app and that of the screen, without an id in it. One name for iPhone and Android makes them one app. |
+| `vid` | A random id for the visitor. Make it anew at every start of the app and keep it in memory only. |
+| `yes` | `1` once the visitor agreed to be recognised. From then on the app may keep the id, and visits weeks apart belong together. |
+| `k` | A random key for this message, so that it counts once when it is sent again. |
+| `ago` | How many milliseconds ago it happened, up to 48 hours. |
+| `tz` | The time zone, for the country. |
+| `p` | The properties of the event, and with `$identify` those of the account. |
+| `uid`, `aid` | The user and the account, in every message while somebody is signed in. |
+
+The user agent says the device and the system: `(iPhone; iOS 27.2)`, `(iPad; iOS 27.2)`, `(Android 16; Mobile)` or `(Android 16; Tablet)`. What a phone sends without a network waits in the app. A list has up to 100 messages and 64 kB, and the oldest comes first. One message can also go without the brackets.
+
+A list that arrives is answered with `202` and one answer for each message, in the words of the table [below](#when-nothing-arrives): `{ "answers": [{ "answer": "ok" }, { "answer": "ok", "why": "…" }] }`. Send all of it again later when the answer is `429`, `500` or more, when there is none, or when it lacks the header `x-frondsight`, as that of a hotel that wants you to sign in first. Nothing counts twice. Drop it after any other answer. Amounts of money are only taken [from your server](server.md), because anybody can look into an app.
+
 ## When nothing arrives
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
@@ -170,10 +204,10 @@ Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-A
 | --- | --- | --- |
 | `202` | `ok` | It arrived. Your exclusions answer the same, so nobody can find them out from the page. |
 | `202` | `bot` | A bot sent it, so it does not count. |
-| `202` | `host` | It comes from a domain that is not on the list. |
+| `202` | `host` | It comes from a domain that is not on the list. `x-frondsight-why` names it. |
 | `400` | `invalid` | The message is not right, and `x-frondsight-why` says what is wrong with it. |
 | `404` | `unknown-site` | There is no site with the id in `data-site`. |
-| `413` | `too-large` | It has more than 16 kB. |
+| `413` | `too-large` | It has more than 16 kB, or a list of an app more than 64 kB. |
 | `429` | `rate-limited`, `site-full` | One address, or the whole site, sent too much in a short time. |
 | `503` | `busy` | There was no room for it just now. |
 

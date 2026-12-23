@@ -85,17 +85,19 @@ export function visitorNamed(value: unknown): { id: string } | { error: string }
 export const SEEN = "(source = 'browser' or (account_id is null and user_id is null))";
 export const SEEN_EVENTS = `${SEEN} and not (dedupe_key is not null and starts_with(dedupe_key, 'l:') and exists (select 1 from frondsight.leads l where l.site_id = t.site_id and l.id = substr(t.dedupe_key, 3) and not (l.source = 'browser' or (l.account_id is null and l.user_id is null))))`;
 /**
- * A visitor who agreed to be recognised, by the id in their browser, with or without the p. What your server, your database or
+ * A visitor who agreed to be recognised, by the id in their browser, with or without the p. An app has the same id under another
+ * letter for as long as nobody agreed to it. What your server, your database or
  * a payment company said about an account or a user stays with these, and leads to no visit any more.
  */
 export async function eraseVisitor(siteId: string, given: string): Promise<Erased & { visits: number }> {
   return tx(async db => {
-    const ids = [`p${given}`, ...(given.startsWith("p") ? [given] : [])], own = "from frondsight.$ where site_id = $1 and visitor_id = any($2)";
+    const ids = [`p${given}`, `a${given}`, ...(/^[pa]/.test(given) ? [given] : [])], own = "from frondsight.$ where site_id = $1 and visitor_id = any($2)";
     const found: string[] = (await db.query(`${["sessions", "events", "leads"].map(table => `select visitor_id ${own.replace("$", table)}`).join(" union ")} order by 1`, [siteId, ids])).rows.map(row => row.visitor_id);
     if (!found.length) return { ...NOTHING, visits: 0 };
     // Whatever their browser sends now waits until this is through, and then finds the mark.
     for (const id of found) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId}:${id}`]);
-    await forget(db, siteId, "visitor", found);
+    // A phone goes on with its id under either letter.
+    await forget(db, siteId, "visitor", [...new Set(found.flatMap(id => [`p${id.slice(1)}`, `a${id.slice(1)}`]))]);
     await dropLeads(db, siteId, `visitor_id = any($2) and ${SEEN}`, [found]);
     const events = await db.query(`delete ${own.replace("$", "events t")} and ${SEEN_EVENTS}`, [siteId, found]);
     for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = null, session_id = null where site_id = $1 and visitor_id = any($2)`, [siteId, found]);
