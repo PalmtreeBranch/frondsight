@@ -4,6 +4,7 @@ import { Busy, Gate } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { isoDate, localMidnight } from "../query/range.ts";
+import { zip } from "../zip.ts";
 
 /**
  * What is stored of a site, as files of JSON lines, with every value as it stands in the database. CSV would lose which
@@ -60,6 +61,8 @@ const files: Record<string, File> = {
 };
 /** What there is, for the page. `days` says whether the chosen days count for it. */
 export const FILES = Object.entries(files).map(([table, { title, holds, at }]) => ({ table, title, holds, days: !!at }));
+/** Asked for instead of a table: all of these files in one archive. It counts as one download. */
+export const EVERYTHING = "everything";
 
 /** As YYYY-MM-DD, both included, in the time zone of the site. An empty one leaves that side open. */
 export interface Days { from?: string | null; to?: string | null }
@@ -96,7 +99,7 @@ function chosen(table: string, { from, to }: Days): Chosen {
  * where it expected a file leaves the page and shows what a program would read.
  */
 export function mayDownload(site: Pick<Site, "workspace_id">, table: string, days: Days = {}): void {
-  chosen(table, days);
+  chosen(table === EVERYTHING ? "events" : table, days);
   if (running.has(site.workspace_id)) throw new Busy("Another file of this workspace is being downloaded right now. Try again in a few minutes.");
   // Asking is free, so what was taken is given back at once.
   if (!limits.download.allow(site.workspace_id)) throw new Busy("This workspace has downloaded a lot of files in the last hour. Try again in a few minutes.");
@@ -127,36 +130,51 @@ async function read(table: string, { file, from, to }: Chosen, site: Place, befo
 }
 
 const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gi, "-").slice(0, 40).replace(/^-|-$/g, "").toLowerCase();
+const named = (site: Place, table: string, { from, to }: Days, kind: string) => `${[plain(site.name) || site.id, table.replaceAll("_", "-"), from, from || to ? "to" : "", to || isoDate(new Date(), site.timezone)].filter(Boolean).join("-")}.${kind}`;
+
+/** What a browser gets next, and whether that is all. */
+interface Step { bytes: Uint8Array; last: boolean }
+const DONE: Step = { bytes: new Uint8Array(), last: true };
+async function* pagesOf(site: Place, table: string, wanted: Chosen): AsyncGenerator<Step> {
+  let page = NOTHING;
+  do { page = await read(table, wanted, site, page); yield { bytes: page.bytes, last: !page.after }; } while (page.after);
+}
+async function* bytesOf(steps: AsyncIterable<Step>) { for await (const { bytes } of steps) yield bytes; }
+/** Every file in it is named as it would be on its own, and holds the same. */
+async function* archiveOf(site: Place, days: Days): AsyncGenerator<Step> {
+  const parts = Object.keys(files).map(table => { const wanted = chosen(table, days); return { name: named(site, table, wanted, "jsonl"), pages: bytesOf(pagesOf(site, table, wanted)) }; });
+  for await (const bytes of zip(parts)) yield { bytes, last: false };
+  yield DONE;
+}
 
 /**
- * One file of a site. The first page is read before this answers, so whatever goes wrong at the start is an error and not a
- * broken file. The next one is only read when the browser has taken the last. One that takes nothing for `patience` is cut
- * off, and so is whoever may no longer have the data.
+ * One file of a site, or everything. What comes first is there before this answers, so whatever goes wrong at the start is an
+ * error and not a broken file. The next page is only read when the browser has taken the last. One that takes nothing for
+ * `patience` is cut off, and so is whoever may no longer have the data.
  */
 export async function download(memberId: string, site: Place, table: string, days: Days = {}, patience = PATIENCE): Promise<Download> {
   mayDownload(site, table, days);
-  const wanted = chosen(table, days), { from, to } = wanted, key = site.workspace_id;
-  const name = `${plain(site.name) || site.id}-${table.replaceAll("_", "-")}-${from ? `${from}-` : ""}${from || to ? "to-" : ""}${to ?? isoDate(new Date(), site.timezone)}.jsonl`;
-  let page = NOTHING, at = 0, over = false, timer: NodeJS.Timeout | undefined;
-  const end = () => { clearTimeout(timer); running.delete(key); over = true; page = NOTHING; };
+  const all = table === EVERYTHING, wanted = chosen(all ? "events" : table, days), steps = all ? archiveOf(site, days) : pagesOf(site, table, wanted), key = site.workspace_id;
+  let step: Step = { ...DONE, last: false }, at = 0, over = false, timer: NodeJS.Timeout | undefined;
+  const end = () => { clearTimeout(timer); running.delete(key); over = true; step = DONE; };
   const next = () => pages.run(key, async () => {
     if ((await siteFor(memberId, site.id, true))?.role !== "admin") throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
-    page = await read(table, wanted, site, page); at = 0;
+    step = (await steps.next()).value; at = 0;
   });
   limits.download.allow(key); running.add(key);
   try { await next(); } catch (error) { end(); throw error; }
 
   type To = ReadableStreamDefaultController<Uint8Array>;
   const wait = (browser: To) => { timer = setTimeout(() => { end(); browser.error(new Error("The browser has taken nothing for too long.")); }, patience); timer.unref(); };
-  return { name, type: "application/x-ndjson; charset=utf-8", size: page.after ? undefined : page.bytes.length, stream: new ReadableStream<Uint8Array>({
+  return { name: named(site, all ? "" : table, wanted, all ? "zip" : "jsonl"), type: all ? "application/zip" : "application/x-ndjson; charset=utf-8", size: step.last ? step.bytes.length : undefined, stream: new ReadableStream<Uint8Array>({
     start: wait, cancel: end,
     async pull(browser) {
       clearTimeout(timer);
       try {
-        if (at >= page.bytes.length && page.after) await next();
+        if (at >= step.bytes.length && !step.last) await next();
         if (over) return;
-        if (at < page.bytes.length) browser.enqueue(page.bytes.subarray(at, (at += PIECE)));
-        if (at < page.bytes.length || page.after) return wait(browser);
+        if (at < step.bytes.length) browser.enqueue(step.bytes.subarray(at, (at += PIECE)));
+        if (at < step.bytes.length || !step.last) return wait(browser);
         end(); browser.close();
       } catch (error) {
         if (over) return;

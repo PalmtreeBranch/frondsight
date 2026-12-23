@@ -11,10 +11,11 @@ import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
+import * as care from "../app/actions/workspace.ts";
 import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
-import { closeSite } from "../lib/workspace/close.ts";
+import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import { hashPassword } from "../lib/core/secret.ts";
 import { forgetSite } from "../lib/core/sites.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -76,6 +77,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveDelivery: site => delivery.saveDelivery(site, form({ emails: "bob@example.com" })), sendTest: site => delivery.sendTest(site),
   saveLink: site => growth.saveLink(site, { name: "Taken", url: "https://acme.com/", tags: { utm_source: "taken" } as never }), deleteLink: (site, of) => growth.deleteLink(site, of.link), previewSpend: site => growth.previewSpend(site, paste, defaults), importSpend: site => growth.importSpend(site, paste, defaults), addSpend: site => growth.addSpend(site, row, true), removeSpend: site => growth.removeSpend(site, { channel: "Email", source: "newsletter", campaign: "Spring" }),
   nameCampaign: site => growth.nameCampaign(site, "1200001", "Taken"), saveChannelRules: site => growth.saveChannelRules(site, []), leadAccounts: site => growth.leadAccounts(site), tieLead: site => growth.tieLead(site, "lead", "acme"), removeLead: site => growth.removeLead(site, "lead"),
+  askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 
@@ -85,7 +87,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => name !== "createSite").sort());
+    const all = [sites, sources, payments, delivery, growth, care].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -114,12 +116,13 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "eraseAccount", "deleteSite"];
+    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
       // Who may not do it at all reads that first.
-      expect(await call(vic, name, "ours", ours), name).toEqual(refused(name === "deleteSite" ? noSite : name === "previewRule" ? /^The trial/ : onlyAdmin));
+      expect(await call(vic, name, "ours", ours), name).toEqual(refused(["removeSite", "deleteSite"].includes(name) ? noSite : name === "previewRule" ? /^The trial/ : onlyAdmin));
+      if (name === "removeSite") await reopenSite("ours");
     }
   });
   it("lets the secret of a webhook go while locked, and takes no new one", async () => {
@@ -131,7 +134,8 @@ describe("an action about a site", () => {
 
 describe("an action about a workspace", () => {
   beforeEach(service);
-  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })) };
+  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })),
+    deleteWorkspace: workspace => care.deleteWorkspace(workspace, "Ours", "x"), saveDetails: workspace => care.saveDetails(workspace, { company: "Taken", country: "Sweden", address: "", number: "" }), readAgreement: workspace => care.readAgreement(workspace, workspace) };
 
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
@@ -201,7 +205,8 @@ describe("a page", () => {
 });
 
 describe("a route of the dashboard", () => {
-  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder);
+  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => name !== "download");
+  // Files are for admins only, so tests/data.test.ts has them.
   const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   beforeEach(service);
@@ -268,7 +273,7 @@ describe("an install of one's own", () => {
   beforeEach(async () => { ours = await fill("ours", await homeWorkspace(), "ann@example.com"); [ann, vic, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("vic@example.com", "viewer")), signedIn()]); });
 
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
-    const before = await everything(ours); for (const name of Object.keys(ACTIONS)) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
+    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
     for (const act of [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))]) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
     expect(await everything(ours)).toEqual(before);
     const open = async (who: Browser, tab: string) => String(await who.show((await import("../app/[site]/settings/page.tsx")).default, { site: "ours" }, { tab })), team = await open(vic, "team"); expect(team).toContain("ann@example.com"); expect(team).toContain("Everyone here can see every site of this install."); expect(await open(ann, "server")).toContain("This server"); expect(await open(ann, "site")).toContain("Drop values that look personal");
