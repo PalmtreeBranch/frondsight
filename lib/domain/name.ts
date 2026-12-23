@@ -13,13 +13,13 @@ const findable = (name: string) => name.includes(".") && name.length <= 253 && !
 let told = false;
 /**
  * The name that the records of customers point to, or "" when this install takes no names. OWN_DOMAIN_TARGET says it. Without
- * it, a service takes the host of its own address, because its Caddy asks for certificates. An install that somebody runs for
- * themselves has another proxy in front, which knows nothing of new names, so there it is off until somebody turns it on.
+ * it, a service takes the host of its own address, because its Caddy asks for certificates. Vercel has no such Caddy, and an
+ * install that somebody runs for themselves has another proxy in front, so there it is off until somebody turns it on.
  */
 export function target(): string {
   const said = process.env.OWN_DOMAIN_TARGET?.trim() ?? "";
   if (/^(?:off|none|no|false|0)$/i.test(said)) return "";
-  const name = said ? bare(said) : hosted() && publicUrl().startsWith("https://") ? ownHost() : "";
+  const name = said ? bare(said) : hosted() && !process.env.VERCEL && publicUrl().startsWith("https://") ? ownHost() : "";
   if (!name || findable(name)) return name;
   if (said && !told) { told = true; console.warn("[frondsight] OWN_DOMAIN_TARGET is not a name such as names.example.com, so nobody can use a name of their own."); }
   return "";

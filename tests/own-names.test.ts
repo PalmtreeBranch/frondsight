@@ -70,7 +70,7 @@ describe("The name that customers point to", () => {
   const set = (over: Record<string, string | undefined>) => hostedOn({ OWN_DOMAIN_TARGET: undefined, ...over });
   it.each([
     [{}, "stats.example.com"], [{ OWN_DOMAIN_TARGET: "Names.Acme.net." }, "names.acme.net"], [{ OWN_DOMAIN_TARGET: "https://names.acme.net/" }, "names.acme.net"], [{ OWN_DOMAIN_TARGET: "off" }, ""], [{ PUBLIC_URL: "http://stats.example.com" }, ""], [{ PUBLIC_URL: undefined }, ""],
-    [{ HOSTED: undefined }, ""], [{ HOSTED: undefined, OWN_DOMAIN_TARGET: "names.acme.net" }, "names.acme.net"],
+    [{ HOSTED: undefined }, ""], [{ HOSTED: undefined, OWN_DOMAIN_TARGET: "names.acme.net" }, "names.acme.net"], [{ VERCEL: "1" }, ""], [{ VERCEL: "1", OWN_DOMAIN_TARGET: "names.acme.net" }, "names.acme.net"],
   ])("with %j is %j", (over, name) => { const undo = set(over); try { expect(target()).toBe(name); } finally { undo(); } });
   it("is none when the setting is no name, and says so once", () => {
     const undo = set({ OWN_DOMAIN_TARGET: "localhost" }), warn = vi.spyOn(console, "warn").mockImplementation(() => {});
