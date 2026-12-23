@@ -1,7 +1,7 @@
 "use server";
 import { after } from "next/server";
 import { refresh } from "next/cache";
-import { openSite } from "@/lib/auth/access.ts";
+import { CONNECTS, openSite, whomToAsk } from "@/lib/auth/access.ts";
 import { one, sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { sentNames } from "@/lib/query/known.ts";
@@ -18,10 +18,17 @@ import { idOf, run, word } from "./run.ts";
 /**
  * What a form says about where the database is. On an install of one's own that is the name of a setting of this server. A service
  * takes the address itself, and never a name, or a customer would read the databases of whoever runs it. One that is stored already
- * does not go back to the browser, so a form that leaves it empty means that one.
+ * does not go back to the browser, so a form that leaves it empty means that one. The settings of a server name the databases of all
+ * its sites, so whoever is in for some works with those that are connected here, and hears the same of any other name, set or not.
  */
-const given = (where: unknown): Place | undefined => { if (!hosted()) return { env: word(where, 80) }; const address = typeof where === "string" ? where.trim() : ""; return address ? { address } : undefined; };
-const placeIn = async (siteId: string, id: string | null, where: unknown): Promise<Place> => given(where) ?? (id ? placeOf(siteId, id) : { address: "" });
+type Opened = Awaited<ReturnType<typeof openSite>>;
+async function given({ member, site }: Opened, where: unknown): Promise<Place | undefined> {
+  if (hosted()) { const address = typeof where === "string" ? where.trim() : ""; return address ? { address } : undefined; }
+  const env = word(where, 80);
+  if (!member.all && !(await one("select 1 from frondsight.sources where site_id = $1 and url_env = $2", [site.id, env]))) throw new Error(`${CONNECTS}${await whomToAsk(site.workspace_id)}`);
+  return { env };
+}
+const placeIn = async (opened: Opened, id: string | null, where: unknown): Promise<Place> => await given(opened, where) ?? (id ? placeOf(opened.site.id, id) : { address: "" });
 
 function readMapping(text: string) {
   let data: unknown;
@@ -31,10 +38,10 @@ function readMapping(text: string) {
 
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, where: string) => run(async () => {
-  const { site } = await openSite(siteId, "share"), known = idOf(id);
+  const opened = await openSite(siteId, "share"), { site } = opened, known = idOf(id);
   // Nobody fills in the whole form, only to read at the end that there is no room for one more, or that this one is connected already.
   if (!id) await roomFor("databases", site.id);
-  const place = await placeIn(site.id, known, where);
+  const place = await placeIn(opened, known, where);
   await onlyOnce(site.id, place, known);
   const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(place, site), sentNames(site.id), listSources(site.id), one("select 1 from frondsight.stripe_connections where site_id = $1", [site.id]), id ? undefined : formerMapping(site.id, place)]);
   // A second database can bring the same event as the first.
@@ -43,12 +50,12 @@ export const lookAtSource = async (siteId: string, id: string | null, where: str
 });
 /** `id` is the one that is changed, if there is one. `url_env` holds what the form says about the place. */
 export const testSource = async (siteId: string, input: { id?: string | null; url_env: string; mapping: string }) => run(async () => {
-  const { site } = await openSite(siteId, "share"), place = await placeIn(site.id, idOf(input.id), input.url_env), mapping = readMapping(input.mapping), check = await checkSource(place, mapping, site);
+  const opened = await openSite(siteId, "share"), { site } = opened, place = await placeIn(opened, idOf(input.id), input.url_env), mapping = readMapping(input.mapping), check = await checkSource(place, mapping, site);
   return { check, grants: grantSql(mapping, { rls: check.rls, role: check.user && !check.mighty ? check.user : undefined }), login: readerLogin(place) };
 });
 /** `forget` also removes the events of lines that are no longer read. */
 export const saveSource = async (siteId: string, id: string | null, input: { name: string; url_env: string; mapping: string; forget?: boolean }) => run(async () => {
-  const { site } = await openSite(siteId, input.forget === true ? "delete" : "share"), place = given(input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
+  const opened = await openSite(siteId, input.forget === true ? "delete" : "share"), { site } = opened, place = await given(opened, input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
   if (place && "env" in place) sourceUrl(place.env);
   // Without a new address, one that is connected already stays where it is.
   const next = { name, mapping, place }, forget = input.forget === true, known = idOf(id);

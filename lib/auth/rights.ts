@@ -67,6 +67,8 @@ export async function outOfLists(db: Queryable, sites: string[]): Promise<void> 
 /** Who adds a site is who runs sites, and is in for every one of them. Somebody who is in for some would not see the new one. */
 export const mayAddSite = ({ role, all }: Seat): boolean => all && can(role, "manage");
 export const ADDS = "Only an editor or an admin who is in for every site can add one.";
+/** On an install of one's own the settings of the server name the databases of all its sites, so choosing one is for whoever is in for every site. */
+export const CONNECTS = "Only an editor or an admin who is in for every site can connect a database here.";
 
 /** Who may get something about a site: everybody who may open it, whoever is in longest first. Asked when something is sent, not when somebody was chosen, because a place can be gone since. */
 export const readersOf = async (siteId: string, db: Queryable = pool()): Promise<{ id: string; email: string }[]> => (await db.query(`select m.id, m.email from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id join frondsight.members m on m.id = p.member_id

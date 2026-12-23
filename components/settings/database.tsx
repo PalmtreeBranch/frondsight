@@ -1,7 +1,8 @@
+import { AskAdmin } from "@/components/app/ask-admin";
 import { NoDatabase, SourceBuilder } from "@/components/app/source-builder";
 import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/source-card";
 import { Section, ui } from "@/components/app/ui";
-import type { Insider } from "@/lib/auth/rights.ts";
+import { CONNECTS, type Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -36,7 +37,9 @@ async function fullText(siteId: string): Promise<string | undefined> { try { awa
 /** The tab Database in the settings of a site. Viewers do not get here. */
 export async function DatabaseSettings({ site, member }: { site: Site; member: Insider }) {
   const { id: siteId, workspace_id: home, timezone, account_noun: noun } = site, now = Date.now(), service = hosted(), place = await standing(home), locked = !place.reports;
-  const [sources, streams, still, full] = await Promise.all([listSources(siteId), sourceStatus(siteId), place.collects ? undefined : refusal(site, "database"), locked ? undefined : fullText(siteId)]), variables = sourceNames();
+  const [sources, streams, still, full] = await Promise.all([listSources(siteId), sourceStatus(siteId), place.collects ? undefined : refusal(site, "database"), locked ? undefined : fullText(siteId)]);
+  // A service knows no such names. On an install of one's own they are those of all sites, so they are not for whoever is in for some.
+  const chooses = service || member.all, variables = chooses ? sourceNames() : [];
   // Whoever is suspended is not helped by a plan.
   const shared = { keeps: !can(member.role, "delete"), siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
   const rows = sources.map((source): SourceRow => {
@@ -51,6 +54,7 @@ export async function DatabaseSettings({ site, member }: { site: Site; member: I
     {rows.map(source => <SourceCard key={source.id} {...shared} source={source} variables={variables} locked={locked} />)}
     {locked ? !(still && rows.some(row => row.doing === "stopped")) && <Locked standing={place} workspaceId={home} />
       : full !== undefined ? <p className={ui.muted}>{full}</p>
+      : !chooses ? <p className={ui.muted}>{CONNECTS} <AskAdmin workspace={home} /></p>
         : rows.length === 0 ? (service || variables.length ? <SourceBuilder {...shared} variables={variables} /> : <NoDatabase />)
           : (service || unused.length > 0) && <AnotherSource key={rows.length} {...shared} variables={unused} />}
   </Section>;
