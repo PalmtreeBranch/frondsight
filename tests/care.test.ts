@@ -328,13 +328,15 @@ describe("what is due", () => {
   /** One round, and what one admin got. */
   const hears = async (id: string, now = NOW) => { if (!(await count("workspace_members", `workspace_id = '${id}'`))) await join(id); await care(now); return mail().map(line => line.replace("jo@example.com: ", "")); };
   const free = { ...old, gift_plan: "scale" };
+  /** One after the other. A round that finds a workspace without anybody in it tries again an hour later, and would hide a message. */
+  const nothing = async (...made: Parameters<typeof workspaceIn>[]) => { for (const one of made) expect(await hears(await workspaceIn(...one))).toEqual([]); };
 
   it("is nothing for a workspace that runs, that never ends, or that is closed", async () => {
-    for (const id of [await workspaceIn("active", old), await workspaceIn("open"), await workspaceIn("closed", { delete_after: after(6) }), await workspaceIn("trial", { trial_ends_at: after(3.01) }), await workspaceIn("active", { ...free, gift_until: null }), await workspaceIn("active", { ...free, gift_until: after(7.01) })]) expect(await hears(id)).toEqual([]);
+    await nothing(["active", old], ["open"], ["closed", { delete_after: after(6) }], ["trial", { trial_ends_at: after(3.01) }], ["active", { ...free, gift_until: null }], ["active", { ...free, gift_until: after(7.01) }]);
   });
   it("leaves out the end of a free plan after which nothing changes, or something as good runs", async () => {
     // A plan of the same size counts as the paid one, so its end is not the free one's.
-    for (const id of [await workspaceIn("active", { ...free, gift_until: after(3) }, { plan: "scale", events: 1_000_000 }), await workspaceIn("open", { gift_plan: "scale", gift_until: after(3) })]) expect(await hears(id)).toEqual([]);
+    await nothing(["active", { ...free, gift_until: after(3) }, { plan: "scale", events: 1_000_000 }], ["open", { gift_plan: "scale", gift_until: after(3) }]);
     expect(await hears(await workspaceIn("active", { ...free, gift_until: after(3) }))).toEqual(['The free plan of "Acme" ends on 8 March 2027']);
   });
   it("is an open payment also beside a free plan, but not under a suspension", async () => {
