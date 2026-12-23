@@ -12,7 +12,7 @@ import { NumberField } from "@/components/arc/number-field/number-field";
 import { Select } from "@/components/arc/select/select";
 import type { Choices } from "@/lib/alerts/choices.ts";
 import type { FormProps } from "@/lib/alerts/form.ts";
-import { DEVICES, FIELDS_FOR, KINDS, MOST, ONLY, OPS, opsFor, PAYMENTS, propertyOf, TRIALS, type EventConfig, type Kind, type Only, type OnlyField, type OnlyOp, type PaymentConfig, type TrafficConfig, type TrialConfig } from "@/lib/alerts/kinds.ts";
+import { DEVICES, FIELDS_FOR, KINDS, MOST, ONLY, OPS, opsFor, PAYMENTS, propertyOf, TRIALS, wrongNumber, type EventConfig, type Kind, type Only, type OnlyField, type OnlyOp, type PaymentConfig, type TrafficConfig, type TrialConfig } from "@/lib/alerts/kinds.ts";
 import type { QuietConfig, StuckConfig } from "@/lib/alerts/rules.ts";
 import { count, country } from "@/lib/format.ts";
 import { isWritten, type Condition } from "@/lib/query/conditions.ts";
@@ -33,11 +33,13 @@ export function isReady(kind: Kind, config: Config): boolean {
   if (kind === "quiet") { const { event } = config as unknown as QuietConfig; return event === "any" || chosen(event); }
   return kind !== "traffic" || !!(config.jump || config.stop);
 }
-const isNumber = (text: string) => /^\d{1,12}([.,]\d{1,4})?$/.test(text.trim());
+/** What is wrong with a number, once somebody has written enough of it. */
+const slip = (text: unknown, amount: boolean) => (typeof text === "string" && !/(?:^|[-.,'’])$/.test(text.trim()) ? wrongNumber(text, amount) : undefined);
+const comparesNumbers = ({ field, op }: Pick<Only, "field" | "op">) => field === "amount" || op === "at_least";
 /** Without what is still being written, so that the preview does not have to wait for it. */
 export function finished(config: Config): Config {
   const trim = (value: unknown) => (value && typeof value === "object" && "filters" in value ? { ...value, filters: (value as Condition).filters?.filter(isWritten) } : value), only = config.only as Only[] | undefined;
-  return { ...config, ...Object.fromEntries(["after", "until", "event"].filter(name => name in config).map(name => [name, trim(config[name])])), ...(only ? { only: only.filter(({ field, op, value }) => value.trim() && ((field !== "amount" && op !== "at_least") || isNumber(value))) } : {}), ...(typeof config.from === "string" && !isNumber(config.from) ? { from: null } : {}) };
+  return { ...config, ...Object.fromEntries(["after", "until", "event"].filter(name => name in config).map(name => [name, trim(config[name])])), ...(only ? { only: only.filter(one => one.value.trim() && !(comparesNumbers(one) && wrongNumber(one.value, one.field === "amount"))) } : {}), ...(typeof config.from === "string" && wrongNumber(config.from, true) ? { from: null } : {}) };
 }
 
 let asked: { site: string; answer: Promise<Choices> } | undefined;
@@ -61,7 +63,7 @@ const typing = { autoCapitalize: "none", autoComplete: "off", spellCheck: false 
 function OnlyValue({ one, known, currency, choices, values, onChange }: { one: Only; choices?: Choices; values: { value: string; count: number }[]; onChange: (value: string) => void } & Pick<FormProps, "known" | "currency">) {
   const { field, op, value } = one, pick = (options: ComboboxOption[], more: { placeholder: string; empty: string; create?: typeof own }) => <Combobox label="Value" value={value} options={options} create={more.create} onValueChange={onChange} placeholder={more.placeholder} emptyMessage={more.empty} {...typing} />;
   const counted = (list: { value: string; label?: string; count: number }[], group?: string): ComboboxOption[] => list.map(item => ({ value: item.value, label: item.label ?? item.value, detail: count(item.count), ...(group ? { group } : {}) }));
-  if (field === "amount" || op === "at_least") return <Input label={field === "amount" ? `Amount in ${currency}` : "Number"} value={value} inputMode="decimal" onChange={event => onChange(event.target.value)} autoComplete="off" />;
+  if (comparesNumbers(one)) return <Input label={field === "amount" ? `Amount in ${currency}` : "Number"} value={value} inputMode="decimal" error={slip(value, field === "amount")} onChange={event => onChange(event.target.value)} autoComplete="off" />;
   if (op === "contains") return <Input label="Text" value={value} onChange={event => onChange(event.target.value)} maxLength={200} {...typing} />;
   if (field === "device") return <Select label="Value" value={value} options={DEVICES.map(name => ({ value: name, label: name }))} placeholder="Choose a device" onValueChange={onChange} />;
   if (field === "country") {
@@ -74,6 +76,15 @@ function OnlyValue({ one, known, currency, choices, values, onChange }: { one: O
   return pick(withOwn(counted(values), value), { placeholder: "Choose or type", empty: "Type a value.", create: own });
 }
 
+/**
+ * A condition once somebody chose another field, or another way to compare. A field begins with what is usual for it, as an
+ * amount does with "is at least", unless a comparison was chosen before. The value that stood there rarely goes with it.
+ */
+export function changed(one: Only, field: OnlyField, op: OnlyOp): Only {
+  const ops = opsFor(field), next = { field, op: ops.includes(op) && (field === one.field || op !== opsFor(one.field)[0]) ? op : ops[0] };
+  return { ...next, value: field === one.field && comparesNumbers(next) === comparesNumbers(one) ? one.value : "" };
+}
+
 /** What has to hold as well. All of them have to. */
 function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { kind: keyof typeof FIELDS_FOR; event?: string; list: Only[]; onChange: (list: Only[]) => void } & Pick<FormProps, "siteId" | "known" | "currency">) {
   const choices = useChoices(siteId, list.length > 0), props = useProps(siteId, event, list.length > 0), names: readonly (keyof typeof ONLY)[] = FIELDS_FOR[kind], box = useRef<HTMLDivElement>(null), before = useRef(list.length);
@@ -82,14 +93,12 @@ function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { 
   // A page view is about a page already. It has no amount, and no properties of its own.
   const fields: ComboboxOption[] = [...names.filter(name => (name !== "page" && name !== "amount") || event).map(name => ({ value: name, label: ONLY[name].label, group: "About it" })), ...(event ? props.map(prop => ({ value: `property:${prop.key}`, label: prop.key, group: "Properties" })) : [])];
   const set = (index: number, next: Only | null) => onChange(next ? list.map((item, i) => (i === index ? next : item)) : list.filter((_, i) => i !== index));
-  // Another field, or another way to compare, rarely goes with the value that stands there.
-  const compare = (one: Only, field: OnlyField, op: OnlyOp): Only => { const ops = opsFor(field), kept = ops.includes(op) ? op : ops[0], number = (of: OnlyField, by: OnlyOp) => of === "amount" || by === "at_least"; return { field, op: kept, value: field === one.field && number(field, kept) === number(one.field, one.op) ? one.value : "" }; };
   return <div ref={box} className={ui.stack} style={{ gap: 10 }} role="group" aria-label="Only if">
     {list.length > 0 && <p className={ui.legend}>Only if</p>}
     {list.map((one, index) => { const property = propertyOf(one.field); return <div key={index} className={cx(ui.filterRow, styles.only)}>
-      {event ? <div className={styles.fixed}><Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, compare(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." {...typing} /></div>
-        : <Select label={index ? "And if" : "This"} value={one.field} options={fields} onValueChange={field => set(index, compare(one, field as OnlyField, one.op))} />}
-      <Select label="Condition" value={one.op} options={opsFor(one.field).map(op => ({ value: op, label: OPS[op] }))} onValueChange={op => set(index, compare(one, one.field, op as OnlyOp))} />
+      {event ? <div className={styles.fixed}><Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, changed(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." {...typing} /></div>
+        : <Select label={index ? "And if" : "This"} value={one.field} options={fields} onValueChange={field => set(index, changed(one, field as OnlyField, one.op))} />}
+      <Select label="Condition" value={one.op} options={opsFor(one.field).map(op => ({ value: op, label: OPS[op] }))} onValueChange={op => set(index, changed(one, one.field, op as OnlyOp))} />
       <OnlyValue one={one} known={known} currency={currency} choices={choices} values={props.find(prop => prop.key === property)?.values ?? []} onChange={value => set(index, { ...one, value })} />
       <Button variant="ghost" iconOnly aria-label={`Take away the condition on ${(property ?? ONLY[one.field as keyof typeof ONLY]?.label ?? "this").toLowerCase()}`} onClick={() => set(index, null)}><Icon icon={Cancel01Icon} /></Button>
     </div>; })}
@@ -114,7 +123,7 @@ export function WhenFields({ kind, config, onChange, ...form }: Fields & { kind:
     case "payment": {
       const { which, from, only } = config as unknown as PaymentConfig;
       return <>{!paid && <Untold siteId={siteId} title="Nothing tells this site about payments yet">The alert can be saved now. It begins to send when payments come in.</Untold>}
-        <div className={ui.fields}><Select label="Which" value={which} options={optionsOf(PAYMENTS)} onValueChange={next => set({ which: next })} /><Input label="From an amount of" value={from ?? ""} inputMode="decimal" placeholder="Any amount" description={`In ${currency}. Empty, any amount counts.`} onChange={event => set({ from: event.target.value })} autoComplete="off" /></div>
+        <div className={ui.fields}><Select label="Which" value={which} options={optionsOf(PAYMENTS)} onValueChange={next => set({ which: next })} /><Input label="From an amount of" value={from ?? ""} inputMode="decimal" placeholder="Any amount" description={`In ${currency}. Empty, any amount counts.`} error={slip(from, true)} onChange={event => set({ from: event.target.value })} autoComplete="off" /></div>
         <OnlyFields kind="payment" {...common} list={only} onChange={list => set({ only: list })} /></>;
     }
     case "trial": {

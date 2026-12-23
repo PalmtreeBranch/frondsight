@@ -1,8 +1,9 @@
 import { runSoon } from "../chores/soon.ts";
 import { isUuid, one, Params, sql, tx } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { cleanText } from "../ingest/privacy.ts";
 import { ask } from "../query/ask.ts";
-import { conditionLabel, conditionSql, parseCondition, type Condition } from "../query/conditions.ts";
+import { conditionLabel, conditionSql, parseCondition, textIn, type Condition } from "../query/conditions.ts";
 import { isActivity } from "../query/filters.ts";
 import { gapsIn, whatIsMissing, type Gap } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
@@ -30,23 +31,25 @@ export const ruleFor = (siteId: string, event: string) => one<Pick<Rule, "id" | 
 export const titlesOf = async (siteId: string): Promise<Record<string, string>> => Object.fromEntries((await sql("select name, title from frondsight.event_names where site_id = $1 and title is not null", [siteId])).map(row => [row.name, row.title]));
 
 /** A name as it is kept. */
-export const nameIn = (value: unknown): string => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+export const nameIn = (value: unknown): string => cleanText(textIn(value, 1_000).replace(/\s+/g, " "), 100).trim();
 /** What somebody wrote, checked. Without a name it gets one that says what it is about. */
 export function parseRule(input: any, naming?: Naming): { name: string; awaits: string[] } & (Looks | Happens | Noticed) {
   if (!isKind(input?.kind)) throw new Error("Choose what the alert is about.");
-  const name = nameIn(input.name) || nameFor(input.kind, input.config, naming).slice(0, 100);
+  const about = parseAbout(input);
+  return { name: nameIn(input.name) || nameIn(nameFor(about.kind, about.config, naming)), awaits: awaitsOf(about), ...about };
+}
+function parseAbout(input: any): Looks | Happens | Noticed {
   if (input.kind === "stuck") {
     const hours = Math.round(Number(input.config?.hours));
     if (!(hours >= 1 && hours <= 2160)) throw new Error("The wait must be between 1 hour and 90 days.");
-    return { name, awaits: [], kind: "stuck", config: { after: input.config.after === "created" ? "created" : parseCondition(input.config.after), until: parseCondition(input.config.until), hours } };
+    return { kind: "stuck", config: { after: input.config.after === "created" ? "created" : parseCondition(input.config.after), until: parseCondition(input.config.until), hours } };
   }
   if (input.kind === "quiet") {
     const days = Math.round(Number(input.config?.days));
     if (!(days >= 1 && days <= 90)) throw new Error("The quiet time must be between 1 and 90 days.");
-    return { name, awaits: [], kind: "quiet", config: { event: input.config.event === "any" ? "any" : parseCondition(input.config.event), days } };
+    return { kind: "quiet", config: { event: input.config.event === "any" ? "any" : parseCondition(input.config.event), days } };
   }
-  const other = parseKind(input.kind, input.config)!;
-  return { name, awaits: awaitsOf(other), ...other };
+  return parseKind(input.kind, input.config)!;
 }
 
 export const span = (hours: number) => hours % 24 === 0 && hours >= 48 ? `${hours / 24} days` : hours === 24 ? "24 hours" : hours === 1 ? "1 hour" : `${hours} hours`;

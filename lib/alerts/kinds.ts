@@ -1,6 +1,6 @@
-import { count, country, money, several } from "../format.ts";
+import { an, count, country, money, several } from "../format.ts";
 import { COUNTRIES } from "../search/countries.ts";
-import { bare, conditionLabel, parseCondition, type Condition } from "../query/conditions.ts";
+import { bare, conditionLabel, parseCondition, textIn, type Condition } from "../query/conditions.ts";
 import type { Field } from "./fill.ts";
 
 /**
@@ -58,17 +58,36 @@ export const opsFor = (field: OnlyField): readonly OnlyOp[] => (propertyOf(field
 export const FIELDS_FOR = { event: ["country", "source", "device", "page", "plan", "amount"], payment: ["plan", "country", "source", "device"], trial: ["plan", "country", "source", "device"] } as const satisfies Record<(typeof ON_EVENTS)[number], (keyof typeof ONLY)[]>;
 
 const CODES = new Set(COUNTRIES.values()), object = (value: unknown): Record<string, any> => (value && typeof value === "object" ? value as Record<string, any> : {});
-const numberIn = (text: string) => (/^\d{1,12}(?:[.,]\d{1,4})?$/.test(text) ? Number(text.replace(",", ".")) : NaN);
+const PLAIN = /^\d{1,12}(?:[.,]\d{1,4})?$/, GROUPED = /^[1-9]\d{0,2}(?:([\s.,'’])\d{3})(?:\1\d{3}){0,2}(?:(?!\1)[.,]\d{1,4})?$/;
+/** Some write a thousand like this, and others one with three places behind it. */
+const twoWays = (text: string) => /^-?[1-9]\d{0,2}\.\d{3}$/.test(text);
+/**
+ * A number the way somebody wrote it: "1,234.50", as this app writes them, "1 234,50" and "1.234,50", as others do. NaN for
+ * anything else, and where nobody can be sure which one is meant. What a program sends as a number is that number.
+ */
+export function numberIn(given: unknown): number {
+  if (typeof given === "number") return Math.abs(given) < 1e12 ? Math.round(given * 10_000) / 10_000 : NaN;
+  const text = typeof given === "string" ? given.trim() : "", digits = text.replace(/^-/, ""), apart = GROUPED.exec(digits)?.[1], whole = apart ? digits.replaceAll(apart, "") : digits;
+  return twoWays(text) || !PLAIN.test(whole) ? NaN : Number(whole.replace(",", ".")) * (digits === text ? 1 : -1);
+}
+/** What is wrong with a number, as a sentence, or nothing. An amount is never less than zero. */
+export function wrongNumber(given: unknown, amount = false): string | undefined {
+  const text = typeof given === "string" ? given.trim() : "", n = numberIn(given);
+  if (twoWays(text)) return `"${text}" can mean two numbers. Write ${text.replace(".", "")} or ${text}0.`;
+  if (Number.isNaN(n) || (amount && n < 0)) return `${String(JSON.stringify(text || given)).slice(0, 80)} is not ${amount ? "an amount. Write a number such as 100." : "a number."}`;
+}
+function number(given: unknown, amount: boolean): number { const wrong = wrongNumber(given, amount); if (wrong) throw new Error(wrong); return numberIn(given); }
 
 function parseOnly(input: unknown): Only[] {
   if (!Array.isArray(input)) return [];
   if (input.length > MOST) throw new Error(`${MOST} conditions are the most.`);
   return input.map(entry => {
-    const { field, op } = object(entry), property = typeof field === "string" ? propertyOf(field)?.trim() : null, value = String(object(entry).value ?? "").trim().slice(0, 200);
+    const { field, op, value: given } = object(entry), property = typeof field === "string" ? textIn(propertyOf(field), 64) : "", value = textIn(given, 200);
     if (typeof field !== "string" || !(property || Object.hasOwn(ONLY, field)) || !opsFor(field as OnlyField).includes(op)) throw new Error("Choose what the condition looks at, or take it away.");
     const only = { field: (property ? `property:${property}` : field) as OnlyField, op: op as OnlyOp }, label = fieldLabel(only.field);
-    if (!value) throw new Error(property ? `Write a value for "${label}", or take the condition away.` : `Choose a ${label.toLowerCase()}, or take the condition away.`);
-    if (field === "amount" || op === "at_least") { if (Number.isNaN(numberIn(value))) throw new Error(`"${value}" is not a number.`); return { ...only, value: String(numberIn(value)) }; }
+    if (!value) throw new Error(property ? `Write a value for "${label}", or take the condition away.` : `${field === "amount" ? "Write" : "Choose"} ${an(label.toLowerCase())}, or take the condition away.`);
+    // It is kept as text that can be read again, so somebody who opens the alert can save it as it is.
+    if (field === "amount" || op === "at_least") { const kept = String(number(typeof given === "number" ? given : value, field === "amount")); return { ...only, value: twoWays(kept) ? `${kept}0` : kept }; }
     if (field === "country") { if (!CODES.has(value.toUpperCase())) throw new Error("Choose a country from the list."); return { ...only, value: value.toUpperCase() }; }
     if (field === "device") { if (!DEVICES.includes(value)) throw new Error("Choose a device from the list."); }
     return { ...only, value: field === "page" && op !== "contains" ? bare(value.startsWith("/") ? value : `/${value}`) : value };
@@ -82,8 +101,7 @@ export function parseKind(kind: unknown, given: unknown): Happens | Noticed | nu
   switch (kind) {
     case "event": { const { event, page } = parseCondition(config.event); return { kind, config: { event: page ? { page } : { event }, once: config.once === true, only: parseOnly(config.only) } }; }
     case "payment": {
-      const text = String(config.from ?? "").trim(), from = text ? numberIn(text) : null;
-      if (Number.isNaN(from)) throw new Error(`"${text}" is not an amount. Write a number such as 100.`);
+      const given = config.from ?? "", from = given === "" || (typeof given === "string" && !given.trim()) ? null : number(given, true);
       return { kind, config: { which: oneOf(PAYMENTS, config.which, "Choose which payments it is about."), from: from || null, only: parseOnly(config.only) } };
     }
     case "trial": return { kind, config: { what: oneOf(TRIALS, config.what, "Choose what it is about."), only: parseOnly(config.only) } };
@@ -127,7 +145,7 @@ export function nameFor(kind: Kind, given: unknown, naming: Naming = {}): string
   const config = object(given), of = (value: unknown) => { const { page, event } = object(value) as Condition; return page || event ? `"${titled(page ? { page } : { event }, naming)}"` : ""; };
   switch (kind) {
     case "event": return of(config.event).replace(/^"|"$/g, "") || KINDS.event.label;
-    case "payment": { const from = numberIn(String(config.from ?? "").trim()), which = PAYMENTS[config.which as keyof typeof PAYMENTS] ?? PAYMENTS.all; return from ? `${which} from ${money(from, naming.currency ?? "USD")}` : which; }
+    case "payment": { const from = numberIn(config.from), which = PAYMENTS[config.which as keyof typeof PAYMENTS] ?? PAYMENTS.all; return from > 0 ? `${which} from ${money(from, naming.currency ?? "USD")}` : which; }
     case "trial": return TRIALS[config.what as keyof typeof TRIALS] ?? KINDS.trial.label;
     case "traffic": return config.jump && !config.stop ? "Traffic jumps" : config.stop && !config.jump ? "Traffic stops" : KINDS.traffic.label;
     case "stuck": return of(config.until) ? `Stuck before ${of(config.until)}` : KINDS.stuck.label;

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sentRows } from "../components/app/alert-rows.ts";
+import { changed, finished } from "../components/app/alert-when.tsx";
 import { choicesFor } from "../lib/alerts/choices.ts";
 import { sendDue } from "../lib/alerts/due.ts";
 import { formOf, readDraft } from "../lib/alerts/form.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
-import { fieldsFor, nameFor, wordsFor } from "../lib/alerts/kinds.ts";
+import { fieldsFor, nameFor, numberIn, wordsFor, wrongNumber } from "../lib/alerts/kinds.ts";
 import { previewRule, testRule } from "../lib/alerts/preview.ts";
 import { getRule, parseRule, ruleFor } from "../lib/alerts/rules.ts";
 import { removeRule, saveRule, switchRule, tallies, type Given } from "../lib/alerts/save.ts";
@@ -53,6 +54,29 @@ describe("saving an alert", () => {
     expect(await save({ kind: "event", config: EVERY }, { id: "nonsense" })).toBe("This alert no longer exists."); expect(await save({ kind: "event", config: EVERY }, { id: "10000000-0000-4000-8000-000000000001" })).toBe("This alert no longer exists.");
     // Numbers that leave the workspace need the right to share.
     expect(await save({ kind: "event", config: EVERY, where: ["slack"] }, { share: false })).toMatch(/^Only people can be chosen here/); expect(await sql("select 1 from frondsight.alert_rules")).toEqual([]);
+  });
+  it("reads an amount the way somebody writes it, and asks where it could be two", async () => {
+    // "1,000" was one, so an alert for large payments told of every payment.
+    for (const [text, n] of [["1000", 1000], ["1,000", 1000], ["1,234.50", 1234.5], ["1.234,50", 1234.5], ["1 234,50", 1234.5], ["1\u00a0234", 1234], ["1\u202f234", 1234], ["12'500", 12500], ["1.234.567", 1234567], ["1,234,567.89", 1234567.89], ["1,50", 1.5], ["1.5", 1.5], ["0,125", .125], ["0.125", .125], ["1000.125", 1000.125], [" 7 ", 7], ["-3,5", -3.5], ["999 999 999 999", 999999999999], [1.234, 1.234], [.1 + .2, .3]] as const) expect(numberIn(text), String(text)).toBe(n);
+    for (const text of ["", " ", "a lot", "1.000", "12.500", "-1.000", "1,00,000", "1,234,5", "1.234.5", "1e3", "0x10", "EUR 5", "5 €", "--5", "1 2", "Infinity", "٣", "1234567890123", null, undefined, true, {}, [5], NaN, Infinity, 1e12]) expect(numberIn(text), String(text)).toBeNaN();
+    expect(wrongNumber("1.000", true)).toBe('"1.000" can mean two numbers. Write 1000 or 1.0000.'); expect(wrongNumber("-5", true)).toBe('"-5" is not an amount. Write a number such as 100.'); expect(wrongNumber("-5")).toBeUndefined(); expect(wrongNumber("1,000", true)).toBeUndefined();
+    const { site } = await shop(), from = async (from: unknown) => (await getRule("s1", await saveRule(site, { kind: "payment", config: { which: "all", from } })))!, only = async (one: object) => ((await getRule("s1", await saveRule(site, { kind: "event", config: { ...EVERY, only: [one] } })))!.config as unknown as typeof EVERY).only[0];
+    expect(await from("1,000")).toMatchObject({ name: "Every payment from EUR 1,000", config: { from: 1000 } }); expect(await from(0)).toMatchObject({ name: "Every payment", config: { from: null } }); expect(await wrong(() => from("1.000"))).toBe('"1.000" can mean two numbers. Write 1000 or 1.0000.'); expect(await wrong(() => from(-1))).toBe("-1 is not an amount. Write a number such as 100."); expect(await wrong(() => from({ least: 5 }))).toBe('{"least":5} is not an amount. Write a number such as 100.');
+    expect(await only({ field: "amount", op: "at_least", value: "2,500" })).toEqual({ field: "amount", op: "at_least", value: "2500" }); expect(await only({ field: "property:change", op: "at_least", value: "-3" })).toMatchObject({ value: "-3" }); expect(await wrong(() => only({ field: "amount", op: "is", value: "" }))).toBe("Write an amount, or take the condition away.");
+    // What was saved can be saved again as it stands there.
+    const kept = await only({ field: "property:score", op: "at_least", value: 1.234 }); expect(kept).toMatchObject({ value: "1.2340" }); expect(await only(kept)).toEqual(kept);
+  });
+  it("counts in the preview what can be read already, and begins an amount with the least", () => {
+    const amount = { field: "amount", op: "at_least" } as const, plan = { field: "plan", op: "is", value: "pro" } as const;
+    expect(finished({ which: "all", from: "1,000", only: [{ ...amount, value: "2,500" }, { ...amount, value: "2.500" }, { ...amount, value: "" }, { ...plan, value: " " }, plan] })).toEqual({ which: "all", from: "1,000", only: [{ ...amount, value: "2,500" }, plan] }); expect(finished({ from: "1.000" }).from).toBeNull(); expect(finished({ from: "-" }).from).toBeNull();
+    expect(changed({ field: "country", op: "is", value: "SE" }, "amount", "is")).toEqual({ ...amount, value: "" }); expect(changed({ ...amount, value: "5" }, "amount", "is")).toEqual({ field: "amount", op: "is", value: "5" }); expect(changed({ ...amount, value: "5" }, "property:seats", "at_least")).toEqual({ field: "property:seats", op: "is", value: "" });
+    expect(changed({ field: "country", op: "is_not", value: "SE" }, "source", "is_not")).toEqual({ field: "source", op: "is_not", value: "" }); expect(changed({ field: "source", op: "contains", value: "news" }, "country", "contains")).toEqual({ field: "country", op: "is", value: "" }); expect(changed(plan, "plan", "contains")).toEqual({ ...plan, op: "contains" });
+  });
+  it("stores no sign that Postgres refuses or nobody sees, and is named by what it is about", async () => {
+    const { site } = await shop(), id = await saveRule(site, { kind: "event", config: { event: { event: "sign\u0000up" }, only: [{ field: "property:pl\u0000an", op: "is", value: `${"x".repeat(199)}😀` }, { field: "source", op: "is", value: "goo\u202egle" }] } });
+    expect(await getRule("s1", id)).toMatchObject({ name: "Signup", awaits: ["signup"], config: { event: { event: "signup" }, only: [{ field: "property:plan", value: "x".repeat(199) }, { value: "google" }] } });
+    expect((await getRule("s1", await saveRule(site, { name: `Al\u0000l ${"x".repeat(95)}😀`, kind: "event", config: EVERY })))!.name).toBe(`All ${"x".repeat(95)}`); expect((await getRule("s1", await saveRule(site, { name: { a: 1 }, kind: "event", config: EVERY })))!.name).toBe("Signup");
+    for (const event of [["signup"], { a: 1 }, 7, "\u0000", "\u200b"]) expect(await wrong(() => saveRule(site, { kind: "event", config: { event: { event } } })), JSON.stringify(event)).toBe("Choose an event or a page.");
   });
   it("changes only what belongs to the site", async () => {
     const { site } = await shop(), other = await makeSite("s2"), id = await saveRule(site, { kind: "event", config: EVERY });

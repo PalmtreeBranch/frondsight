@@ -37,6 +37,26 @@ function inside(value: unknown, name: string): Record<string, unknown> {
   if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(`${name} must be an object, for example {"which":"all"}.`);
   return found as Record<string, unknown>;
 }
+/** What each kind takes, and what a condition does. */
+const TAKES: Record<Kind, readonly string[]> = { event: ["event", "once", "only"], payment: ["which", "from", "only"], trial: ["what", "only"], traffic: ["jump", "stop"], stuck: ["after", "until", "hours"], quiet: ["event", "days"], likely: [], shield: [], broken: [] };
+const HAPPENS = ["event", "page"], ONLY = ["field", "op", "value"];
+/** A slip in a condition is refused like one in any other field. Left out in silence, the alert would tell far more than somebody asked for. */
+function conditionsOf(kind: Kind, value: unknown): Record<string, unknown> {
+  const given = inside(value, "conditions"), fields = (value: unknown, known: readonly string[], where: string) => {
+    const wrong = value && typeof value === "object" ? Object.keys(value).find(name => !known.includes(name)) : undefined;
+    if (wrong !== undefined) throw new Error(`There is no field called ${JSON.stringify(wrong.slice(0, 80))} in ${where}. ${known.length ? `The fields are ${new Intl.ListFormat("en").format(known)}.` : "It takes none."}`);
+  };
+  fields(given, TAKES[kind], `the conditions of ${kind}`);
+  for (const name of ["once", "jump", "stop"]) if (given[name] !== undefined) yes(given[name], name);
+  if (given.only !== undefined && !Array.isArray(given.only)) throw new Error('only must be a list, for example [{"field":"country","op":"is","value":"SE"}].');
+  for (const one of (given.only ?? []) as unknown[]) fields(one, ONLY, "only");
+  for (const name of ["event", "after", "until"]) {
+    fields(given[name], kind === "event" ? HAPPENS : [...HAPPENS, "filters"], name);
+    const { event, page } = (given[name] ?? {}) as Record<string, unknown>;
+    if (event && page) throw new Error(`${name} is an event or a page, and never both.`);
+  }
+  return given;
+}
 /** What goes without saying. */
 const USUAL: Partial<Record<Kind, object>> = { payment: { which: "all" }, stuck: { after: "created" }, quiet: { event: "any" } };
 /** What was asked for, over what is there already. Conditions are replaced as a whole. */
@@ -44,7 +64,7 @@ function givenOf(site: Site, args: Args, before?: Rule): Given {
   const kind = args.kind ?? before?.kind, kinds = kindsOf(site, before?.kind);
   if (!isKind(kind)) throw new Error(`kind must be one of ${kinds.join(", ")}.`);
   if (!kinds.includes(kind)) throw new Error("Nothing on this site could notice that yet.");
-  const config = args.conditions !== undefined ? { ...USUAL[kind], ...inside(args.conditions, "conditions") } : before?.kind === kind ? before.config : kind === "traffic" ? { jump: true, stop: true } : USUAL[kind] ?? {};
+  const config = args.conditions !== undefined ? { ...USUAL[kind], ...conditionsOf(kind, args.conditions) } : before?.kind === kind ? before.config : kind === "traffic" ? { jump: true, stop: true } : USUAL[kind] ?? {};
   return { name: args.name ?? before?.name, kind, config, subject: args.subject === undefined ? before?.subject : args.subject, body: args.text === undefined ? before?.body : args.text };
 }
 /** The form with everything filled in. Servers refuse an address that is too long, and it gets longer still on its way through the sign-in. */
