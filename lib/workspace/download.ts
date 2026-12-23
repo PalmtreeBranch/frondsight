@@ -29,10 +29,10 @@ const files: Record<string, File> = {
   events: { title: "Events", holds: "Every page view and every event, with its properties and what was paid.", by: ["ts", "id"], at: "ts",
     columns: "id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency was was_currency dedupe_key" },
   sessions: { title: "Visits", holds: "When each one was, where it came from, and its first and last page.", by: ["started_at", "id"], at: "started_at",
-    columns: `id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path ${CAME} click_id click_ids campaign_id auto_campaign country region city lat lon device browser os hostname` },
+    columns: `id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path ${CAME} click_id click_ids campaign_id auto_campaign country region city lat lon device browser os hostname ended` },
   users: { title: "Users", holds: "Who was signed in, their account, and what you sent about them.", by: ["id"], columns: "id account_id props first_seen_at last_seen_at" },
   accounts: { title: "Accounts", holds: "Your customers, what you sent about them, and where they came from.", by: ["id"],
-    columns: `id props created_at first_seen_at last_seen_at excluded excluded_by ${CAME} landing_path attributed_by campaign_id country region device browser os hostname score score_why trusted_keys made_by` },
+    columns: `id props created_at first_seen_at last_seen_at excluded excluded_by ${CAME} landing_path attributed_by campaign_id country region device browser os hostname score score_why trusted_keys made_by is_user` },
   leads: { title: "Leads", holds: "Who asked for something, what became of it, and where they came from.", by: ["at", "id"], at: "at",
     columns: `id source at kind kind_key visitor_id session_id user_id account_id path status props ${CAME} landing_path campaign_id told` },
   subscriptions: { title: "Subscriptions", holds: "What each one brings in a month, since when and until when.", by: ["id"],
@@ -57,7 +57,7 @@ const files: Record<string, File> = {
   imported: { title: "Imported figures", holds: "The sums from those files, by day.", by: ["kind", "day", "id"], columns: `id import_id day kind value rest ${CAME} visitors visits pageviews bounces seconds events` },
   databases: { title: "Your own database", holds: "Which tables are read, and what their columns mean. Not its address.", from: "sources", by: ["created_at", "id"], columns: "id name mapping enabled created_at" },
   settings: { title: "Settings", holds: "Name, domains, time zone and the rest. No keys and no secrets.", from: "sites", by: ["id"],
-    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals short_days aim color single_visits own_accounts own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
+    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals short_days aim color single_visits own_accounts accounts_fixed own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
 };
 /** What there is, for the page. `days` says whether the chosen days count for it. */
 export const FILES = Object.entries(files).map(([table, { title, holds, at }]) => ({ table, title, holds, days: !!at }));
