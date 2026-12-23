@@ -48,7 +48,9 @@ function partHtml(part: Line[]): string {
 
 export function renderEmail(message: Mail) {
   const end = ending(message), parts = partsOf(message.lines), intro = message.body ? asHtml(message.body) : html(message.intro).replace(/\n/g, "<br>");
-  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && [part, parts[i - 1]].some(one => one.length > 1 || titleOf(one).length) ? [""] : []), ...titleOf(part), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n").replace(/^\n+/, "");
+  const list = parts.flatMap((part, i) => [...(i && [part, parts[i - 1]].some(one => one.length > 1 || titleOf(one).length) ? [""] : []), ...titleOf(part), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]).join("\n");
+  // One empty line between what there is, and nothing for what is missing.
+  const said = [message.body ? asText(message.body) : message.intro, list, message.footer, message.link && `${message.link.label}: ${message.link.url}`].filter(Boolean).join("\n\n"), text = [said || message.subject, ...end.text].join("\n");
   const body = `<div style="font-family:Inter,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">
 <p style="font-size:18px;font-weight:500;margin:0 0 8px">${html(message.subject)}</p>${intro && `<p style="margin:0 0 16px;color:#555">${intro}</p>`}
 ${parts.map(partHtml).join("\n")}

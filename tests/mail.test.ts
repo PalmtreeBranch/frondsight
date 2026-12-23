@@ -55,6 +55,8 @@ describe("a message on a hosted install", () => {
     const { text, html } = renderEmail({ ...message, intro: "", lines: [], body: [], footer: undefined });
     expect(text).toMatch(/^Open: https:/); expect(html).not.toMatch(/<p[^>]*><\/p>/);
     expect(renderEmail({ ...message, intro: "", lines: [{ text: "One" }], footer: undefined }).text).toMatch(/^- One\n\nOpen: /);
+    expect(renderEmail({ ...message, intro: "Hello.", lines: [], footer: undefined }).text).toMatch(/^Hello\.\n\nOpen: /);
+    expect(renderEmail({ subject: "Payment", intro: "", lines: [] }).text).toMatch(/^Payment(\n|$)/);
   });
 });
 
