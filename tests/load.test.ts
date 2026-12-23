@@ -10,8 +10,11 @@ import { ruleFor, type ChannelRule } from "../lib/ingest/channel.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { ask, askOne, patiently, step, workOut } from "../lib/query/ask.ts";
 import { BUSY, busyText } from "../lib/query/busy.ts";
+import { NONE, SOURCE_BY, sourceReport, type SourceBy } from "../lib/query/attribution.ts";
+import { DIMENSIONS, type Dimension } from "../lib/query/filters.ts";
 import { runBefore, runFunnel } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { breakdown } from "../lib/query/web.ts";
 import { listSpend, renameCampaign, saveSpend } from "../lib/spend.ts";
 import { tally } from "../lib/usage/meter.ts";
 
@@ -183,6 +186,37 @@ describe("on an install of your own", () => {
   });
 });
 
+describe("lists of visitors", () => {
+  it("count everybody once for each value, however often they came, and put them beside everybody there was", async () => {
+    const site = await makeSite(), now = Date.now(), range = resolveRange({ range: "30d" }, site.timezone, new Date(now));
+    let seed = 11; const one = <T>(...list: T[]) => { seed = (seed * 16_807) % 2_147_483_647; return list[seed % list.length]; };
+    const visits = Array.from({ length: 400 }, (_, i) => ({
+      site_id: "s1", id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, visitor_id: `v${one(...Array(60).keys())}`, started_at: new Date(now - i * 7_200_000).toISOString(), channel: one("Direct", "Email", "Social"),
+      referrer_host: one(null, "a.example.com", "b.example.com"), utm_source: one(null, "news"), utm_medium: one(null, "email"), utm_campaign: one(null, "spring", "autumn"), utm_content: one(null, "blue", "red"), utm_term: one(null, "x"),
+      entry_path: one(null, "/", "/a"), exit_path: one(null, "/", "/b"), country: one(null, "SE", "NO"), device: one(null, "desktop", "mobile"), browser: one(null, "Firefox"), os: one(null, "Linux"),
+    }));
+    const events = visits.flatMap(visit => Array.from({ length: one(0, 1, 2, 5) }, (_, n) => ({ site_id: "s1", ts: visit.started_at, source: "browser", visitor_id: visit.visitor_id, session_id: visit.id, ...one<object>({ name: "$pageview", path: "/" }, { name: "$pageview", path: "/a" }, { name: "click" }, { name: "play" }) } as Record<string, string>)));
+    for (const [table, rows] of [["sessions", visits], ["events", events]] as const) { const columns = [...new Set(rows.flatMap(row => Object.keys(row)))].join(", "); await sql(`insert into frondsight.${table} (${columns}${table === "sessions" ? ", last_at" : ""}) select ${columns}${table === "sessions" ? ", started_at" : ""} from json_populate_recordset(null::frondsight.${table}, $1)`, [JSON.stringify(rows)]); }
+
+    const seen = visits.filter(visit => Date.parse(visit.started_at) >= +range.from && Date.parse(visit.started_at) < +range.to), inside = new Map(seen.map(visit => [visit.id, visit])), all = new Set(seen.map(visit => visit.visitor_id)).size;
+    /** The plain way: every value with the people behind it, and how often it was. */
+    const count = (rows: { value: string | null; who: string }[]) => { const found: Record<string, { who: Set<string>; times: number }> = {}; for (const { value, who } of rows) if (value !== null) { const entry = (found[value] ??= { who: new Set(), times: 0 }); entry.who.add(who); entry.times++; } return found; };
+    expect(seen.length).toBeGreaterThan(300); expect(seen.length).toBeLessThan(visits.length); expect(all).toBeGreaterThan(50);
+    for (const key of Object.keys(DIMENSIONS) as Dimension[]) {
+      const column = DIMENSIONS[key].column, none = /^(utm_|referrer)/.test(key) ? null : NONE, rows = await breakdown(site, range, key), right = count(seen.map(visit => ({ value: visit[column] ?? none, who: visit.visitor_id })));
+      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.share]]))]).toEqual([key, Object.fromEntries(Object.entries(right).map(([value, { who }]) => [value, [who.size, who.size / all]]))]);
+    }
+    for (const key of ["page", "event"] as const) {
+      const right = count(events.filter(event => inside.has(event.session_id) && (event.name === "$pageview") === (key === "page")).map(event => ({ value: key === "page" ? event.path : event.name, who: event.visitor_id }))), rows = await breakdown(site, range, key);
+      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.extra, row.share]]))]).toEqual([key, Object.fromEntries(Object.entries(right).map(([value, { who, times }]) => [value, [who.size, times, who.size / all]]))]);
+    }
+    for (const by of Object.keys(SOURCE_BY).filter(key => key !== "link") as SourceBy[]) {
+      const column = DIMENSIONS[by as Dimension].column, right = count(seen.map(visit => ({ value: visit[column] ?? NONE, who: visit.visitor_id }))), report = await sourceReport(site, range, { by });
+      expect([by, Object.fromEntries(report.rows.map(row => [row.value, row.visitors])), report.totals.visitors, report.direct]).toEqual([by, Object.fromEntries(Object.entries(right).map(([value, { who }]) => [value, who.size])), all, new Set(seen.filter(visit => visit.channel === "Direct").map(visit => visit.visitor_id)).size]);
+    }
+  });
+});
+
 /** Holds rows, so the work that comes to them stops there until the test lets it go or breaks it off. */
 async function holding(text: string, values: unknown[] = []) {
   const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }), stopped = "from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'";
@@ -329,21 +363,24 @@ describe("sorting a long history again", () => {
   const names = async () => Object.fromEntries(await Promise.all(["sessions", "accounts", "leads"].map(async table => [table, Object.fromEntries((await sql(`select utm_campaign as name, count(*)::int as n from frondsight.${table} where site_id = 's1' and campaign_id = $1 group by 1 order by 1`, [NUMBER])).map(row => [row.name, row.n]))])));
   it("carries the name of a campaign over in steps too, to what had only its number", async () => {
     await history(); await sql("update frondsight.sessions set auto_campaign = false, utm_campaign = 'chosen' where id = md5('s1' || 5)::uuid"); await sql("delete from frondsight.campaigns"); const others = await everything("s2");
+    // Another site has a campaign with the same number and the same title, and calls it something else.
+    await insert("campaigns", { site_id: "s2", id: NUMBER, name: "theirs", title: "Sale" }); const costs = async () => (await sql("select utm_campaign as name from frondsight.spend order by first_day")).map(row => row.name);
+    for (const [i, campaign_id] of [NUMBER, null].entries()) await insert("spend", { site_id: "s1", first_day: `2026-12-0${i + 1}`, last_day: `2026-12-0${i + 1}`, channel: "Paid search", auto_channel: "Paid search", title: "Sale", campaign_id, amount: 5 });
     expect(await renameCampaign("s1", NUMBER, "winter")).toEqual({ sort: false });
-    expect(await names()).toEqual({ sessions: { chosen: 1, winter: VISITS / 5 - 1 }, accounts: { winter: 300 }, leads: { winter: 120 } }); expect(await note()).toBeNull(); expect(await everything("s2")).toEqual(others);
+    expect(await names()).toEqual({ sessions: { chosen: 1, winter: VISITS / 5 - 1 }, accounts: { winter: 300 }, leads: { winter: 120 } }); expect(await costs()).toEqual(["winter", "Sale"]); expect(await note()).toBeNull(); expect(await everything("s2")).toEqual(others);
     // When the history waits to be sorted already, this does not say that it is done.
     await saveRules("s1", RULES); const waiting = await note();
     expect(await renameCampaign("s1", NUMBER, "summer")).toEqual({ sort: true }); expect(await note()).not.toBeNull(); expect(await note()).not.toBe(waiting);
     // A name that a rule asks for changes the channel, and nobody has to ask for it twice.
-    await older(); await applyRules("s1"); expect(await note()).toBeNull();
+    await older(); await applyRules("s1"); expect(await note()).toBeNull(); expect(await names()).toEqual({ sessions: { chosen: 1, summer: VISITS / 5 - 1 }, accounts: { summer: 300 }, leads: { summer: 120 } });
     await saveRules("s1", [{ field: "utm_campaign", op: "is", value: "autumn", channel: "Autumn" }]); await older(); await applyRules("s1");
     expect(await renameCampaign("s1", NUMBER, "autumn")).toEqual({ sort: true }); await applyRules("s1"); expect((await counts()).Autumn).toBe(VISITS / 5 - 1);
     // The same name once more changes nothing, also not that the history still has to be sorted.
-    expect(await renameCampaign("s1", NUMBER, "autumn")).toEqual({ sort: false }); expect(await note()).not.toBeNull();
+    expect(await renameCampaign("s1", NUMBER, "autumn")).toEqual({ sort: false }); expect(await note()).not.toBeNull(); expect(await costs()).toEqual(["autumn", "Sale"]);
     await older(); await applyRules("s1"); expect(await note()).toBeNull();
     // It goes by its number again when it has no title, and nothing is kept about a number that never had a name.
     await renameCampaign("s1", NUMBER, null); expect((await names()).leads).toEqual({ [NUMBER]: 120 });
-    await renameCampaign("s1", "99999999999", null); expect(await sql("select id from frondsight.campaigns")).toEqual([{ id: NUMBER }]);
+    await renameCampaign("s1", "99999999999", null); expect(await sql("select id from frondsight.campaigns where site_id = 's1'")).toEqual([{ id: NUMBER }]); expect(await everything("s2")).toEqual(others);
   });
 
   it("finishes the names that somebody was stopped with", async () => {
@@ -397,6 +434,13 @@ describe("what a customer can make of names and costs", () => {
     try { await reached(); expect(await sql("select 1 from frondsight.workspaces where id = $1 for update nowait", [site.workspace_id])).toHaveLength(1); }
     finally { await letGo(); }
     expect(await work).toEqual({ saved: 1, sort: false });
+  });
+
+  it("calls a campaign what the links of its own site say, and hears nothing from another one", async () => {
+    const site = await makeSite(), [ours, theirs] = [cost(1), cost(2)]; await makeSite("s2");
+    for (const [site_id, { campaignId: campaign_id }, utm_campaign] of [["s1", ours, "spring"], ["s2", ours, "secret"], ["s2", theirs, "secret"]] as const) await insert("sessions", { site_id, id: crypto.randomUUID(), visitor_id: "v", started_at: new Date(), last_at: new Date(), campaign_id, utm_campaign });
+    await saveSpend(site.id, [ours, theirs]);
+    expect(await sql("select name, title from frondsight.campaigns order by id")).toEqual([{ name: "spring", title: ours.campaign }, { name: theirs.campaign, title: theirs.campaign }]);
   });
 
   it("counts the room that costs take, and nothing for a file that comes again", async () => {
