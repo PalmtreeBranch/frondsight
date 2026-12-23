@@ -1,7 +1,7 @@
 import { Gate } from "../../core/gate.ts";
 import { callOut, OutsideProblem, type Answer } from "../../core/outside.ts";
 import { isOnHost } from "../links.ts";
-import { holdsWord, instant, plain } from "../texts.ts";
+import { holdsWord, instant, isDomain, plain } from "../texts.ts";
 import { dig, list, Refused, text, type Hit, type Look } from "./shape.ts";
 
 /**
@@ -27,8 +27,10 @@ function hitOf(post: unknown): (Hit & { links: unknown[] }) | null {
 /** The newest posts, at most a hundred. `more` says that even the oldest of them came after `since`, so there can be others that did. */
 async function search(params: Record<string, string>, limit: number, since?: Date, signal?: AbortSignal) {
   const answer = await ask(`${SEARCH}?${new URLSearchParams({ ...params, sort: "latest", limit: String(limit) })}`, 10_000, signal);
-  if ([400, 401, 403, 404, 410].includes(answer.status)) throw new Refused(`Bluesky no longer answers searches without an account (${answer.status}).`);
+  if ([401, 403, 404, 410].includes(answer.status)) throw new Refused(`Bluesky no longer answers searches without an account (${answer.status}).`);
   if (answer.status === 429) throw new Refused("Bluesky asks to be left alone for a while (429).");
+  // This is about the one word, and nobody else has to go without because of it.
+  if (answer.status === 400) throw new Error("Bluesky cannot search for this.");
   if (!answer.ok) throw new Error(`Bluesky has a problem of its own right now (${answer.status}).`);
   const body = answer.json(), posts = list(body, "posts");
   if (!Array.isArray(dig(body, "posts"))) throw new OutsideProblem("strange");
@@ -40,7 +42,7 @@ async function search(params: Record<string, string>, limit: number, since?: Dat
  * looked at again here. Most of the time nothing is new since the last look, and ten posts weigh a sixth of a hundred.
  */
 export async function searchBluesky(word: string, { since, signal }: { since?: Date; signal?: AbortSignal } = {}): Promise<Hit[]> {
-  const domain = word.includes("."), found = new Map<string, Hit>();
+  const domain = isDomain(word), found = new Map<string, Hit>();
   const ways: Record<string, string>[] = domain ? [{ q: "*", domain: word }, { q: `"${word}"` }] : [{ q: `"${word}"`, ...(since ? { since: since.toISOString() } : {}) }];
   for (const way of ways) {
     const few = since && await search(way, 10, since, signal), { hits } = few && !few.more ? few : await search(way, 100, since, signal);

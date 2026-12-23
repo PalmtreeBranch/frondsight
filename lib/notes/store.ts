@@ -106,7 +106,6 @@ async function linkIdIn(site: Site, value: unknown): Promise<string | null> {
 /** The moment and the day that the two columns hold, from what was said. The database counts, because it knows every change to summer time. */
 const DAY = "case when $3::text is null and $4::timestamptz is null then $2::date end", AT = "coalesce($4::timestamptz, ($2::date + $3::time) at time zone $5)";
 const whenValues = (site: Site, { day, time, at }: When) => [day, time, at, site.timezone];
-const same = (row: { id: number } | undefined) => row?.id;
 
 const MADE: Record<By["kind"], MadeBy> = { member: "person", key: "key", app: "app" };
 const viewerOf = (by: By): Pick<Viewer, "kind"> => ({ kind: by.kind === "member" ? "member" : "key" });
@@ -131,9 +130,9 @@ export async function addNote(site: Site, input: NoteInput, by: By): Promise<{ n
       if (there) await db.query("delete from frondsight.notes where site_id = $1 and id = $2", [site.id, there.id]);
     } else {
       // Nothing tells it from others, so whoever presses twice, or tries again after a silence, is known by the time that passed.
-      const twice = same((await db.query(`select n.id from frondsight.notes n where n.site_id = $1 and n.key is null and n.created_at > now() - interval '10 minutes' and n.kind = $6 and n.body = $7 and n.link is not distinct from $8
-        and (not $9 or (n.day is not distinct from ${DAY} and n.at is not distinct from ${AT})) order by n.id desc limit 1`, [site.id, ...whenValues(site, when), kind, text, link, !!said || person])).rows[0]);
-      if (twice) return { id: twice, added: false };
+      const { rows: [twice] } = await db.query(`select n.id from frondsight.notes n where n.site_id = $1 and n.key is null and n.created_at > now() - interval '10 minutes' and n.kind = $6 and n.body = $7 and n.link is not distinct from $8
+        and (not $9 or (n.day is not distinct from ${DAY} and n.at is not distinct from ${AT})) order by n.id desc limit 1`, [site.id, ...whenValues(site, when), kind, text, link, !!said || person]);
+      if (twice) return { id: twice.id as number, added: false };
     }
     if (!await room(db, site.id, 1)) throw new Error(`This site has ${count(PER_SITE)} notes that people wrote, and room for no more. Delete some that nobody needs.`);
     const { rows } = await db.query(`insert into frondsight.notes (site_id, day, at, kind, body, link, key, made_by, member_id, link_id) values ($1, ${DAY}, ${AT}, $6, $7, $8, $9, $10, $11, $12) returning id`,

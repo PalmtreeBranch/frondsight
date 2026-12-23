@@ -37,12 +37,14 @@ export function guarded(text: string, guard: boolean): string {
   return looksPersonal(left) ? "" : left;
 }
 
+/** Whether a word to look for is the name of a site, such as example.com. Those are looked for in links as well. */
+export const isDomain = (word: string) => word.length <= 253 && /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})$/i.test(word);
 /**
  * Whether a word stands in a text by itself. Compared as text, never as a pattern. For a domain that is stricter:
  * "my-example.com" and "example.com.org" belong to somebody else.
  */
 export function holdsWord(text: string, word: string): boolean {
-  const low = text.toLowerCase(), want = word.toLowerCase(), domain = want.includes(".");
+  const low = text.toLowerCase(), want = word.toLowerCase(), domain = isDomain(want);
   if (!want) return false;
   const joins = (sign: string | undefined) => sign !== undefined && (/[\p{L}\p{N}]/u.test(sign) || domain && sign === "-");
   for (let at = low.indexOf(want); at >= 0; at = low.indexOf(want, at + 1)) {

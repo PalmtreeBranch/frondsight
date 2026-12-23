@@ -1,6 +1,6 @@
 import { callOut, OutsideProblem } from "../../core/outside.ts";
 import { isOnHost } from "../links.ts";
-import { decode, holdsWord, instant, plain } from "../texts.ts";
+import { decode, holdsWord, instant, isDomain, plain } from "../texts.ts";
 import { dig, list, Refused, text, type Hit, type Look } from "./shape.ts";
 
 /**
@@ -12,12 +12,13 @@ export const itemLink = (id: string) => `https://news.ycombinator.com/item?id=${
 
 /** The newest hundred stories and comments with this word, or with a link to this domain. The search looks for words and not for hosts, so every hit is looked at again here. */
 export async function searchHackerNews(word: string, { since, signal }: { since?: Date; signal?: AbortSignal } = {}): Promise<Hit[]> {
-  const domain = word.includes("."), params = new URLSearchParams({
+  const domain = isDomain(word), params = new URLSearchParams({
     query: `"${word}"`, tags: "(story,comment)", restrictSearchableAttributes: `url,story_text,comment_text${domain ? "" : ",title"}`, typoTolerance: "false", hitsPerPage: "100",
     ...(since ? { numericFilters: `created_at_i>${Math.floor(since.getTime() / 1000)}` } : {}), attributesToRetrieve: "title,url,story_text,comment_text,created_at", attributesToHighlight: "none",
   });
   const answer = await callOut(`${SEARCH}?${params}`, { ours: true, hosts: ["hn.algolia.com"], most: 3_000_000, timeout: 10_000, signal });
   if ([401, 403, 404, 410, 429].includes(answer.status)) throw new Refused(`The search of Hacker News no longer answers us (${answer.status}).`);
+  if (answer.status === 400) throw new Error("Hacker News cannot search for this.");
   if (!answer.ok) throw new Error(`The search of Hacker News has a problem of its own right now (${answer.status}).`);
   const body = answer.json();
   if (!Array.isArray(dig(body, "hits"))) throw new OutsideProblem("strange");
