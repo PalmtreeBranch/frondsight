@@ -71,6 +71,11 @@ describe("The tab for a domain of one's own", () => {
   });
 });
 
+it("The tab promises no new certificate while it says that one has not come", async () => {
+  await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(9), certificate_until: inDays(60), checked_at: new Date() }); expect(await read(ann, "domain")).toContain("and a new one comes by itself.");
+  await sql("update frondsight.site_names set certificate_until = now() + interval '5 days'"); const shown = await read(ann, "domain"); expect(shown).toContain("and a new one has not come yet."); expect(shown).not.toContain("comes by itself.");
+});
+
 describe("What programs are told", () => {
   const ask = async (name: string) => (await reportByName(name)!.run((await siteById("shop"))!, {})) as any;
   it("is what the page says, with the record and without the key of the other way", async () => {
@@ -125,6 +130,10 @@ describe("A tag that loads from a name of one's own", () => {
     const prompt = assistantPrompt({ origin: "https://stats.example.com", tag: "https://stats.acme.com", siteId: "shop", noun: "team", signup: "signup", extras: { own: true } });
     expect(prompt).toContain('src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"'); expect(prompt).toContain("allow https://stats.acme.com in script-src and connect-src"); expect(prompt).toContain("https://stats.example.com/sdk/frondsight.mjs"); expect(prompt).not.toContain("https://stats.example.com/f.js");
   });
+});
+
+it("A service that takes no names shows the other way only, and nothing that is for whoever runs it", async () => {
+  const undo = hostedOn({ OWN_DOMAIN_TARGET: "off" }); try { const shown = await read(ann, "domain"); expect(shown).toContain("Through your own site"); expect(shown).not.toMatch(/OWN_DOMAIN_TARGET|DNS record cannot|With one DNS record|Caddy|At your name/); } finally { undo(); }
 });
 
 describe("On an install of one's own", () => {

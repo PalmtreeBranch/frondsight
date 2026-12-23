@@ -163,7 +163,7 @@ describe("A new name", () => {
 });
 
 describe("Whose a name is", () => {
-  const prove = (site: Site, name = "stats.acme.com") => dns.set(proofName(name), { txt: ["something else", proofOf(site.id, name)] });
+  const prove = (site: Site, name = "stats.acme.com") => dns.set(proofName(name), { txt: ["something else", `"${proofOf(site.id, name).toUpperCase()}" `] });
   it("a record that was there before shows nothing, so nobody gets a name that somebody else let go", async () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await removeName(a.id, "stats.acme.com");
     expect(await isAllowed("stats.acme.com")).toBe(false);

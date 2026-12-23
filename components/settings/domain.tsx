@@ -33,14 +33,14 @@ export async function DomainSettings({ site, member, origin }: { site: Site; mem
   const editable = can(member.role, "share");
   return <>
     <p className={ui.lead}>Some browsers and blockers stop whatever comes from another domain. Let the script come from yours, and more visits are counted. <a className={ui.link} href="/docs/own-domain">How it works</a></p>
-    {target() ? <OwnNames siteId={site.id} first={await namesShown(site)} proposal={proposal(site.hostnames)} most={hosted() ? PER_SITE.names : null} editable={editable} ask={editable ? undefined : <>Only an editor or an admin can change this. <AskAdmin workspace={site.workspace_id} /></>} /> : <Nearby site={site} origin={origin} />}
-    {editable && <Section title="Through your own site" hint="When you cannot make a DNS record, your own server can pass the script and the visits on.">
+    {target() ? <OwnNames siteId={site.id} first={await namesShown(site)} proposal={proposal(site.hostnames)} most={hosted() ? PER_SITE.names : null} editable={editable} ask={editable ? undefined : <>Only an editor or an admin can change this. <AskAdmin workspace={site.workspace_id} /></>} /> : !hosted() && <Nearby site={site} origin={origin} />}
+    {editable && <Section title="Through your own site" hint={`${target() || !hosted() ? "When you cannot make a DNS record, your own server" : "Your own server"} can pass the script and the visits on.`}>
       <ThroughSite siteId={site.id} target={`${origin}/p/${pathKey(site.id)}`} address={site.hostnames[0] ? `https://${domainToUnicode(site.hostnames[0])}` : ""} report={supportEmail() ? `mailto:${supportEmail()}` : `${REPOSITORY}/issues`} last={passed(site.id)} now={Date.now()} /></Section>}
     <Section title="What this changes, and what it does not"><ul className={ui.bullets} style={{ paddingTop: 0 }}>
       <li>What a blocker takes is the visit, and with it the source of a sale. What your server and your payment provider tell us cannot be blocked, with or without this.</li>
       <li>It is no way around a no. Whoever left a browser out with <span className={ui.code}>?frondsight=ignore</span> stays out, and a browser with Global Privacy Control still gets no id that stays.</li>
       <li>Some lists look behind a name and can still find it. Nobody can promise that every visit is counted.</li>
-      <li>At your name only the script and the way in for visits answer. No report, no sign-in and no other page can be opened there.</li>
+      {target() && <li>At your name only the script and the way in for visits answer. No report, no sign-in and no other page can be opened there.</li>}
     </ul></Section>
   </>;
 }

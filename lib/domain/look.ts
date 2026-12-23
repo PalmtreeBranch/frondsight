@@ -108,7 +108,7 @@ async function rulesFor(name: string, usual: Resolver, round: Round): Promise<st
 
 /** A record that only whoever runs the domain can make: where it stands, and what is in it. It is for this site and this name, and nobody else can work it out. */
 export const proofName = (name: string) => `_frondsight.${name}`;
-export const proofOf = (siteId: string, name: string) => `frondsight=${hmac(`${siteId} ${name}`, "name of a site").slice(0, 32)}`;
+export const proofOf = (siteId: string, name: string) => `frondsight=${Buffer.from(hmac(`${siteId} ${name}`, "name of a site"), "base64url").toString("hex").slice(0, 32)}`;
 
 async function lookUp(name: string, round: Round): Promise<Found> {
   const usual = round.server(), { zone, at, ips } = await homeOf(name, usual, round).catch(() => ({ ips: [] as string[], zone: undefined, at: undefined })), theirs = ips.map(ip => round.server([serverAt(ip)]));
@@ -117,7 +117,8 @@ async function lookUp(name: string, round: Round): Promise<Found> {
     const [a, aaaa] = await Promise.all([round.ask(() => follow.resolve4(name)), round.ask(() => follow.resolve6(name))]);
     return { cname, a, aaaa };
   };
-  const text = async (from: Resolver) => (await round.ask(() => from.resolveTxt(proofName(name)))).map(parts => parts.join("").trim());
+  // Some forms keep the quotes that somebody pasted along.
+  const text = async (from: Resolver) => (await round.ask(() => from.resolveTxt(proofName(name)))).map(parts => parts.join("").replace(/^[\s"]+|[\s"]+$/g, "").toLowerCase());
   const told = (await Promise.all(theirs.map(from => Promise.all([view(from), text(from)]).catch(() => null)))).filter(one => one !== null);
   // Name servers that cannot be reached from here, or that do not know a domain further down: then the usual way counts.
   if (!told.length) told.push(await Promise.all([view(usual), text(usual)]));
