@@ -111,7 +111,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | `data-hosts="example.com example.org"` | Knows a visitor who agreed on [several of your domains](#one-visitor-on-several-domains). |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. With `data-hash="all"`, an address such as `/#pricing` counts as a page of its own too. Only a name of letters, digits, dashes, dots and slashes does. Anything else behind the `#` can hold a secret and is never sent. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
-| `data-frames="true"` | Counts the page also where another site shows it in a frame. Without it, only pages in the window itself and in frames of the same site count. |
+| `data-frames="true"` | Counts the page also in a frame on another host, for example where a partner shows it, or where `www` shows a page of `booking`. Without it, only pages in the window itself and in frames on the same host count. |
 | `data-click-ids="true"` | Sends the ids that Google and Microsoft put on a click on an ad (`gclid`, `gbraid`, `wbraid`, `msclkid`), from visitors who agreed and from nobody else. They are for files that tell an ad account which clicks became customers. Those come in a later version, and until then the server keeps no id. |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
 | `data-debug="true"` | Says in the browser console [what became of each message](#try-it-out). |
@@ -133,7 +133,7 @@ The page and its campaign tags are taken from what you give. Leads and events th
 
 FrondSight reads `utm_source`, `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on, and the campaign's number from `utm_id` or Google's `gad_campaignid`. Without a `utm_source`, the first of `ref`, `via` and `source` that is there takes its place. `?via=anna` is how partner programs mark their links. Without a medium it gets the medium `partner`, and the visit stands in the channel Partner. **Sources → Campaign links** builds links with the right tags.
 
-Do not tag links inside your own site. A tag says where somebody came from, and these people were with you already. FrondSight leaves such tags aside, so the visit goes on with the source it has. Only an older browser cannot tell, when your site also keeps its referrer to itself, and counts a new visit. To count clicks on a banner of your own, give it `data-frondsight-event`.
+Do not tag links inside your own site. A tag says where somebody came from, and these people were with you already. FrondSight leaves such tags aside, so the visit goes on with the source it has. Where your site also keeps its referrer to itself, that cannot always be told: a link that opens in a new tab, or an older browser, then begins a new visit. To count clicks on a banner of your own, give it `data-frondsight-event`.
 
 Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_source` from Google, `msclkid` from Microsoft, `ttclid` from TikTok, `li_fat_id` from LinkedIn, `twclid` from X, `rdt_cid` from Reddit, `ScCid` from Snapchat, `yclid` from Yandex, `fbclid` from Facebook and Instagram, and `epik` from Pinterest. The script sends which mark it was. What stands after it is the id of one single click, and that stays in the browser, unless you ask for it with `data-click-ids` and the visitor agreed. [How visits are sorted](attribution.md#channels).
 
@@ -149,7 +149,7 @@ A browser that sends Global Privacy Control never gets an id, whatever the page 
 
 For the day, somebody who goes from `www.example.com` to `app.example.com` is one visitor on both, without a setting. After a yes it is different: browsers keep the id for each host by itself. So ask on both, and `identify` joins the two once somebody signs in.
 
-To know them before they sign in, name the domains on the script tag, and use the same tag on all of them. Each name stands for the domain and everything below it:
+To know them before they sign in, name the domains on the script tag, and use the same tag on all of them. Each name stands for the domain and everything below it. Name only those that have the script, because the script is what takes the id out of the address again:
 
 ```html
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-hosts="example.com example.org"></script>
@@ -265,7 +265,7 @@ Put `data-debug="true"` on the script tag and open the console of your browser. 
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
 - An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the visits go [through your own site](#through-your-own-site).
 - The browser console on your site says why a visit was left out, for example on localhost. With [`data-debug`](#try-it-out) it says what became of each message.
-- A page that another site shows in a frame counts only with `data-frames="true"`. The preview in a website builder is often such a frame.
+- A page in a frame on another host counts only with `data-frames="true"`. The preview in a website builder is often such a frame.
 - The network tab of the browser shows what the server answered to each message, in the header `x-frondsight`:
 
 | Answer | `x-frondsight` | Means |

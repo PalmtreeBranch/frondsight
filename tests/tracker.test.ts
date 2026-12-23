@@ -13,13 +13,13 @@ const built = (name: keyof typeof SCRIPTS, options = {}) => buildSync({ ...SCRIP
 const WHOLE = built("f-all.js"), FIRST = built("f.js").replace("import(", "bring("), SECOND = built("f-more.js", { format: "iife", globalName: "second" });
 type Options = {
   referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** In a tab behind another one. */ hidden?: boolean; /** What is on the page. */ body?: any;
-  /** In a frame of another site. */ frame?: boolean; /** How the browser says that this page was reached. */ step?: object; /** What the server answers, as a status or as its two headers. */ answer?: (message: any) => number | [answer: string, why?: string] | undefined;
+  /** In a frame of another site. */ frame?: boolean; /** The pages of this site before this one in the tab. A browser hides the address of a page that does not want to be named. */ trail?: (string | null)[]; /** What the server answers, as a status or as its two headers. */ answer?: (message: any) => number | [answer: string, why?: string] | undefined;
   /** In two files, as it comes from the server itself. "never": the second one does not arrive. */ split?: "yes" | "never";
 };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. Time stands still until the test lets it `pass`. */
-function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, hidden = early, body, frame, step, answer, split }: Options = {}) {
+function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, hidden = early, body, frame, trail, answer, split }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], brought: string[] = [];
   /** Each part of the script that looks at the page has an observer of its own, and hears only of what it asked for. */
   const sights: { run: (list: any[]) => void; of: Set<any> }[] = [], changes: (() => void)[] = [];
@@ -38,7 +38,7 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     location, innerWidth: 1200, innerHeight: 800, URL, URLSearchParams, Intl, crypto, JSON, Date, addEventListener: listen, bring: (file: string) => { brought.push(file); return new Promise<any>((done, failed) => { arrive = () => { if (split === "never") failed(new Error("no such file")); else { runInNewContext(SECOND, window); done(window.second); } }; }); },
     setTimeout: (run: () => void, after = 0) => { if (!after) { run(); return 0; } return waits.push({ at: now + after, run }); }, clearTimeout: (wait?: number) => { if (wait) waits[wait - 1].run = undefined; },
     console: { info: (text: string) => said.push(text), warn: (text: string) => said.push(text) }, fetch: post, Request: old ? class {} : class { get keepalive() { return true; } },
-    history: { state: { kept: 1 }, pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) }, navigation: step && { activation: step },
+    history: { state: { kept: 1 }, pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) }, navigation: trail && { currentEntry: { index: trail.length }, entries: () => [...trail, url].map(url => ({ url })) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, text: string) => { requests.push({ address, beacon: true }); took(JSON.parse(text)); return true; } },
     document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => body?.querySelectorAll(what)[0] ?? null },
@@ -190,11 +190,12 @@ describe("where a visit came from", () => {
     expect(tags("via=anna&utm_medium=email")).toEqual(["anna", "email"]); expect(tags("via=")).toEqual([undefined, undefined]);
   });
   it("is the site itself after a tagged link of its own, also where no page says which one linked to it", () => {
-    const from = (navigationType: string, to = "https://shop.example/sale?utm_source=banner", referrer = "", before: object | null = { url: null }) => open(to, { referrer, step: { navigationType, from: before } }).sent[0].r;
-    expect(from("push")).toBe("https://shop.example"); expect(from("replace")).toBe("https://shop.example");
-    // Loaded again or reached by going back, the page keeps what it was reached with, and a browser that does not know says nothing.
-    expect(from("reload")).toBeUndefined(); expect(from("traverse")).toBeUndefined(); expect(from("push", undefined, "", null)).toBeUndefined(); expect(open("https://shop.example/?utm_source=banner").sent[0].r).toBeUndefined();
-    expect(from("push", undefined, "https://news.example/a")).toBe("https://news.example");
+    const from = (trail?: (string | null)[], referrer = "") => open("https://shop.example/sale?utm_source=banner", { referrer, trail }).sent[0].r;
+    // The same after a reload and a step back, because the page before is still that one.
+    expect(from([null])).toBe("https://shop.example"); expect(from(["https://shop.example/", null])).toBe("https://shop.example");
+    // The first page in the tab, also when it only sent the visitor on with the tags of an ad. Then a page that says who it is: the address was typed, or a link does not want to be known. And a browser that cannot tell.
+    expect(from([])).toBeUndefined(); expect(from(["https://shop.example/"])).toBeUndefined(); expect(from([null, "https://shop.example/"])).toBeUndefined(); expect(from()).toBeUndefined();
+    expect(from([null], "https://news.example/a")).toBe("https://news.example");
   });
 });
 

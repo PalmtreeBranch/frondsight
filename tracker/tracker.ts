@@ -48,10 +48,10 @@ declare const WHOLE: boolean;
     const query = new URLSearchParams(at!.search), tag = (key: string) => query.get(key) || undefined;
     // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
     const mark = [...query.keys()].filter(key => /^((g|y|tt|tw|fb)clid|[gw]braid|gad_source|msclkid|li_fat_id|rdt_cid|sccid|epik)$/i.test(key)).pop();
-    // Where the site keeps to itself which page linked here, the browser still knows that it was one of its own. Not after a reload or a step back.
-    const step = (w.navigation || {}).activation;
     return {
-      r: tried(() => new URL(document.referrer).origin) || (step && step.from && /^(push|replace)$/.test(step.navigationType) ? location.origin : undefined),
+      // Where the site keeps to itself which page linked here, the browser still knows that it was one of its own: the page before this
+      // one is there, and its address is hidden. So it is after a reload and a step back, and not when somebody types an address.
+      r: tried(() => new URL(document.referrer).origin) || tried(() => w.navigation.entries()[w.navigation.currentEntry.index - 1].url === null && location.origin) || undefined,
       us: tag("utm_source") || tag("ref") || tag("via") || tag("source"), um: tag("utm_medium") || (tag("utm_source") || tag("ref") ? undefined : tag("via") && "partner"),
       uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
       // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
