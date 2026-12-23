@@ -25,6 +25,14 @@ describe("looking something up", () => {
     })) expect(first(question), question).toBe(to);
     expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/payments#what-counts"); expect(places("Réfund")).toEqual(places("refund"));
   });
+  it("finds what a customer of a service asks about their plan, their people and themselves", () => {
+    for (const [to, ...questions] of [
+      ["/docs/settings#plan-and-invoices", "invoice", "price", "free trial", "change my plan", "how do I cancel?", "cancel my subscription", "too many events", "credit card"], ["/docs/settings#people-and-invitations", "invite a colleague", "add a team member"],
+      ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "delete a site"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
+      // The names of others for our figures, and our own as they stand in the app.
+      ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
+    ]) for (const question of questions) expect(first(question), question).toBe(to);
+  });
   it("leads only to places that exist, up to ten of them and three on one page", () => {
     for (const [says] of WORDS) for (const say of says.split(", ")) {
       const found = search(say); expect(found.length, say).toBeGreaterThan(0); expect(found.length).toBeLessThanOrEqual(10); expect(new Set(found.map(({ to }) => to)).size).toBe(found.length);
