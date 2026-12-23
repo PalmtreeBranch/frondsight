@@ -65,7 +65,7 @@ const server = new pg.Client({ connectionString: Object.assign(new URL(DATABASE)
 await server.connect().catch(error => fail(`There is no Postgres at ${DATABASE.host}: ${error.message}. PLAY_DATABASE_URL says where to look.`));
 const there = (await server.query("select 1 from pg_database where datname = $1", [name])).rowCount;
 if (keep && !there) fail(`There is nothing to go on with yet: no database called ${name}. Leave out --keep.`);
-const { asCustomer, CONNECT, fill, look, PASSWORD, sessionOf, shopStripe, USERS } = await import("./play-data.ts"), { pool, ready } = await import("../lib/core/db.ts"), { makeIndexes } = await import("../lib/core/indexes.ts");
+const { asCustomer, CONNECT, fill, look, PASSWORD, sessionOf, shopStripe, USERS } = await import("./play-data.ts"), { pool, ready, sql } = await import("../lib/core/db.ts"), { makeIndexes } = await import("../lib/core/indexes.ts");
 if (!keep) {
   for (const each of [`${name}_shop`, name]) await server.query(`drop database if exists ${each} with (force)`);
   for (const user of USERS) await server.query(`drop role if exists ${user}`);
@@ -75,11 +75,21 @@ await server.end();
 let stripe: FakeStripe | undefined;
 const open = async () => { stripe = await shopStripe(); await stripe.start(PORT + 3); return stripe; };
 await ready(); await makeIndexes();
-if (keep) await open(); else await fill(billing, open);
+const said: { at: Date; text: string }[] = [];
+/** What stands in no table of the app goes into one of its own, for `--keep`: what the made-up Stripe knows, the mails, and what Slack was told. */
+let last = "";
+const remember = async () => { const now = JSON.stringify([billing.memory, mailbox.letters, said]); if (now !== last) await sql("insert into play.memory (id, value) values (1, $1) on conflict (id) do update set value = excluded.value", [(last = now)]); };
+if (keep) {
+  const [{ value }] = await sql("select value from play.memory"), [known, letters, told] = JSON.parse(value);
+  billing.memory = known; mailbox.letters.push(...letters); said.push(...told); await open();
+} else {
+  await sql("create schema play"); await sql("create table play.memory (id int primary key, value text not null)");
+  await fill(billing, open); await remember();
+}
+const saving = setInterval(() => void remember().catch(console.error), 3000);
 
 /* The page next to the app. */
 
-const said: { at: Date; text: string }[] = [];
 const safe = (text: string) => text.replace(/[&<>"']/g, sign => `&#${sign.charCodeAt(0)};`), link = (to: string, text = to) => `<a href="${safe(to)}">${safe(text)}</a>`;
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>
   :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif } body { max-width: 1100px; margin: 24px auto; padding: 0 16px } h1, h2 { font-size: 22px; font-weight: 500 } h2 { font-size: 16px; margin: 0 } h1 + h2, table + h2 { margin-top: 32px }
@@ -113,8 +123,8 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       <script>setInterval(async () => { const now = await fetch("/mails.json" + location.search).then(answer => answer.json(), () => []); if (now.length > ${all.length}) location.reload(); }, 2000)</script>`));
   }
   if (url.pathname !== "/") return say("text/plain", "There is nothing here.", 404);
-  say("text/html", page("Workspaces", `<p>The password of everybody is <b>${PASSWORD}</b>. A click on an address signs you in as that person.</p><table><tr><th>Workspace<th>Stands as<th>Admins<th>Viewers<th>Sites</tr>${(await look()).map(({ name, about, state, plan, address, sites, admins, viewers }) =>
-    `<tr><td>${link(address, name)}<br><small>${safe(about)}</small><td>${state}${plan ? `, ${plan}` : ""}<td>${admins.map(email => signIn(email, address)).join("<br>")}<td>${viewers.map(email => signIn(email, address)).join("<br>")}<td>${sites.map(site => link(site, site.slice(APP.length))).join("<br>")}</tr>`).join("")}</table>
+  say("text/html", page("Workspaces", `<p>The password of everybody is <b>${PASSWORD}</b>. A click on an address signs you in as that person. What a workspace pays goes to a made-up Stripe, where you can also let a card fail or a month pass.</p><table><tr><th>Workspace<th>Stands as<th>Admins<th>Viewers<th>Sites</tr>${(await look()).map(({ name, about, state, plan, address, payments, sites, admins, viewers }) =>
+    `<tr><td>${link(address, name)}<br><small>${safe(about)}</small><td>${state}${plan ? `, ${plan}` : ""}${payments ? `<br>${link(payments, "Its payments")}` : ""}<td>${admins.map(email => signIn(email, address)).join("<br>")}<td>${viewers.map(email => signIn(email, address)).join("<br>")}<td>${sites.map(site => link(site, site.slice(APP.length))).join("<br>")}</tr>`).join("")}</table>
     <h2>What a customer can connect</h2><p>A database, with a user who can only read:<br><code>${safe(CONNECT.reader)}</code></p><p>The same one with a user who could change data. The app does not keep that one, and gives you SQL that makes another user:<br><code>${safe(CONNECT.owner)}</code></p>
     <form method="post" action="/sql"><p>Run that SQL in the database of the customer:<br><textarea name="sql"></textarea><br><button>Run</button></p></form><p>A Stripe account, by its key:<br><code>${CONNECT.stripe}</code></p>`));
 }
@@ -130,8 +140,10 @@ let stopping = false;
 async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
-  app.kill(); desk.closeAllConnections(); desk.close();
-  await Promise.allSettled([mailbox.close(), billing.stop(), stripe?.stop(), leave(), pool().end(), app.exitCode === null && app.signalCode === null && new Promise(resolve => app.on("exit", resolve))]);
+  clearInterval(saving); app.kill(); desk.closeAllConnections(); desk.close();
+  await (app.exitCode === null && app.signalCode === null && new Promise(resolve => app.on("exit", resolve)));
+  await remember().catch(console.error);
+  await Promise.allSettled([mailbox.close(), billing.stop(), stripe?.stop(), leave(), pool().end()]);
   process.exit(code);
 }
 app.on("exit", code => { if (!stopping) { console.error("The app has stopped."); void stop(code || 1); } });

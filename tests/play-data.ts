@@ -183,7 +183,7 @@ export async function look() {
   const described = rows.map(row => ({ row, at: PLACES.findIndex(place => place.name === row.name) })).sort((a, b) => (a.at + 100) % 100 - (b.at + 100) % 100 || +a.row.created_at - +b.row.created_at);
   return described.map(({ row, at }) => {
     const { state, plan } = standingOf(row, row, true), who = (role: string) => people.filter(person => person.workspace_id === row.id && person.role === role).map(person => person.email as string);
-    return { name: row.name, about: PLACES[at]?.about ?? "Made since then.", state, plan, id: row.id, address: `${app}/workspace/${row.id}`, sites: sites.filter(site => site.workspace_id === row.id).map(site => `${app}/${site.id}`), admins: who("admin"), viewers: who("viewer") };
+    return { name: row.name, about: PLACES[at]?.about ?? "Made since then.", state, plan, id: row.id, address: `${app}/workspace/${row.id}`, /** Its page at the made-up Stripe, once something was bought. */ payments: row.customer_id && `${process.env.BILLING_STRIPE_ADDRESS}/portal/${row.customer_id}?back=${encodeURIComponent(`${app}/workspace/${row.id}?tab=plan`)}`, sites: sites.filter(site => site.workspace_id === row.id).map(site => `${app}/${site.id}`), admins: who("admin"), viewers: who("viewer") };
   });
 }
 /** Whoever has this cookie is signed in. It has to look as `startSession` in lib/auth/session.ts makes it. */
