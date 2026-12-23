@@ -46,7 +46,7 @@ const connections = () => sql("select site_id, kind from frondsight.outside");
 
 describe("the page for search terms", () => {
   it("offers to connect, leads to Google and back, and then shows what people typed", async () => {
-    const before = await page(); expect(before).toContain('href="/api/app/s1/search/connect"'); expect(before).toContain("Everybody in this workspace will see these search terms."); expect(await page(vic)).toContain("An editor or an admin can do that here."); expect(await page(vic)).not.toContain("search/connect");
+    const before = await page(); expect(before).toContain('href="/api/app/s1/search/connect"'); expect(before).toContain("Everybody who sees this site will see these search terms."); expect(await page(vic)).toContain("An editor or an admin can do that here."); expect(await page(vic)).not.toContain("search/connect");
     const { status, to } = await start(); expect(status).toBe(303); expect(to).toMatch(/^https:\/\/accounts\.google\.com\//); expect(new URL(to).searchParams.get("scope")).toBe("https://www.googleapis.com/auth/webmasters.readonly");
     const address = google.agree(to, "ann"); expect(await comeBack(address)).toBe("/s1/sources?view=search"); expect(await comeBack(address)).toBe("/");
     const shown = await page(); for (const word of ["acme pricing", "acme cost", "example.com with everything below it", "Connected by ann@example.com", "3.2", "Shown, but nobody clicked: 1", "how to plan"]) expect(shown, word).toContain(word);

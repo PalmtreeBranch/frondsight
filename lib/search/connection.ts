@@ -13,7 +13,7 @@ import { chooseProperty, fits, nameOfProperty, propertyOf, type Property } from 
  */
 const SERVICE = "google_search";
 
-/** What the person who connected decides. Everybody in the workspace sees the terms. These two let them out of it. */
+/** What the person who connected decides. Everybody who sees the site sees the terms. These two let them out of it. */
 export interface Doors { /** Also over the API and for assistants. */ api: boolean; /** Also on pages that are shared with a link. */ shared: boolean }
 interface Wait { until: string; times: number; why: SearchWhy }
 interface Settings { /** Exactly as Google writes it. */ property?: string; doors?: Partial<Doors>; why?: SearchWhy; link?: string; wait?: Wait }
