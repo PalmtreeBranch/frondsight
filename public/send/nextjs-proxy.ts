@@ -4,7 +4,8 @@
 // You have a proxy.ts? Save this one as frondsight-bots.ts, call reportBot(request, event) in yours, and let its matcher take in pages, robots.txt, llms.txt and sitemaps.
 import type { NextFetchEvent, NextRequest } from "next/server";
 
-// How many proxies stand in front of Next.js: 1 on Vercel or behind one Nginx or Caddy, 2 with Cloudflare before that.
+// How many proxies stand in front of Next.js: 1 on Vercel or behind one Nginx or Caddy, 2 with Cloudflare in front of that Nginx.
+// Cloudflare in front of Vercel: let Cloudflare tell us, and not this file. Vercel does not hand on the address of the visitor then.
 // With none, take node-server.mjs instead: "next start" hands on what a visitor wrote into X-Forwarded-For, and the real address cannot be seen here.
 const PROXIES = Number(process.env.FRONDSIGHT_PROXIES ?? 1);
 const BOTS = /http|[^u]bot|[^c]ubot|crawl|spider|-user|-agent|meta-|external|preview|google[-o]|-google|whatsapp\//i;

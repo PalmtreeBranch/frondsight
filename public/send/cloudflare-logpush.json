@@ -1,5 +1,5 @@
 {
-  "name": "example.com",
+  "name": "FrondSight",
   "dataset": "http_requests",
   "enabled": true,
   "destination_conf": "https://analytics.example.com/api/v1/crawls?header_Authorization=Bearer%20fs_...",
