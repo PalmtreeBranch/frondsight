@@ -88,7 +88,7 @@ describe("the form", () => {
   });
   it("says how many stand there", () => {
     expect([likelyText({ now: 0 }, "account", "accounts"), likelyText({ now: 1 }, "team", "teams"), likelyText({ now: 1200 }, "account", "accounts"), likelyText({ why: "Nobody knows." }, "account", "accounts")]).toEqual([
-      "No account stands at the highest step now.", "1 team stands at the highest step now, and is not told. Messages go out about those that come after.", "1,200 accounts stand at the highest step now, and are not told. Messages go out about those that come after.", "Nobody knows.",
+      "No account stands at the highest step now.", "1 team stands at the highest step now. Messages go out about those that come after.", "1,200 accounts stand at the highest step now. Messages go out about those that come after.", "Nobody knows.",
     ]);
   });
   it("names an account without any sign too", () => {

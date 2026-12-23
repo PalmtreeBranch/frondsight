@@ -153,7 +153,7 @@ export function wordsFor(kind: Kind, visits: boolean, named = true): { subject: 
 }
 /** How many stand at the highest step of "Likely to pay" now, or why nobody knows. */
 export interface LikelyNow { now?: number; why?: string; /** It is switched off. */ off?: true }
-export const likelyText = ({ now, why }: LikelyNow, noun: string, nouns: string): string => why ?? (now ? `${several(now, noun, nouns)} ${now === 1 ? "stands" : "stand"} at the highest step now, and ${now === 1 ? "is" : "are"} not told. Messages go out about those that come after.` : `No ${noun} stands at the highest step now.`);
+export const likelyText = ({ now, why }: LikelyNow, noun: string, nouns: string): string => why ?? (now ? `${several(now, noun, nouns)} ${now === 1 ? "stands" : "stand"} at the highest step now. Messages go out about those that come after.` : `No ${noun} stands at the highest step now.`);
 /** The last hour beside what is usual at this time, or that nobody can know that yet. */
 export function trafficText({ hour, usual }: { hour: number; usual: number | null }): string {
   const now = `${several(hour, "visitor")} came in the last hour`, often = Math.round(usual ?? 0);

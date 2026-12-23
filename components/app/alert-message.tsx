@@ -57,7 +57,7 @@ export interface PreviewState { result?: Preview; error?: string; /** It is abou
 /** What will arrive, made with the latest thing that really happened. It stands beside the form, so every change shows there. */
 export function MessagePreview({ state: { result, error, fresh }, ready, noun, nouns }: { state: PreviewState; ready: boolean; noun: string; nouns: string }) {
   const { often: had, accounts, traffic, likely, message } = result ?? {}, daily = had ? Math.round(had.messages / 30) : 0;
-  const sentence = !ready ? "Choose what it is about, and the message appears here." : error && fresh ? error : !result ? "Looking at the last 30 days…" : had ? often(had)
+  const sentence = !ready ? "Choose what it is about, and the message appears here." : error && fresh ? error : !result ? "Making the preview…" : had ? often(had)
     : accounts !== undefined ? accounts ? `${count(accounts)} ${accounts === 1 ? `${noun} matches` : `${nouns} match`} now, and ${accounts === 1 ? "is" : "are"} in the list. Messages go out about those that come after.` : `No ${noun} matches now.`
       : traffic ? trafficText(traffic) : likely ? likelyText(likely, noun, nouns) : "";
   return <aside className={cx(ui.card, styles.preview)} aria-label="Preview">

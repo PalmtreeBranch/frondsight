@@ -14,7 +14,7 @@ import type { Choices } from "@/lib/alerts/choices.ts";
 import type { FormProps } from "@/lib/alerts/form.ts";
 import { DEVICES, FIELDS_FOR, KINDS, MOST, ONLY, OPS, opsFor, PAYMENTS, propertyOf, TRIALS, type EventConfig, type Kind, type Only, type OnlyField, type OnlyOp, type PaymentConfig, type TrafficConfig, type TrialConfig } from "@/lib/alerts/kinds.ts";
 import type { QuietConfig, StuckConfig } from "@/lib/alerts/rules.ts";
-import { an, count, country } from "@/lib/format.ts";
+import { count, country } from "@/lib/format.ts";
 import { isWritten, type Condition } from "@/lib/query/conditions.ts";
 import { COUNTRIES } from "@/lib/search/countries.ts";
 import styles from "./alert-form.module.css";
@@ -139,7 +139,7 @@ export function WhenFields({ kind, config, onChange, ...form }: Fields & { kind:
         <NumberField label="For this many days" value={days} onValueChange={next => set({ days: next ?? 1 })} min={1} max={90} /></>;
     }
     default: return <p className={ui.hint}>{{
-      likely: `Each time ${an(noun)} comes up to the highest step of "Likely to pay", with the signs that speak for it. An account is told once.`,
+      likely: `This is worked out every night. You hear of each ${noun} once, when it comes up to the highest step of "Likely to pay", with what speaks for it.`,
       broken: "Whoever gets the messages of this site hears of this anyway. An alert of its own sends it somewhere else, for example to the channel of those who can repair it.",
       shield: "While somebody sends made-up visits, they are kept out of the numbers. You hear when it begins.",
     }[kind]}</p>;
