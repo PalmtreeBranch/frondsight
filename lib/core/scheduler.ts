@@ -90,7 +90,7 @@ const tell = (about: string, errors: string[]) => { for (const error of errors) 
 
 /** What every round does for a site after its databases were read. On a hosted install the reports of a customer can be locked, and one with a lot to look through has to stop at some point. */
 async function careFor(site: Site, entry: Entry, forMs?: number) {
-  await attempt(entry.errors, () => storing(site, db => settlePlanned(db, site.id)));
+  await attempt(entry.errors, () => storing(site, db => settlePlanned(db, site.id), { together: true }));
   await attempt(entry.errors, () => tx(db => attributeAccounts(db, site.id)));
   await attempt(entry.errors, async () => {
     if (!(await standing(site.workspace_id)).reports) return;

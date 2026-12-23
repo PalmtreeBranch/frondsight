@@ -208,7 +208,7 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
        select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, part);
     tallyRoom(db, grown);
     return named(db, site, await learnNames(db, siteId, titles, tags));
-  }, { slow: true }));
+  }, { slow: true, together: true }));
   return { saved: unique.length, sort: await carryOver(site, ids, note) };
 }
 

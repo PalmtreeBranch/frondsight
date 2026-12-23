@@ -15,7 +15,7 @@ x-app: &app
   # The image has a volume there. With APP_SECRET set, nothing is ever written to it.
   tmpfs: /data
   healthcheck: { start_period: 2m, start_interval: 1s }
-  stop_grace_period: 20s
+  stop_grace_period: 70s
 
 x-settings: &settings
   HOSTED: "on"
