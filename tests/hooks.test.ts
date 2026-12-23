@@ -373,6 +373,8 @@ describe("an install of one's own", () => {
       channel.secret = secret;
       expect(await testHook(site, hook.id)).toMatchObject({ ok: true });
       const outside = chats.channel("https://moves.example.com/in"); find("93.184.216.34");
+      // Without https the name could lead there between the look and the call.
+      expect(await failed(addHook("s1", { id: member.id, admin: false }, { address: "http://moves.example.com/in" }))).toBe("This is not an address that can be called. It has to begin with https://."); expect(await listHooks("s1")).toHaveLength(1);
       const { hook: moving, secret: second } = await addHook("s1", { id: member.id, admin: false }, { address: outside.url });
       outside.secret = second;
       expect(await testHook(site, moving.id)).toMatchObject({ ok: true });

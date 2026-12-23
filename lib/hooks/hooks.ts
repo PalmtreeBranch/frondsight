@@ -47,6 +47,8 @@ async function allowed(address: unknown, by: By): Promise<Address & { stored: st
   if (hosted() || to.kind !== "own") return { ...to, stored: encrypt(to.url) };
   if (by.admin) return { ...to, stored: encrypt(`${to.url} inside`) };
   await onlyOutside(new URL(to.url).hostname);
+  // The name can lead elsewhere between a look and the call after it. Over https nobody there could pass for it.
+  if (!to.url.startsWith("https://")) throw new OutsideProblem("address");
   return { ...to, stored: encrypt(to.url) };
 }
 const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
