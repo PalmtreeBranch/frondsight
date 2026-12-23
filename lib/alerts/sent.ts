@@ -47,7 +47,7 @@ export async function listSent(site: Site, { rule = null, summaries = false, res
     const full = all.find(row => row.about?.went && !row.place.startsWith("phone:")) ?? all.find(row => row.about && !row.place.startsWith("phone:")) ?? all.find(row => row.about), [first] = all;
     messages.push({
       key, at: first.at, kind: first.kind, rule: first.rule ? { id: first.rule_id, name: first.rule } : null, events: first.events, account: all.find(row => row.account_id)?.account_id ?? null, held: /(^|:)held:/.test(key), words: full ? await wordsOf(site, full, named) : null,
-      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: SORTS[sortOf(row.place)] ?? row.place, kind: row.place === "before" ? "unknown" : sortOf(row.place), state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error, tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
+      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: ways.find(way => way.place === row.place)?.sort ?? SORTS[sortOf(row.place)] ?? row.place, kind: row.place === "before" ? "unknown" : sortOf(row.place), state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error, tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
     });
   }
   return { rows: messages, total: found[0].total };

@@ -189,6 +189,9 @@ describe("the list of what was sent", () => {
     expect(rows.map(row => [row.words!.subject, row.places.map(place => [place.name, place.state, place.why, place.again])])).toEqual([["Signup: two", [["Slack", "waiting", null, true]]], ["Signup: one", [["Slack", "sent", null, true], ["jo@example.com", "failed", "The mail server said no.", true], ["Somebody who is not here any more", "sent", null, false]]]]);
     // Whoever only reads learns that it went, and neither to whom nor why not.
     const seen = JSON.stringify(sentRows(site, "viewer", rows)); expect(seen).not.toMatch(/jo@|mail server/); expect(seen).toContain('"Mail"'); expect(JSON.stringify(sentRows(site, "admin", rows))).toContain("jo@example.com");
+    // Which chat it was is no secret, as long as that one is there.
+    const { id: chat } = await insert("hooks", { site_id: "s1", name: "The room of jo@example.com", url_enc: encrypt(chats.discord().url), secret_enc: encrypt("x") }); await message("three", `hook:${chat}`, { at: ago(1) }); await message("three", "hook:10000000-0000-4000-8000-000000000008", { at: ago(1) });
+    const [three] = (await listSent(await fresh())).rows; expect(sentRows(site, "viewer", [three])[0].places.map(place => place.name)).toEqual(["Discord", "Web address"]); expect(sentRows(site, "admin", [three])[0].places.map(place => place.name)).toEqual(["The room of jo@example.com", "A web address that was removed"]);
   });
   it("shows what somebody asks for, page by page", async () => {
     const { site } = await shop(), id = await saveRule(site, { kind: "event", config: EVERY }); await message("a", "slack", { rule_id: id, at: ago(9) }); await message("b", "slack", { at: ago(8), delivered_at: null, last_error: "No" }); await message("c", "slack", { kind: "weekly", at: ago(7) }); await message(`${id}:held:1`, "slack", { at: ago(6) }); await message("d", "slack", { at: ago(6), delivered_at: null, try_at: inDays(1) });

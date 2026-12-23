@@ -27,7 +27,7 @@ There are shorter ways too: **Tell me when this happens** stands on the page of 
 
 - What your website or your server sends arrives in a message within a minute.
 - Payments and trials from Stripe and other providers are read every five minutes while an alert waits for them.
-- A message about something that happened more than 15 minutes ago says when it was. What is older than a day sends none, so a long history can be read or imported without a flood.
+- A message about something that happened more than 15 minutes ago says when it was. What is older than a day sends none, so a long history can be read or imported without a flood. A payment that a bank took back after a dispute sends none either when that took longer than a day, because it counts on the day on which the dispute began.
 - A stuck account is reported once, and a quiet one each time it goes quiet again. Accounts that matched before you made the alert stand on its page and are not sent.
 - Who is likely to pay is worked out at night. All accounts that came up in one night stand in one message, each with what speaks for it. An account is reported once.
 - When a [connected database](database.md) has not been read for two hours, alerts about stuck and quiet accounts wait, because the missing step may have happened without FrondSight knowing. Trials that stand in that database wait too, and the message then says how long they really have left.

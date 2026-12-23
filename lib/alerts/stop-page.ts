@@ -35,5 +35,6 @@ export async function answerStop(request: Request): Promise<Response> {
     return stopped ? page(200, "Stopped", `This address no longer gets ${what}.`, again) : page(200, "They can come again", `Nothing keeps ${what} from this address any more.`, { label: "Stop these mails", to, quiet: true });
   }
   if (await isStopped(stop)) return page(200, "Stopped", `This address no longer gets ${what}.`, again);
-  return page(200, "Stop these mails", `Press the button, and this address no longer gets ${what}.`, { label: "Stop these mails", to }, "Nothing changes before you press the button. Mails about your account still come.");
+  // On an install of one's own an address can stand in the settings of a site without an account.
+  return page(200, "Stop these mails", `Press the button, and this address no longer gets ${what}.`, { label: "Stop these mails", to }, `Nothing changes before you press the button.${hosted() ? " Mails about your account still come." : ""}`);
 }
