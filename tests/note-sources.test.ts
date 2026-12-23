@@ -504,10 +504,10 @@ describe("the addresses that others send to", () => {
     await changeSource(site, id, { enabled: false });
     expect(await tell(await answerHook("github", id, signed(body, secret)))).toEqual([200, { notes: 0, skipped: "This source is switched off in FrondSight." }]);
     await changeSource(site, id, { enabled: true });
-    let skipped = 0;
-    for (let i = 0; i < 310; i++) if ((await (await answerHook("github", id, signed("{}", secret))).json()).skipped) skipped++;
-    expect(skipped).toBeGreaterThan(0);
-    expect(skipped).toBeLessThan(11);
+    let sent = 0, held: string | undefined; const began = Date.now();
+    while (!held && sent < 3_000) { held = (await (await answerHook("github", id, signed("{}", secret))).json()).skipped; sent++; }
+    // While we send, more may be sent: two a second. A slow machine gets further before it is told to wait.
+    expect(held).toBe("More messages came in than one site can send."); expect(sent).toBeGreaterThan(300); expect(sent).toBeLessThanOrEqual(301 + Math.ceil((Date.now() - began) / 500));
   });
   it("take what cannot be read, and give no note for it", async () => {
     const { id, secret } = await github(), { id: tools } = await addSource(site, "posts", {}, person), { secret: key } = await connectionOf(site, tools);

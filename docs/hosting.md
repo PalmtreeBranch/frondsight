@@ -121,9 +121,23 @@ Railway, Render, Fly, Coolify and others can build the `Dockerfile`. Give it a P
 
 ## On Vercel or another serverless host
 
-Good enough to try it, and not for every day yet. The app builds and runs there, and page views arrive, also with the database at Supabase. Two things go wrong when the host puts an instance to sleep: one that falls asleep while it starts can keep all others waiting, and after a pause a page can hang for up to two minutes on a connection that is gone. For every day, take a server or a host for containers.
+The app builds and runs there, also with the database at Supabase behind its connection pooler. That was tried with the functions as Vercel builds them and with Supabase's own Postgres and pooler, on one machine, and not with an account at either of them.
 
-To try it, set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every minute with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, sends alerts and summaries, and does the small work in the background, so an alert comes with the next call. The first read of a large database takes longer there, because it goes on only while a call runs.
+For every day, a server or a host for containers is still the better choice. Every page view is a call of a function, so the bill grows with your visitors. And limits, such as the one against guessing passwords, count in each instance by itself.
+
+1. Set `DATABASE_URL` to the pooled address. At Supabase that is the **Transaction pooler**, with port 6543.
+2. Set `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `CRON_SECRET` and `TRUSTED_PROXY_HOPS=1`, and on Vercel `PLACE_HEADERS=vercel`. Leave Vercel's own system environment variables switched on, because they tell FrondSight that it sleeps between two requests. On hosts other than Vercel and AWS Lambda, set `SCHEDULER=off` as well.
+3. Have `/api/cron` called every minute, with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, sends alerts and summaries, and does the small work in the background, so an alert comes with the next call. The first read of a large database takes longer than on a server, because it goes on only while a call runs.
+
+On Vercel's Pro plan, a file `vercel.json` beside `package.json` makes these calls:
+
+```json
+{ "crons": [{ "path": "/api/cron", "schedule": "* * * * *" }] }
+```
+
+On the free plan Vercel calls no more than once a day, and refuses to deploy with this file. Let another service make the calls there.
+
+A database with many million events gets its new indexes faster from your own computer: run `npm run migrate` there, with the direct address in `DATABASE_URL` and not the pooled one.
 
 ## Regions and cities
 

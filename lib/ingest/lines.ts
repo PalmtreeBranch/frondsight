@@ -34,9 +34,10 @@ export type Patience = <T>(run: (again: boolean) => Promise<T>) => Promise<T>;
 /** Nobody waits on an install of one's own. */
 export const once: Patience = run => run(false);
 
-/** The database went away, is starting or stopping, or had no connection left. Nothing was wrong with the question. */
-const LOST = /^(08\d{3}|57P0[1-3]|53300|ECONN|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)|^(Connection terminated|timeout exceeded when trying to connect|Query read timeout|Client (was closed|has encountered a connection error))/;
-export const isLost = (error: unknown) => { const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }; return LOST.test(String(code ?? "")) || LOST.test(String(message ?? "")); };
+/** The database went away, is starting or stopping, or had no connection left. Nothing was wrong with the question. A pooler says the same in words of its own, and with a code that means many things. */
+const LOST = /^(08\d{3}|57P0[1-3]|25P03|53300|ECONN|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)|^(Connection terminated|timeout (expired|exceeded when trying to connect)|Query read timeout|Client (was closed|has encountered a connection error))/;
+const POOLER = /^(server login has been failing|no more connections allowed|query_wait_timeout|client_login_timeout|server conn(ection)? crashed|pgbouncer cannot connect to server|\((EMAXCONN\w*|EMAXPOOLSREACHED|ECHECKOUT\w*|EPOOL(CHECKOUT|TERMINATING|RANCHNOTFOUND)|EDBHANDLEREXITED|ECLIENTSOCKETCLOSED|ESUBSCRIBERETRIES|EWORKERNOTFOUND|EHANDSHAKETIMEOUT|EAUTH(TIMEOUT|QUERY)|ECIRCUITBREAKER|EPROXY\w*)\))/;
+export const isLost = (error: unknown) => { const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }, said = String(message ?? ""); return LOST.test(String(code ?? "")) || LOST.test(said) || POOLER.test(said); };
 /** The database was there, but had no time for the question: it gives up after nearly a minute, for example when something holds a whole table. */
 const gaveUp = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === "57014";
 

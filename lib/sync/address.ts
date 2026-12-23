@@ -2,6 +2,7 @@
  * The address of a database, as a customer pastes it. It is taken apart here, and only what is known to be harmless is kept.
  * Nothing that connects ever sees the text. The browser uses this file too, so it needs nothing of the server.
  */
+import { isPooler } from "../core/pooler.ts";
 import { READER } from "./mapping.ts";
 
 /** Where a database is: the name of a setting on this server, or an address that a customer gave. */
@@ -80,8 +81,7 @@ export function writeAddress({ user, password, host, port, database, sslmode, bi
 /** User, host, port and name of the database, for a page. Never the password. */
 export const describeAddress = ({ user, host, port, database }: Address): string => `${user}@${hostText(host)}:${port}/${database}`;
 
-/** Whether an address goes through a connection pooler. Hosted ones have it in their host name, and the rest usually use one of these ports. */
-export const pooled = ({ host, port }: Pick<Address, "host" | "port">) => host.includes("pooler") || port === 6543 || port === 6432;
+export const pooled = ({ host, port }: Pick<Address, "host" | "port">) => isPooler(host, port);
 /** What comes after the user name where many customers share one pooler, as in "postgres.abcd". */
 export const tenantOf = (address: Address): string => { const dot = pooled(address) ? address.user.indexOf(".") : -1; return dot > 0 ? address.user.slice(dot) : ""; };
 /** The same database for the user that the SQL makes, who can only read. For the form, once that SQL has run. */

@@ -349,6 +349,10 @@ describe("the room of a month", () => {
 
 describe("counting", () => {
   const visit = (more: Partial<Visit> = {}): Visit => ({ hour: Date.parse("2026-12-23T10:00:00Z"), bot: "gptbot", proof: "list", path: "/a", status: 200, hits: 1, ...more });
+  it("is written at once where the host puts the process to sleep after each answer", async () => {
+    await countVisits(site, [visit()]); vi.stubEnv("VERCEL", "1"); const began = performance.now();
+    try { await written(); } finally { vi.unstubAllEnvs(); } expect(performance.now() - began).toBeLessThan(2_000); expect(await rows()).toHaveLength(1);
+  });
   it("is written a few seconds later by itself, in one statement", async () => {
     await countVisits(site, [visit(), visit({ path: "/b" })]); await countVisits(site, [visit()]);
     expect(await rows()).toEqual([]);

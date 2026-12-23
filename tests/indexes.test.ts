@@ -32,11 +32,27 @@ it("makes what is missing, replaces what was cut off, and then has nothing to do
   expect(await sql("select 1 from pg_locks where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())")).toEqual([]);
 });
 
-it("lets one of several do it, and the others go on", async () => {
-  await sql("drop index frondsight.events_paid_account");
-  expect((await Promise.all([makeIndexes(), makeIndexes(), makeIndexes()])).filter(Boolean)).toHaveLength(1);
-  expect(await there()).toEqual(all);
+it.each([false, true])("lets one of several do it, and the others go on (behind a pooler: %s)", async pooler => {
+  const world = globalThis as { __frondsightPooler?: boolean }, before = world.__frondsightPooler; await sql("drop index frondsight.events_paid_account"); world.__frondsightPooler = pooler;
+  try { expect((await Promise.all([makeIndexes(), makeIndexes(), makeIndexes()])).filter(Boolean)).toHaveLength(1); expect(await there()).toEqual(all); expect(await sql("select 1 from frondsight.leases")).toEqual([]); }
+  finally { world.__frondsightPooler = before; }
 });
+
+it.each([false, true])("leaves one alone that Postgres is still making, although nobody waits for it any more (behind a pooler: %s)", async pooler => {
+  await sql("drop index frondsight.events_paid_account"); await makeSite("a");
+  const visit = new pg.Client({ connectionString: process.env.DATABASE_URL }), other = new pg.Client({ connectionString: process.env.DATABASE_URL }), world = globalThis as { __frondsightPooler?: boolean }, before = world.__frondsightPooler;
+  await visit.connect(); await other.connect();
+  try {
+    // It waits for whoever writes into the table, so it stays half done for as long as the test wants.
+    await visit.query("begin; insert into frondsight.events (site_id, ts, name, source) values ('a', now(), 'x', 'server')");
+    const { on } = INDEXES.find(item => item.name === "events_paid_account")!, made = other.query(`create index concurrently events_paid_account on frondsight.events ${on}`);
+    for (const end = Date.now() + 10_000; (await there()).events_paid_account !== false; ) { if (Date.now() > end) throw new Error("It never began."); await new Promise(resolve => setTimeout(resolve, 5)); }
+    world.__frondsightPooler = pooler;
+    expect(await Promise.race([makeIndexes(), new Promise(resolve => setTimeout(resolve, 5_000, "it waits"))])).toBe(false);
+    world.__frondsightPooler = before;
+    await visit.query("commit"); await made; expect(await there()).toEqual(all); expect(await makeIndexes()).toBe(false);
+  } finally { world.__frondsightPooler = before; await visit.end(); await other.end(); await makeIndexes(); }
+}, 20_000);
 
 it("are made by the command that brings the tables up to date, before the new version begins", async () => {
   await sql("drop index frondsight.events_paid_account");
