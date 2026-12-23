@@ -1,7 +1,8 @@
 /* What the front page and the prices share: the measure, the letters, and the field. */
 .page { font-size: var(--text-base); line-height: 1.55; }
 .inside { width: min(100% - 2 * var(--gutter), 1200px); margin-inline: auto; }
-.page :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 500; text-wrap: balance; overflow-wrap: break-word; }
+/* A link to a part of the page leaves some air above its heading. */
+.page :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 500; text-wrap: balance; overflow-wrap: break-word; scroll-margin-top: 24px; }
 .page h1 { font-size: clamp(var(--text-3xl), 1.1rem + 4.7vw, var(--text-5xl)); letter-spacing: -.045em; line-height: 1.02; }
 .page h2 { font-size: clamp(var(--text-2xl), 1.1rem + 2.2vw, 2.875rem); letter-spacing: -.035em; line-height: 1.08; }
 .page h3 { font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }

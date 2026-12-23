@@ -82,7 +82,7 @@ export function FrontPage() {
       </div>
 
       <section className={cx(page.inside, styles.connect)} aria-labelledby="connect">
-        <h2 id="connect">Start with one script tag. Connect the rest when you like</h2>
+        <div className={styles.begin}><h2 id="connect">Start with one script tag. Connect the rest when you like</h2><Start /></div>
         <dl>
           <div><dt>Your website</dt><dd>The script is about 3 kB. It counts visits and where they came from. {fact.ties}</dd></div>
           <div><dt>Stripe</dt><dd>Paste a key that can only read. Payments, refunds and subscriptions come in, also the ones from before you came to us.</dd></div>
