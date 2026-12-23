@@ -55,6 +55,8 @@ case "${1:-}" in
   "")
     trap 'exit 0' TERM INT
     while :; do
+      # When the whole server starts, this is there before the database is.
+      for _ in {1..60}; do ! pg_isready -q || break; sleep 2 & wait $!; done
       if ! { kind=$(due) && if [ -n "$kind" ]; then make "$kind"; else note; fi; }; then echo "There is no backup now, because of the error above. The next try is in ten minutes." >&2; fi
       sleep 600 & wait $!
     done ;;
