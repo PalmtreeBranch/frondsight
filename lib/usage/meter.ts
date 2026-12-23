@@ -15,6 +15,8 @@ const none = (): Full => ({ events: 0, browser: 0, bytes: 0, browserBytes: 0, re
 /** Something that is no number is left out, or nobody's counts could be written any more. */
 const put = (into: Full, amount: Amount, sign = 1) => { for (const name of NAMES) into[name] += sign * (amount[name] || 0); return into; };
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
+/** The first moment of the month after this one, such as "2026-12". */
+const monthAfter = (month: string) => { const next = new Date(`${month}-01`); next.setUTCMonth(next.getUTCMonth() + 1); return next; };
 
 /** What a row takes apart from its texts: its head, its times, its numbers and its places in the indexes. */
 const ROW = 100;
@@ -163,13 +165,14 @@ export async function refusedDays(workspaceId: string): Promise<{ day: string; r
 
 /** What is used up of the month in which this day lies, or of all the time before the workspace was made. */
 async function look(workspaceId: string, day: string): Promise<Room> {
+  const month = day.slice(0, 7), first = `${month}-01`, next = dayOf(monthAfter(month)), before = `$2::date < ${MADE}`;
+  // As two bounds for the day, or every day the workspace ever had would be read for this.
   const found = await one<Omit<Full, "refused" | "slowed"> & { made: string; trial_ends_at: Date | null }>(
     `select ${MADE} as made, w.trial_ends_at, ${["events", "browser", "bytes"].map(column => `${total(column)} as ${column}`).join(", ")}, ${total("browser_bytes")} as "browserBytes"
-     from frondsight.workspaces w left join frondsight.usage u on u.workspace_id = w.id and case when $2::date < ${MADE} then u.day < ${MADE} else u.day >= ${MADE} and u.day >= date_trunc('month', $2::date) and u.day < date_trunc('month', $2::date) + interval '1 month' end
-     where w.id = $1 group by w.id`, [workspaceId, day]);
-  const { made = day, trial_ends_at: trialEndsAt = null, ...amount } = found ?? {}, past = day < made, first = `${day.slice(0, 7)}-01`, next = new Date(first);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  const room: Room = { past, from: past ? "" : first > made ? first : made, to: past ? made : dayOf(next), amount: put(none(), amount), trialEndsAt };
+     from frondsight.workspaces w left join frondsight.usage u on u.workspace_id = w.id and u.day >= case when ${before} then '-infinity' else greatest(${MADE}, $3::date) end and u.day < case when ${before} then ${MADE} else $4::date end
+     where w.id = $1 group by w.id`, [workspaceId, day, first, next]);
+  const { made = day, trial_ends_at: trialEndsAt = null, ...amount } = found ?? {}, past = day < made;
+  const room: Room = { past, from: past ? "" : first > made ? first : made, to: past ? made : next, amount: put(none(), amount), trialEndsAt };
   for (const counts of [meter.writing, meter.open]) for (const count of counts?.days.values() ?? []) if (count.workspace === workspaceId && count.day >= room.from && count.day < room.to) put(room.amount, count.amount);
   return room;
 }
@@ -229,7 +232,6 @@ async function full(workspaceId: string, now: Standing, from: From, at: Date): P
   if (amount.events - browser * amount.browser < most && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
   const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
   if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
-  const next = new Date(`${month}-01`); next.setUTCMonth(next.getUTCMonth() + 1);
-  const when = month === dayOf(new Date()).slice(0, 7) ? `until ${next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
+  const when = month === dayOf(new Date()).slice(0, 7) ? `until ${monthAfter(month).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
   return { reason: "full", text: `This workspace has taken in far more than its ${what} holds, so nothing more is taken in ${when}. ${way}` };
 }
