@@ -12,7 +12,7 @@ const NOW = new Date("2026-12-23T12:00:00Z"), expected = example("expected");
 let fakes: FakeProvider[] = [], waited: number[] = [];
 beforeEach(() => {
   waited = [];
-  (globalThis as { __frondsightLines?: unknown }).__frondsightLines = undefined;
+  (globalThis as { __frondsightTurns?: unknown }).__frondsightTurns = undefined;
   (globalThis as { __frondsightOutside?: Outside }).__frondsightOutside = { instead: url => fakes.map(fake => fake.instead(url)).find(Boolean) ?? "http://127.0.0.1:9", wait: async ms => { waited.push(ms); } };
 });
 afterEach(async () => { await Promise.all(fakes.map(fake => fake.stop())); fakes = []; });

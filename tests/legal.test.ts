@@ -338,6 +338,13 @@ test("no page, fact or text says what we do not do", () => {
   for (const file of files) expect(readFileSync(new URL(`../components/public/${file}`, import.meta.url), "utf8"), file).not.toMatch(NEVER);
 });
 
+test("the privacy notice names every cookie that we set, and no other", () => {
+  const sources = ["app", "components", "lib"].flatMap(folder => readdirSync(new URL(`../${folder}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file)).map(file => readFileSync(new URL(`../${folder}/${file}`, import.meta.url), "utf8"))).join("\n");
+  const set = [...sources.matchAll(/cookies\(\)\)\.set\((\w+)/g)].map(([, name]) => new RegExp(`\\b${name} = "([^"]+)"`).exec(sources)?.[1]);
+  expect(set).toHaveLength(2); expect(set).not.toContain(undefined);
+  everywhere((text, { name, where }) => { if (name === "privacy") expect(plainText(text).replace(/\s+/g, " ").match(/(?<=a cookie with the name )[\w-]+/g)?.sort(), where).toEqual(set.sort()); });
+});
+
 test("facts are whole sentences, and empty where there is nothing to say", () => {
   for (const [install, settings] of Object.entries(INSTALLS)) {
     service(settings);
@@ -384,6 +391,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("89cc7c5c0eafb524304b73bb6988c8ae95bf76ce277e9b7b0daa9c8903d77f41");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("38c3d2cee198d9363e119f20f34d4bd1f383bf31bd4018edb5a1cbb92d3031ee");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
