@@ -18,6 +18,14 @@ export type Origin = Record<(typeof ORIGIN)[number], string | null>;
 const VISIT: Partial<Record<(typeof ORIGIN)[number], string>> = { auto_channel: "coalesce(s.auto_channel, s.channel)", landing_path: "s.entry_path", campaign_id: "case when s.auto_campaign then s.campaign_id end" };
 /** The same, read from a visit called s. */
 export const visitOrigin = ORIGIN.map(name => ({ name, value: VISIT[name] ?? `s.${name}` }));
+/**
+ * What an account keeps, beside its source, of the visit that brought it. It stays when the visit itself is deleted, so the city
+ * is not among them: with few people in one place it could say who somebody is. Every visit has a device, so an account without
+ * one has not been given any of these yet.
+ */
+export const BROUGHT = ["country", "region", "device", "browser", "os", "hostname"] as const;
+/** Takes away from an account where it came from, for an update. `attributeAccounts` then looks for it anew. */
+export const NO_SOURCE = [...ORIGIN, "attributed_by", ...BROUGHT].map(name => `${name} = null`).join(", ");
 
 export interface Attribution { utm_source?: unknown; utm_medium?: unknown; utm_campaign?: unknown; utm_content?: unknown; utm_term?: unknown; referrer?: unknown; landing_path?: unknown; channel?: unknown }
 

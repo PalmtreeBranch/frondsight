@@ -245,6 +245,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
+| `brought` | Writes the country, the device and the browser of the visit that brought an account beside it, for accounts that do not have them yet. | Reports by country or device leave out older accounts. |
 
 ### Something does not run
 

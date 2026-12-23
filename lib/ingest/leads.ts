@@ -5,7 +5,7 @@ import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "
 import { forget, goneAmong } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
 import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
-import { ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
+import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
 import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
 import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
 
@@ -39,7 +39,7 @@ const mirror = async (db: Queryable, siteId: string, id: string, hostname: strin
 /** An account that took its source from this lead looks for another one, once the lead turns out not to be about it. */
 async function letGo(db: Queryable, siteId: string, accountId: string, lead: Origin) {
   const { rowCount } = await db.query(
-    `update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null
+    `update frondsight.accounts set ${NO_SOURCE}
      where site_id = $1 and id = $2 and attributed_by = 'lead' and (${ORIGIN.join(", ")}) is not distinct from (${ORIGIN.map((_, i) => `$${i + 3}`).join(", ")})`, [siteId, accountId, ...ORIGIN.map(name => lead[name])]);
   if (rowCount) await attributeAccounts(db, siteId, accountId);
 }
@@ -117,8 +117,8 @@ export async function dropLeads(db: Queryable, siteId: string, prefixes: string[
   await dropEvents(db, `site_id = $1 and name = '${LEAD}' and exists (select 1 from unnest($2::text[]) p where starts_with(dedupe_key, 'l:' || p))`, [siteId, prefixes]);
   const accounts = [...new Set(rows.flatMap(row => (row.account_id ? [row.account_id as string] : [])))];
   if (accounts.length) {
-    await db.query(`update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
-    await attributeAccounts(db, siteId);
+    await db.query(`update frondsight.accounts set ${NO_SOURCE} where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
+    await attributeAccounts(db, siteId, accounts);
   }
   return rows.length;
 }
