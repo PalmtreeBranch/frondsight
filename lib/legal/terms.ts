@@ -35,7 +35,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         "The code of FrondSight is public and has licences of its own. This contract does not change them."),
 
       part("team", "You and your team",
-        `Whoever signs up owns your workspace and is its first admin. Admins can invite others and change everything. Editors change sites and their settings, and have no say over people${paid ? ", the plan" : ""} or deleting data. Viewers can only read. ${f.people} Nobody can remove the owner, who can hand the workspace over to another admin.`,
+        `Whoever signs up owns your workspace and is its first admin. Admins can invite others and change everything. Editors change sites and their settings. They have no say over people${paid ? " or the plan" : ""}, and cannot delete a site or what was counted there. Viewers can only read. ${f.people} Nobody can remove the owner, who can hand the workspace over to another admin.`,
         "Keep passwords and keys to yourselves, and write to us at once when somebody else may have got hold of one.",
         "Remove people who leave you. The app then lists the keys, links and connections that they made, and you choose which of them end. What you keep goes on in your name, such as a key that one of your servers uses.",
         "You see to it that everybody in your workspace keeps to these terms."),
