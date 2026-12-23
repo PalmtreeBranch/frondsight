@@ -24,11 +24,13 @@ export function notAReadingKey(key: string): string | null {
 
 /** Takes back what the key brought. Payments stay unless `all` is given, and subscriptions always go: nobody would say any more when one ends. */
 async function forget(db: Queryable, siteId: string, all: boolean) {
+  // A database that has them too and is being read right now would write its place over what is reset below. So that read ends here, and the next one begins anew.
+  await db.query("update frondsight.sources set version = version + 1 where site_id = $1 and mapping ? 'subscriptions'", [siteId]);
   await dropEvents(db, `site_id = $1 and source = 'stripe'${all ? "" : " and starts_with(dedupe_key, 'st:sub_')"}`, [siteId]);
   const ids = (await db.query("select id from frondsight.subscriptions where site_id = $1 and source = 'stripe'", [siteId])).rows.map(row => row.id as string);
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   // Those that also stand in a database of yours count from there again, so all of its rows are looked at once more.
-  await db.query("update frondsight.source_cursors c set cursor_ts = null from frondsight.sources s where s.id = c.source_id and s.site_id = $1 and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name)", [siteId]);
+  await db.query("update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from frondsight.sources s where s.id = c.source_id and s.site_id = $1 and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name)", [siteId]);
   if (all) tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and made_by is null returning ${sizeOf("stripe_customers")} as bytes`, [siteId])).rows.reduce((sum, row) => sum + row.bytes, 0));
 }
 
