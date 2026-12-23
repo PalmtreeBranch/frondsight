@@ -18,9 +18,9 @@ export default async function Reset({ searchParams }: { searchParams: Search }) 
   if (!hosted()) notFound();
   const token = text((await searchParams).token) ?? "", [page, member] = await Promise.all([resetPage(token), currentMember()]);
   if (!page) return <DeadLink of="reset" inside={!!member} />;
-  return <AuthForm title="Choose a new password" lead={<>It is for <strong className={styles.who}>{page.email}</strong>. With it your other devices are signed out, and the apps you connected have to connect again.</>} action={reset} submit="Save and sign in" again foot={<Help />}>
+  return <AuthForm title={page.first ? "Choose a password" : "Choose a new password"} lead={<>It is for <strong className={styles.who}>{page.email}</strong>.{!page.first && " With it your other devices are signed out, and the apps you connected have to connect again."}</>} action={reset} submit="Save and sign in" again foot={<Help />}>
     {member && member.email !== page.email && <OtherAccount email={member.email} />}
     <input type="hidden" name="token" value={token} />
-    <Username email={page.email} /><NewPassword label="New password" />
+    <Username email={page.email} /><NewPassword label={page.first ? "Password" : "New password"} />
   </AuthForm>;
 }

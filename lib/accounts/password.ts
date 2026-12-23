@@ -1,6 +1,6 @@
 import { setPassword } from "../auth/password.ts";
 import { checkEmail, checkPassword } from "../auth/rules.ts";
-import { tx } from "../core/db.ts";
+import { one, tx } from "../core/db.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { sendMail } from "../mail.ts";
 import { countTry, dead, lookAt, mustBeHosted, network, resetLink, takeLink, TOO_MANY } from "./links.ts";
@@ -20,9 +20,9 @@ export function askForPassword(given: { email: unknown; headers: Headers }, late
 }
 
 /** What the link shows, without using it up. Undefined when it no longer works. */
-export async function resetPage(token: unknown): Promise<{ email: string } | undefined> {
+export async function resetPage(token: unknown): Promise<{ email: string; /** There is no password yet, so nothing ends with a new one. */ first: boolean } | undefined> {
   const link = await lookAt("reset", token);
-  return link && { email: link.email };
+  return link && { email: link.email, first: !!(await one("select 1 from frondsight.members where id = $1 and password_hash is null", [link.member_id])) };
 }
 
 /** Sets the password and gives back who is signed in with it. Every other session, connection and link of the account ends. */
