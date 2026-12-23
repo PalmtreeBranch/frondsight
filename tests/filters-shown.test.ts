@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
-import { insert, makeMember, reset, sql, stop } from "./helpers.ts";
+import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { threeVisitors } from "./three.ts";
 import Accounts from "../app/[site]/accounts/page.tsx";
 import OneEvent from "../app/[site]/events/[name]/page.tsx";
@@ -51,6 +51,12 @@ describe("a page where nothing fits", () => {
     const early = { from: "2020-01-01", to: "2020-01-31", country: "SE" };
     for (const page of [Overview, Sources, Visits, Journeys, Leads]) expect((await shows(page, early)).text).toMatch(/Nobody came in this period, with or without filters\. Choose a longer one to see more\./);
     expect((await shows(Events, early)).text).toContain("Nothing happened in this period, with or without filters."); expect((await shows(OneEvent, early, { name: "looked" })).text).toContain("It did not happen in this period, with or without filters.");
+  });
+  it("suggests a longer period only where there is one", async () => {
+    expect((await shows(Visits, { country: "NO", device: "Tablet", range: "all" })).text).toContain("Nobody fits all of this, whichever filter is taken away. Clear filters"); expect((await shows(Overview, { country: "NO", range: "all" })).text).toContain("Nobody fits “Country is Norway”. Without it there are 3 visitors.");
+    await makeSite("s2"); const said = async (page: any, query: Query = {}) => (await shows(page, { ...query, range: "all" }, { site: "s2" })).text;
+    for (const page of [Visits, Journeys]) expect(await said(page, { country: "SE" })).toContain("Nobody has come yet, with or without filters. Clear filters"); expect(await said(Events, { country: "SE" })).toContain("Nothing has happened yet, with or without filters. Clear filters");
+    expect(await said(Visits)).toContain("No visits yet"); expect(await said(Journeys)).toContain("No journeys yet"); expect(await said(Events)).toContain("No events yet"); for (const page of [Visits, Journeys, Events]) for (const query of [{}, { country: "SE" }] as Query[]) expect(await said(page, query)).not.toMatch(/longer/);
   });
   it("says that nobody knows, instead of a zero", async () => {
     expect((await shows(Accounts, { browser: "Chrome" })).text).toContain("Nobody knows the browser for any of these companies, so none can be shown here. Without “Browser is Chrome” it is 3 companies.");
