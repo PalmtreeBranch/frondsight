@@ -25,8 +25,8 @@ const MORE: Record<string, Record<string, unknown>[]> = {
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
   get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }],
 };
-/** Every report that can be narrowed is asked so too: for a channel, for two things at once, for a town where few people live, and for something that nobody has. */
-const NARROWED = [{ channel: "Email" }, { country: "SE", device: "Mobile" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters }));
+/** Every report that can be narrowed is asked so too: for a channel, for two things at once, for places where few people live, and for something that nobody has. */
+const NARROWED: Record<string, unknown>[] = [{ channel: "Email" }, { country: "SE", device: "Mobile" }, { region: "SE:Gotland" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters }));
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
