@@ -3,8 +3,9 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { transformSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSite, reset } from "./helpers.ts";
 import { POST as direct } from "../app/api/e/route.ts";
@@ -220,6 +221,10 @@ describe("the test of a way", () => {
     expect(seen.map(({ method, url }) => `${method} ${url}`)).toEqual(["GET /stats/f.js", "POST /stats/e"]); expect(JSON.parse(seen[1].text)).toEqual({ s: "s1", n: "$trial" }); expect(seen[1].headers).toMatchObject({ "user-agent": TRIAL_BROWSER, "content-type": "text/plain;charset=UTF-8", origin: at, cookie: "frondsight_trial=1" });
     expect(tried.steps).toEqual([{ asked: `GET ${at}/stats/f.js`, said: expect.stringMatching(/^200 after [\d,]+ ms$/) }, { asked: `POST ${at}/stats/e`, said: expect.stringMatching(/^202 after [\d,]+ ms$/) }]);
     const php = await site(202); await go(php.at, "php"); expect(php.seen.map(({ method, url }) => `${method} ${url}`)).toEqual(["GET /stats.php", "POST /stats.php"]);
+  });
+  it("knows the script, also where something took its first line away", async () => {
+    const real = buildSync({ entryPoints: [fileURLToPath(new URL("../tracker/tracker.ts", import.meta.url))], bundle: true, minify: true, format: "esm", target: "es2019", write: false }).outputFiles[0].text; expect(real).not.toContain("FrondSight, MIT");
+    for (const text of [real, "/* FrondSight, MIT */\n(()=>{})();", "/[?&]frondsight=(ignore|count)\\b/.exec(location.search)"]) expect(await go((await site(202, { ...JS, text })).at)).toMatchObject({ tone: "success" });
   });
   it("names what is wrong with the script, and sends no visit then", async () => {
     for (const [script, title] of [[{ status: 404 }, /^There is nothing at http.*\/stats\/f\.js yet$/], [{ status: 502 }, /gets no answer from FrondSight/], [{ status: 500 }, /answers with an error \(500\)/], [{ status: 403 }, /turned our test away \(403\)/], [{ status: 429 }, /too much to do/], [{ status: 204 }, /answers with 204, and not with the script/], [{ status: 200, text: "<!doctype html><p>[frondsight]" }, /not our script/], [{ status: 200, text: "alert(1)" }, /not our script/],

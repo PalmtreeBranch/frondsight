@@ -20,6 +20,8 @@ export function siteAddress(text: string, hostnames: readonly string[]): string 
 }
 
 const BUSY = "Try again in a minute.", LEAVE = "Leave the two addresses out of whatever does that, such as the check whether somebody is signed in.";
+/** The line at the top of every file of the script. Where something took the comments out, it is known by what it writes into the console, or by the switch that it reads from an address. */
+const OURS = /FrondSight, MIT|\[frondsight\]|frondsight=\(ignore/;
 /** What stands against the script, or null when it is ours and a browser runs it. */
 function wrongScript(answer: Answer, asked: string): Omit<Tried, "steps"> | null {
   const { status, headers } = answer, text = answer.text(), kind = headers.get("content-type") ?? "";
@@ -29,7 +31,7 @@ function wrongScript(answer: Answer, asked: string): Omit<Tried, "steps"> | null
   if (status === 429) return { tone: "danger", title: "Your site had too much to do", text: BUSY };
   if (status === 401 || status === 403) return { tone: "warning", title: `Something in front of your site turned our test away (${status})`, text: `That can be a page for signing in, or a guard against programs. Open ${asked} in a private window of your browser. When code shows up there, your visitors get it too.` };
   if (status !== 200) return { tone: "danger", title: `Your site answers with ${status}, and not with the script`, text: "Something else answers at this address. Put the text before it." };
-  const ours = !/^\s*</.test(text) && text.includes("[frondsight]"), led = new URL(answer.address);
+  const ours = !/^\s*</.test(text) && OURS.test(text), led = new URL(answer.address);
   if (!ours && led.pathname !== new URL(asked).pathname) return { tone: "danger", title: `Your site leads on to ${led.origin}${led.pathname}`.slice(0, 200), text: LEAVE };
   if (!ours) return { tone: "danger", title: "Something answers there, but it is not our script", text: "Often a rule that answers every address with the same page comes first. Put the text before it." };
   // Browsers take a script of any kind, unless a site forbids it.
