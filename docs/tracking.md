@@ -96,7 +96,7 @@ Or without code:
 
 Both take properties with `data-frondsight-prop-…`, and both can be the step of a funnel or the event your site is about.
 
-A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an address in it. **Settings → Tracking** says which ones were left out and how often.
+A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an email address in it. **Settings → Tracking** says which ones were left out and how often.
 
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
@@ -161,7 +161,9 @@ When somebody who agreed clicks a link to another of these domains, the script a
 
 - A site that sends no referrer cannot join them. The same goes for a link with `rel="noreferrer"`.
 - Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
-- Somebody who said no on the other domain, or whose browser sends Global Privacy Control, stays a stranger there.
+- Somebody who said no on the other domain, or whose browser sends Global Privacy Control, stays a stranger there. For that, call `frondsight("consent", false)` on every page while your banner says no.
+- Taking a yes back works on one host only, the one where it is done. So let your banner pass the answer on to all of these domains. While one of them still has the id, a link from there brings it back.
+- A visitor who has an id on both domains already keeps both, until they sign in.
 
 ## Leave your own visits out
 

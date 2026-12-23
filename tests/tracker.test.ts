@@ -283,9 +283,9 @@ describe("one person on two hosts", () => {
   it("counts for nothing when it is old, was written by somebody else or meets a no, and is taken out all the same", () => {
     const cases: [string, string, Options?][] = [
       ["a link that somebody copied", stamp(), { referrer: "" }], ["a link on another site", stamp(), { referrer: "https://news.example/" }], ["a host that only looks like one", stamp(), { referrer: "https://badexample.com/" }], ["from later on", stamp("s1", id, -121_000)], ["too old", stamp("s1", id, 121_000)], ["of another site", stamp("s2")], ["an id that no script made", stamp("s1", "short")],
-      ["Global Privacy Control", stamp(), { gpc: true }], ["left out", stamp(), { storage: new Map([["frondsight_ignore", "1"]]) }],
+      ["Global Privacy Control", stamp(), { gpc: true }], ["left out", stamp(), { storage: new Map([["frondsight_ignore", "1"]]) }], ["a no in the banner of this host", stamp(), { before: `${QUEUE};frondsight("consent",false);` }],
     ];
-    for (const [why, hash, more] of cases) { const page = arrive(hash, more); expect(page.storage.has("frondsight_id"), why).toBe(false); expect(page.window.location.href, why).toBe("https://app.example.com/signup"); expect(page.sent[0]?.vid, why).toBeUndefined(); }
+    for (const [why, hash, more] of cases) { const page = arrive(hash, more); expect(page.storage.has("frondsight_id"), why).toBe(false); expect(page.window.location.href, why).toBe("https://app.example.com/signup"); expect([page.sent[0]?.vid, page.sent[0]?.vn], why).toEqual([undefined, undefined]); }
     const own = arrive(stamp(), { storage: new Map([["frondsight_id", "p1234567890123456"]]) }); expect(own.sent[0]).toMatchObject({ vid: "p1234567890123456" }); expect(own.sent[0].vn).toBeUndefined();
     // Of a tag without hosts it is none of our business.
     expect(arrive(stamp(), { data: {} }).window.location.hash).toMatch(/^#fs=/);
@@ -431,6 +431,8 @@ describe("the two files", () => {
       const page = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/" }); page.pass(1_000); expect(page.sent).toHaveLength(1); expect(page.sent[0]).toMatchObject({ n: "$pageview", u: "https://app.example.com/a" }); expect(page.sent[0].vid).toBeUndefined();
       // What arrives after the page was counted moves the visit to the id, and counts nothing twice.
       await page.arrive(); expect(page.names()).toEqual(split === "yes" ? ["$pageview", "$ping"] : ["$pageview"]); if (split === "yes") expect(page.sent[1]).toMatchObject({ vid: "49232860897379240012899640373301210841", vn: 1 });
+      // A no that the page said in the meantime holds.
+      const no = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/", before: `${QUEUE};frondsight("consent",false);` }); no.pass(1_000); await no.arrive(); expect(no.names()).toEqual(["$pageview"]); expect(no.storage.size).toBe(0);
       // Somebody who leaves before that is counted too.
       const left = open(`https://app.example.com/a${mark}`, { split, data: hosts }); left.hide(); expect(left.names()).toEqual(["$pageview", "$ping"]);
     }

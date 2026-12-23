@@ -80,7 +80,7 @@ export default function second(send: Send, data: Record<string, string | undefin
     if (mark) {
       // Taken out before anything is counted, so nobody copies it from the address bar.
       history.replaceState(history.state, "", location.href.replace(HANDED, ""));
-      const said = kept("id") || kept("ignore") || nav.globalPrivacyControl, since = Date.now() - parseInt(time, 36);
+      const said = kept("id") || kept("ignore") || nav.globalPrivacyControl || w.frondsight.no, since = Date.now() - parseInt(time, 36);
       if (!said && site === data.site && /^[A-Za-z0-9-]{16,40}$/.test(id) && since > -LASTS && since < LASTS && ours(tried(() => new URL(document.referrer).hostname))) {
         tried(() => localStorage.setItem("frondsight_id", id));
         agreed = !!kept("id");
@@ -106,7 +106,7 @@ export default function second(send: Send, data: Record<string, string | undefin
     if (!ids && !brought) for (const [name, value] of new URLSearchParams(at.search)) { const known = CLICK_IDS.find(one => one === name.toLowerCase()); if (known && value) (ids ||= {})[known] = value; }
     const bring = ids && !brought && message.vid;
     if (bring) brought = true;
-    return { ...message, ...(agreed ? { vn: 1 } : {}), ...(bring ? { ids } : {}) };
+    return { ...message, ...(agreed && message.vid ? { vn: 1 } : {}), ...(bring ? { ids } : {}) };
   };
 
   if (wants("forms")) addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);

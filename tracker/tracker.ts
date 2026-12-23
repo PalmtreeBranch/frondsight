@@ -11,7 +11,7 @@ import { Tell, type More } from "./tell.ts";
  * Where an address can hold a secret, frondsight("page", "/booking?utm_source=news") says what to count in its place, and
  * frondsight("page", null) that nothing may be sent from this page. Both hold until the next page view.
  */
-type Api = ((command: string, ...args: any[]) => any) & { q?: IArguments[]; loaded?: boolean; visit?: string };
+type Api = ((command: string, ...args: any[]) => any) & { q?: IArguments[]; loaded?: boolean; visit?: string; /** The page said that the visitor did not agree. The second file asks for it. */ no?: unknown };
 /** Set by scripts/build-tracker.mjs. True in the file for sites that pass the script on by themselves: it holds both, because they pass on only one. */
 declare const WHOLE: boolean;
 
@@ -128,7 +128,7 @@ declare const WHOLE: boolean;
       page(true);
     },
     consent(yes) {
-      if (!yes || nav.globalPrivacyControl) forget();
+      if (api.no = !yes || nav.globalPrivacyControl) forget();
       // The message moves the visit that is already going on to the new id.
       else if (!store("id") && !store("ignore")) { justAgreed = 1; store("id", id()); if (last) send("$ping"); }
     },
