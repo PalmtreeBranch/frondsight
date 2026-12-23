@@ -71,6 +71,10 @@ function during(text: RegExp, happens: () => Promise<unknown>) {
   vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { const answer = await real(...args); if (!done && text.test(String(args[0]))) { done = true; await happens(); } return answer; }) as never);
 }
 
+/** Lets time pass for the code, which otherwise takes a moment for everything. Gives back what makes it later by so many minutes. */
+function slowly() {
+  const real = Date.now; let late = 0; vi.spyOn(Date, "now").mockImplementation(() => real() + late * 60_000); return (minutes: number) => { late += minutes; };
+}
 /** Something that is being written down when `work` begins. It is done as soon as somebody waits for it. */
 async function beside(writes: [text: string, ...values: unknown[]][], work: () => Promise<unknown>) {
   const client = await pool().connect(); let running: Promise<unknown> | undefined;
@@ -270,9 +274,9 @@ describe("a year of one workspace", () => {
     }
     return diary;
   }
-  /** A workspace that was made on 10 January, with one site and one event, beside another that nobody ever has to be told anything about. */
+  /** A workspace that was made on 10 January, with an admin, a viewer who never gets a mail, one site and one event. The one beside it has nothing to be told. */
   async function made() {
-    const id = await workspaceIn("trial", { created_at: morning("2027-01-10"), trial_ends_at: morning("2027-01-24") }), other = await workspaceIn("open"); await join(id); await join(other, "other@example.com");
+    const id = await workspaceIn("trial", { created_at: morning("2027-01-10"), trial_ends_at: morning("2027-01-24") }), other = await workspaceIn("open"); await join(id); await join(id, "kim@example.com", "viewer"); await join(other, "other@example.com");
     for (const [site, workspace_id] of [["s1", id], ["s2", other]]) { await makeSite(site, { workspace_id }); await insert("events", { site_id: site, ts: morning("2027-01-11"), name: "pageview", source: "browser" }); }
     return id;
   }
@@ -302,8 +306,8 @@ describe("a year of one workspace", () => {
       `2027-12-09 09:30 | ${ME} | The data of "Acme" will be deleted on 23 December 2027 | 2027-10-24, 2027-12-23 09:30, 2028-01-27`,
       `2027-12-23 09:30 | ${ME} | The workspace "Acme" is deleted | 2027-12-23 09:30, 2028-01-27`,
     ]);
-    expect(there).toEqual([2, 2, 2, 2]); expect(await left()).toEqual([1, 1, 1, 1]);
-    const removed = await sql("select kind, at from frondsight.removed order by kind"); expect(removed).toEqual([{ kind: "member", at: morning("2027-12-23") }, { kind: "site", at: morning("2027-12-23") }, { kind: "workspace", at: morning("2027-12-23") }]);
+    expect(there).toEqual([2, 2, 2, 3]); expect(await left()).toEqual([1, 1, 1, 1]);
+    const removed = await sql("select kind, at from frondsight.removed order by kind"); expect(removed).toEqual(["member", "member", "site", "workspace"].map(kind => ({ kind, at: morning("2027-12-23") })));
     expect(await count("operator_notes")).toBe(0); expect(stripe.told).toEqual(["checkout", "end"]);
   }, 120_000);
   /** The same workspace from the end of its plan on, which care finds on 24 October. Without trouble it is gone on 23 December. */
@@ -321,7 +325,7 @@ describe("a year of one workspace", () => {
   }, 120_000);
   it("is warned a week ahead, also when care stood still on the day it was to be deleted", async () => {
     const { diary } = await end("2027-12-31", { still: ["2027-12-09", "2027-12-24"] });
-    expect(diary).toEqual([ENDED, STOPPED, DELETING("2027-12-25 09:29", "1 January 2028", "2028-01-01 09:29", "2028-02-05")]); expect(await left()).toEqual([2, 2, 2, 2]);
+    expect(diary).toEqual([ENDED, STOPPED, DELETING("2027-12-25 09:29", "1 January 2028", "2028-01-01 09:29", "2028-02-05")]); expect(await left()).toEqual([2, 2, 2, 3]);
   }, 120_000);
   it("is warned a week ahead, also when no mail left on the day it was to be deleted", async () => {
     const { diary } = await end("2027-12-30", { silent: ["2027-12-09", "2027-12-21"] });
@@ -406,6 +410,10 @@ describe("what is due", () => {
     // Somebody else became an admin. It is not lost.
     await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
   });
+  it("goes on in the next round when the mail server is so slow that the time is over", async () => {
+    for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); const pass = slowly(); box.refuse = () => { pass(6); return false; };
+    for (const round of [1, 2, 3]) { await care(after(round / 288)); expect(box.letters).toHaveLength(round); } expect(new Set(mail()).size).toBe(3);
+  });
   it("stops sending for this round when the mail server is gone, and says so once", async () => {
     for (let i = 0; i < 5; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); process.env.SMTP_URL = "smtp://127.0.0.1:1";
     await care(); expect(vi.mocked(console.error).mock.calls.filter(([text]) => String(text).includes("was not sent"))).toHaveLength(1); expect((await sql("select key, text from frondsight.operator_notes"))).toEqual([{ key: "mail to customers", text: "On 5 March 2027 the mail server took no message. Messages to customers wait, and so does every deletion that they have to be told about first. The log says why." }]);
@@ -420,6 +428,9 @@ describe("the end of a workspace", () => {
     await sql("update frondsight.workspaces set gift_plan = 'growth', gift_until = $1", [after(9)]); await care(after(2)); expect(await ends()).toEqual([null, null, null]);
     // Its next end gets all of its time.
     await care(after(9)); expect(await ends()).toEqual([after(9), after(9), after(9)]);
+  });
+  it("keeps the moment that another process has just written down", async () => {
+    const id = await workspaceIn("ended", { ...old, ended_at: null }); during(/order by random/, () => sql("update frondsight.workspaces set ended_at = $1", [before(1)])); await care(); expect((await row(id)).ended_at).toEqual(before(1));
   });
   it("is not looked for while billing is not set up, or a key that is missing for a day would give everybody a new time", async () => {
     const id = await workspaceIn("ended", { ...old, ended_at: before(59) }), due = await workspaceIn("ended", { ...old, ended_at: before(70) }); await join(id); await join(due); await insert("notices", { workspace_id: due, kind: "deleting", period: day(before(70)), sent_at: before(20) });
@@ -438,6 +449,13 @@ describe("the end of a workspace", () => {
     const id = await workspaceIn("past_due", old, { past_due_since: before(20) }), other = await workspaceIn("ended", { ...old, ended_at: null }); await join(id); await join(other, "other@example.com"); stripe.before = async () => { throw new Error("Stripe does not answer right now."); };
     await care(); expect(mail()).toEqual(['other@example.com: The trial of "Acme" has ended']); expect([(await row(id)).ended_at, (await row(other)).ended_at]).toEqual([null, NOW]);
     stripe.plans.set(id, { status: "past_due", past_due_since: before(20) }); stripe.before = async () => {}; await care(after(1 / 288)); expect(mail()).toEqual(['jo@example.com: The plan of "Acme" has ended']);
+  });
+  it("comes for everybody, also when one of them takes all the time there is in every round", async () => {
+    const [slow, late] = [await workspaceIn("past_due", old, { past_due_since: before(20) }), await workspaceIn("past_due", old, { past_due_since: before(20) })].sort(), others = []; for (let i = 0; i < 5; i++) others.push(await workspaceIn("ended", { ...old, ended_at: null }));
+    const pass = slowly(); stripe.plans.set(late, { status: "past_due", past_due_since: before(20) }); stripe.before = async (_, id) => { if (id !== slow) return; pass(4); throw new Error("Stripe does not answer right now."); };
+    // Whoever needs nothing from Stripe is looked at first, and the others in another order every time.
+    await care(); for (const id of others) expect((await row(id)).ended_at).toEqual(NOW);
+    for (let round = 1; !(await row(late)).ended_at; round++) { expect(round).toBeLessThan(50); await care(after(round / 288)); } expect((await row(slow)).ended_at).toBeNull();
   });
   it("waits when Stripe knows nothing of the plan, because it may still ask for money somewhere", async () => {
     // Billing has told the operator then, and leaves the plan as it is.
