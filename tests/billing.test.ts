@@ -1142,9 +1142,10 @@ describe("what Stripe tells us", () => {
     // Nor about anything else of ours, when somebody has switched on every event in the Dashboard.
     const sub = await buy(await workspaceIn("ended")), { customer } = sub, theirs = { ...structuredClone(sub), id: "sub_theirs", customer: "cus_theirs", metadata: {} };
     stripe.asked.length = 0;
-    // What runs there for something else that is sold is not looked at, and nobody hears about it.
-    stripe.subscriptions.set(theirs.id, theirs);
-    await deliver({ type: "customer.subscription.updated", data: { object: theirs } });
+    // What runs there for something else that is sold is not looked at, and nobody hears about it, also when its price uses the same words.
+    stripe.prices.set("price_theirs", { ...structuredClone(priceOf("growth")), id: "price_theirs", product: "prod_theirs", lookup_key: null });
+    theirs.items.data[0].price = "price_theirs"; stripe.subscriptions.set(theirs.id, theirs); stripe.portalKeep(theirs.id);
+    await deliver(stripe.last("customer.subscription.updated"));
     for (const type of ["invoice.created", "charge.succeeded", "customer.tax_id.created", undefined]) expect((await deliver({ type, data: { object: { customer, metadata: { workspace: "x" } } } })).status).toBe(200);
     expect(stripe.asked).toEqual([]);
     expect(await notes()).toEqual([]);
@@ -1177,6 +1178,20 @@ describe("what Stripe tells us", () => {
     stray.status = "canceled"; stray.metadata = { workspace: await workspaceIn("ended") };
     await deliver(event);
     expect(await row(stray.metadata.workspace)).toBeUndefined();
+  });
+
+  it("says so when somebody pays for a plan and nobody knows for which workspace", async () => {
+    // The operator has made it by hand, for a customer who never bought anything here.
+    const sub = await buy(await workspaceIn("ended")), workspace = await workspaceIn("ended"), made = { ...structuredClone(sub), id: "sub_made", customer: "cus_made", metadata: {} as { workspace?: string } };
+    stripe.subscriptions.set(made.id, made); stripe.customers.set("cus_made", { id: "cus_made", balance: 0 });
+    const changed = async () => { stripe.portalKeep(made.id); expect((await deliver(stripe.last("customer.subscription.updated"))).status).toBe(200); };
+    await changed();
+    const text = "Subscription sub_made of customer cus_made runs at Stripe and does not say for which workspace, so nobody gets anything for it. Write `workspace` and the id of the workspace into its metadata, or cancel and refund it.";
+    expect(await notes()).toEqual([text]);
+    // Done as it says, the plan is there.
+    made.metadata.workspace = workspace;
+    await changed();
+    expect([await now(workspace), await notes()]).toMatchObject([{ state: "active", plan: "growth" }, [text]]);
   });
 
   it("is about one workspace, and says nothing about another", async () => {
@@ -1406,15 +1421,17 @@ describe("the operator's commands", () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace), lost = await workspaceIn("ended"), paid = await buy(lost, "scale"), unknown = await workspaceIn("active");
     stripe.giveUp(sub.id);
     await sql("delete from frondsight.billing where workspace_id = $1", [lost]);
-    const stray = { ...structuredClone(paid), id: "sub_stray", customer: "cus_stray", metadata: { workspace: "3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f" } }, begun = { ...structuredClone(stray), id: "sub_begun", status: "incomplete" }, theirs = { ...structuredClone(stray), id: "sub_theirs", metadata: {} };
-    for (const other of [stray, begun, theirs]) stripe.subscriptions.set(other.id, other);
+    const stray = { ...structuredClone(paid), id: "sub_stray", customer: "cus_stray", metadata: { workspace: "3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f" } }, begun = { ...structuredClone(stray), id: "sub_begun", status: "incomplete" }, made = { ...structuredClone(stray), id: "sub_made", metadata: {} }, theirs = { ...structuredClone(made), id: "sub_theirs" };
+    stripe.prices.set("price_theirs", { ...structuredClone(priceOf("growth")), id: "price_theirs", product: "prod_theirs", lookup_key: null }); theirs.items.data[0].price = "price_theirs";
+    for (const other of [stray, begun, made, theirs]) stripe.subscriptions.set(other.id, other);
     const { said, error } = await run(checkBilling);
     expect(wrongLines(said)).toEqual([
       "Plans: asked about 2 workspaces.",
-      "Subscription sub_stray of customer cus_stray runs for workspace 3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f, which is not here or pays for another one. Cancel and refund it, or find out whose it is.",
+      "Subscription sub_made of customer cus_stray runs at Stripe and does not say for which workspace, so nobody gets anything for it. Write `workspace` and the id of the workspace into its metadata, or cancel and refund it.",
+      "Subscription sub_stray of customer cus_stray runs at Stripe for workspace 3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f, which is not here or pays for another one. Cancel and refund it, or find out whose it is.",
       `Subscription ${paid.id} of customer ${paid.customer} was missing here. It belongs to workspace ${lost} again.`,
     ]);
-    expect(error).toContain("1 thing is not right");
+    expect(error).toContain("2 things are not right");
     expect([(await row(workspace)).status, (await row(lost)).plan, (await row(unknown)).status]).toEqual(["canceled", "scale", "active"]);
     // One that cannot be asked about does not keep the others from it.
     stripe.before = ({ params }) => (params.customer === paid.customer ? { status: 500 } : undefined);

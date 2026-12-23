@@ -2,9 +2,9 @@ import { sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { several } from "../format.ts";
 import { billingSettings } from "../operator.ts";
-import { adopt, EVENTS, isOurs, lives, refreshSubscription, taxed } from "./billing.ts";
+import { adopt, EVENTS, isOurs, isPlan, lives, refreshSubscription, taxed } from "./billing.ts";
 import { plans, type Interval } from "./plans.ts";
-import { cents, differences, lookupKey } from "./prices.ts";
+import { cents, differences, lookupKey, productId } from "./prices.ts";
 import { canPass, isMissing, stripe, StripeError, VERSION, type Params } from "./stripe.ts";
 
 /**
@@ -16,8 +16,6 @@ type Say = (line: string) => void;
 
 /** Software that companies use over the web. Taxes follow from it, and Managed Payments takes nothing without such a code. */
 const TAX_CODE = "txcd_10103001";
-/** Each plan is a product, because Checkout and invoices show the name of the product, and the one of a price to nobody. */
-const productId = (plan: string) => `frondsight_${plan}`;
 
 /** What a restricted key has to be allowed to write, in Stripe's words, each with a request that changes nothing: nobody has these ids. */
 const RIGHTS: Record<string, [path: string, params?: Params]> = {
@@ -60,7 +58,7 @@ async function goThrough(say: Say, repairs: boolean): Promise<number> {
   };
 
   for (const plan of plans) {
-    const id = productId(plan.id), product = await stripe.get(`/v1/products/${id}`).catch(error => { if (!isMissing(error)) throw error; }), wanted = { name: `FrondSight ${plan.name}`, tax_code: TAX_CODE, active: true };
+    const id = productId(plan), product = await stripe.get(`/v1/products/${id}`).catch(error => { if (!isMissing(error)) throw error; }), wanted = { name: `FrondSight ${plan.name}`, tax_code: TAX_CODE, active: true };
     // Stripe gives the code back in two places, and says of neither that it is always there.
     await look(`Product ${wanted.name}`, product && unlike({ ...product, tax_code: product.tax_code ?? product.tax_details?.tax_code }, wanted), () => (product ? stripe.post(`/v1/products/${id}`, wanted) : stripe.post("/v1/products", { id, ...wanted })));
     for (const interval of ["month", "year"] satisfies Interval[]) {
@@ -127,10 +125,10 @@ export async function checkBilling(say: Say): Promise<void> {
   // Somebody whose row is missing has paid and gets nothing, as after a backup from before the purchase was put back.
   const customers = new Set(known.map(row => row.customer_id));
   for (const sub of await stripe.all("/v1/subscriptions")) {
-    if (!lives(sub) || !sub.metadata?.workspace || customers.has(sub.customer)) continue;
-    const found = await adopt(sub);
-    if (!found) wrong++;
-    say(`Subscription ${sub.id} of customer ${sub.customer} ${found ? `was missing here. It belongs to workspace ${sub.metadata.workspace} again.` : `runs for workspace ${sub.metadata.workspace}, which is not here or pays for another one. Cancel and refund it, or find out whose it is.`}`);
+    if (!lives(sub) || !isPlan(sub) || customers.has(sub.customer)) continue;
+    const problem = await adopt(sub);
+    if (problem) wrong++;
+    say(problem ?? `Subscription ${sub.id} of customer ${sub.customer} was missing here. It belongs to workspace ${sub.metadata.workspace} again.`);
   }
   if (wrong) throw new Error(`${several(wrong, "thing")} ${wrong === 1 ? "is" : "are"} not right. \`billing setup\` repairs what stands at Stripe, and the lines above say the rest.`);
 }

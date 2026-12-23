@@ -10,7 +10,7 @@ import { forgetStanding, standingOf, WORKSPACE, type BillingRow, type WorkspaceR
 import { workspaceById, type Workspace } from "../workspace/workspaces.ts";
 import { monthOf } from "./month.ts";
 import { planById, plans, type Interval, type Plan, type PlanId } from "./plans.ts";
-import { differences, lookupKey, soldFor } from "./prices.ts";
+import { differences, lookupKey, productId, soldFor } from "./prices.ts";
 import { canPass, isMissing, stripe, StripeError, type Params } from "./stripe.ts";
 
 /**
@@ -192,19 +192,22 @@ export async function takeEvent(event: any): Promise<void> {
   if (!customer || !EVENTS.includes(event.type)) return;
   const row = await one<BillingRow>("select workspace_id from frondsight.billing where customer_id = $1", [customer]);
   if (row) return refreshSubscription(row.workspace_id, event.type === "customer.subscription.deleted" ? object.id : undefined);
-  // The account can have other customers. One of ours who is missing here has paid, so somebody has to know.
-  if (!event.type.startsWith("customer.subscription.") || !object.metadata?.workspace) return;
+  // One of ours who is missing here has paid, so somebody has to know.
+  if (!event.type.startsWith("customer.subscription.") || !isPlan(object)) return;
   const sub = await stripe.get(`/v1/subscriptions/${object.id}`).catch(nothing);
   if (lives(sub)) await adopt(sub);
 }
-/** A subscription that names its workspace, of a customer that nobody here knows, as after a backup was put back. It belongs to that workspace, unless something else is paid there. Then it is false, and a person has to look. */
-export async function adopt(sub: any): Promise<boolean> {
-  const workspaceId = sub.metadata.workspace, customer = idOf(sub.customer)!;
+/** The account can sell other things too. A plan names its workspace, or it is one of our products, also at a price that somebody made by hand. */
+export const isPlan = (sub: any): boolean => !!sub.metadata?.workspace || plans.some(plan => productId(plan) === idOf(sub.items?.data?.[0]?.price?.product));
+/** A plan of a customer that nobody here knows, as after a backup was put back. It belongs to the workspace that it names, unless something else is paid there. Then a person has to look, and this says at what. */
+export async function adopt(sub: any): Promise<string | undefined> {
+  const workspaceId = sub.metadata?.workspace, customer = idOf(sub.customer)!;
   const [mine] = isUuid(workspaceId) ? await sql(`insert into frondsight.billing as b (workspace_id, customer_id) select id, $2 from frondsight.workspaces where id = $1
     on conflict (workspace_id) do update set customer_id = excluded.customer_id where b.customer_id is null or b.status <> all($3) returning workspace_id`, [workspaceId, customer, [...RUNS, ...OWES]]) : [];
-  if (mine) await refreshSubscription(workspaceId);
-  else await tellOperator(`billing stray ${sub.id}`, `Subscription ${sub.id} of customer ${customer} runs at Stripe for workspace ${workspaceId}, which is not here or pays for another one. Cancel and refund it, or find out whose it is.`);
-  return !!mine;
+  if (mine) { await refreshSubscription(workspaceId); return undefined; }
+  const text = `Subscription ${sub.id} of customer ${customer} runs at Stripe ${workspaceId ? `for workspace ${workspaceId}, which is not here or pays for another one. Cancel and refund it, or find out whose it is.` : "and does not say for which workspace, so nobody gets anything for it. Write `workspace` and the id of the workspace into its metadata, or cancel and refund it."}`;
+  await tellOperator(`billing stray ${sub.id}`, text);
+  return text;
 }
 
 /** Where everybody comes back to from Stripe. `from` tells the page to ask before it shows anything. */

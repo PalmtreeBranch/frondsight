@@ -5,6 +5,8 @@ import { planById, type Interval, type Plan, type PlanId } from "./plans.ts";
  * lookup key, and whoever bought the old one keeps it. What somebody gets for a price stands in the price itself.
  */
 export const lookupKey = (plan: Plan, interval: Interval) => `frondsight_${plan.id}_${interval}`;
+/** Each plan is a product, because Checkout and invoices show the name of the product, and the one of a price to nobody. */
+export const productId = (plan: Plan) => `frondsight_${plan.id}`;
 export const cents = (plan: Plan, interval: Interval) => Math.round(plan[interval] * 100);
 
 /** What somebody gets for this price. Undefined when it does not say so, or says something that nobody here knows. */
