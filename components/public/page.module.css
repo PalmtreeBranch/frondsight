@@ -23,3 +23,9 @@
 .figures thead th { color: var(--text-secondary); font-size: var(--text-sm); vertical-align: bottom; }
 .figures tbody :is(th, td) { border-top: 1px solid var(--border); }
 @media (max-width: 22.5rem) { .figures { font-size: var(--text-base); } }
+
+/* On paper a heading stays with what follows it, and a picture, a table or an answer on one page. */
+@media print {
+  .page :is(h1, h2, h3) { break-after: avoid; }
+  .page :is(figure, li, dl > div, :has(> table), :has(> h3)) { break-inside: avoid; }
+}
