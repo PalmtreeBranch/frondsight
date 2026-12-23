@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FIELDS } from "../lib/ingest/names.ts";
 import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
 import { QUEUE } from "../lib/snippet.ts";
 
@@ -11,16 +12,18 @@ type Options = { referrer?: string; data?: Record<string, string>; storage?: Map
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. */
 function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, body }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {};
+  // Whoever sends messages in another way takes the names from that list, so nothing may leave the page under one that is not in it.
+  const took = (message: object) => { expect(Object.keys(message).filter(key => !(key in FIELDS))).toEqual([]); sent.push(message); };
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
   const location = { href: url } as any, move = (to: string) => { const next = new URL(to, location.href || url); for (const key of ["href", "origin", "pathname", "search", "hash", "hostname", "protocol"] as const) location[key] = next[key]; };
   move(url);
-  const post = (address: string, init: any) => { requests.push({ address, ...init }); if (typeof init.body === "string") sent.push(JSON.parse(init.body)); return Promise.resolve(); };
+  const post = (address: string, init: any) => { requests.push({ address, ...init }); if (typeof init.body === "string") took(JSON.parse(init.body)); return Promise.resolve(); };
   const window: any = {
     location, innerWidth: 1200, URL, URLSearchParams, Intl, crypto, JSON, setTimeout: (run: () => void) => run(), addEventListener: listen, Blob: class { constructor(public parts: string[]) {} },
     console: { info: (text: string) => said.push(text), warn: (text: string) => said.push(text) }, fetch: post, Request: old ? class {} : class { get keepalive() { return true; } },
     history: { pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
-    navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, blob: any) => { requests.push({ address, beacon: true }); sent.push(JSON.parse(blob.parts[0])); return true; } },
+    navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, blob: any) => { requests.push({ address, beacon: true }); took(JSON.parse(blob.parts[0])); return true; } },
     document: { referrer, prerendering: early, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [] },
   };
   window.window = window;
