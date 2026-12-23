@@ -78,7 +78,7 @@ describe("a connection", () => {
     const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "stripe" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toContain("Other payment providers");
     expect(await viewer.run(() => linkProvider("s1", "polar", form(shop.given)))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "nobody", form(shop.given)))).toEqual({ ok: false, error: "There is no payment provider by that name." });
     expect(await admin.run(() => linkProvider("s1", "polar", form({ key: "sk_live_x" })))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "polar", form(shop.given)))).toEqual({ ok: true });
-    expect(await page()).toContain("Reading everything since your first day. 0 payments so far"); await read(); const now = await page(); expect(now).toContain("2 payments, 0 running and 0 ended subscriptions. Asked"); expect(now).toContain("To know at once when somebody pays"); expect(now).not.toContain(shop.given.key);
+    expect(await page()).toContain("Reading everything since your first day. 0 payments so far"); await read(); const now = await page(); expect(now).toContain("2 payments. Asked"); expect(now).toContain("To know at once when somebody pays"); expect(now).not.toContain(shop.given.key);
   });
 });
 

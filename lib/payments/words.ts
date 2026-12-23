@@ -31,10 +31,10 @@ export function chargedWords(charged: number, payments: number): string {
   const one = charged === 1;
   return `${charged === payments ? (one ? "The payment" : "All payments") : `${one ? "One" : count(charged)} of these payments`} went through Stripe. ${one ? "It counts" : "They count"} here, and not a second time there.`;
 }
-/** The same on the card of Stripe, whose own sum over there is higher than what stands here. */
+/** The same on the card of Stripe, whose own sum over there is higher than what stands here. It says what the shop says, because the shop may use another account of Stripe than this one. */
 export function ordersWords(orders: Partial<Record<Provider, number>>): string | null {
   const all = Object.entries(orders).filter(([, orders]) => orders).sort(([, a], [, b]) => b - a), total = all.reduce((sum, [, orders]) => sum + orders, 0);
-  return total ? `${total === 1 ? "One more is an order" : `${count(total)} more are orders`} of ${named(all.map(([provider]) => provider))} and ${total === 1 ? "counts" : "count"} there.` : null;
+  return total ? `${total === 1 ? "One order" : `${count(total)} orders`} of ${named(all.map(([provider]) => provider))} went through Stripe and ${total === 1 ? "counts" : "count"} there.` : null;
 }
 
 /** Payments that count twice, in two sentences. */

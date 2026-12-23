@@ -242,6 +242,8 @@ export interface PaymentProvider {
   list(link: Link, place: string | null, options?: Asking): Promise<Page>;
   /** The newest payments, with one question, for somebody who is looking right now. The next round reads them once more with all that belongs to them, so this moves no place. Where it is missing, a whole round takes no more than that. */
   newest?(link: Link, place: string | null, options: { since: Date; signal?: AbortSignal }): Promise<Pick<Page, "told" | "stored">>;
+  /** False where nobody tells of subscriptions, so that no zero is said about them. */
+  subscriptions?: false;
   /** Whether this account has a payment that is here already, by its number over there and the time at which it was paid. For a new key, because no provider says whose it is in the same words every time. */
   knows(link: Link, payment: { id: string; at: Date }, options?: { signal?: AbortSignal }): Promise<boolean>;
   /** Every shop counts its orders from one, so the payments of two shops cannot stand side by side in one site. */

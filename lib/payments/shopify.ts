@@ -151,7 +151,7 @@ async function list(link: Link, text: string | null, { since = null, now = new D
 
 const TOPICS = ["ORDERS_PAID", "REFUNDS_CREATE"];
 export const shopify: PaymentProvider = {
-  id: "shopify", name: "Shopify", rights: ["read_orders", "read_all_orders", "read_customers"],
+  id: "shopify", name: "Shopify", rights: ["read_orders", "read_all_orders", "read_customers"], subscriptions: false,
   fields: [{ name: "shop", label: "Address of the shop", example: "acme.myshopify.com", secret: false }, { name: "client", label: "Client ID", example: "0123456789abcdef0123456789abcdef", secret: false }, { name: "key", label: "Client secret", example: "shpss_…", secret: true }],
   steps: () => [
     "In the admin of your shop, open Settings, Apps, Develop apps, and then the Dev Dashboard. If you have several organizations, choose the one of the shop at the top.",

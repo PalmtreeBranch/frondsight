@@ -28,7 +28,7 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     const had = `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"}`;
     if (state.stopped) return "Waits until this workspace has room again";
     if (state.reading) return `Reading everything since your first day. ${had} so far`;
-    return `${had}, ${count(state.subscriptions)} running and ${count(state.ended)} ended subscriptions. ${state.again ? "Everything is being read once more" : state.waiting ? "Asked in a moment" : `Asked ${ago(state.asked, now).toLowerCase()}`}, with the key that ends in ${state.key}`;
+    return `${had}${state.subscriptions || state.ended ? `, ${count(state.subscriptions)} running and ${count(state.ended)} ended subscriptions` : ""}. ${state.again ? "Everything is being read once more" : state.waiting ? "Asked in a moment" : `Asked ${ago(state.asked, now).toLowerCase()}`}, with the key that ends in ${state.key}`;
   };
   const row = (state: ProviderState): ProviderRow => {
     const provider = providerBy(state.provider)!, { hook } = provider, heard = state.messages ? `It works. The last message came ${ago(state.heard, now).toLowerCase()}.` : "Nothing has come yet. It speaks up with the next payment.";

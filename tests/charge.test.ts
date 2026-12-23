@@ -119,7 +119,7 @@ describe("what the settings say about it", () => {
   });
   it("is said so that it fits one and many", () => {
     expect([chargedWords(1, 1), chargedWords(1, 9), chargedWords(1_204, 9_000), chargedWords(3, 3)]).toEqual(["The payment went through Stripe. It counts here, and not a second time there.", "One of these payments went through Stripe. It counts here, and not a second time there.", "1,204 of these payments went through Stripe. They count here, and not a second time there.", "All payments went through Stripe. They count here, and not a second time there."]);
-    expect([ordersWords({}), ordersWords({ woocommerce: 1 }), ordersWords({ woocommerce: 12, shopify: 1_200 })]).toEqual([null, "One more is an order of WooCommerce and counts there.", "1,212 more are orders of Shopify and WooCommerce and count there."]);
+    expect([ordersWords({}), ordersWords({ woocommerce: 1 }), ordersWords({ woocommerce: 12, shopify: 1_200 })]).toEqual([null, "One order of WooCommerce went through Stripe and counts there.", "1,212 orders of Shopify and WooCommerce went through Stripe and count there."]);
   });
 });
 
