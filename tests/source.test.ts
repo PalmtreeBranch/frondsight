@@ -231,7 +231,7 @@ describe("a database that a customer gave the address of", () => {
     // Back on an install of your own, it says what to do.
     back(); expect((await syncSource(id)).error).toMatch(/^This database was connected by its address, and only a hosted install keeps those/);
     const { last_ok_at } = await row(id); expect(last_ok_at).toEqual(expect.any(Date));
-    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect(await row(id)).toMatchObject({ last_ok_at }); expect((await syncSource(id)).error).toBeUndefined();
+    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect(await row(id)).toMatchObject({ last_ok_at, wanted_at: null }); expect((await syncSource(id)).error).toBeUndefined();
   });
 
   it("is connected to a site once, however it is written, and to another site as well", async () => {

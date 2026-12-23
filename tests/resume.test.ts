@@ -147,6 +147,8 @@ describe("a read that stops at the end of a page", () => {
     const counts = []; for (let i = 0; i < 3; i++) { await page(id); counts.push(await rows()); } expect(counts).toEqual([1_000, 2_000, 2_500]);
     // After the first round the number stays while the last rows come again.
     await inTurns(id); await page(id); expect(await rows()).toBe(2_500);
+    // At the end of a round it is what the table has, also when rows went away.
+    await admin("delete from turns.orgs where id <= 100"); await inTurns(id); expect(await rows()).toBe(2_400);
   });
 
   it("ends in a table where not every row has an id", async () => {
@@ -195,7 +197,10 @@ describe("the database of a customer", () => {
   it("is read in turns as well, and every turn counts what it stored", async () => {
     const workspace = await begin(); await fill({ orgs: 1_100, subs: 1_100, notes: 1_100, logs: 1_100, asks: 1_100 });
     const id = await give();
-    expect(await inTurns(id, async () => { await expectCounted(workspace); })).toBe(10);
+    expect(await inTurns(id, async () => {
+      // Written down together with the rows, and not a moment later. Whatever stops this process then, both are there or neither is.
+      expect((await sql("select coalesce(sum(events), 0) as n from frondsight.usage"))[0].n).toBe(await events()); await expectCounted(workspace);
+    })).toBe(10);
     expect(await events()).toBeGreaterThan(2_200);
     expect(seen.opened).toHaveLength(10); expect(await refused()).toEqual({});
   });
