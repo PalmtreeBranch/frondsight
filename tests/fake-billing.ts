@@ -111,6 +111,14 @@ export class FakeBilling {
     await new Promise<void>(resolve => this.server!.listen(port, "127.0.0.1", resolve));
     return (this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`);
   }
+  /** All that it knows, as text, for another process that goes on with it. A change of plan that still waits for its payment is forgotten. */
+  get memory(): string { return JSON.stringify([counter, this.events, ...this.known().map(map => [...map])]); }
+  set memory(text: string) {
+    const [count, events, ...maps] = JSON.parse(text);
+    counter = Math.max(counter, count); this.events.push(...events);
+    for (const [i, map] of this.known().entries()) for (const [id, object] of maps[i]) map.set(id, object);
+  }
+  private known(): Map<string, any>[] { return [this.customers, this.products, this.prices, this.sessions, this.subscriptions, this.invoices, this.portals, this.endpoints, this.cards, this.keys]; }
   stop() { this.server?.closeAllConnections(); return new Promise(resolve => (this.server ? this.server.close(resolve) : resolve(undefined))); }
 
   /* What people do. */
@@ -148,10 +156,10 @@ export class FakeBilling {
     for (const sub of this.subscriptions.values()) if (sub.customer === id && alive(sub)) this.end(sub);
     if (traces) this.customers.set(id, { id, object: "customer", deleted: true }); else { this.customers.delete(id); for (const map of [this.subscriptions, this.invoices, this.sessions]) for (const [key, object] of map) if (object.customer === id) map.delete(key); }
   }
-  /** Everything gets older by so many days, and what Stripe would have done by now happens. The clock of the test stays where it is. */
-  pass(days: number) {
+  /** Everything gets older by so many days, or everything of one customer, and what Stripe would have done by now happens. The clock of the test stays where it is. */
+  pass(days: number, customer?: string) {
     const by = Math.round(days * DAY), age = (object: any): void => { for (const [name, value] of Object.entries(object ?? {})) if (typeof value === "number") { if (MOMENTS.has(name)) object[name] = value - by; } else if (value && typeof value === "object") age(value); };
-    for (const map of [this.customers, this.sessions, this.subscriptions, this.invoices]) for (const object of map.values()) age(object);
+    for (const map of [this.customers, this.sessions, this.subscriptions, this.invoices]) for (const object of map.values()) if (!customer || [object.id, object.customer].includes(customer)) age(object);
     this.settle();
   }
 
@@ -446,19 +454,42 @@ export class FakeBilling {
     response.writeHead(status, { "content-type": "application/json", "request-id": next("req") }).end(JSON.stringify(body));
   }
 
-  /** Small pages in place of Stripe's own, so that a browser can walk the whole way: a checkout, the page of an invoice, and the portal. */
+  /**
+   * Small pages in place of Stripe's own, so that a browser can walk the whole way: a checkout, the page of an invoice, and the
+   * portal. Every link with a `do` in it is something that a customer, a bank or time does, so a script can call it just as well.
+   */
   private browse(url: URL, response: ServerResponse) {
-    const [, page, id] = url.pathname.split("/"), act = url.searchParams.get("do"), back = url.searchParams.get("back") ?? "", session = this.sessions.get(id);
-    const go = (to: string) => void response.writeHead(303, { location: to }).end(), show = (title: string, links: [string, string][]) => void response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>${title}</title><h1>${title}</h1>${links.map(([text, to]) => `<p><a href="${to}">${text}</a></p>`).join("")}`);
+    const [, page, id] = url.pathname.split("/"), act = url.searchParams.get("do"), back = url.searchParams.get("back") ?? "", session = this.sessions.get(id), invoice = this.invoices.get(id), rest = back && `&back=${encodeURIComponent(back)}`;
+    const safe = (text: string) => text.replace(/[&<>"']/g, sign => `&#${sign.charCodeAt(0)};`), euros = (cents: number) => `EUR ${(cents / 100).toFixed(2)}`, day = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
+    const go = (to: string) => void response.writeHead(303, { location: to }).end();
+    const show = (title: string, lines: string[], ...parts: [title: string, links: [text: string, to: string][]][]) => void response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title>
+      <style>:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif } body { max-width: 560px; margin: 48px auto; padding: 0 16px } h1 { font-size: 22px; font-weight: 500 } h2 { font-size: 15px; font-weight: 500; margin: 28px 0 0 } p { margin: 8px 0 } small { opacity: .7 }</style>
+      <small>A made-up Stripe. No money moves here.</small><h1>${safe(title)}</h1>${lines.map(line => `<p>${safe(line)}</p>`).join("")}${parts.filter(([, links]) => links.length).map(([title, links]) => `${title && `<h2>${safe(title)}</h2>`}${links.map(([text, to]) => `<p><a href="${safe(to)}">${safe(text)}</a></p>`).join("")}`).join("")}</html>`);
+    const declined = "The bank has declined this card, so nothing was paid.", cards: [string, string][] = [["Use a card that the bank declines", `?do=declined${rest}`], ["Use a card that the bank wants to have confirmed", `?do=confirm${rest}`]], asked: [string, string][] = [["Yes, it is", `?do=pay${rest}`], ["No", `?do=declined${rest}`]], ASKS = "The bank asks whether this payment is yours";
     if (page === "pay" && session) {
-      if (act === "pay" && session.status === "open") { this.pay(id); return go(session.success_url); }
-      return session.status === "open" ? show(`Checkout of ${this.prices.get(session.wants.price).lookup_key}`, [["Pay", "?do=pay"], ["Back", session.cancel_url]]) : show(`This checkout is ${session.status}`, []);
+      const price = this.prices.get(session.wants.price), trial = session.wants.trial_end, wants = [`${this.products.get(price.product).name}, ${euros(price.unit_amount)} a ${price.recurring.interval}, and ${euros(price.unit_amount * this.tax)} tax.`, trial ? `Nothing is charged before ${day(trial)}.` : `${euros(price.unit_amount * (1 + this.tax))} are charged now.`];
+      if (session.status !== "open") return show(`This checkout is ${session.status}`, [], ["", [["Back to the app", session.success_url]]]);
+      if (act === "pay" || act === "late") { this.pay(id, act === "late"); return go(session.success_url); }
+      if (act === "confirm") return show(ASKS, wants, ["", asked]);
+      return show("Checkout", act === "declined" ? [declined, ...wants] : wants, ["", [["Pay", "?do=pay"], ...cards, ["Use a way that takes days, such as a direct debit", "?do=late"], ["Back without paying", session.cancel_url]]]);
     }
-    if (page === "invoice" && this.invoices.has(id)) { if (act === "pay") this.payInvoice(id); return show(`This invoice is ${this.invoices.get(id).status}`, PAYABLE.includes(this.invoices.get(id).status) ? [["Pay", "?do=pay"]] : []); }
+    if (page === "invoice" && invoice) {
+      if (PAYABLE.includes(invoice.status)) {
+        if (act === "pay") { this.payInvoice(id); return go(`?${rest.slice(1)}`); }
+        if (act === "confirm") return show(ASKS, [`${euros(invoice.amount_due)}.`], ["", asked]);
+      }
+      return show(`Invoice of ${day(invoice.created)}`, [...(act === "declined" ? [declined] : []), `${euros(invoice.amount_due)}. It is ${invoice.status}.`], ["", [...(PAYABLE.includes(invoice.status) ? [["Pay", `?do=pay${rest}`], ...cards] as [string, string][] : []), ...(back ? [["Back", back]] as [string, string][] : [])]]);
+    }
     if (page === "portal" && this.customers.has(id)) {
-      const sub = [...this.subscriptions.values()].findLast(item => item.customer === id), to = (what: string) => `?do=${what}&back=${encodeURIComponent(back)}`;
-      if (sub && act === "cancel") this.portalCancel(sub.id); if (sub && act === "keep") this.portalKeep(sub.id); if (sub && act === "pay") for (const invoice of this.openOf(sub.id)) this.payInvoice(invoice.id);
-      return show(`Portal, the subscription is ${sub?.status ?? "not there"}`, [["Pay what is open", to("pay")], ["Cancel", to("cancel")], ["Keep", to("keep")], ["Back", back]]);
+      const mine = [...this.invoices.values()].filter(invoice => invoice.customer === id).reverse(), open = mine.filter(invoice => PAYABLE.includes(invoice.status)), sub = [...this.subscriptions.values()].findLast(item => item.customer === id), price = sub && this.prices.get(sub.items.data[0].price), card = this.cards.get(id) ?? "ok", lives = !!sub && alive(sub);
+      const can: Record<string, false | [text: string, act: () => void]> = {
+        pay: !!open.length && [`Pay what is open, with a card that works`, () => open.forEach(invoice => this.payInvoice(invoice.id))], cancel: lives && !sub.cancel_at && sub.status !== "past_due" && ["Cancel the plan", () => this.portalCancel(sub.id)], keep: lives && !!sub.cancel_at && ["Keep the plan", () => this.portalKeep(sub.id)],
+        ok: card !== "ok" && ["It pays from now on", () => this.card(id, "ok")], declined: card !== "declined" && ["It declines from now on", () => this.card(id, "declined")], confirm: card !== "confirm" && ["It wants to have every payment confirmed from now on", () => this.card(id, "confirm")],
+        month: lives && ["A month passes, for this customer alone", () => this.pass(31, id)], retry: !!open.length && lives && ["Stripe tries the open invoice once more", () => this.retry(sub.id)], end: !!open.length && lives && ["Stripe gives up, and ends the plan", () => this.giveUp(sub.id)], unpaid: !!open.length && lives && sub.status !== "unpaid" && ["Stripe gives up, and leaves the plan unpaid", () => this.giveUp(sub.id, "unpaid")],
+      }, links = (...names: string[]) => names.flatMap(name => (can[name] ? [[can[name][0], `?do=${name}${rest}`] as [string, string]] : []));
+      if (act) { const does = can[act]; if (does) does[1](); return go(`?${rest.slice(1)}`); }
+      return show(`Portal of ${this.customers.get(id).email ?? "a customer who was deleted"}`, sub ? [`${this.products.get(price.product).name}, ${euros(price.unit_amount)} a ${price.recurring.interval}. The subscription is ${sub.status}.`, !lives ? `It ended on ${day(sub.ended_at)}.` : sub.cancel_at ? `It ends on ${day(sub.cancel_at)}.` : `The next payment is on ${day(ends(sub))}.`, `The bank ${{ ok: "pays", declined: "declines", confirm: "wants to have every payment confirmed" }[card]}.`] : ["There is no subscription."],
+        ["", [...links("pay", "cancel", "keep"), ...(back ? [["Back to the app", back]] as [string, string][] : [])]], ["Invoices", mine.map(invoice => [`${day(invoice.created)}, ${euros(invoice.amount_due)}, ${invoice.status}`, `/invoice/${invoice.id}?back=${encodeURIComponent(url.href.slice(url.origin.length))}`])], ["What the bank does", links("ok", "declined", "confirm")], ["What time does", links("month", "retry", "end", "unpaid")]);
     }
     response.writeHead(404).end();
   }
