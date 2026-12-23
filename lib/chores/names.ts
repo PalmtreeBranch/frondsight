@@ -1,0 +1,37 @@
+import { several } from "../format.ts";
+import { sql } from "../core/db.ts";
+import { tellOperator } from "../operator-notes.ts";
+import { MOST, tend } from "../domain/certificate.ts";
+import { target } from "../domain/name.ts";
+import type { Chore } from "./types.ts";
+
+/** How many are looked at in one go, and how many of them at the same time. */
+const ROUND = 40, AT_ONCE = 8, EACH = 15_000;
+
+/**
+ * Looks where the names of customers lead: often while somebody waits for a new one, and once a day afterwards, which also
+ * keeps their certificates new. `web` does the first steps itself while somebody looks at the page.
+ */
+export const names: Chore = {
+  id: "names", sites: null, everyMinutes: 1, outside: true,
+  async run(_, { signal }) {
+    if (!target()) return {};
+    await sql("delete from frondsight.site_names where gone_at < now() - interval '7 days'");
+    const due = await sql<{ site_id: string; name: string }>(`select n.site_id, n.name from frondsight.site_names n join frondsight.sites s on s.id = n.site_id join frondsight.workspaces w on w.id = s.workspace_id
+      where n.gone_at is null and n.try_at <= now() and s.closed_at is null and w.closed_at is null order by n.try_at limit ${ROUND}`), left = [...due];
+    // One that goes wrong must not hold up the others.
+    const work = async () => { for (let next = left.shift(); next && !signal.aborted; next = left.shift()) { const { site_id, name } = next; await tend(site_id, name, EACH).catch(error => console.error(`[frondsight] could not look at ${name}:`, error instanceof Error ? error.message : error)); } };
+    await Promise.all(Array.from({ length: AT_ONCE }, work));
+    await watch();
+    return due.length === ROUND || left.length ? { again: 0 } : {};
+  },
+};
+
+/** What whoever runs this has to hear of. The same is told once a day. */
+async function watch() {
+  const [now] = await sql<{ tries: number; missed: number; ending: number }>(`select coalesce(sum(1 + misses) filter (where asked_at > now() - interval '3 hours'), 0)::int as tries, count(*) filter (where waits = 'rest' and asked_at > now() - interval '3 hours') as missed,
+    count(*) filter (where certificate_until between now() and now() + interval '14 days' and state = 'good' and gone_at is null and error is null) as ending from frondsight.site_names`), day = new Date().toISOString().slice(0, 10);
+  if (now.tries >= MOST / 2) await tellOperator(`names many ${day}`, `Customers added many names of their own at once: ${now.tries} certificates were asked for within three hours. The authority gives 300, and here the next one waits after ${MOST}. If that is no rush of new customers, look who it is.`);
+  if (now.missed >= 3) await tellOperator(`names missed ${day}`, `${several(now.missed, "certificate")} for names of customers did not come within three hours. When it is always the same for all of them, something is wrong on this server: see "Names of customers" in docs/service.md.`);
+  if (now.ending) await tellOperator(`names ending ${day}`, `${several(now.ending, "certificate")} for names of customers ${now.ending === 1 ? "ends" : "end"} within 14 days. Caddy should have a new one long before. See "Names of customers" in docs/service.md.`);
+}

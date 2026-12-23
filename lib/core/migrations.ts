@@ -1010,4 +1010,18 @@ alter table frondsight.imports add column days datemultirange, add column rows i
 alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
+  {
+    id: "015_names",
+    sql: /* sql */ `
+-- What the last look at a name found, so that the page can say it. absent_at: a look after it was entered saw that it did not lead
+-- here yet, so whoever made it lead here since then can change the domain. asked_at: when a new certificate was let through last.
+-- waits: what it waits for instead, "room" among too many others or "rest" after one that did not come. misses: how many in a row
+-- did not. seen_at: the last visit through it.
+alter table frondsight.site_names add column found jsonb not null default '{}', add column absent_at timestamptz, add column asked_at timestamptz,
+  add column waits text check (waits in ('room', 'rest')), add column misses smallint not null default 0, add column seen_at timestamptz;
+-- A name belongs to one site. Many can wait for the same one, or whoever types a name first would keep it from its owner.
+create unique index site_names_owner on frondsight.site_names (name) where state <> 'waiting' and gone_at is null;
+create index site_names_asked on frondsight.site_names (asked_at) where asked_at is not null;
+`,
+  },
 ];
