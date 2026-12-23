@@ -10,7 +10,7 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
-import { DIMENSIONS, FILTER_KEYS, FILTER_NAMES, readFilters, type Filters } from "../query/filters.ts";
+import { DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
@@ -22,8 +22,11 @@ import { average, lifetime, lossRate, type Figures } from "../query/recurring-ma
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
-import { isBreakdownKey, live, webOverview } from "../query/web.ts";
+import { isBreakdownKey, webOverview } from "../query/web.ts";
 import { parseCondition } from "../query/conditions.ts";
+import { keyView } from "../share/view.ts";
+import { FILTERS, filtersOf, object } from "./args.ts";
+import { getLive, getLiveHistory } from "./live.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -38,11 +41,6 @@ const RANGE = {
 };
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
 const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
-const FILTERS = { filters: {
-  type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 50 }] },
-  description: `Narrow to visits that match, for example {"channel":"Organic search"}. Keys: ${FILTER_KEYS.join(", ")}. A list means any of its values, as in {"country":["SE","NO"]}. Behind a key, .not leaves the values out, .has looks for a part of them and .hasnt for none of them, as in {"channel.not":"Direct","page.has":"pricing"}. "(none)" is a visit without that value, and "/blog/*" is every page under it. A visit has to pass all filters.`,
-} };
-const object = (properties: Record<string, any>, required?: string[]) => ({ type: "object" as const, properties, ...(required ? { required } : {}), additionalProperties: false as const });
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
 async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
   const { range, from, to, per, versus } = args;
@@ -55,16 +53,11 @@ async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
   if (per && found.bucket !== per) throw new Error(`This period cannot be cut into one entry per ${per}, only per ${found.buckets.join(" or per ")}.`);
   return found;
 }
-/** The same goes for a filter that does not exist. */
-function filtersOf({ filters = {} }: Record<string, any>): Filters {
-  if (!filters || typeof filters !== "object" || Array.isArray(filters)) throw new Error('filters must be an object, for example {"channel":"Email"}.');
-  const wrong = Object.keys(filters).find(name => !(FILTER_NAMES as string[]).includes(name));
-  if (wrong !== undefined) throw new Error(`There is no filter called ${JSON.stringify(wrong.slice(0, 80))}. The keys are ${FILTER_KEYS.join(", ")}, and each can end in .not, .has or .hasnt.`);
-  return readFilters(filters);
-}
 const said = (range: Range) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: range.versus === "none" ? null : { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 /** Figures of the period it is compared with. Without one they are left out, because zeros would say that nothing happened then. */
 const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
+/** Every key of today reads everything. */
+const FULL = keyView(["read", "visits", "money"]);
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
@@ -137,7 +130,7 @@ export const reports: Report[] = [
       return { currency: site.currency, period: said(range), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
     },
   },
-  { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: site => live(site) },
+  { ...getLive, run: (site, args) => getLive.run(site, args, FULL) }, { ...getLiveHistory, run: (site, args) => getLiveHistory.run(site, args, FULL) },
   {
     name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}),
     run: site => eventNames(site.id),

@@ -1,0 +1,190 @@
+import { goalIn, resultsOf, type Result } from "../aim.ts";
+import { Params } from "../core/db.ts";
+import { kept } from "../core/kept.ts";
+import { plural, type Site } from "../core/sites.ts";
+import { country as countryName } from "../format.ts";
+import { accountName } from "../names.ts";
+import { isProvider } from "../payments/names.ts";
+import { placeOf } from "../places/show.ts";
+import { setupState } from "../setup.ts";
+import type { Viewer } from "../share/view.ts";
+import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
+import { ask, askOne } from "./ask.ts";
+import { DIMENSIONS, filterSql, notExcluded, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { outcomes } from "./outcomes.ts";
+import { visitorsSql } from "./people.ts";
+import { periodOf } from "./period.ts";
+
+/**
+ * Who is on the site at this moment. Whoever did something in the last five minutes counts as there, because a page that is
+ * only being read sends nothing. All of it can be narrowed to one page, one source, one country and so on, or to one visit.
+ */
+export const PRESENT = "5 minutes";
+/** Of each list the largest, of the people the latest, and of the places those with the most people. */
+export const LISTED = 8, PEOPLE = 100, PLACES = 300, EVENTS = 40;
+/** Among how many of the latest visits it looks for those that pass a filter. */
+const LOOKED = 5_000;
+const STEP = 15 * 60_000, HOURS = 8, PROPS = 6, LONG = 80;
+
+/** One row of a list. `key` is the filter that a click on it sets, and without one it cannot be clicked. */
+export interface LiveCount { value: string | null; visitors: number; key?: FilterKey }
+export type LiveList = "page" | "source" | "channel" | "country" | "device" | "browser";
+/** Where somebody is, as close as it may be said of a single visit. Without lat and lon only the country is known. */
+export interface LivePlace { country: string | null; name: string; lat?: number; lon?: number; visitors: number; /** When somebody did something there for the last time. */ last: string }
+export interface LiveMoment { at: string; visitors: number; lists: Record<LiveList, LiveCount[]>; places: LivePlace[] }
+export interface LivePerson {
+  /** The visit, and not the visitor. */ id: string;
+  name: string; look: Look; /** They agreed to be recognised, so the name stays the same tomorrow. */ lasting: boolean;
+  account: { id: string; name: string } | null; page: string | null; source: string | null; channel: string; country: string | null; place: string;
+  device: string | null; browser: string | null; os: string | null; since: string; last: string; pages: number; /** What they did besides opening pages. */ events: number;
+}
+export interface LiveEvent {
+  id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null;
+  /** The visit it belongs to, and the name that this visitor has here. */ visit: string | null; who: string | null; account: { id: string; name: string } | null;
+  props: Record<string, string>; /** Left out for whoever may not see money. */ amount?: number | null; currency?: string | null; /** A payment that came by itself, and not from somebody at work. */ renewal?: true;
+}
+export interface LiveNow extends LiveMoment {
+  /** Visitors in each of the last 30 minutes, the oldest first. */ minutes: number[];
+  /** Null where visits may not be looked at one by one. */ people: LivePerson[] | null; events: LiveEvent[] | null;
+  /** The visit that everything is narrowed to, also when it is over. */ visit?: LivePerson | null;
+}
+/** What the page is narrowed to. A visit is known by its id and is no filter of the reports. */
+export interface LiveOnly { filters?: Filters; visit?: string | null }
+
+/** Counts for each moment in `here`, which holds one row for each visitor there. A tag says more about a source than the site that the click came from. */
+const LISTS = `select at, what, value, n from (
+  select h.at, v.what, v.value, count(*)::int as n, row_number() over (partition by h.at, v.what order by count(*) desc, v.value) as place
+  from here h cross join lateral (values ('exit', h.exit_path), ('channel', h.channel), ('country', h.country), ('device', h.device), ('browser', h.browser), ('utm_source', h.utm_source), ('referrer', case when h.utm_source is null then h.referrer_host end)) v(what, value)
+  where v.value is not null or v.what in ('country', 'device', 'browser') group by 1, 2, 3) c where place <= ${LISTED}`;
+const SPOTS = `select at, country, region, city, n, last from (
+  select h.at, h.country, h.region, h.city, count(*)::int as n, max(h.last_at) as last, row_number() over (partition by h.at order by count(*) desc, max(h.last_at) desc) as place
+  from here h group by 1, 2, 3, 4) p where place <= ${PLACES}`;
+const all = (query: string) => `(select coalesce(json_agg(x), '[]'::json) from (${query}) x)`;
+interface Count { at: string; what: string; value: string | null; n: number }
+interface Spot { at: string; country: string | null; region: string | null; city: string | null; n: number; last: string }
+
+/** Tells moments apart by their time, however Postgres and JavaScript write it. */
+const iso = (time: string) => new Date(time).toISOString();
+const byMoment = <T extends { at: string }>(rows: T[]) => { const found = new Map<string, T[]>(); for (const row of rows) { const at = iso(row.at); found.set(at, [...(found.get(at) ?? []), row]); } return found; };
+
+function lists(rows: Count[]): Record<LiveList, LiveCount[]> {
+  const of = (...keys: FilterKey[]) => rows.filter(row => keys.includes(row.what as FilterKey)).sort((a, b) => b.n - a.n || String(a.value).localeCompare(String(b.value))).slice(0, LISTED).map(row => ({ value: row.value, visitors: row.n, key: row.what as FilterKey }));
+  return { page: of("exit"), source: of("utm_source", "referrer"), channel: of("channel"), country: of("country"), device: of("device"), browser: of("browser") };
+}
+
+const called = (place: { country: string | null; region?: string; city?: string }) => [place.city ?? place.region, place.country ? countryName(place.country) : null].filter(Boolean).join(", ") || "Unknown place";
+/** Several cities can be one place here, because only large ones may be named. */
+function places(rows: Spot[]): LivePlace[] {
+  const found = new Map<string, LivePlace>();
+  for (const { n, last, ...spot } of rows) {
+    const place = placeOf(spot), name = called(place), key = `${place.country} ${name}`, there = found.get(key), when = iso(last);
+    if (there) { there.visitors += n; if (when > there.last) there.last = when; }
+    else found.set(key, { country: place.country, name, ...(place.lat === undefined ? {} : { lat: place.lat, lon: place.lon }), visitors: n, last: when });
+  }
+  return [...found.values()].sort((a, b) => b.visitors - a.visitors || (a.name < b.name ? -1 : 1));
+}
+
+/** Everything that a visit has to pass. `s` is the row of the visit. */
+const passed = (params: Params, { filters = {}, visit }: LiveOnly) => ["true", ...filterSql(params, filters), ...(visit ? [`s.id = ${params.add(visit)}`] : [])].join(" and ");
+const isNarrow = ({ filters = {}, visit }: LiveOnly) => !!visit || testsOf(filters).length > 0;
+
+/** `s` is the row of a visit, `a` its account. Only the one property that names the account is read, because all of them can be a lot. */
+const person = (label: string) => `s.id, s.visitor_id, s.account_id, a.props ->> ${label} as label, s.exit_path, s.channel, coalesce(s.utm_source, s.referrer_host) as source, s.country, s.region, s.city, s.device, s.browser, s.os, s.started_at, s.last_at, s.pageviews, s.custom_events`;
+type PersonRow = Record<"id" | "visitor_id" | "channel" | "started_at" | "last_at", string> & Record<"account_id" | "label" | "exit_path" | "source" | "country" | "region" | "city" | "device" | "browser" | "os", string | null> & Record<"pageviews" | "custom_events", number>;
+const accountOf = (site: Site, viewer: Viewer, id: string | null, label: string | null) => (id && viewer.accounts ? { id, name: accountName(site, id, site.account_label_prop ? { [site.account_label_prop]: label } : null) } : null);
+const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson => ({
+  id: row.id, name: visitorName(row.visitor_id), look: visitorLook(row.visitor_id), lasting: isLasting(row.visitor_id), account: accountOf(site, viewer, row.account_id, row.label),
+  page: row.exit_path, source: row.source, channel: row.channel, country: row.country, place: called(placeOf(row)), device: row.device, browser: row.browser, os: row.os,
+  since: iso(row.started_at), last: iso(row.last_at), pages: row.pageviews, events: row.custom_events,
+});
+
+/** Ids that only the provider knows say nothing to whoever reads along. */
+const HIDDEN = new Set(["customer", "payment", "reason", "subscription"]);
+const words = (value: unknown) => { const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value); return text.length > LONG ? `${text.slice(0, LONG)}…` : text; };
+function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEvent {
+  const props = Object.entries((row.props ?? {}) as Record<string, unknown>), paid = isProvider(row.source);
+  return {
+    id: row.id, ts: iso(row.ts), name: row.name, source: row.source, path: row.path, country: row.country, device: row.device, visit: row.session_id, who: row.visitor_id ? visitorName(row.visitor_id) : null, account: accountOf(site, viewer, row.account_id, row.label),
+    // Whoever may not see accounts gets no properties either, because a site can write anything into them.
+    props: viewer.accounts ? Object.fromEntries(props.filter(([key]) => !paid || !HIDDEN.has(key)).slice(0, PROPS).map(([key, value]) => [key, words(value)])) : {},
+    ...(viewer.money ? { amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency } : {}), ...(paid && row.props?.reason === "renewal" ? { renewal: true as const } : {}),
+  };
+}
+
+/** Whether visits may be looked at one by one: by whoever asks, and on this site at all. */
+export const mayFollow = (site: Site, viewer: Viewer) => viewer.visits && site.single_visits;
+/** What an answer depends on besides the site, so that nobody gets what was worked out for somebody who may see more. */
+const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null]);
+
+/** Now. Everybody who looks at the same view within two seconds gets the same answer. */
+export const liveNow = (site: Site, viewer: Viewer, only: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, only), 2, async () => {
+  const follow = mayFollow(site, viewer), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
+  // Of each visitor the visit that they are in, and only then the filters. The other way round somebody who went on to another page would still be on the first one.
+  const site1 = here.add(site.id), present = `select now() as at, s.* from (select distinct on (s.visitor_id) s.* from frondsight.sessions s
+    where s.site_id = ${site1} and s.last_at > now() - interval '${PRESENT}' and ${notExcluded("s")} order by s.visitor_id, s.last_at desc, s.id) s where ${passed(here, only)}`;
+  const site2 = times.add(site.id), minutes = `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(distinct e.visitor_id)::int as n from frondsight.events e
+    ${narrow ? `join frondsight.sessions s on s.id = e.session_id and ${passed(times, only)}` : ""}
+    where e.site_id = ${site2} and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.source = 'browser' and e.visitor_id is not null and ${notExcluded("e")} group by 1`;
+  const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, late = `e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
+  // The latest events of some visits stand in the latest of these visits, since each of them ends with one. How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day.
+  const events = narrow ? `with near as materialized (select s.* from frondsight.sessions s where s.site_id = ${site3} and s.last_at > now() - interval '24 hours' order by s.last_at desc limit ${LOOKED}),
+      v as materialized (select s.id from near s where ${passed(log, only)} order by s.last_at desc limit ${EVENTS})
+      select ${columns} from v cross join lateral (select * from frondsight.events e where e.session_id = v.id and e.site_id = ${site3} order by e.ts desc, e.id desc limit ${EVENTS}) e ${account} where ${late}`
+    : `select ${columns} from frondsight.events e ${account} where e.site_id = ${site3} and e.ts > now() - interval '24 hours' and ${late}`;
+  const [now, bars, latest, picked] = await Promise.all([
+    askOne<{ at: Date; visitors: number; counts: Count[]; spots: Spot[]; people: PersonRow[] | null }>(site.id, `with here as materialized (${present})
+      select now() as at, (select count(*)::int from here) as visitors, ${all(LISTS)} as counts, ${all(SPOTS)} as spots,
+        ${follow ? all(`select ${person(here.add(label))} from here s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by s.last_at desc, s.id limit ${PEOPLE}`) : "null::json"} as people`, here.values),
+    ask<{ ago: number; n: number }>(site.id, minutes, times.values), follow ? ask(site.id, events, log.values) : null,
+    follow && only.visit ? askOne<PersonRow>(site.id, `select ${person("$3")} from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.id = $2 and ${notExcluded("s")}`, [site.id, only.visit, label]) : null,
+  ]);
+  const each = Array.from({ length: 30 }, () => 0);
+  for (const row of bars) if (row.ago >= 0 && row.ago < 30) each[29 - row.ago] = row.n;
+  return {
+    at: iso(now!.at as unknown as string), visitors: now!.visitors, lists: lists(now!.counts), places: places(now!.spots), minutes: each,
+    people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
+    ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}),
+  };
+});
+
+/** The small number in the menu. Every open tab asks for it, so it costs as little as it can. */
+export const liveBrief = (site: Site): Promise<{ visitors: number; minutes: number[] }> => kept(site.id, "live brief", 5, async () => {
+  const [now, bars] = await Promise.all([
+    askOne<{ n: number }>(site.id, `select count(distinct s.visitor_id)::int as n from frondsight.sessions s where s.site_id = $1 and s.last_at > now() - interval '${PRESENT}' and ${notExcluded("s")}`, [site.id]),
+    ask<{ ago: number; n: number }>(site.id, `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(distinct e.visitor_id)::int as n from frondsight.events e
+      where e.site_id = $1 and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.source = 'browser' and e.visitor_id is not null and ${notExcluded("e")} group by 1`, [site.id]),
+  ]), minutes = Array.from({ length: 30 }, () => 0);
+  for (const row of bars) if (row.ago >= 0 && row.ago < 30) minutes[29 - row.ago] = row.n;
+  return { visitors: now!.n, minutes };
+});
+
+/** What a visit can be narrowed by, besides the page that it was on. */
+const TRAITS = [...new Set(Object.values(DIMENSIONS).map(({ column }) => column as string).filter(column => column !== "exit_path").concat("region", "city"))];
+/** The last eight hours in steps of a quarter, worked out in one go and at most once a minute. Who it was is not part of it. */
+export const liveHistory = (site: Site, only: Pick<LiveOnly, "filters"> = {}, now = new Date()): Promise<LiveMoment[]> => kept(site.id, asked(`history ${Math.floor(now.getTime() / STEP)}`, { kind: "member", role: null, money: false, visits: false, accounts: false }, only), 60, async () => {
+  const params = new Params(), to = Math.floor(now.getTime() / STEP) * STEP, from = to - HOURS * 3_600_000, id = params.add(site.id), start = params.add(new Date(from)), end = params.add(new Date(to));
+  // The last page of a visit is, at that moment, the page of the last thing they had done by then. The windows never touch, so
+  // whatever happened belongs to one moment at most, and the visits it belongs to are among those that ended after the first one.
+  const found = await askOne<{ steps: { at: string; n: number }[]; counts: Count[]; spots: Spot[] }>(site.id, `
+    with here as materialized (select s.* from (
+      select distinct on (e.at, e.visitor_id) e.at, s.id, s.site_id, e.ts as last_at, coalesce(e.path, s.exit_path) as exit_path, ${TRAITS.map(column => `s.${column}`).join(", ")}
+      from (select e.*, date_bin('15 minutes', e.ts - interval '1 microsecond', ${start}::timestamptz) + interval '15 minutes' as at from frondsight.events e
+        where e.site_id = ${id} and e.ts > ${start}::timestamptz - interval '${PRESENT}' and e.ts <= ${end} and e.source = 'browser' and e.visitor_id is not null) e
+      join frondsight.sessions s on s.id = e.session_id and s.site_id = ${id} and s.last_at > ${start}::timestamptz - interval '${PRESENT}' and ${notExcluded("s")}
+      where e.ts > e.at - interval '${PRESENT}'
+      order by e.at, e.visitor_id, e.ts desc, e.id desc) s where ${passed(params, only)})
+    select ${all("select at, count(*)::int as n from here group by 1")} as steps, ${all(LISTS)} as counts, ${all(SPOTS)} as spots`, params.values);
+  const steps = byMoment(found!.steps), counts = byMoment(found!.counts), spots = byMoment(found!.spots);
+  return Array.from({ length: (HOURS * 3_600_000) / STEP + 1 }, (_, i) => { const at = new Date(from + i * STEP).toISOString(); return { at, visitors: steps.get(at)?.[0].n ?? 0, lists: lists(counts.get(at) ?? []), places: places(spots.get(at) ?? []) }; });
+});
+
+export interface LiveToday { visitors: number; pageviews: number; /** What came of the visits since midnight, without amounts for whoever may not see them. */ results: (Pick<Result, "key" | "label" | "unit"> & { value: number })[]; currency: string }
+/** What today has brought so far, for a screen on the wall. */
+export const liveToday = (site: Site, viewer: Viewer): Promise<LiveToday> => kept(site.id, asked("today", viewer), 60, async () => {
+  const [range, any] = await Promise.all([periodOf(site, { range: "today" }), setupState(site)]), goal = goalIn(undefined, site.aim), results = resultsOf(any, plural(site.account_noun), goal).filter(result => viewer.money || (result.unit === "count" && result.key !== "customers"));
+  const [visits, came] = await Promise.all([
+    askOne<{ visitors: number; pageviews: number }>(site.id, `select ${visitorsSql("s")}::int as visitors, coalesce(sum(s.pageviews), 0)::int as pageviews from frondsight.sessions s where s.site_id = $1 and s.started_at >= $2 and ${notExcluded("s")}`, [site.id, range.from]),
+    results.length ? outcomes(site, range, { goal }) : null,
+  ]);
+  return { ...visits!, results: results.map(({ key, label, unit }) => ({ key, label, unit, value: came!.totals[key] })), currency: site.currency };
+});

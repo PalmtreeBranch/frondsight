@@ -65,7 +65,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <BreakdownGrid>
         <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referrer" }, { key: "utm_campaign", label: "Campaign" }]} />
         <BreakdownCard {...card} title="Pages" first={lists[1]} empty="No page views in this period." tabs={[{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }]} />
-        <BreakdownCard {...card} title="Countries" first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }]} />
+        <BreakdownCard {...card} title="Countries" first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }]} map />
         <BreakdownCard {...card} title="Devices" first={lists[3]} empty="No visits in this period." tabs={[{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }]} />
         <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events from the browser in this period." tabs={[{ key: "event", label: "Event" }]} />
       </BreakdownGrid>

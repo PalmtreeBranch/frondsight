@@ -1,11 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 
-interface Polled<T> { data?: T; failed: boolean; /** The session has ended, so trying again will not help. */ signedOut?: boolean }
+interface Polled<T> {
+  data?: T; failed: boolean; /** The session has ended, so trying again will not help. */ signedOut?: boolean;
+  /** When `data` was read, by the clock of this device. */ at?: number;
+  /** `data` still is the answer to the question before this one. Only with `keep`. */ old?: boolean;
+}
 
-/** Reads a route now and then again every few seconds, and rests while the tab is hidden. Without a number it does not read at all. */
-export function usePolling<T>(url: string, every: number | null): Polled<T> {
-  const [state, setState] = useState<Polled<T> & { url: string }>({ url, failed: false });
+/**
+ * Reads a route now and then again every few seconds, and rests while the tab is hidden. Without a number it does not read
+ * at all. With `keep` the last answer stays until the one from a new address is there, so that a page does not jump.
+ */
+export function usePolling<T>(url: string, every: number | null, { keep = false }: { keep?: boolean } = {}): Polled<T> {
+  const [state, setState] = useState<Polled<T> & { url: string; /** Where `data` came from. */ of?: string }>({ url, failed: false });
   useEffect(() => {
     if (every === null) return;
     let stopped = false, timer: ReturnType<typeof setTimeout>;
@@ -17,8 +24,8 @@ export function usePolling<T>(url: string, every: number | null): Polled<T> {
           signedOut = response.status === 401;
           if (!response.ok) throw new Error(String(response.status));
           const data = await response.json();
-          if (!stopped) setState({ url, data, failed: false });
-        } catch { if (!stopped) setState(current => ({ url, data: current.url === url ? current.data : undefined, failed: true, signedOut })); }
+          if (!stopped) setState({ url, of: url, data, at: Date.now(), failed: false });
+        } catch { if (!stopped) setState(current => ({ ...current, url, failed: true, signedOut })); }
       }
       if (!stopped && !signedOut) timer = setTimeout(read, every);
     };
@@ -27,5 +34,6 @@ export function usePolling<T>(url: string, every: number | null): Polled<T> {
     document.addEventListener("visibilitychange", wake);
     return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
   }, [url, every]);
-  return state.url === url ? state : { failed: false };
+  const about = state.url === url, mine = state.of === url, shown = mine || keep ? { data: state.data, at: state.at } : {};
+  return { ...shown, old: shown.data !== undefined && !mine, failed: about && state.failed, signedOut: about && state.signedOut };
 }

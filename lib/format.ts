@@ -34,7 +34,14 @@ export const span = (hours: number) => hours < 48 ? `${hours} ${hours === 1 ? "h
 type When = Date | string | number;
 export const dateTime = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(at));
 export const date = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(new Date(at));
-export const clock = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(at));
+// Making a formatter takes far longer than using one, and a list of events writes dozens of times at once.
+const clocks = new Map<string, Intl.DateTimeFormat>();
+export function clock(at: When, timeZone: string, seconds = false): string {
+  const key = `${timeZone} ${seconds}`;
+  let format = clocks.get(key);
+  if (!format) clocks.set(key, (format = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) })));
+  return format.format(new Date(at));
+}
 
 /** How long ago, counted from a moment the server chose, so a page reads the same before and after it hydrates. */
 export function ago(at: When | null, now: number): string {
@@ -58,6 +65,8 @@ export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month
 
 const regions = new Intl.DisplayNames("en", { type: "region" });
 export const country = (code: string) => { try { return regions.of(code) ?? code; } catch { return code; } };
+/** A country in the middle of a sentence: "the United States". */
+export const inWords = (code: string) => { const name = country(code); return /^(?:United |Netherlands|Philippines|Bahamas|Gambia|Maldives|Seychelles|Comoros|Dominican Republic|Central African|Isle of|British |U\.S\. )|Islands$/.test(name) ? `the ${name}` : name; };
 export const flag = (code: string) => /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";
 
 export function bytes(size: number): string {
