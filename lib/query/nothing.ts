@@ -10,14 +10,14 @@ import type { Range } from "./range.ts";
 export type Counted = "visitors" | "accounts" | "events";
 export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. */ without: { name: FilterName; count: number } | null }
 
-/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. */
-export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted): Promise<Fit> {
+/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. `named` is the one event that a page is about. */
+export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, named?: string): Promise<Fit> {
   const names = testsOf(filters).map(item => item.name), params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
   if (!names.length) return { all: 0, without: null };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
   const start = what === "accounts" ? "" : params.add(range.from), end = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${start} and ${column} < ${end}`;
   const [tests, from] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), `frondsight.sessions s where s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
-    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name), "e")), `frondsight.events e where e.site_id = ${id} and e.name <> '$pageview' and ${time("e.ts")} and ${notExcluded("e")}`]
+    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name), "e")), `frondsight.events e where e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`]
       : [accountSql(params, site.id, filters, "a"), `frondsight.accounts a where a.site_id = ${id} and not a.excluded`];
   const passed = tests.map((test, i) => `coalesce(${test}, false) as t${i}`), rest = (left: number) => tests.flatMap((_, i) => (i === left ? [] : [`t${i}`])).join(" and ") || "true";
   // Whoever fails two of them is not let in by leaving out one.

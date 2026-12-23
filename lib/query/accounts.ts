@@ -1,9 +1,10 @@
 import { scoreOn, scoreSql } from "../insights/score.ts";
 import { Params } from "../core/db.ts";
-import type { Site } from "../core/sites.ts";
+import { plural, type Site } from "../core/sites.ts";
+import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import { accountSql, accountsWhere, isActivity, silentSql, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, testsOf, type FilterKey, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
 
 export interface AccountRow {
@@ -135,5 +136,10 @@ export async function silentAccounts(site: Pick<Site, "id">, filters: Filters): 
   const row = (await askOne<{ accounts: number; of: number; each: number[] }>(site.id, `select count(*) filter (where ${tests.join(" or ")}) as accounts, count(*) as of, array[${tests.map(test => `count(*) filter (where ${test})`).join(", ")}]::int[] as each from frondsight.accounts a where a.site_id = $1 and not a.excluded`, [site.id]))!;
   return row.accounts ? { keys: [...asked.keys()].filter((_, i) => row.each[i] > 0), accounts: row.accounts, of: row.of } : null;
 }
+const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** What an account lacks, in words. Where it came from is all known or not at all, by whether its first visit is. */
+const lacks = (keys: FilterKey[]) => LIST.format([...new Set(keys.map(key => (groupOf(key) === "from" || key === "entry" ? "visit that brought them" : filterLabel(key).toLowerCase())))]);
+/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what the site calls an account. */
+export const silentWords = ({ keys, accounts, of }: Silent, noun: string): string => (accounts === of ? `Nobody knows the ${lacks(keys)} for any of your ${plural(noun)}, so none can be shown here.` : `For ${count(accounts)} of ${count(of)} ${plural(noun)} nobody knows the ${lacks(keys)}, so they are left out.`);
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

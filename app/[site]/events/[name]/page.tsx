@@ -48,7 +48,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
     <FilterBar {...bar} />
     <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />
-    {!totals.count ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" none="It did not happen in this period. Choose a longer one to see more." /> : <>
+    {!totals.count ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." /> : <>
       <Section title="In more detail" hint={numbers && <>Half of them were {amount(numbers.middle)} or less. The average is {amount(numbers.mean)}, the lowest {amount(numbers.low)}, the highest {amount(numbers.high)}, and together they make {amount(numbers.sum)}.</>} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "event", name, by })} />}>
         <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback={splits[0].value} value={by} options={splits} /></div>
         {by === "channel" && who === "account" && <p className={ui.hint}>This is the channel that brought each {site.account_noun}. The visit in which it happened can have another one.</p>}

@@ -6,18 +6,19 @@ import { MODELS, type Model } from "../lib/query/attribution-math.ts";
 import { moneyReport, NONE, SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
 import { eventAccounts, eventList, eventReport, latestEvents, splitEvent } from "../lib/query/events.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
-import type { Filters } from "../lib/query/filters.ts";
+import { runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
+import { whyNot, type FilterKey, type Filters, type Subject } from "../lib/query/filters.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { leadReport } from "../lib/query/leads.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
-import { resolveRange, type Range } from "../lib/query/range.ts";
+import { isoDate, resolveRange, type Range } from "../lib/query/range.ts";
 import { fitWithout, neverSeen, type Counted } from "../lib/query/nothing.ts";
 import { recurringReport, recurringTotals } from "../lib/query/recurring.ts";
 import { retention } from "../lib/query/retention.ts";
 import { listVisits } from "../lib/query/visits.ts";
 import { breakdown, isOptional, webOverview, type BreakdownKey } from "../lib/query/web.ts";
 import { whom } from "../lib/query/whom.ts";
+import { reportByName, reports } from "../lib/reports/registry.ts";
 import { memberView } from "../lib/share/view.ts";
 
 /** The same filters on every page, each against a slow plain count of the same people. */
@@ -180,4 +181,46 @@ describe("when nothing fits", () => {
     expect(await neverSeen("s1", ["checkout_paid"])).toBe("your payment provider"); expect(await neverSeen("s1", ["report_made"])).toBe("your server"); expect(await neverSeen("s1", ["invoice_paid"])).toBe("your server or your payment provider"); expect(await neverSeen("s1", ["report_made", "refund"])).toBe("your server or your payment provider");
     for (const events of [["signup"], ["invoice_paid", "signup"], ["demo_booked"], ["nobody_did_this"], ["invoice_paid", "nobody_did_this"]]) expect(await neverSeen("s1", events), events.join()).toBeNull();
   });
+});
+
+describe("the reports for programs", () => {
+  /** The same days as on the pages. */
+  const ask = (name: string, args: object = {}): Promise<any> => reportByName(name)!.run(world.site, { ...(reportByName(name)!.input.properties.range ? { from: isoDate(range.from, world.site.timezone), to: isoDate(new Date(+range.to - 1), world.site.timezone) } : {}), ...args });
+  const STEPS = [{ event: "signup" }, { event: "call" }], SHAPE: FunnelShape = { entity: "visitor", ordering: "sequential", window_hours: 720, steps: STEPS }, FUNNEL = { steps: STEPS, counts: "visitor" }, two = (value: number) => Math.round(value * 100) / 100;
+  const whole = () => resolveRange({ from: isoDate(range.from, world.site.timezone), to: isoDate(new Date(+range.to - 1), world.site.timezone) }, world.site.timezone);
+  /** What each report is made of, what it is asked, what is looked at in its answer, and the same from the page, which was held against the plain count above. */
+  const TOLD: Record<string, [Subject, object, (answer: any) => unknown, (filters: Filters, range: Range) => Promise<unknown>]> = {
+    get_overview: ["money", {}, ({ web, results }) => [web, results.revenue, results.signups], async (filters, range) => { const [{ totals }, came] = await Promise.all([webOverview(world.site, range, filters), outcomes(world.site, range, { filters })]); return [totals, two(came.totals.revenue), two(came.totals.signups)]; }],
+    get_breakdown: ["money", { by: "device", limit: 200 }, ({ rows }) => rows.filter((row: any) => row.visitors).map((row: any) => [row.value, row.visitors]), async (filters, range) => (await breakdown(world.site, range, "device", filters, 200)).map(row => [row.value, row.visitors])],
+    get_visits: ["single", { limit: 100 }, answer => (answer.note ? "few" : answer.visits.map((visit: any) => visit.id)), async (filters, range) => { const { visits, few } = await listVisits(world.site, ME, range, filters, { limit: 100 }); return few ? "few" : visits!.map(visit => visit.id); }],
+    get_event: ["events", { event: "demo_booked", by: "channel", limit: 200 }, ({ totals, rows, before }) => [totals, before, rows.reduce((sum: number, row: any) => sum + row.times, 0)], async (filters, range) => { const [report, split] = await Promise.all([eventReport(world.site, range, "demo_booked", filters), splitEvent(world.site, range, "demo_booked", "channel", "account", 200, filters)]); return [report!.totals, report!.previous, split.rows.reduce((sum, row) => sum + row.count, 0)]; }],
+    run_funnel: ["funnels", FUNNEL, ({ entered, completed, steps }) => [entered, completed, steps.map((step: any) => [step.count, step.before])], async (filters, range) => { const now = new Date(), [now1, past] = await Promise.all([runFunnel(world.site, SHAPE, range, undefined, now, filters), runBefore(world.site, SHAPE, range, now, filters)]); return [now1.entered, now1.completed, now1.steps.map((step, i) => [step.count, past.steps[i].count])]; }],
+    explain_funnel: ["funnels", FUNNEL, ({ entered, completed }) => [entered, completed], async (filters, range) => { const { entered, completed } = await runFunnel(world.site, SHAPE, range, undefined, new Date(), filters); return [entered, completed]; }],
+    get_stuck_accounts: ["funnels", { ...FUNNEL, counts: "account", step: 1 }, ({ total }) => total, async (filters, range) => (await runFunnel(world.site, { ...SHAPE, entity: "account" }, range, undefined, new Date(), filters)).progress.filter(({ reached }) => reached === 1).length],
+    list_accounts: ["accounts", {}, ({ total, counts }) => [total, counts], async filters => { const [{ total }, counts] = await Promise.all([listAccounts(world.site, { filters }), accountCounts(world.site, filters)]); return [total, counts]; }],
+    get_sources: ["money", { limit: 200 }, ({ totals, rows }) => [totals.visitors, totals.revenue, rows.length], async (filters, range) => { const { totals, rows } = await sourceReport(world.site, range, { filters }); return [totals.visitors, two(totals.revenue), rows.length]; }],
+    get_leads: ["money", {}, ({ totals, before }) => [totals.leads, before.leads], async (filters, range) => { const { totals, previous } = await leadReport(world.site, range, { filters }); return [two(totals.leads), two(previous.leads)]; }],
+    get_revenue: ["money", {}, ({ totals, previous, untold = 0 }) => [totals.revenue, totals.payers, previous.revenue, untold], async (filters, range) => { const { totals, previous, untold } = await moneyReport(world.site, range, { filters }); return [two(totals.revenue), totals.payers, two(previous.revenue), two(untold)]; }],
+    get_recurring: ["accounts", {}, ({ totals, before }) => [totals.monthly, totals.paying, before.monthly], async (filters, range) => { const { totals, previous } = await recurringReport(world.site, range, { filters }); return [two(totals.closing), two(totals.payers), two(previous.closing)]; }],
+    get_retention: ["accounts", { period: "month", cohorts: 6 }, ({ total }) => total, async filters => (await retention(world.site, { entity: "account", period: "month", cohorts: 6, start: "created", back: "any", mode: "on" }, filters)).total],
+    get_journeys: ["visits", {}, ({ total }) => total, async (filters, range) => (await journeys(world.site, range, { unit: "session", show: "pages", depth: 4 }, filters)).total],
+  };
+  it.each(Object.keys(TOLD))("%s says what its page says, and refuses what it cannot follow", async name => {
+    const [subject, args, told, page] = TOLD[name], range = whole(); let followed = 0, refused = 0;
+    for (const wanted of [[], ...some.filter((_, n) => n % 3 === 1), [{ key: "city", test: "is", values: ["SE:Stockholm:Stockholm"] } as Wanted]]) {
+      const filters = filtersOf(wanted), why = wanted.map(({ key, test }) => whyNot(subject, { key: key as FilterKey, test })).find(Boolean);
+      if (why) { await expect(ask(name, { ...args, filters }), JSON.stringify(wanted)).rejects.toThrow(why); refused++; continue; }
+      expect({ wanted, says: told(await ask(name, { ...args, filters })) }).toEqual({ wanted, says: await page(filters, range) }); followed++;
+    }
+    expect(followed).toBeGreaterThan(15); expect(refused > 0, "refused").toBe(subject === "accounts" || subject === "single");
+  }, 120_000);
+  it("take filters wherever they are about visitors, and every other refuses them", async () => {
+    const taking = reports.filter(report => report.input.properties.filters).map(({ name }) => name);
+    expect(taking.sort()).toEqual([...Object.keys(TOLD), "get_live", "get_live_history"].sort());
+    for (const report of reports) if (!taking.includes(report.name)) {
+      expect(report.everybody, report.name).toMatch(/^[A-Z].+\.$/); await expect(report.run(world.site, { filters: { channel: "Email" } }), report.name).rejects.toThrow(`${report.name} knows no filters. ${report.everybody}`);
+      // Nothing to narrow by is no filter.
+      for (const filters of [{}, undefined, null]) expect(String(await report.run(world.site, { filters }).catch((error: Error) => error)), report.name).not.toContain("knows no filters");
+    }
+  }, 60_000);
 });

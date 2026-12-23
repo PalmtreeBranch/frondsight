@@ -97,15 +97,15 @@ export function parseName(name: string): Omit<FilterTest, "values"> | undefined 
 export const isFilterName = (name: string): name is FilterName => parseName(name) !== undefined;
 
 /** So many filters at once, so many values in each, and so many signs in a value. */
-export const MOST_FILTERS = 10, MOST_VALUES = 50;
-const LONGEST = 300, MOST_VISITS = 1_000;
+export const MOST_FILTERS = 10, MOST_VALUES = 50, MOST_SIGNS = 300;
+const MOST_VISITS = 1_000;
 const place = (key: FilterKey) => { const at = (FILTER_KEYS as FilterKey[]).indexOf(key); return at < 0 ? FILTER_KEYS.length : at; };
 
 /** Brings a value into the form in which it is compared, or gives undefined for one that nothing can be compared with. */
 export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, given: unknown): string | undefined {
   // A question over the API can write a number or a yes as what it is.
   if (typeof given !== "string" && typeof given !== "number" && typeof given !== "boolean") return undefined;
-  const value = String(given).slice(0, LONGEST), whole = test === "is" || test === "not";
+  const value = String(given).slice(0, MOST_SIGNS), whole = test === "is" || test === "not";
   if (!value.trim()) return undefined;
   if (key === "visits") { const count = Number(value.trim()); return Number.isInteger(count) && count >= 1 && count <= MOST_VISITS ? String(count) : undefined; }
   if (typeof given !== "string" && propOf(key) === null) return undefined;
