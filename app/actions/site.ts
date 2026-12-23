@@ -12,7 +12,7 @@ import { openSite, openWorkspace, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
-import { sql, tx } from "@/lib/core/db.ts";
+import { sql, tx, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
@@ -82,6 +82,9 @@ export const showVisits = async (siteId: string, on: boolean) => run(async () =>
   await sql("update frondsight.sites set single_visits = $2 where id = $1", [site.id, on === true]); forgetSite(site.id); forgetKept(site.id); refresh();
 });
 
+/** Whether several people share an account. By itself it goes by whether somebody is in one that goes by another id. A form from before an update does not ask. */
+const shared = (value: unknown, siteId: string, db: Queryable) => (["auto", "shared", "user"].includes(String(value)) ? db.query(`update frondsight.sites s set accounts_fixed = $2 <> 'auto',
+  own_accounts = case $2 when 'shared' then true when 'user' then false else (own_accounts and not accounts_fixed) or exists (select 1 from frondsight.users u where u.site_id = s.id and u.account_id <> u.id) end where id = $1`, [siteId, value]) : undefined);
 const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
 
 export const saveSite = async (id: string, form: FormData) => run(async () => {
@@ -98,6 +101,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const counts = await tx(async db => {
     const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
     await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14 where id = $1", values);
+    await shared(form.get("shares"), site.id, db);
     if (was.currency === unit && was.convert === convert) return false;
     await moneyChanged(db, site.id, was.currency, unit); return true;
   });

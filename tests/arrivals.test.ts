@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { form, signedIn } from "./signed-in.ts";
 import { event, session } from "./fake-stripe.ts";
-import { at, from, hostedOn, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { saveSite } from "../app/actions/site.ts";
 import { brought } from "../lib/chores/arrivals.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
@@ -370,6 +372,18 @@ describe("who somebody is", () => {
     // And here nobody becomes one by themself.
     await browser(shared)("10:05", "$identify", { uid: "12" });
     expect(await sql("select 1 from frondsight.accounts where site_id = 's2'")).toEqual([]);
+  });
+
+  it("is chosen there by an admin, and found out by itself again when they like", async () => {
+    await makeSite(); const jo = await signedIn(await makeMember()), save = async (shares?: string) => { expect(await jo.run(() => saveSite("s1", form({ name: "Test", currency: "SEK", ...(shares ? { shares } : {}) })))).toEqual({ ok: true }); return (await sql("select own_accounts, accounts_fixed from frondsight.sites"))[0]; };
+    expect(await save("shared")).toEqual({ own_accounts: true, accounts_fixed: true });
+    // A page that was open since before an update does not ask, and what is written by hand counts for nothing.
+    for (const other of [undefined, "nonsense"]) expect(await save(other)).toEqual({ own_accounts: true, accounts_fixed: true });
+    expect(await save("auto")).toEqual({ own_accounts: false, accounts_fixed: false }); expect(await save("user")).toEqual({ own_accounts: false, accounts_fixed: true });
+    await insert("users", { site_id: "s1", id: "12", account_id: "acme", first_seen_at: LATER, last_seen_at: LATER });
+    expect(await save("user")).toEqual({ own_accounts: false, accounts_fixed: true }); expect(await save("auto")).toEqual({ own_accounts: true, accounts_fixed: false });
+    // What was found out stays when somebody only saves the page once more.
+    await sql("delete from frondsight.users"); expect(await save("auto")).toEqual({ own_accounts: true, accounts_fixed: false });
   });
 
   it("is erased as a whole, and does not come back", async () => {
