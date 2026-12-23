@@ -1,3 +1,6 @@
+import { sql } from "../core/db.ts";
+import { LOCAL } from "./origin.ts";
+
 /**
  * The domains whose visitors are one after a yes: `sites.joined`. The tag names them in `data-hosts`, and a click from one to
  * another brings the id of the visitor along. So all of them have to belong to the site.
@@ -17,4 +20,18 @@ export function joinDomains(own: string[], asked: string[]): { joined: string[];
   const joined = asked.length && !asked.some(related) ? [...own, ...asked] : asked, added = own.length ? asked.filter(host => !letIn(host)) : [];
   if (joined.length > MOST || own.length + added.length > MOST) throw new Error(`A site can have ${MOST} domains at most.`);
   return { joined, added };
+}
+
+/** How many of the latest visits are asked, so that a large site waits no longer than a small one. */
+const LATEST = 5_000;
+/** The hosts on which visitors agreed to be recognised in the last seven days. An app is none, because it has no tag. */
+export const agreedOn = async (siteId: string) => (await sql<{ hostname: string }>(
+  `select distinct hostname from (select hostname, visitor_id, browser from frondsight.sessions where site_id = $1 and started_at > now() - interval '7 days' order by started_at desc limit ${LATEST}) s
+   where visitor_id like 'p%' and browser is distinct from 'App' and hostname is not null order by hostname`, [siteId])).map(row => row.hostname).filter(host => !LOCAL.test(host));
+
+/** The hosts between which such a visitor counts twice, and the shortest list that would make them one. Null when all is well. */
+export function apart(agreed: string[], joined: string[]): { hosts: string[]; name: string[] } | null {
+  if (agreed.length < 2 || agreed.every(host => joined.some(one => within(host, one)))) return null;
+  const all = [...new Set([...joined, ...agreed])];
+  return { hosts: agreed, name: all.filter(host => !all.some(one => one !== host && within(host, one))) };
 }

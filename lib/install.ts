@@ -147,7 +147,9 @@ ${snippet(origin, siteId, written(attributes(extras)))}
 
 frondsight("identify", { accountId: "<the ${noun} id from our database>", userId: "<the user id>" });
 
-   If every user pays for themselves, send the userId alone, here and on the server. On sign-out call frondsight("reset").
+   If every user pays for themselves, send the userId alone, here and on the server. On sign-out call frondsight("reset").${extras.hosts?.length ? `
+
+   We ask visitors whether we may recognise them on later days. Where our consent banner has a yes, call frondsight("consent", true), and while it has a no, frondsight("consent", false), on every page. The two tags go on each of these domains: ${extras.hosts.join(", ")}.` : ""}
 
 3. On the server, copy ${origin}/sdk/frondsight.mjs into the project and make one client. The key comes from the environment, never from code:
 

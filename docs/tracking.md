@@ -139,7 +139,7 @@ Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_sour
 
 ## Returning visitors
 
-Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it.
+Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. If your site has more than one host, such as `www` and `app`, [name them](#one-visitor-on-several-domains) as well.
 
 Some banners load the script only after a yes. Put `data-consent="given"` on the script tag then, which says the same. When such a visitor takes the yes back, the script is not loaded any more, so remove the id yourself: `localStorage.removeItem("frondsight_id")`. That ends the recognising, and what was counted before stays. To have that deleted too, [erase the visitor](privacy.md#a-visitor-who-agreed) first.
 
@@ -147,15 +147,15 @@ A browser that sends Global Privacy Control never gets an id, whatever the page 
 
 ## One visitor on several domains
 
-For the day, somebody who goes from `www.example.com` to `app.example.com` is one visitor on both, without a setting. After a yes it is different: browsers keep the id for each host by itself. So ask on both, and `identify` joins the two once somebody signs in.
+For the day, somebody who goes from `www.example.com` to `app.example.com` is one visitor on both, without a setting. After a yes it is different, because browsers keep the id for each host by itself. Somebody who agreed on `www` is new on `app`, and the ad that brought them gets no credit for a signup there.
 
-To know them before they sign in, name the domains on the script tag, and use the same tag on all of them. Each name stands for the domain and everything below it. Name only those that have the script, because the script is what takes the id out of the address again:
+To make them one, name the domains on the script tag, and use the same tag on all of them. Each name stands for the domain and everything below it. Name only those that have the script, because the script is what takes the id out of the address again:
 
 ```html
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-hosts="example.com example.org"></script>
 ```
 
-List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. Your banner has to name all of these domains, because a yes on one of them holds on the others.
+List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. The page also says when visitors agreed on several hosts that are not named. Your banner has to name all of these domains, because a yes on one of them holds on the others.
 
 When somebody who agreed clicks a link to another of these domains, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 
@@ -163,7 +163,7 @@ When somebody who agreed clicks a link to another of these domains, the script a
 - Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
 - Somebody who said no on the other domain, or whose browser sends Global Privacy Control, stays a stranger there. For that, call `frondsight("consent", false)` on every page while your banner says no.
 - Taking a yes back works on one host only, the one where it is done. So let your banner pass the answer on to all of these domains. While one of them still has the id, a link from there brings it back.
-- A visitor who has an id on both domains already keeps both, until they sign in.
+- A visitor who has an id on both domains already keeps both.
 
 ## Leave your own visits out
 

@@ -16,7 +16,7 @@ import { takeList } from "../lib/ingest/batch.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { attributeAccounts, dropOldSalts } from "../lib/ingest/identity.ts";
-import { joinDomains } from "../lib/ingest/joined.ts";
+import { agreedOn, apart, joinDomains } from "../lib/ingest/joined.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { inTurn } from "../lib/ingest/lines.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents, takeHit } from "../lib/ingest/record.ts";
@@ -633,8 +633,23 @@ describe("domains whose visitors are one after a yes", () => {
     expect(await save("shop.example, com")).toMatchObject({ ok: false, error: expect.stringContaining('"com" is not a domain of your own') }); expect((await now()).joined).toHaveLength(2);
     const hosts = (await now()).joined, all = { ...Object.fromEntries(EXTRAS.map(({ key }) => [key, true])), hosts }, code = GUIDES.map(guide => [guide.key, guide.code("https://stats.example", "s1", all)] as const);
     for (const [key, text] of [...code, ["prompt", assistantPrompt({ origin: "https://stats.example", siteId: "s1", noun: "account", signup: "signup_completed", extras: all })]]) expect(text, key).toMatch(/"?data-hosts"?(?:=|: |, )"shop\.example xn--re-xia\.example"/);
+    // Whoever names them asks for a yes, so an assistant hears where to pass it on. Others need no banner, and hear nothing of one.
+    const prompt = (hosts: string[]) => assistantPrompt({ origin: "https://stats.example", siteId: "s1", noun: "account", signup: "signup_completed", extras: { hosts } }); expect(prompt(hosts)).toContain('frondsight("consent", false), on every page. The two tags go on each of these domains: shop.example, xn--re-xia.example.'); expect(prompt([])).not.toMatch(/consent|domains/);
     // Nothing of it stands in the code of a site that did not ask for it, because the script then needs its second file on every page.
     expect(await save("  ")).toEqual({ ok: true, joined: [], added: [] }); expect(await now()).toMatchObject({ joined: [], hostnames: ["shop.example", "other.example", "xn--re-xia.example"] }); for (const guide of GUIDES) expect(guide.code("https://stats.example", "s1", { hosts: [] })).not.toContain("data-hosts");
+  });
+});
+
+describe("hosts that visitors agreed on", () => {
+  it("are those of the last week, and neither an app nor a place for trying things out", async () => {
+    const site = await makeSite("s1"), today = new Date().toISOString().slice(0, 19); let people = 100; const see = (u: string, more: Record<string, unknown> = {}, when = today) => browser(site)(when, "$pageview", { u, vid: `7b9d3c52-1111-4222-8333-abcdefabc${++people}`, ...more });
+    await see("https://www.shop.example/"); await see("https://app.shop.example/"); await see("https://help.shop.example/", { vid: undefined }); await see("app://com.example.shop/basket", { yes: 1 }); await see("http://localhost:3000/"); await see("https://old.example/", {}, "2026-12-01T10:00:00");
+    expect(await agreedOn("s1")).toEqual(["app.shop.example", "shop.example"]); expect(await agreedOn("s2")).toEqual([]);
+  });
+  it("count a visitor twice while the tag does not name all of them, and the shortest list is what to name", () => {
+    expect(apart(["shop.example"], [])).toBeNull(); expect(apart([], [])).toBeNull(); expect(apart(["app.shop.example", "shop.example"], ["shop.example"])).toBeNull();
+    expect(apart(["app.shop.example", "shop.example"], [])).toEqual({ hosts: ["app.shop.example", "shop.example"], name: ["shop.example"] });
+    expect(apart(["app.shop.example", "shop.example", "other.example"], ["shop.example"])?.name).toEqual(["shop.example", "other.example"]); expect(apart(["a.shop.example", "b.shop.example"], [])?.name).toEqual(["a.shop.example", "b.shop.example"]);
   });
 });
 
