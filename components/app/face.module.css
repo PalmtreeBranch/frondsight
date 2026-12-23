@@ -1,0 +1,9 @@
+/* A creature for a made-up name. Eight colours, each light on light and calm on dark. */
+.face { display: inline-block; flex: none; width: var(--face, 28px); height: var(--face, 28px); vertical-align: middle; --back: oklch(93% .045 var(--hue)); --skin: oklch(78% .11 var(--hue)); --deep: oklch(66% .12 var(--hue)); --ink: oklch(27% .05 var(--hue)); --light: oklch(97% .02 var(--hue)); }
+:global(:root[data-theme="dark"]) .face { --back: oklch(34% .05 var(--hue)); --skin: oklch(74% .1 var(--hue)); --deep: oklch(60% .11 var(--hue)); --ink: oklch(22% .04 var(--hue)); --light: oklch(94% .03 var(--hue)); }
+.back { fill: var(--back); }
+.skin { fill: var(--skin); }
+.deep { fill: var(--deep); }
+.light { fill: var(--light); }
+.ink { fill: var(--ink); }
+.line { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
