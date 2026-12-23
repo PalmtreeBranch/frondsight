@@ -17,9 +17,13 @@ import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
 import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
 import { applied } from "../components/app/filter-editor.tsx";
 import { changed } from "../components/app/use-query.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { filterWords } from "../lib/labels.ts";
 import { silentWords } from "../lib/query/accounts.ts";
 import { readFilters, testsOf, type FilterKey, type FilterTest } from "../lib/query/filters.ts";
+import { resolveRange } from "../lib/query/range.ts";
+import { breakdown } from "../lib/query/web.ts";
+import { keyView, memberView, shareView, type Viewer } from "../lib/share/view.ts";
 
 /** What somebody reads and downloads when a report is narrowed. That the numbers are right is held against a plain count in `filters-pages.test.ts`. */
 let me: Browser, funnel: string;
@@ -126,5 +130,15 @@ describe("a filter that is changed", () => {
   });
   it("changes only its own part of the address", () => {
     expect(String(changed("?range=7d&country=SE&country=NO&p=4", { country: ["DK", "FI"], p: null }))).toBe("range=7d&country=DK&country=FI"); expect(String(changed("country=SE&range=7d", { country: null, city: undefined }))).toBe("range=7d");
+  });
+});
+
+describe("what a server told of an account during a visit", () => {
+  it("is in the list of events, about money only for whoever may see customers, and never on a shared page", async () => {
+    const site = (await siteById("s1"))!, [{ at }] = await sql<{ at: Date }>("select started_at + interval '1 minute' as at from frondsight.sessions where account_id = 'a1'");
+    for (const [name, source] of [["invoice_paid", "stripe"], ["call", "server"]]) await insert("events", { site_id: "s1", ts: at, name, source, account_id: "a1", props: "{}" });
+    const names = async (viewer?: Viewer) => (await breakdown(site, resolveRange({ range: "30d" }, site.timezone), "event", {}, 10, [], viewer)).map(row => row.value).sort();
+    expect(await names(memberView("viewer"))).toEqual(["call", "invoice_paid", "looked"]); expect(await names(keyView(["read", "visits"]))).toEqual(["call", "looked"]);
+    expect(await names(shareView(["money"]))).toEqual(["looked"]); expect(await names()).toEqual(["looked"]);
   });
 });
