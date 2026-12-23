@@ -225,6 +225,12 @@ describe("buying", () => {
     // Somebody whose data was deleted leaves no trace at all.
     const other = await workspaceIn("ended", {}, { customer_id: "cus_gone", status: "canceled", plan: "starter", events: 100_000 });
     expect((await buy(other)).customer).not.toBe("cus_gone");
+    // Whoever is new has begun nothing yet, also when it stops right after that.
+    const third = await workspaceIn("ended", {}, { customer_id: "cus_gone_too", status: "canceled", checkout_id: "cs_gone" });
+    fails(/^POST \/v1\/checkout\/sessions$/, { status: 503 }, { always: true });
+    await expect(startCheckout(third, "growth", "month", JO)).rejects.toThrow(SILENT);
+    stripe.before = undefined;
+    expect(await row(third)).toMatchObject({ customer_id: expect.not.stringContaining("gone"), checkout_id: null });
   });
 
   it("gives nobody an address for a workspace that is gone in the meantime", async () => {
@@ -975,6 +981,11 @@ describe("ending", () => {
     expect([lived().map(sub => sub.cancel_at_period_end), (await row(other)).status]).toEqual([[true], "active"]);
     stripe.pass(31);
     expect([lived(), invoices().length]).toEqual([[], 1]);
+    // Before a workspace is deleted only this is asked for, and the page of a checkout can still be open in a browser.
+    const last = await workspaceIn("ended"), late = await startCheckout(last, "growth", "month", JO);
+    await sql("update frondsight.workspaces set closed_at = now() where id = $1", [last]);
+    await endSubscription(last);
+    expect(() => stripe.pay(late)).toThrow("This checkout is expired");
     // What Stripe left open for a plan that is over cannot be paid any more either.
     const { workspace: third, sub } = await unpaid();
     stripe.giveUp(sub.id);
