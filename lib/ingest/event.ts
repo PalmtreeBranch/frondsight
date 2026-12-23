@@ -4,7 +4,7 @@ import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { countedAll } from "../money/counted.ts";
 import { isOwn, ownPayments } from "../payments/own.ts";
-import { sizeOf, tally } from "../usage/meter.ts";
+import { sizeOf, tally, there } from "../usage/meter.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
 
@@ -21,7 +21,7 @@ interface Written { day: string; browser: boolean; bytes: number; /** The day an
 const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`, counted = (row: string) => `${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes`;
 /** The end of a statement that writes events, for `tallyEvents`. With `replaces` it can also change one, and the question inside still sees that one as it was before. A self-hosted install counts nothing, so it is not asked. */
 export const toCount = (row: string, replaces: boolean) => (hosted() ? `returning ${counted(row)}${replaces ? `,
-     (select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key) as before` : ""}` : "");
+     coalesce((select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key), case when ${there(row)} then jsonb_build_array(${day(row)}, ${sizeOf("events", row)}) end) as before` : ""}` : "");
 /** Counts what such a statement did. One that was only changed is no new event. */
 export function tallyEvents(db: Queryable, rows: Written[]) {
   const count = ({ day, browser }: Written, bytes: number, sign: 1 | -1) => tally(db, new Date(day), browser ? { events: 1, bytes, browser: 1, browserBytes: bytes } : { events: 1, bytes }, sign);

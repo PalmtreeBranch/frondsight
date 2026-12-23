@@ -151,6 +151,15 @@ describe("a transaction that stores", () => {
     // It turns out to have happened in another month.
     expect(await pay({ ts: inDays(-32) })).toBe(true); expect(await expectCounted(workspace)).toMatchObject({ events: 0, bytes: 0 }); expect(await sql("select sum(events) as events from frondsight.usage")).toEqual([{ events: 1 }]);
   });
+  it("counts something once that two write at the same moment", async () => {
+    // The first one has written it and is not done yet. So the second one waits, and then comes upon something that was not there when it began.
+    const both = async (first: (db: Queryable) => Promise<unknown>, second: typeof first) => {
+      const wrote = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(), one = storing(site, async db => { await first(db); wrote.resolve(); await go.promise; }); await wrote.promise; const two = storing(site, second);
+      await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1)); go.resolve(); await Promise.all([one, two]);
+    };
+    await both(db => touchAccount(db, "s1", { id: "acme", trusted: true }), db => touchAccount(db, "s1", { id: "acme", trusted: true, first: new Date() })); expect((await sql("select first_seen_at is not null as seen from frondsight.accounts"))).toEqual([{ seen: true }]); await expectCounted(workspace);
+    const pay = (revenue: number) => (db: Queryable) => insertEvent(db, event({ name: "payment", revenue, dedupe: "st:1" }), true); await both(pay(10), pay(20)); expect((await sql("select revenue::float8 as revenue from frondsight.events"))).toEqual([{ revenue: 20 }]); expect(await expectCounted(workspace)).toMatchObject({ events: 1 });
+  });
   it("takes off what is written anew, in the same transaction", async () => {
     await storing(site, async db => { for (let i = 0; i < 5; i++) await insertEvent(db, event({ dedupe: `y:${i}`, props: { i } })); }); await expectCounted(workspace);
     // One less than before, and a crash right after the commit would change nothing about it.
