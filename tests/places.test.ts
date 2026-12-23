@@ -198,7 +198,7 @@ describe("what may be named of a single visit", () => {
   });
   it("is never a small town that has grown together with a large one, and never the dot of its neighbour", () => {
     // Tirumala has a few thousand people, eight kilometres from Tirupati. Some lists give both one name.
-    expect([shown("IN", "Andhra Pradesh", "Tirupati")[2], shown("IN", "Andhra Pradesh", "Tirumala").slice(0, 2)]).toEqual(["Tirupati", ["IN", "Andhra Pradesh"]]);
+    expect([shown("IN", "Andhra Pradesh", "Tirupati")[2], shown("IN", "Andhra Pradesh", "Tirumala")]).toEqual(["Tirupati", shown("IN", "Andhra Pradesh")]);
     expect([shown("ID", "Bali", "Denpasar")[2], shown("ID", "Bali", "Kuta")]).toEqual(["Denpasar", shown("ID", "Bali")]);
     expect([shown("CN", "Guangdong", "Guangzhou"), shown("CN", "Guangdong", "Dongguan")]).toEqual([["CN", "Guangdong", "Guangzhou", 23.1, 113.3], ["CN", "Guangdong", "Dongguan", 23, 113.7]]);
   });
