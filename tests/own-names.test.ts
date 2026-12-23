@@ -308,6 +308,19 @@ describe("Certificates", () => {
     await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where site_id = $1", [crowd.id]); await sql("update frondsight.site_names set asked_at = now(), misses = 1, waits = 'rest' where site_id = $1 and name in (select 'n' || i || '.crowd.com' from generate_series(1, $2::int) i)", [crowd.id, MOST / 5]); await tend(paying.id, "two.a.com", 8_000); expect((await view(paying, "two.a.com"))!.stage).toBe("certificate");
     await sql("update frondsight.site_names set asked_at = now() - interval '4 hours' where site_id = $1", [crowd.id]); await tend(paying.id, "two.a.com", 8_000); await tend(trying.id, "stats.b.com", 8_000); expect([(await view(paying, "two.a.com"))!.stage, (await view(trying, "stats.b.com"))!.stage]).toEqual(["ready", "ready"]);
   });
+  it("when many ask at the same moment, no more get one than there are", async () => {
+    const [a, b] = [await customer("a"), await customer("b")], crowd = await makeSite("crowd", { workspace_id: await workspaceIn("active") }), names = [a, b].flatMap(site => [1, 2, 3].map(n => [site, `s${n}.${site.id}.com`] as const));
+    for (const [site, name] of names) { await addName(site, jo, name); await look(site.id, name); lead(name); await look(site.id, name); }
+    await sql("insert into frondsight.site_names (site_id, name, state, asked_at, certificate_until, good_until, try_at) select $1, 'n' || i || '.crowd.com', 'good', now(), now() + interval '90 days', now() + interval '14 days', 'infinity' from generate_series(1, $2::int) i", [crowd.id, MOST - 1]);
+    // A connection for each of them is open before they begin, or the first is done before the second has one.
+    await Promise.all(names.map(() => sql("select pg_sleep(.2)"))); await Promise.all(names.map(([site, name]) => certify(site.id, name, 8_000))); expect(caddy.ordered).toHaveLength(1); expect(await sql("select count(*)::int as n from frondsight.site_names where waits = 'room'")).toEqual([{ n: 5 }]);
+  });
+  it("one that is lost is not asked for while the rules of the domain forbid it", async () => {
+    const site = await customer("a"), name = "stats.acme.com"; dns.set(name, { a: [HERE] }); await addName(site, jo, name); dns.set(proofName(name), { txt: [proofOf(site.id, name)] }); await tend(site.id, name, 8_000); expect((await view(site))!.stage).toBe("ready");
+    dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); caddy.forget(); caddy.days = null; for (let times = 0; times < 2; times++) await tend(site.id, name, 2_000); expect((await nameOf(site.id, name))!).toMatchObject({ certificate_until: null, error: "caa" });
+    caddy.giveUp(); caddy.ordered.length = 0; for (let times = 0; times < 3; times++) await tend(site.id, name, 2_000); expect(caddy.ordered).toEqual([]);
+    dns.set("acme.com", { ns: ["ns1.example.net"] }); caddy.days = 90; await tend(site.id, name, 8_000); expect((await view(site))!.stage).toBe("ready"); expect(caddy.ordered).toEqual([name]);
+  });
   it("one customer cannot take what is there for all", async () => {
     const site = await customer("a"), other = await customer("b"), enter = async (of: Site, name: string) => { await addName(of, jo, name); await look(of.id, name); lead(name); await tend(of.id, name, 8_000); return (await view(of, name))!.stage; };
     const failed = (n: number, workspace: unknown, id: string) => makeSite(id, { workspace_id: workspace }).then(() => sql("insert into frondsight.site_names (site_id, name, state, asked_at, waits, misses, good_until, try_at) select $2, 'n' || i || '.' || $2 || '.com', 'good', now(), 'rest', 1, now() + interval '14 days', 'infinity' from generate_series(1, $1::int) i", [n, id]));
