@@ -36,7 +36,7 @@ curl https://analytics.example.com/api/v1/events \
 | `event` | Required. Lowercase words with underscores work best. |
 | `accountId`, `userId` | Ids from your database. One of them is required. |
 | `props` | Text, numbers, true or false. |
-| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. |
+| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
 | `visit` | `frondsight.visit` from the page. |
@@ -163,7 +163,7 @@ curl https://analytics.example.com/api/v1/spend \
   -d '{"rows":[{"date":"2026-12-01","source":"google","campaign":"spring-launch","amount":250}]}'
 ```
 
-A row takes `date`, or `from` and `to` for a longer period, plus `source`, `campaign`, `campaignId`, `channel` and `amount` in the site's currency. `campaignId` is the number the campaign has in the ad account, in quotes, because some are too long for a number in JSON. With it, the cost still finds its campaign after a rename, and visits that know only the number [get the name](attribution.md#which-campaign-an-ad-belongs-to). The same days and campaign sent again replace the amount, so you can send the last week every day. Up to 1,000 rows per call.
+A row takes `date`, or `from` and `to` for a longer period, plus `source`, `campaign`, `campaignId`, `channel` and `amount` in the site's currency. When the site [counts other currencies as well](payments.md#several-currencies), a row can say in `currency` what its amount is in. `campaignId` is the number the campaign has in the ad account, in quotes, because some are too long for a number in JSON. With it, the cost still finds its campaign after a rename, and visits that know only the number [get the name](attribution.md#which-campaign-an-ad-belongs-to). The same days and campaign sent again replace the amount, so you can send the last week every day. Up to 1,000 rows per call.
 
 ## Erase
 

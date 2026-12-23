@@ -22,7 +22,7 @@ When your costs and your visits call the same thing by two names, the page offer
 1. Click **Set up**, and **Make the script**. It has a key in it that can send costs for this site and do nothing else.
 2. Follow the steps on the page. You paste the script into your ad account, let it run once, and set it to run daily.
 
-It sends the last 30 days each time, because both correct their numbers for some days. For older days, put the first one into `FIRST_DAY`, run the script once, and empty it again. For a manager account, write the accounts into `ACCOUNTS`. For an account in another currency than your site, say in `RATES` what one unit is worth.
+It sends the last 30 days each time, because both correct their numbers for some days. For older days, put the first one into `FIRST_DAY`, run the script once, and empty it again. For a manager account, write the accounts into `ACCOUNTS`. For an account in another currency than your site, either let the site [count other currencies as well](payments.md#several-currencies), or say in `RATES` what one unit is worth.
 
 The key is shown only once. If you lose the script, make a new one, and delete the old key under **Settings → Tracking**.
 
