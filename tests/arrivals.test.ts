@@ -5,6 +5,7 @@ import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } fr
 import { saveSite } from "../app/actions/site.ts";
 import { POST as openErase } from "../app/api/v1/erase/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { conversionFile } from "../lib/ads/conversions.ts";
 import { brought } from "../lib/chores/arrivals.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
@@ -519,6 +520,27 @@ describe("a click on a link that leads away", () => {
     expect((await clicks()).map(props => props.to)).toEqual(["notshop.example", "shop.example.net", "another.example"]);
     // Without a list of hosts every page is let in, and only the host of the page itself is the site.
     const open = browser({ ...site, hostnames: [], joined: [] }); await open("11:00", "outbound_link_clicked", click("shop.example")); await open("11:01", "outbound_link_clicked", click("app.shop.example")); expect(await clicks()).toHaveLength(4);
+  });
+});
+
+describe("ids of clicks on ads", () => {
+  const VID = "7b9d3c52-1111-4222-8333-abcdefabcdef", G = "Cj0KCQiA_made-up_of_a_click", M = "0123456789abcdef0123456789abcdef", AD = { u: "https://shop.example/pricing", ci: "gclid", uc: "spring" }, kept = async () => (await sql("select visitor_id, click_ids from frondsight.sessions order by started_at, visitor_id")).map(row => [row.visitor_id[0], row.click_ids]);
+  it("are kept for a visitor who agreed, on a site that is set to it, and for nobody else", async () => {
+    const on = await makeSite("s1", { keep_click_ids: true }), off = await makeSite("s2");
+    await browser(on)("10:00", "$pageview", { ...AD, vid: VID, ids: { gclid: G, msclkid: M, fbclid: "IwAR0_made_up_by_nobody", other: G } }); expect(await kept()).toEqual([["p", { gclid: G, msclkid: M }]]); await sql("delete from frondsight.sessions");
+    // Without a yes, against the wish of the browser, and where nobody switched it on.
+    await browser(on)("10:00", "$pageview", { ...AD, ids: { gclid: G } }); await browser(off)("10:00", "$pageview", { ...AD, vid: VID, ids: { gclid: G } });
+    const wary = from("5.6.7.8"); wary.set("sec-gpc", "1"); await recordBrowserHit(on, { n: "$pageview", ...AD, vid: VID, ids: { gclid: G } }, wary, at("2026-12-01T10:00:00Z")); expect((await kept()).map(([, ids]) => ids)).toEqual([null, null, null]);
+    // What is no such id, in whatever form it comes.
+    for (const ids of [G, [G], null, 7, { gclid: 7 }, { gclid: "short" }, { gclid: "x".repeat(501) }, { gclid: `=cmd|${G}` }, { gclid: `${G}\n` }, { gclid: { a: G } }]) await browser(on, { ip: "9.9.9.9" })("11:00", "$pageview", { ...AD, vid: `${VID.slice(0, -1)}0`, ids });
+    expect((await kept()).filter(([, ids]) => ids)).toEqual([]);
+  });
+  it("come with the yes, when that is said later on the page where they arrived, and the last click counts", async () => {
+    const site = await makeSite("s1", { keep_click_ids: true }), visitor = browser(site); await visitor("10:00", "$pageview", AD); expect(await kept()).toEqual([["d", null]]);
+    await visitor("10:01", "$ping", { vid: VID, vn: 1, ids: { gclid: G } }); expect(await kept()).toEqual([["p", { gclid: G }]]); await visitor("10:02", "$pageview", { vid: VID }); expect(await kept()).toEqual([["p", { gclid: G }]]);
+    await visitor("10:05", "$pageview", { ...AD, vid: VID, ids: { gclid: `${G}-2`, wbraid: M } }); expect(await kept()).toEqual([["p", { gclid: `${G}-2`, wbraid: M }]]);
+    await visitor("10:06", "$identify", { vid: VID, uid: "u1", aid: "a1" }); await recordServerEvents(site, [{ event: "signup_completed", accountId: "a1", timestamp: "2026-12-01T10:06:00Z" }], LATER);
+    expect((await conversionFile(site, { platform: "google", from: "2026-12-01", to: "2026-12-02", now: LATER })).text).toContain(`${G}-2`);
   });
 });
 

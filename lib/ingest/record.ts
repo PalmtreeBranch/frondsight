@@ -24,7 +24,7 @@ import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
 import { skip } from "./skipped.ts";
 import { whyInvalid, whyLeft } from "./why.ts";
-import { claimVisits, goOn, visitKey, visitOf, visitsOf } from "./visit.ts";
+import { claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
 /** What brought a visit. */
@@ -175,6 +175,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
   const utm = { source: cleanCampaign(given.us) ?? (clickId ? MARKS[clickId].source : null), medium: cleanCampaign(given.um), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
   const place = placeFor(headers, address), country = place.country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
+  const clicks = persistent && site.keep_click_ids ? clickIdsOf(hit.ids) : null;
 
   return patient(again => storing(site, async (db): Promise<boolean> => {
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
@@ -238,6 +239,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.
       if (session) await db.query("update frondsight.sessions set last_at = greatest(last_at, $3) where site_id = $1 and id = $2", [site.id, session.id, now]);
+      if (session && clicks) await keepClicks(db, site.id, session.id, clicks);
       return true;
     }
 
@@ -255,6 +257,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
            user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }
+    if (clicks) await keepClicks(db, site.id, sessionId, clicks);
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 

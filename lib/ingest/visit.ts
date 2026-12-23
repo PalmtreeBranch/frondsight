@@ -1,5 +1,7 @@
 import type { Queryable } from "../core/db.ts";
+import { tallyRoom } from "../usage/meter.ts";
 import { attributeAccounts, creditAnew } from "./identity.ts";
+import { CLICK_IDS } from "./names.ts";
 
 /** The tracker names every page view, as window.frondsight.visit. Whoever holds the name can say whose visit it was. */
 const VISIT = /^fs_visit_([A-Za-z0-9-]{8,40})$/;
@@ -34,6 +36,17 @@ export async function visitsOf(db: Queryable, siteId: string, keys: string[]): P
 export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await visitsOf(db, siteId, [key])).get(key) ?? null;
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
+
+/** The ids of clicks on ads that a message brings, or null. They end in a file for the ad platform, so they have to look like one. */
+export function clickIdsOf(sent: unknown): string | null {
+  const given = (sent && typeof sent === "object" ? sent : {}) as Record<string, unknown>, ids = CLICK_IDS.flatMap(name => (typeof given[name] === "string" && /^[A-Za-z0-9][\w-]{9,499}$/.test(given[name]) ? [[name, given[name]]] : []));
+  return ids.length ? JSON.stringify(Object.fromEntries(ids)) : null;
+}
+/** Keeps them with the visit. Of two clicks on ads of one platform the last one counts. */
+export async function keepClicks(db: Queryable, siteId: string, sessionId: string, ids: string) {
+  const { rowCount } = await db.query("update frondsight.sessions set click_ids = coalesce(click_ids, '{}') || $3::jsonb where site_id = $1 and id = $2 and not coalesce(click_ids @> $3::jsonb, false)", [siteId, sessionId, ids]);
+  if (rowCount) tallyRoom(db, ids.length, true);
+}
 
 /** Puts a visit into the one that it goes on with. */
 export async function goOn(db: Queryable, siteId: string, id: string, into: string) {

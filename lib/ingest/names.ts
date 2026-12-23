@@ -18,10 +18,13 @@ export const CALLS = ["track", "lead", "identify", "reset", "page", "consent"] a
  */
 export const COMMANDS = ["$pageview", "$identify", "$reset", "$ping"] as const;
 
+/** The marks of ads whose ids can be kept, because Google and Microsoft take a file with them. That of Meta is never among them. */
+export const CLICK_IDS = ["gclid", "gbraid", "wbraid", "msclkid"] as const;
+
 /** A message of the script. The short names keep it small. */
 export interface BrowserHit {
   s?: string; n?: string; u?: string; r?: string; p?: unknown; up?: unknown; uid?: unknown; aid?: unknown; vid?: unknown; vn?: number; k?: string; end?: number; g?: number; tz?: string; w?: number;
-  us?: string; um?: string; uc?: string; ut?: string; ux?: string; ci?: string; ui?: string;
+  us?: string; um?: string; uc?: string; ut?: string; ux?: string; ci?: string; ui?: string; ids?: unknown;
 }
 export const FIELDS: Record<keyof BrowserHit, string> = {
   s: "The id of the site.",
@@ -42,4 +45,5 @@ export const FIELDS: Record<keyof BrowserHit, string> = {
   us: "utm_source.", um: "utm_medium.", uc: "utm_campaign.", ut: "utm_content.", ux: "utm_term.",
   ci: "The name of the mark that an ad platform put on the link, never what it says.",
   ui: "The number of the campaign.",
+  ids: "What the marks of an ad say, by their names, and only from a visitor who agreed: with the page they arrived on, or with the message in which they agree there. It is kept when the site is set to it.",
 };
