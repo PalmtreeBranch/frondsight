@@ -85,7 +85,8 @@ export default function second(send: Send, data: Record<string, string | undefin
     const url = tried(() => new URL(address, location.href)), id = kept("id");
     return url && id && /^http/.test(url.protocol) && url.hostname !== location.hostname && ours(url.hostname) ? `${without(url.href)}#frondsight_id_${data.site}_${id}_${Date.now().toString(36)}` : address;
   };
-  let agreed = false;
+  /** An id came along after the page had been counted. The next message says so, and the page goes over to the id. */
+  let behind = false;
   hooks.link = lent;
   if (handed) {
     const [, site, id, time] = PASS.exec(handed) || [], since = Date.now() - parseInt(time, 36), from = tried(() => new URL(document.referrer).hostname), no = () => kept("ignore") || nav.globalPrivacyControl || w.frondsight.no;
@@ -93,7 +94,7 @@ export default function second(send: Send, data: Record<string, string | undefin
       : !(since > -LASTS && since < LASTS) ? "It is older than two minutes." : kept("id") ? "This browser has one of its own." : no() ? "This visitor said no here." : "";
     if (!why) {
       tried(() => localStorage.setItem("frondsight_id", id));
-      agreed = !!kept("id");
+      behind = late && !!kept("id");
     }
     // A moment later, because a no of the page is heard after this.
     if (on("debug")) setTimeout(() => say(`An id came along from another domain. ${kept("id") === id ? "This visitor is the same on both." : `It was not taken. ${why || (no() ? "This visitor said no here." : "This browser keeps nothing.")}`}`), 1);
@@ -130,7 +131,8 @@ export default function second(send: Send, data: Record<string, string | undefin
     if (!ids && !brought) for (const [name, value] of new URLSearchParams(at.search)) { const known = CLICK_IDS.find(one => one === name.toLowerCase()); if (known && value) (ids ||= {})[known] = value; }
     const bring = ids && !brought && message.vid;
     if (bring) brought = true;
-    return { ...message, ...(agreed && message.vid ? { vn: 1 } : {}), ...(bring ? { ids } : {}) };
+    if (behind && message.vid) { behind = false; message = { ...message, vn: 2 }; }
+    return bring ? { ...message, ids } : message;
   };
 
   if (wants("forms")) addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);
@@ -145,7 +147,7 @@ export default function second(send: Send, data: Record<string, string | undefin
   hooks[Tell.Look] = parts.look; hooks[Tell.View] = parts.anew;
 
   // The page view was faster than this file, and what it should have brought has to reach the server while the visit goes on. A moment later, because the first file does not ask this one before it is done here.
-  if (late && (agreed || (!brought && kept("id") && CLICK_IDS.some(name => new URLSearchParams(location.search).has(name))))) Promise.resolve().then(() => send("$ping"));
+  if (behind || (late && !brought && kept("id") && CLICK_IDS.some(name => new URLSearchParams(location.search).has(name)))) Promise.resolve().then(() => send("$ping"));
   return (what, ...given) => {
     if (hooks[what]) return hooks[what](...given);
     // Other scripts take the name of an event right there, and without a word nobody would find out why it is missing.

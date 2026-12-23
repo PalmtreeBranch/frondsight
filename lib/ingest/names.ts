@@ -45,7 +45,7 @@ export const FIELDS: Record<keyof BrowserHit, string> = {
   uid: "The id of the user who is signed in.",
   aid: "The id of their account.",
   vid: "The id that the visitor agreed to keep. An app always sends one, and says with yes whether they agreed.",
-  vn: "1 on the page where they just agreed.",
+  vn: "1 on the page where they just agreed: the visit goes over to the new id. 2 on one message, when the id came from another domain after the page had been counted: that page goes over to it.",
   k: "A name for this message, so it counts once however often it arrives. That of a page view is the name of the visit.",
   end: "1 on a page view before which the page said reset. Later than that, $reset comes on its own, with the ids of the one who was signed in when the page still knows them.",
   g: "2 from the moment when the page was in view for a second or was touched. 1 on a message from before that goes out once more then.",

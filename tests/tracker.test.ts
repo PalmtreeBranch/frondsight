@@ -283,7 +283,7 @@ describe("one person on two hosts", () => {
     expect(page.api("link", page.api("link", "https://app.example.com/"))).toMatch(/^[^#]+#frondsight_id_[^#]+$/);
   });
   it("is taken in on arrival, and out of the address before anything is counted", () => {
-    const page = arrive(stamp()); expect(page.storage.get("frondsight_id")).toBe(id); expect(page.sent).toMatchObject([{ n: "$pageview", vid: id, vn: 1, u: "https://app.example.com/signup" }]); expect(page.window.location.href).toBe("https://app.example.com/signup");
+    const page = arrive(stamp()); expect(page.storage.get("frondsight_id")).toBe(id); expect(page.sent).toMatchObject([{ n: "$pageview", vid: id, u: "https://app.example.com/signup" }]); expect(page.sent[0].vn).toBeUndefined(); expect(page.window.location.href).toBe("https://app.example.com/signup");
     const part = arrive(`#plans${stamp()}`); expect(part.window.location.href).toBe("https://app.example.com/signup#plans");
     const route = arrive(`#/orders${stamp()}`, { data: { ...hosts, hash: "true" } }); expect(route.sent[0].u).toBe("https://app.example.com/signup/orders"); expect(route.window.location.hash).toBe("#/orders");
   });
@@ -464,7 +464,7 @@ describe("a page that was written for DataFast", () => {
 });
 
 describe("the two files", () => {
-  const hosts = { hosts: "example.com" }, mark = `#frondsight_id_s1_49232860897379240012899640373301210841_${Date.now().toString(36)}`;
+  const hosts = { hosts: "example.com" }, ID = "49232860897379240012899640373301210841", mark = `#frondsight_id_s1_${ID}_${Date.now().toString(36)}`;
   it("keeps the first small, and it asks for the second only where a page needs it", () => {
     const size = brotliCompressSync(built("f.js")).length; expect(size, "bytes of /f.js with brotli").toBeLessThan(ROOM);
     const asks = (more: Options = {}, url = "https://www.example.com/") => open(url, { split: "yes", ...more }).brought.length; expect(asks()).toBe(0);
@@ -478,14 +478,14 @@ describe("the two files", () => {
   });
   it("counts at once, and waits only where an address has to be looked at before", async () => {
     expect(open("https://app.example.com/", { split: "yes", data: hosts }).sent).toHaveLength(1);
-    const page = open(`https://app.example.com/a${mark}`, { split: "yes", data: hosts, referrer: "https://www.example.com/" }); page.api("track", "early"); expect(page.sent).toEqual([]); page.pass(999); expect(page.sent).toEqual([]); await page.arrive(); expect(page.sent).toMatchObject([{ n: "early", vn: 1 }, { n: "$pageview", vn: 1 }]); page.pass(1); expect(page.sent).toHaveLength(2);
+    const page = open(`https://app.example.com/a${mark}`, { split: "yes", data: hosts, referrer: "https://www.example.com/" }); page.api("track", "early"); expect(page.sent).toEqual([]); page.pass(999); expect(page.sent).toEqual([]); await page.arrive(); expect(page.sent).toMatchObject([{ n: "early", vid: ID }, { n: "$pageview", vid: ID }]); expect(page.sent.map(message => message.vn)).toEqual([undefined, undefined]); page.pass(1); expect(page.sent).toHaveLength(2);
     const part = open("https://shop.example/#pricing", { split: "yes", data: { hash: "all" } }); expect(part.sent).toEqual([]); await part.arrive(); expect(part.sent[0].u).toBe("https://shop.example/%23pricing");
   });
   it("counts as usual when the second is late or never comes", async () => {
     for (const split of ["yes", "never"] as const) {
       const page = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/" }); page.pass(1_000); expect(page.sent).toHaveLength(1); expect(page.sent[0]).toMatchObject({ n: "$pageview", u: "https://app.example.com/a" }); expect(page.sent[0].vid).toBeUndefined();
       // What arrives after the page was counted moves the visit to the id, and counts nothing twice.
-      await page.arrive(); expect(page.names()).toEqual(split === "yes" ? ["$pageview", "$ping"] : ["$pageview"]); if (split === "yes") expect(page.sent[1]).toMatchObject({ vid: "49232860897379240012899640373301210841", vn: 1 });
+      await page.arrive(); expect(page.names()).toEqual(split === "yes" ? ["$pageview", "$ping"] : ["$pageview"]); if (split === "yes") { expect(page.sent[1]).toMatchObject({ vid: ID, vn: 2 }); page.api("track", "opened"); expect(page.sent[2]).toMatchObject({ vid: ID }); expect(page.sent[2].vn).toBeUndefined(); }
       // A no that the page said in the meantime holds.
       const no = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/", before: `${QUEUE};frondsight("consent",false);` }); no.pass(1_000); await no.arrive(); expect(no.names()).toEqual(["$pageview"]); expect(no.storage.size).toBe(0);
       // Somebody who leaves before that is counted too.

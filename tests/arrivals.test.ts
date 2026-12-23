@@ -891,8 +891,22 @@ describe("a visitor who agreed to be recognised", () => {
     expect((await send({ visitorId: VID }, read))[0]).toBe(401); expect(await left()).toEqual([1, 1, 0]); expect(await sql("select 1 from frondsight.erased")).toEqual([]);
     expect(await send({ visitor_id: ID })).toEqual([200, { ok: true, found: true, eventsDeleted: 1, visitsDeleted: 1 }]); expect(await send({ visitorId: VID })).toEqual([200, { ok: true, found: false, eventsDeleted: 0, visitsDeleted: 0 }]);
   });
+  it("takes along the visit they are in, and none of the others behind the same address", async () => {
+    const rows = () => sql("select left(visitor_id, 1) as id, user_id, utm_source, pageviews from frondsight.sessions order by started_at, visitor_id"), page = (path: string, more: object = {}) => ({ u: `https://www.example.com${path}`, ...more });
+    for (const who of [{}, { uid: "u1" }]) {
+      await reset(); const visitor = browser(await makeSite()), mine = (path: string) => page(path, agreed({ vn: 1, ...who })), user_id = "uid" in who ? "u1" : null;
+      // They agree in an app that stays open, so everything from there says that the id is new.
+      await visitor("10:00", "$pageview", page("/app", { us: "google", um: "cpc", ...who })); await visitor("10:01", "$ping", mine("/app"));
+      const theirs = { id: "p", user_id, utm_source: "google", pageviews: 1 }, others = { id: "d", user_id: null, utm_source: "partner", pageviews: 1 }; expect(await rows()).toEqual([theirs]);
+      await visitor("10:02", "$pageview", page("/", { us: "partner", um: "email" })); await visitor("10:03", "$pageview", mine("/app/orders")); await visitor("10:04", "opened", mine("/app/orders"));
+      await visitor("10:05", "$pageview", page("/pricing")); await visitor("10:06", "$ping", mine("/app/orders")); expect(await rows()).toEqual([{ ...theirs, pageviews: 2 }, { ...others, pageviews: 2 }]);
+      // Back in the afternoon, on the same page, while the others are still there.
+      await visitor("10:30", "$pageview", page("/blog")); await visitor("10:55", "$pageview", page("/docs")); await visitor("11:00", "$pageview", mine("/app"));
+      expect(await rows()).toEqual([{ ...theirs, pageviews: 2 }, { ...others, pageviews: 4 }, { ...theirs, utm_source: null }]);
+    }
+  });
   describe("whose id from another domain comes a moment after the page was counted", () => {
-    const AD = { u: "https://www.example.com/", us: "google", um: "cpc" }, there = (more: object = {}) => ({ u: "https://app.example.org/welcome", r: "https://www.example.com", ...more }), late = (more: object = {}) => there(agreed({ vn: 1, ...more }));
+    const AD = { u: "https://www.example.com/", us: "google", um: "cpc" }, there = (more: object = {}) => ({ u: "https://app.example.org/welcome", r: "https://www.example.com", ...more }), late = (more: object = {}) => there(agreed({ vn: 2, ...more }));
     const one = { visitor_id: ID, user_id: null, account_id: null, pageviews: 2, channel: "Paid search", entry_path: "/", exit_path: "/welcome" }, rows = () => sql(`select ${Object.keys(one)} from frondsight.sessions order by started_at, visitor_id`);
     const loose = () => sql("select 1 from frondsight.events e left join frondsight.sessions s on s.id = e.session_id where s.id is null or e.visitor_id <> s.visitor_id or e.user_id <> s.user_id or e.account_id <> s.account_id");
     /** Somebody who agreed on the first domain comes from an ad at ten. */
@@ -900,7 +914,7 @@ describe("a visitor who agreed to be recognised", () => {
     it("goes on with the visit that the id has already", async () => {
       const visitor = await start(); await visitor("10:01", "$pageview", there()); expect(await rows()).toHaveLength(2);
       await visitor("10:01", "$ping", late()); expect(await rows()).toEqual([one]); expect(await loose()).toEqual([]);
-      await visitor("10:02", "$pageview", late({ u: "https://app.example.org/next" })); await visitor("10:03", "$pageview", agreed({ u: "https://app.example.org/last" })); expect(await rows()).toEqual([{ ...one, pageviews: 4, exit_path: "/last" }]);
+      await visitor("10:02", "$pageview", agreed({ u: "https://app.example.org/next" })); await visitor("10:03", "$pageview", agreed({ u: "https://app.example.org/last" })); expect(await rows()).toEqual([{ ...one, pageviews: 4, exit_path: "/last" }]);
     });
     it("takes along who signed up there, and what brought them first counts for the account", async () => {
       const visitor = await start(), u1 = { uid: "u1", aid: "a1" }, theirs = { user_id: "u1", account_id: "a1" };
@@ -915,6 +929,11 @@ describe("a visitor who agreed to be recognised", () => {
       expect(await after(await start(), "10:01", { r: "https://partner.example/", us: "partner" })).toEqual([[null, 1], [null, 1]]); expect(await after(await start(), "10:31")).toEqual([[null, 1], [null, 1]]);
       expect(await after(await start({ uid: "u1" }), "10:01", {}, { uid: "u2" })).toEqual([["u1", 1], ["u2", 1]]); expect(await after(await start({ uid: "u1" }), "10:01", {}, { uid: "u1" })).toEqual([["u1", 2]]);
       const out = await start({ uid: "u1" }); expect(await out("10:01", "$reset", agreed({ u: AD.u, uid: "u1" }))).toBe("ok"); expect(await after(out, "10:02")).toEqual([["u1", 1], [null, 1]]);
+    });
+    it("finds that page also where the message from the page before came after it", async () => {
+      const visitor = await start(); await visitor("10:01", "$pageview", there()); await visitor("2026-12-01T10:01:01", "$ping", { ...AD, ...agreed() }); await visitor("2026-12-01T10:01:02", "$ping", late()); expect(await rows()).toEqual([one]);
+      // Where nothing was counted there, the visit just goes on.
+      const alone = await start(); await alone("10:01", "$ping", late()); await alone("10:02", "$pageview", agreed({ u: "https://app.example.org/welcome" })); expect(await rows()).toEqual([one]);
     });
     it("loses nothing when all of it arrives at once", async () => {
       const visitor = await start(); for (let n = 1; n < 12; n++) await visitor("10:00", "$pageview", { ...AD, vid: `${VID.slice(0, -2)}${n + 10}` });

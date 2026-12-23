@@ -44,7 +44,9 @@ const SIGNED_IN = `select v.*, ${KNOWN} from (values (1)) as one (n) ${looking("
        order by v.last_at desc, v.started_at desc`;
 /** Whoever had themselves erased can still have the id in their browser. The column is there for ids that stay, and is asked for under the lock that erasing takes too. */
 const ERASED = (hash: string) => `exists (select 1 from frondsight.erased where site_id = $1 and hash = ${hash}) as erased`;
-const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${RUNNING}) v on true`, SIGNED_IN_ERASED = SIGNED_IN.replace(" from (values", `, ${ERASED("$6")} from (values`);
+/** Others behind the same address can have the same id for the day. So what stands under the other ids in $2 belongs to this visitor only while there is no visit at all under the first: they just agreed, or an id came a moment after their page was counted. */
+const FIRST = (statement: string) => statement.replace("visitor_id = any($2)", "visitor_id = any($2) and (visitor_id = ($2::text[])[1] or not exists (select 1 from frondsight.sessions where site_id = $1 and visitor_id = ($2::text[])[1]))");
+const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${FIRST(RUNNING)}) v on true`, SIGNED_IN_ERASED = FIRST(SIGNED_IN).replace(" from (values", `, ${ERASED("$6")} from (values`);
 /** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing. */
 const SIGN_OUT = `update frondsight.sessions set ended = true, last_at = greatest(last_at, $3) where site_id = $1 and id = (
        select id ${VISITS} and started_at <= $3 and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
@@ -169,11 +171,11 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
   // Whoever tries again has to know later whether it is stored already.
   const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : patient === once ? null : `b:${randomUUID()}`;
   // The id of a day comes from the address and the browser, and in an app from the one it sends: phones are never told apart by what they are.
-  const daily = persistent && (app || hit.vn !== 1) ? null : await patient(() => visitorIds(site.id, app ? "app" : address, app ? hit.vid as string : ua, now.getTime()));
+  const late = hit.vn === 2 && !app && !!persistent, daily = persistent && (app || (hit.vn !== 1 && !late)) ? null : await patient(() => visitorIds(site.id, app ? "app" : address, app ? hit.vid as string : ua, now.getTime()));
   if (daily && !app && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
   const visitorId = persistent ?? daily!.today;
   // The same visit can stand under another id: yesterday's just after midnight, today's when the visitor just agreed to a lasting one, or that of an app from before the yes.
-  const known = [visitorId, ...(persistent && hit.yes === 1 ? [`a${persistent.slice(1)}`] : []), ...(daily ? [daily.today, daily.yesterday] : [])].filter(Boolean);
+  const days = daily ? [daily.today, daily.yesterday] : [], known = (late ? [...days, visitorId] : [visitorId, ...(persistent && hit.yes === 1 ? [`a${persistent.slice(1)}`] : []), ...days]).filter(Boolean);
   const referrerHost = hostOf(hit.r);
   // A link between two of your own hostnames is not a referral, and campaign tags on such a link say nothing about where the visitor came from.
   const internal = !!referrerHost && (referrerHost === hostname || isOwn(site, referrerHost));
@@ -242,7 +244,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     }))) { if (again) await tallyStored(db, site.id, dedupe!, now); return true; }
 
     if (session && session.visitor_id !== visitorId) {
-      const { user_id, account_id } = session, before: (Running & { running: boolean }) | undefined = persistent ? (await db.query(LATEST, [site.id, visitorId, now])).rows[0] : undefined;
+      const { user_id, account_id } = session, before: (Running & { running: boolean }) | undefined = late ? (await db.query(LATEST, [site.id, visitorId, now])).rows[0] : undefined;
       if (before?.running && !before.ended && !CAME.some(column => session![column]) && !(before.user_id && user_id && before.user_id !== user_id) && !(before.account_id && account_id && before.account_id !== account_id)) {
         // The id from another domain can come a moment after the first page here was counted. That page goes on with the visit which the id has already.
         await goOn(db, site.id, sessionId, before.id);
