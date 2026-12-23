@@ -41,7 +41,7 @@ const nameIn = ({ sites }: Roster) => (id: string) => sites.find(site => site.id
 function FormDialog({ title, text, submit, action, open, onOpenChange, children }: { title: string; text?: string; submit: string; action: () => Promise<Result>; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const { busy, error, setError, act } = useAct(), { way } = useWayBack(), form = useRef<HTMLFormElement>(null);
   // The cursor begins with what there is to choose or to type, and not with the cross that closes it.
-  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked, input"); if (first) { event.preventDefault(); first.focus(); } };
+  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked") ?? form.current?.querySelector<HTMLElement>("input"); if (first) { event.preventDefault(); first.focus(); } };
   return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}><DialogContent title={title} description={text} {...way} onOpenAutoFocus={begin}>
     <form ref={form} className={ui.form} onSubmit={event => { event.preventDefault(); act(action, () => onOpenChange(false)); }}>
       {children}{error && <Alert tone="danger" title={error} />}
