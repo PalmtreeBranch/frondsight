@@ -23,12 +23,13 @@ describe("looking something up", () => {
       // What a table or a bold word explains is found there, and not where it is only mentioned.
       "bounce rate": "/docs/figures#visits", "why is my revenue wrong": "/docs/figures#when-a-number-looks-wrong", retention: "/docs/retention", journeys: "/docs/retention", csv: "/docs/reports#downloads", "compare with last year": "/docs/reports#periods", "leave out an account": "/docs/accounts#leave-one-out",
     })) expect(first(question), question).toBe(to);
-    expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/payments#what-counts"); expect(places("Réfund")).toEqual(places("refund"));
+    expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/figures#accounts-and-money"); expect(places("Réfund")).toEqual(places("refund"));
   });
   it("finds what a customer of a service asks about their plan, their people and themselves", () => {
     for (const [to, ...questions] of [
       ["/docs/settings#plan-and-invoices", "invoice", "price", "free trial", "change my plan", "how do I cancel?", "cancel my subscription", "too many events", "credit card"], ["/docs/settings#people-and-invitations", "invite a colleague", "add a team member"],
       ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "delete a site", "rename a site"], ["/docs/install#see-whether-it-works", "is the script working", "test the script"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
+      ["/docs/tracking#leave-your-own-visits-out", "leave out a country", "exclude a country", "block a country", "spam"], ["/docs/figures#visits", "are bots counted?", "bot traffic"],
       // The names of others for our figures, and our own as they stand in the app.
       ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
     ]) for (const question of questions) expect(first(question), question).toBe(to);

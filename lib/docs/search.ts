@@ -75,8 +75,8 @@ type Meant = Map<string, number>;
 function meant(word: string, sure: number, { vocabulary, words }: Index, exactly = false): Meant {
   const found: Meant = new Map(), add = (name: string, worth: number) => { if (worth * sure > (found.get(name) ?? 0)) found.set(name, worth * sure); };
   if (words.has(word)) add(word, 1);
-  // "refunds" and "refunded" are about a refund as well.
-  const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
+  // "refunds" and "refunded" are about a refund as well, and "country" about countries.
+  const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 3 && /[^aeiou]y$/.test(word)) stems.push(`${word.slice(0, -1)}ies`); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
   if (exactly) { for (const stem of stems) if (words.has(stem)) add(stem, .7); return found; }
   for (const stem of stems) if (stem.length > 1) for (const name of beginning(stem, vocabulary)) add(name, stem === word ? .8 - Math.min(.3, (name.length - stem.length) * .04) : .7);
   // The first letter is the one that people get right.
