@@ -16,6 +16,8 @@ const SETTINGS = {
 let pad: Pad, off: () => void;
 const write = (over: Record<string, string> = {}) => { pad.env = `# A remark\n${Object.entries({ ...SETTINGS, ...over }).map(([name, value]) => `${name}="${value}"\n`).join("")}`; }, sign = () => /^# The sign of this copy is (\w{4}-\w{4})\./m.exec(pad.env)?.[1];
 const day = new Date().toISOString().slice(0, 10), before = (days: number) => new Date(Date.now() - days * 86_400_000);
+/** A run may go on past midnight. What it calls today by then is still the day on which it began. */
+const told = (text: string) => text.replaceAll(new Date().toISOString().slice(0, 10), day);
 beforeEach(async () => {
   pad = await openPad({ "example.com": { NS: ["ns.example.com"], TXT: ["v=spf1 include:_spf.sender.example -all"] }, "ns.example.com": { A: ["127.0.0.1"] }, "_dmarc.example.com": { TXT: ["v=DMARC1; p=none"] }, "_domainkey.example.com": { TXT: ["o=~"] } });
   pad.rig.app = { NODE_OPTIONS: `--import ${join(import.meta.dirname, "pad-names.ts")} --no-warnings`, PAD_NAMES: String(pad.names.port), DATABASE_URL: process.env.TEST_DATABASE_URL! }; write();
@@ -42,12 +44,12 @@ describe("ready", () => {
     const second = await pad.run(["ready"], points);
     expect(second.code).toBe(1); expect(second.said).toMatch(/Not ready yet\. One point is open\.\nStrangers can/); expect(second.said).toContain("[x] jo@example.com can sign in to Acme AB, your own workspace.\n"); expect(second.said).toContain("[ ] Nobody has said yet that a mail arrived.");
     writeFileSync(noted, readFileSync(noted, "utf8") + `mail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
-    const third = await pad.run(["ready"]); expect(third.said).toMatch(/\nReady\.\n$/); expect(third.code).toBe(0); expect(third.said).toContain(`every day, also when you are away. You said so on ${day}.`); expect(third.said).not.toContain("[ ]");
-    expect((await pad.run(["ready", "--check"])).code).toBe(0); expect(statSync(noted).mode & 0o777).toBe(0o600); expect(readFileSync(noted, "utf8")).toContain(`ready ${day} -\n`);
+    const third = await pad.run(["ready"]); expect(third.said).toMatch(/\nReady\.\n$/); expect(third.code).toBe(0); expect(told(third.said)).toContain(`every day, also when you are away. You said so on ${day}.`); expect(third.said).not.toContain("[ ]");
+    expect((await pad.run(["ready", "--check"])).code).toBe(0); expect(statSync(noted).mode & 0o777).toBe(0o600); expect(told(readFileSync(noted, "utf8"))).toContain(`ready ${day} -\n`);
 
     // What was said about one address says nothing about another one.
     write({ SUPPORT_EMAIL: "help@example.com" }); const changed = await pad.run(["ready", "--check"]);
-    expect(changed.said).toContain("[ ] Somebody reads what comes to help@example.com every day"); expect(changed.said).toContain("[ ] You have read https://stats.example.com/terms"); expect(changed.said).toContain("[x] DATA_REGION and SUBPROCESSORS are true"); expect(changed.said).toContain("[ ] Something has changed since the last start."); expect(changed.said).toContain(`[ ] Your copy of .env from ${day} is older than the settings.`);
+    expect(changed.said).toContain("[ ] Somebody reads what comes to help@example.com every day"); expect(changed.said).toContain("[ ] You have read https://stats.example.com/terms"); expect(changed.said).toContain("[x] DATA_REGION and SUBPROCESSORS are true"); expect(changed.said).toContain("[ ] Something has changed since the last start."); expect(told(changed.said)).toContain(`[ ] Your copy of .env from ${day} is older than the settings.`);
     for (const secret of ["secretOfTheStorage", "secretOfTheMail", "a".repeat(64), "b".repeat(64), "c".repeat(64)]) for (const text of [first.said, second.said, third.said, changed.said, pad.programs().join("\n"), readFileSync(noted, "utf8")]) expect(text).not.toContain(secret);
   });
 
@@ -130,7 +132,7 @@ describe("views", () => {
 
 describe("the copy of .env", () => {
   /** What was confirmed, without what is remembered about building. */
-  const said = () => readFileSync(join(pad.folder, "confirmed"), "utf8").replace(/^built-.*\n/gm, "");
+  const said = () => told(readFileSync(join(pad.folder, "confirmed"), "utf8").replace(/^built-.*\n/gm, ""));
   it("is fetched the way that whoever types this has come, also when the name of the service and .env still belong to another server", async () => {
     const way = async (words: string[], shell: Record<string, string>, from = pad) => { from.rig.shell = shell; return /^ {2}((?:ssh|scp) .*?)(?: sudo cat.*|:\S+ frondsight-settings\.txt)?$/m.exec((await from.run(words)).said)?.[1]; }, who = userInfo().username;
     write({ OUTGOING_IP: "198.51.100.1" }); expect(await way(["copy"], {})).toBe(`scp ${who}@203.0.113.7`);
@@ -150,10 +152,10 @@ describe("the copy of .env", () => {
     const taken = await pad.run(["copy"], [[/^Which sign/, `# The sign of this copy is ${right.toUpperCase()}.`]]); expect(taken.code).toBe(0); expect(taken.said).toContain("That is the right one.");
     // Neither the sign itself nor anything of .env is remembered.
     expect(said()).toMatch(new RegExp(`^start ${day} -\\ncopy ${day} [0-9a-f]{64}\\n$`));
-    expect((await pad.run(["start"])).said).not.toContain("copy"); expect((await pad.run(["copy"])).said).toBe(`You confirmed on ${day} that you have a copy of these settings. Its last line has the sign ${right}.\n`);
+    expect((await pad.run(["start"])).said).not.toContain("copy"); expect(told((await pad.run(["copy"])).said)).toBe(`You confirmed on ${day} that you have a copy of these settings. Its last line has the sign ${right}.\n`);
     // A remark changes nothing, and a setting does.
     pad.env = `# Another remark\n${pad.env}`; expect((await pad.run(["start"])).said).not.toContain("copy");
-    pad.env = pad.env.replace("secretOfTheMail", "another"); expect((await pad.run(["start"])).said).toContain(`The settings have changed since you confirmed your copy of .env on ${day}. Make a new one. On your own computer:`); expect(sign()).not.toBe(right);
+    pad.env = pad.env.replace("secretOfTheMail", "another"); expect(told((await pad.run(["start"])).said)).toContain(`The settings have changed since you confirmed your copy of .env on ${day}. Make a new one. On your own computer:`); expect(sign()).not.toBe(right);
   });
 });
 
