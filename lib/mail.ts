@@ -6,7 +6,12 @@ import { operator, supportEmail } from "./operator.ts";
 
 export const mailReady = () => Boolean(process.env.SMTP_URL && process.env.MAIL_FROM);
 
-export interface Message { subject: string; intro: string; /** The customer's own words, filled in. They stand in place of `intro`. */ body?: Part[]; lines: { text: string; url?: string }[]; footer?: string; link?: { label: string; url: string } }
+/**
+ * One line below the words. A mail has room for a table, so there `rows` say the same as `text` in columns. `head` begins a part
+ * of its own in a mail: what the part is called, and after it the names of the columns.
+ */
+export interface Line { text: string; url?: string; head?: string[]; rows?: { cells: string[] }[] }
+export interface Message { subject: string; intro: string; /** The customer's own words, filled in. They stand in place of `intro`. */ body?: Part[]; lines: Line[]; footer?: string; link?: { label: string; url: string } }
 /** `why` says why this person gets the message. On a hosted install every mail ends with it. `stop` is what `stopLink()` gives, for mails that somebody can do without. */
 export interface Mail extends Message { why?: string; stop?: string }
 
@@ -20,12 +25,29 @@ function ending({ why, stop }: Mail): { text: string[]; html: string } {
   return { text: ["", "--", ...(hosted() ? [about] : []), ...links.map(([label, url]) => `${label}: ${url}`)], html: `<p style="margin:24px 0 0;font-size:13px;color:#777">${[html(about), ...links.map(([label, url]) => `<a href="${html(url)}" style="color:#777">${label}</a>`)].filter(Boolean).join(" ")}</p>` };
 }
 
+/** The parts of a message: whatever stands under one heading, or under none. */
+function partsOf(lines: Line[]): Line[][] { const parts: Line[][] = []; for (const line of lines) if (line.head || !parts.length) parts.push([line]); else parts.at(-1)!.push(line); return parts; }
+const MUTED = "color:#666";
+/** A table where a part has columns, and a list where it has none. Beside a number stands the one before it, a little quieter. */
+function partHtml(part: Line[]): string {
+  const [name = "", ...columns] = part[0].head ?? [], said = ({ text, url }: Line) => (url ? `<a href="${html(url)}" style="color:#1a1a1a">${html(text)}</a>` : html(text));
+  if (!part[0].rows) {
+    const title = name && `<p style="margin:0 0 6px;font-weight:500">${html(name)}</p>`;
+    return title && part.length === 1 ? `${title}<p style="margin:0 0 16px">${said(part[0])}</p>` : `${title}<ul style="padding-left:18px;margin:0 0 16px">${part.map(line => `<li style="margin:0 0 6px">${said(line)}</li>`).join("")}</ul>`;
+  }
+  // Names of pages and campaigns can be one long word. Our own words break where they should.
+  const cell = (tag: "th" | "td", text: string, i: number, look: string) => `<${tag}${tag === "th" ? ' scope="col"' : ""} align="${i ? "right" : "left"}"${i ? ' width="22%"' : ""} style="padding:6px 0${i ? " 6px 12px;white-space:nowrap" : name ? ";word-break:break-word" : ""}${look}">${html(text)}</${tag}>`;
+  const head = [name, ...columns].map((text, i) => cell("th", text, i, i ? `;font-weight:400;font-size:13px;${MUTED}` : ";font-weight:500")).join("");
+  const rows = part.flatMap(line => line.rows ?? []).map(({ cells }) => `<tr>${cells.map((text, i) => cell("td", text, i, `;border-top:1px solid #e6e6e6${name || !i ? "" : i === 1 ? ";font-weight:500" : `;${MUTED}`}`)).join("")}</tr>`).join("");
+  return `<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 20px;font-size:15px;line-height:1.5;color:#1a1a1a;font-variant-numeric:tabular-nums"><tr>${head}</tr>${rows}</table>`;
+}
+
 export function renderEmail(message: Mail) {
-  const end = ending(message);
-  const text = [message.body ? asText(message.body) : message.intro, "", ...message.lines.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n");
+  const end = ending(message), parts = partsOf(message.lines);
+  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && (part.length > 1 || parts[i - 1].length > 1) ? [""] : []), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n");
   const body = `<div style="font-family:Inter,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">
 <p style="font-size:18px;font-weight:500;margin:0 0 8px">${html(message.subject)}</p><p style="margin:0 0 16px;color:#555">${message.body ? asHtml(message.body) : html(message.intro).replace(/\n/g, "<br>")}</p>
-${message.lines.length ? `<ul style="padding-left:18px;margin:0 0 16px">${message.lines.map(line => `<li style="margin:0 0 6px">${line.url ? `<a href="${html(line.url)}" style="color:#1a1a1a">${html(line.text)}</a>` : html(line.text)}</li>`).join("")}</ul>` : ""}
+${parts.map(partHtml).join("\n")}
 ${message.footer ? `<p style="margin:0 0 16px;color:#555">${html(message.footer)}</p>` : ""}${message.link ? `<p style="margin:0"><a href="${html(message.link.url)}" style="color:#1a1a1a">${html(message.link.label)}</a></p>` : ""}${end.html}</div>`;
   return { subject: message.subject, text, html: body };
 }

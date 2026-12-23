@@ -150,11 +150,12 @@ it("sends one weekly summary, on Monday morning local time", async () => {
   const slack = chats.slack();
   await makeSite("s1", { slack_webhook_enc: encrypt(slack.url), weekly_summary: true });
   const site = (await siteById("s1", true))!;
-  await recordServerEvents(site, [ev("a", "signup", "2026-12-16T10:00:00Z", { revenue: 500 })], at("2026-12-20T10:00:00Z"));
+  await recordServerEvents(site, [ev("a", "signup", "2026-12-16T10:00:00Z", { revenue: 500 }), ev("b", "signup", "2026-12-01T10:00:00Z")], at("2026-12-20T10:00:00Z"));
   const message = await weeklyMessage(site, at("2026-12-21T08:00:00Z"));
-  expect(message.subject).toBe("Test, week of 2026-12-14");
+  expect(message.subject).toBe("Test, week of 14 December");
   expect(message.lines.map(line => line.text).join("\n")).toMatch(/1 active account, 0 the week before[\s\S]*SEK\s500/);
-  expect(await sendWeeklyIfDue(site, at("2026-12-21T06:30:00Z"))).toBe(false);
+  // It is worked out from five in the morning on, and leaves at eight.
+  expect(await sendWeeklyIfDue(site, at("2026-12-21T03:59:00Z"))).toBe(false);
   expect(await sendWeeklyIfDue(site, at("2026-12-22T08:00:00Z"))).toBe(false);
   expect(await sendWeeklyIfDue(site, at("2026-12-21T07:30:00Z"))).toBe(true);
   expect(await sendWeeklyIfDue(site, at("2026-12-21T07:35:00Z"))).toBe(false);

@@ -595,8 +595,10 @@ describe("alerts on a hosted install", () => {
   /** What went out so far, with whatever waits in the list. */
   const sent = async () => { await sendDue(async () => {}); return slack.seen.map(message => message.text); };
   const open = async (...args: Parameters<typeof workspaceIn>) => { const workspace = await workspaceIn(...args); return { workspace, site: await makeSite("s1", { workspace_id: workspace, slack_webhook_enc: encrypt(slack.url) }) }; };
-  const quiet = (name: string, days = 3, event = "call") => insert("alert_rules", { site_id: "s1", name, kind: "quiet", config: { event: { event }, days }, created_at: inDays(-30) });
-  const stuck = (name: string, hours = 24) => insert("alert_rules", { site_id: "s1", name, kind: "stuck", config: { after: { event: "signup" }, until: { event: "live" }, hours }, created_at: inDays(-30) });
+  // Alerts come in the order in which they were made, so no two of them may be made in the same millisecond.
+  let made = 0; const age = () => new Date(inDays(-30).getTime() + ++made * 1_000);
+  const quiet = (name: string, days = 3, event = "call") => insert("alert_rules", { site_id: "s1", name, kind: "quiet", config: { event: { event }, days }, created_at: age() });
+  const stuck = (name: string, hours = 24) => insert("alert_rules", { site_id: "s1", name, kind: "stuck", config: { after: { event: "signup" }, until: { event: "live" }, hours }, created_at: age() });
   const did = async (accountId: string, name: string, days: number) => { await insert("events", { site_id: "s1", ts: inDays(-days), name, source: "server", account_id: accountId }); await sql("insert into frondsight.accounts (site_id, id, created_at) values ('s1', $1, $2) on conflict do nothing", [accountId, inDays(-days)]); };
   const told = async () => (await sql("select account_id from frondsight.alert_firings order by 1")).map(row => row.account_id).join();
 
@@ -631,7 +633,7 @@ describe("alerts on a hosted install", () => {
   it("say nothing about reports that nobody can open, and go on when a plan was chosen", async () => {
     const { workspace } = await open("ended"), monday = at8(); await quiet("Quiet"); await did("a", "call", 4); await sql("update frondsight.sites set weekly_summary = true"); const site = (await import("../lib/core/sites.ts").then(({ siteById }) => siteById("s1", true)))!;
     expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 }); expect(await sendWeeklyIfDue(site, monday)).toBe(false); expect(await sent()).toEqual([]); expect(await sql("select last_weekly_on from frondsight.sites")).toEqual([{ last_weekly_on: null }]);
-    await insert("billing", { workspace_id: workspace, plan: "growth", events: 500_000, status: "active", period_end: inDays(20) }); forgetStanding(workspace); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(await sendWeeklyIfDue(site, monday)).toBe(true); expect(await sent()).toHaveLength(2);
+    await insert("billing", { workspace_id: workspace, plan: "growth", events: 500_000, status: "active", period_end: inDays(20) }); forgetStanding(workspace); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(await sendWeeklyIfDue(site, monday)).toBe(true); await sql("update frondsight.sent set try_at = now()"); expect(await sent()).toHaveLength(2);
   });
   it("leave a week with a gap as it is, and say so below", async () => {
     const { workspace, site } = await open("active"), monday = at("2026-12-21T08:00:00Z"); await quiet("Quiet", 3); await quiet("Long quiet", 90); await did("a", "call", 100); expect((await weeklyMessage(site, monday)).lines.map(line => line.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^Quiet: 1 account right now/), expect.stringMatching(/^Long quiet: 1 account right now/)]));
