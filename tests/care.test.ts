@@ -177,6 +177,13 @@ describe("a message to the admins", () => {
     // A plan that is full as well is no way out.
     expect((await read(await using(3_000_000, {}), "usage-full")).slice(2)).toEqual([[TURNED, SERVERS, ASK, OUTSIDE], "See your plan (plan)"]);
   });
+  it("says that only the visits of bots are not counted any more", async () => {
+    const using = async (bots: number, plan: Record<string, unknown> | null) => { const id = await workspaceIn(plan ? "active" : "trial", { ...old, ...(plan ? {} : { trial_ends_at: after(3) }) }, plan ?? {}); await insert("usage", { workspace_id: id, day: "2027-03-02", events: 10, bots }); await insert("usage", { workspace_id: id, day: "2027-02-28", bots: 5_000_000 }); return id; };
+    const MISSING = "What bots fetch until 1 April 2027 will be missing there.";
+    expect(await read(await using(100_345, { plan: "starter", events: 100_000 }), "bots-full")).toEqual(['"Acme" counts no more visits of bots until 1 April 2027', "Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came 100,345 times, and Starter holds 100,000 of their visits.",
+      [MISSING, "As soon as you choose Growth, their visits are counted again. It holds 500,000 a month."], "Choose a larger plan (plan)"]);
+    expect((await read(await using(1_000_345, { plan: "scale", events: 1_000_000 }), "bots-full")).slice(2)).toEqual([[MISSING, "For a larger plan than that, please write to support@example.com."], "See your plan (plan)"]);
+  });
   it("says who deleted something, and until when it can be taken back", async () => {
     const until = after(7).toISOString(), points = (...more: string[]) => ["On 12 March 2027 at 14:32 UTC its data is deleted for good.", "If that was a mistake, write to support@example.com before then, and we bring it back.", ...more, "Copies in our backups are gone 35 days after that at the latest, on 16 April 2027."];
     expect(await read(await workspaceIn("closed"), "closing", { by: "sam@example.com", until, plan: "yes" })).toEqual(['The workspace "Acme" was deleted', 'sam@example.com deleted the workspace "Acme" with all of its sites. Nobody can open it any more, and it takes in nothing.', points("Its plan ends with it. Nothing more is charged."), undefined]);
@@ -400,6 +407,9 @@ describe("what is due", () => {
     // Straight to the ceiling, by the room that the events take.
     await sql("update frondsight.usage set events = 450000, bytes = 3000000000"); expect(await hears(id, after(0.4))).toEqual(['"Acme" takes in no more visits until 1 April 2027']);
     expect(await periods()).toEqual(["usage-80 2027-03/100000", "usage-100 2027-03/100000", "usage-80 2027-03/500000", "usage-full 2027-03/1500000"]);
+    // Visits of bots have room of their own. A month that is exactly full has lost nothing yet.
+    await sql("update frondsight.usage set events = 0, bytes = 0, bots = 500000 where events > 0"); expect(await hears(id, after(0.5))).toEqual([]); await sql("update frondsight.usage set bots = bots + 1 where bots > 0");
+    expect(await hears(id, after(0.6))).toEqual(['"Acme" counts no more visits of bots until 1 April 2027']); expect(await hears(id, after(0.7))).toEqual([]);
     // Next month everything begins again.
     expect(await hears(id, after(28))).toEqual([]); await insert("usage", { workspace_id: id, day: "2027-04-01", events: 400_000 }); expect(await hears(id, after(28))).toEqual(['"Acme" has used 80% of its events for this month']);
   });
