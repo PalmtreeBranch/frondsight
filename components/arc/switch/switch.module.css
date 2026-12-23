@@ -11,5 +11,5 @@
   :root .switch { min-height: 44px; min-width: 44px; }
   :root .track:only-child { margin-inline: auto; }
 }
-.label { line-height: var(--leading-body); }
+.label { line-height: var(--leading-body); text-align: start; }
 @media (prefers-reduced-motion: reduce) { .track, .track::before, .thumb { transition: none; } }

@@ -42,8 +42,8 @@ export default async function WorkspacePage({ params, searchParams }: { params: 
       {empty && (admin ? <Notice title="Add your first site" action={<LinkButton href={`/new?workspace=${workspace.id}`}>Add a site</LinkButton>}>A site is one product. Its reports begin with the first visit.</Notice>
         : <Notice title="There is no site here yet">An admin has to add the first one. <AskAdmin workspace={workspace.id} /></Notice>)}
     </div>
-    <Page narrow title={workspace.name} actions={admin && <RenameWorkspace key={workspace.name} id={workspace.id} name={workspace.name} />}
-      lead={<span className={ui.row} style={{ gap: 4 }}><span>Id</span><span className={ui.code}>{workspace.id}</span><CopyButton value={workspace.id} label="Copy the id" iconOnly variant="plain" /></span>}>
+    <Page narrow title={workspace.name} actions={admin && <RenameWorkspace id={workspace.id} name={workspace.name} />}
+      lead={<span className={ui.row} style={{ gap: 4, flexWrap: "nowrap" }}><span>Id</span><span className={ui.code}>{workspace.id}</span><CopyButton value={workspace.id} label="Copy the id" iconOnly variant="plain" /></span>}>
       <div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={tabs[0].value} value={tab.value} options={tabs.map(({ value, label }) => ({ value, label }))} /></div>
       <tab.show {...props} />
       {support && <p className={ui.hint}>Something does not work, or you cannot find it? Write to <Mailto address={support} />, and add the id of this workspace.</p>}

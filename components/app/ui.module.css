@@ -180,6 +180,7 @@ details[open] > .link { margin-bottom: 8px; }
 .roomy li > .track { grid-column: 1 / -1; grid-row: 2; }
 .track { display: block; height: 6px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-muted); }
 .track > i { display: block; height: 100%; border-radius: inherit; background: var(--link-accent); transform-origin: 0 50%; }
+.track[data-tone="warning"] > i { background: var(--warning); } .track[data-tone="danger"] > i { background: var(--danger); }
 .share { display: grid; min-width: 150px; grid-template-columns: minmax(60px, 1fr) 40px; align-items: center; gap: 12px; color: var(--text-secondary); font-size: var(--text-xs); }
 .steps { display: grid; gap: 12px; list-style: none; padding: 0; }
 .step { display: grid; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 14px; }
