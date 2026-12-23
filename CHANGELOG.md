@@ -40,7 +40,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.
 - The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
-- Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.
+- Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there: `PLACES=dbip` fetches it. [Regions and cities](docs/hosting.md#regions-and-cities) has the rest, and **Settings → Server** says whether it works.
 - The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
 - Reports of a site with a long history are faster when they are filtered by page or event.

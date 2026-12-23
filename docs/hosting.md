@@ -144,7 +144,7 @@ A network in front of the server can say where a visitor is, too. Name only the 
 | bunny.net | `PLACE_HEADERS=bunny` | Nothing. It sends no city |
 | CloudFront | `PLACE_HEADERS=cloudfront` | The origin request policy `AllViewerAndCloudFrontHeaders-2022-06` |
 
-With both settings, the file fills in what the headers leave out.
+With both settings, the file fills in what the headers leave out. **Settings → Server** shows where places come from and how old the file is, or what is wrong.
 
 `PLACES` can also be the path of an `.mmdb` file that you bring, such as GeoLite2 City. MaxMind wants an account for it, and a new file within 30 days of each release. Never write over the file that is in use. Copy the new one beside it, and then give it its name:
 

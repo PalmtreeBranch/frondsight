@@ -1,7 +1,11 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { transformSync } from "esbuild";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
+import { NETWORKS, writeMmdb } from "./write-mmdb.ts";
 import { isPublic, serverChecks } from "../lib/checks.ts";
 import { ownPath, signInPath } from "../lib/auth/rules.ts";
 import { publicUrl } from "../lib/core/env.ts";
@@ -10,6 +14,7 @@ import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { an } from "../lib/format.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
+import { lookAgain } from "../lib/places/file.ts";
 import { setupState } from "../lib/setup.ts";
 import { proxy } from "../proxy.ts";
 
@@ -79,6 +84,26 @@ describe("this server", () => {
     expect(await says("Visitor addresses", through(ME))).toMatch(/^look: Several visitors came from 172\.18\.0\.1 today and count as one/);
     const tables = await sql("select table_name as name from information_schema.tables where table_schema = 'frondsight'");
     for (const { name } of tables) expect((await sql(`select count(*) as n from frondsight.${name} t where t::text like '%172.18.0.1%'`))[0].n, name).toBe(0);
+  });
+
+  it("says where places come from, and asks when nearly everybody seems to live in one city", async () => {
+    const good = through(ME), places = async (env: Record<string, string> = {}) => { for (const name of ["PLACES", "PLACE_HEADERS"]) vi.stubEnv(name, env[name] ?? ""); lookAgain(); return says("Places", good); };
+    expect(await places()).toBe("off: Only the country of a visitor is known. For regions and cities set PLACES=dbip, or PLACE_HEADERS when a network in front knows them.");
+    expect(await places({ PLACES: "/nowhere.mmdb" })).toMatch(/^look: Only the country\. .*PLACES is "\/nowhere\.mmdb", and there is no such file\./);
+    expect(await places({ PLACE_HEADERS: "cloudflare" })).toBe("good: From the headers of Cloudflare.");
+    expect(await places({ PLACE_HEADERS: "akamai" })).toMatch(/^look: Only the country\. PLACE_HEADERS is "akamai"/);
+    const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS));
+    expect(await places({ PLACES: path })).toBe("good: DB-IP City Lite, December 2026.");
+    // Two sites, and one of them behind something that hides its visitors. Forty-nine are too few to ask, and so are nine in ten.
+    await makeSite("s1", { name: "Shop" }); await makeSite("s2", { name: "Blog" });
+    const come = (site: string, city: string | null, many: number) => sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, country, region, city, entry_path, exit_path) select gen_random_uuid(), $1, 'd' || n, now() - n * interval '1 minute', now(), 'SE', 'Skåne', $2, '/', '/' from generate_series(1, $3::int) n", [site, city, many]);
+    await come("s1", "Malmö", 49); await come("s1", null, 30); await come("s2", "Malmö", 90); await come("s2", "Lund", 10);
+    expect(await places({ PLACES: path })).toMatch("good");
+    await come("s1", "Malmö", 1);
+    expect(await places({ PLACES: path })).toBe("look: DB-IP City Lite, December 2026. 100% of the latest visits to Shop came from Malmö, Skåne, Sweden. Is something in front of this server hiding who they are? If so, it has to pass on the address of each visitor in X-Forwarded-For.");
+    await sql("update frondsight.sessions set started_at = started_at - interval '8 days'");
+    expect(await places({ PLACES: path })).toMatch("good");
+    lookAgain();
   });
 
   it("looks up the address, https, the timer, email and the database", async () => {
