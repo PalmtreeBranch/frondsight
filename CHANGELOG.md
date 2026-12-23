@@ -26,6 +26,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
 - Your server hears more: `identify` answers which account, user and visit it was about, and whether the account is new. An event can name a visit and nothing else. `user_id` and `account_id` are read like `userId` and `accountId`.
 - A property can hold 255 characters, and the name of a company. Before it was 200, and `company_name` was left out like the name of a person.
+- **Settings → Tracking** says what arrived and was not stored, with how often: domains that are not on the list, properties that can name a person, ids that are an email address, and visits that your server named and nobody knows. The answer to the script says it too, in the header `x-frondsight-why`. An event whose name starts with `$` is turned away.
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
 - Connecting the same assistant for a second site no longer ends its connection to the first one.
 - A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.

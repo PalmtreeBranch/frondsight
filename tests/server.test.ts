@@ -104,7 +104,7 @@ describe("setting up", () => {
     const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, paid: false, recurring: false, past: false, funnel: false, alert: false, lead: null, refused: [] };
     expect(await setupState(site)).toEqual(none);
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://other.example/" }, from());
-    await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: ["other.example"] }));
+    await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: [{ name: "other.example", hits: 1 }] }), { timeout: 3_000 });
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://example.com/" }, from());
     expect(await setupState(site)).toMatchObject({ events: true, visit: true, account: false, money: false });
     await recordIdentify(site, { accountId: "org_1" });

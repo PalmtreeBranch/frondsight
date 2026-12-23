@@ -8,6 +8,7 @@ import { attributeAccounts, creditAnew, touchAccount, touchUser } from "./identi
 import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
 import { accountFrom, madeOf, nowShares, sortOut, type People } from "./person.ts";
 import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
+import { skip } from "./skipped.ts";
 import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
 
 /**
@@ -150,7 +151,7 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     if (user.rejected) return fail("userId looks like personal data or is too long. Send your own internal id.");
     if (!empty(input.attribution) && (typeof input.attribution !== "object" || Array.isArray(input.attribution))) return fail("attribution must be an object, such as { utm_source, utm_campaign }.");
     const { props, dropped: left } = cleanProps(input.props, guard);
-    left.forEach(key => dropped.add(key));
+    for (const key of left) { dropped.add(key); skip(site.id, `property:${key}`, now); }
     checked.push({ index, id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
   });
   const when = (lead: ToldLead) => lead.at ?? now, full = await refusals(site, "key", checked, when), stopped = [...full.values()].find(no => no.reason !== "full");

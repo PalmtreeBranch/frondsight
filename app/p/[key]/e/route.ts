@@ -4,11 +4,13 @@ import { hosted } from "@/lib/core/env.ts";
 import { visitorBehind } from "@/lib/ingest/client.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
+import { firstSkipped } from "@/lib/ingest/skipped.ts";
+import { whyHeader } from "@/lib/ingest/why.ts";
 import { ADDRESS_HEADER, notePassed, siteOfKey } from "@/lib/through/path.ts";
 import { firstOfAll, written } from "@/lib/usage/meter.ts";
 
 /** The server of a customer passes this on to the browser, so it holds nothing that could mean something on their domain. */
-const done = (status: number, reason: string) => new Response(null, { status, headers: { "cache-control": "no-store", "x-frondsight": reason } });
+const done = (status: number, reason: string, told: string[] = []) => new Response(null, { status, headers: { "cache-control": "no-store", "x-frondsight": reason, ...whyHeader(told) } });
 const STATUS: Record<HitAnswer, number> = { ok: 202, bot: 202, host: 202, invalid: 400, "unknown-site": 404, "site-full": 429, busy: 503 };
 
 /** Visits that a site passes on by itself. Its key says for which site they are, so nobody can write into another one with it. */
@@ -21,8 +23,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const text = await readBody(request, 16_384);
   if (text === null) return done(413, "too-large");
   if ((parse(text) as { s?: unknown } | null | undefined)?.s !== site) return done(404, "wrong-key");
-  const answer = await takeHit(text, visitor.headers);
+  const told: string[] = [], answer = await takeHit(text, visitor.headers, told), rest = firstSkipped();
   if (answer === "ok") notePassed(site, !visitor.address);
   if (hosted() && firstOfAll()) after(() => written());
-  return done(STATUS[answer], answer);
+  if (rest) after(rest);
+  return done(STATUS[answer], answer, told);
 }

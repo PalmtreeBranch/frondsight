@@ -91,6 +91,8 @@ Or without code:
 
 `data-frondsight-event` counts a click. `data-frondsight-seen` counts when somebody scrolls to that part of the page, or has it in sight from the start: half of it, or enough of a long part to fill much of the window, for a second. Each part counts once in a page view. On the last paragraph of an article it tells you who read to the end. Both take properties with `data-frondsight-prop-…`, and both can be the step of a funnel or the event your site is about.
 
+A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an address in it. **Settings → Tracking** says which ones were left out and how often.
+
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
 ## Script settings
@@ -160,4 +162,19 @@ Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-A
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
 - An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the visits go [through your own site](#through-your-own-site).
 - The browser console on your site says why a visit was left out, for example on localhost.
+- The network tab of the browser shows what the server answered to each message, in the header `x-frondsight`:
+
+| Answer | `x-frondsight` | Means |
+| --- | --- | --- |
+| `202` | `ok` | It arrived. Your exclusions answer the same, so nobody can find them out from the page. |
+| `202` | `bot` | A bot sent it, so it does not count. |
+| `202` | `host` | It comes from a domain that is not on the list. |
+| `400` | `invalid` | The message is not right, and `x-frondsight-why` says what is wrong with it. |
+| `404` | `unknown-site` | There is no site with the id in `data-site`. |
+| `413` | `too-large` | It has more than 16 kB. |
+| `429` | `rate-limited`, `site-full` | One address, or the whole site, sent too much in a short time. |
+| `503` | `busy` | There was no room for it just now. |
+
+`x-frondsight-why` also comes with `ok` when a part of the message was left out, such as `The property email is left out: it can name a person.`
+
 - [On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.

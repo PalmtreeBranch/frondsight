@@ -5,6 +5,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { inLine } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
 import { recordIdentify } from "@/lib/ingest/record.ts";
+import { firstSkipped } from "@/lib/ingest/skipped.ts";
 import { written } from "@/lib/usage/meter.ts";
 
 export async function POST(request: Request) {
@@ -18,6 +19,8 @@ export async function POST(request: Request) {
     const body = parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "The body is not valid JSON." }, 400);
     const { error, refused, ...told } = await recordIdentify(site, body);
+    const rest = firstSkipped();
+    if (rest) after(rest);
     return error ? json({ error }, refused ? 402 : 400) : json({ ok: true, ...told });
   });
 }

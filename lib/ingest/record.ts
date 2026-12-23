@@ -21,7 +21,9 @@ import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credit
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
-import { signal } from "./signals.ts";
+import { COMMANDS, type BrowserHit } from "./names.ts";
+import { skip } from "./skipped.ts";
+import { whyInvalid, whyLeft } from "./why.ts";
 import { claimVisits, goOn, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
@@ -43,34 +45,25 @@ type Running = Record<"id" | "visitor_id", string> & Record<"user_id" | "account
 /** About how many bytes a visit takes. The room of its events is large enough for it, so it counts only where no event comes along. */
 const VISIT = 500;
 
-/** The short keys keep the beacon small. The tracker is the only thing that sends them. */
-export interface BrowserHit {
-  s?: string; n?: string; u?: string; r?: string; p?: unknown; uid?: unknown; aid?: unknown; vid?: unknown; tz?: string; w?: number; k?: string;
-  us?: string; um?: string; uc?: string; ut?: string; ux?: string;
-  /** The name of an ad platform's mark, and the campaign's number. */
-  ci?: string; ui?: string;
-  /** 1 on the page where the visitor just agreed to a lasting id. */
-  vn?: number;
-  /** With "$identify": what is said about the user. `p` is about the account. */
-  up?: unknown;
-  /** 1 on a page view before which the page said "reset". Later than that, "$reset" comes on its own, with the `uid` and `aid` of the one who was signed in when the page still knows. */
-  end?: number;
-}
-
+export type { BrowserHit };
 export type HitResult = "ok" | "bot" | "host" | "invalid";
 export type HitAnswer = HitResult | "unknown-site" | "site-full" | "busy";
 
 const hitOf = (text: string): (BrowserHit & { s: string }) | undefined => { const hit = parse(text); return hit && typeof hit === "object" && typeof hit.s === "string" && hit.s.length <= 80 ? hit : undefined; };
 const lastingId = (vid: unknown) => (typeof vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(vid) ? `p${vid}` : null);
 /** Who somebody is, that they signed out, and that a page is still open, is worth knowing but no event. */
-const isEvent = (name: string) => name !== "$ping" && name !== "$identify" && name !== "$reset";
+const isEvent = (name: string) => name === "$pageview" || !isCommand(name);
+const isCommand = (name: string) => (COMMANDS as readonly string[]).includes(name);
 
-/** What the script sent, as it came, and what it is answered. With many customers it waits for its turn first. */
-export async function takeHit(text: string, headers: Headers): Promise<HitAnswer> {
-  if (!hosted()) { const hit = hitOf(text); return hit ? take(hit, headers) : "invalid"; }
+/**
+ * What the script sent, as it came, and what it is answered. With many customers it waits for its turn first. In `told` goes what
+ * is wrong with the message, in sentences for whoever is trying it out.
+ */
+export async function takeHit(text: string, headers: Headers, told: string[] = []): Promise<HitAnswer> {
+  if (!hosted()) { const hit = hitOf(text); return hit ? take(hit, headers, told) : "invalid"; }
   const from = senderOf(text, headers), now = new Date();
   if (!from) return "invalid";
-  try { return await inHitLine(from.site, from.visitor, patient => take(hitOf(text)!, headers, now, patient)); }
+  try { return await inHitLine(from.site, from.visitor, patient => take(hitOf(text)!, headers, told, now, patient)); }
   catch (error) {
     if (!isBusy(error)) throw error;
     sayBusy();
@@ -92,11 +85,11 @@ function sayBusy() {
   setTimeout(() => { console.error(`[frondsight] ${away} page views were turned away in the last minute.`); away = 0; }, 60_000).unref();
 }
 
-async function take(hit: BrowserHit & { s: string }, headers: Headers, now = new Date(), patient = once): Promise<HitAnswer> {
+async function take(hit: BrowserHit & { s: string }, headers: Headers, told: string[], now = new Date(), patient = once): Promise<HitAnswer> {
   const site = await patient(() => siteById(hit.s));
   if (!site) return "unknown-site";
   if (limits.siteHits.allow(limitKey(site))) {
-    try { return await recordBrowserHit(site, hit, headers, now, patient); }
+    try { return await recordBrowserHit(site, hit, headers, now, patient, told); }
     catch (error) { if (!isGone(error)) throw error; forgetSite(site.id); return "unknown-site"; }
   }
   warnFull(site.id);
@@ -117,7 +110,7 @@ const countryOf = (hit: BrowserHit, headers: Headers) => placeFor(headers, clien
 function judge(site: Site, hit: BrowserHit, headers: Headers): { name: string; hostname: string } | Exclude<HitResult, "ok"> {
   if (isBot(headers.get("user-agent") || "")) return "bot";
   const name = cleanName(hit.n), hostname = hostOf(hit.u);
-  return !name || !hostname ? "invalid" : hostAllowed(site, hostname) ? { name, hostname } : "host";
+  return !name || !hostname || (name.startsWith("$") && !isCommand(name)) ? "invalid" : hostAllowed(site, hostname) ? { name, hostname } : "host";
 }
 
 /**
@@ -132,20 +125,22 @@ async function leftOut(site: Site, name: string, address: string, now: Date): Pr
 }
 
 /** `patient` is given by whoever can wait for a database that is away. */
-export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Headers, now = new Date(), patient: Patience = once): Promise<HitResult> {
-  const seen = judge(site, hit, headers);
-  if (seen === "host") void signal(site.id, "host", hostOf(hit.u)!, now.getTime());
+export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Headers, now = new Date(), patient: Patience = once, told: string[] = []): Promise<HitResult> {
+  const seen = judge(site, hit, headers), guard = site.privacy_guard;
+  if (seen === "host" && isEvent(cleanName(hit.n)!)) skip(site.id, `refused:${hostOf(hit.u)}`, now);
+  if (seen === "invalid") told.push(whyInvalid(hit));
   if (typeof seen === "string") return seen;
-  const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers);
+  const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers), isIdentify = name === "$identify";
+  const about = cleanProps(hit.p, guard), person = cleanProps(isIdentify ? hit.up : undefined, guard), user = cleanId(hit.uid, guard), account = cleanId(hit.aid, guard);
+  // Said before anything of the site is looked at, or everybody could tell from it what the site leaves out and how its customer stands.
+  told.push(...whyLeft(about, person, user, account));
   // The script gets its usual answer, because nobody on the page has to know what its owner leaves out.
   const why = unwanted(site, hit, hostname, headers);
   if (why) { if (isEvent(name)) countLeftOut(site.id, why, now); return "ok"; }
   if (hosted() && (await patient(() => leftOut(site, name, address, now)))) return "ok";
+  if (isEvent(name) || isIdentify) for (const what of [...about.why?.keys() ?? [], ...person.why?.keys() ?? [], ...(user.rejected ? ["userId"] : []), ...(account.rejected ? ["accountId"] : [])]) skip(site.id, `property:${what}`, now);
 
-  const guard = site.privacy_guard;
-  const path = scrubPath(hit.u!);
-  const { props } = cleanProps(hit.p, guard);
-  const sentUser = cleanId(hit.uid, guard).id, sentAccount = cleanId(hit.aid, guard).id;
+  const path = scrubPath(hit.u!), { props } = about, sentUser = user.id, sentAccount = account.id;
   // Whoever tries again has to know later whether it is stored already.
   const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : patient === once ? null : `b:${randomUUID()}`;
   const persistent = lastingId(hit.vid), daily = persistent && hit.vn !== 1 ? null : await patient(() => visitorIds(site.id, address, ua, now.getTime()));
@@ -168,7 +163,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
-    if ((name === "$identify" || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return;
+    if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return;
     // Two beacons from one page can arrive together; without the lock each would open a session.
     const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
     if (name === "$reset") { await alone(); await db.query(SIGN_OUT, [site.id, known, now, userId, named]); return; }
@@ -218,7 +213,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
       return;
     }
 
-    const isPage = name === "$pageview", isIdentify = name === "$identify";
+    const isPage = name === "$pageview";
     if (!session) {
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
@@ -236,9 +231,8 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 
     if (userId || accountId) {
-      const about = isIdentify ? cleanProps(hit.up, guard).props : {};
-      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? about : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
-      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: about, trusted: false });
+      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? person.props : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
+      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: person.props, trusted: false });
       if (!session?.account_id || !session.user_id) await claimVisits(db, site.id, { sessionId, visitorId }, userId, accountId);
     }
     if (accountId && name === site.signup_event) await markCreated(db, site.id, accountId, now);
@@ -284,7 +278,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     const given = input.id;
     if (given !== undefined && given !== null && typeof given !== "string" && typeof given !== "number") return fail("id must be text or a number.");
     const { props, dropped: left } = cleanProps(input.props, site.privacy_guard);
-    left.forEach(key => dropped.add(key));
+    for (const key of left) { dropped.add(key); skip(site.id, `property:${key}`, now); }
     checked.push({
       index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props, revenue, currency, visit,
       path: typeof input.path === "string" ? scrubPath(input.path) : null,
@@ -333,6 +327,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     return { accepted, duplicates, erased, unknownVisits, errors: inOrder(result.errors, refused, strange), ...(refused.length ? { refused: refused[0].message } : {}) };
   }));
   if (news) nowShares(site);
+  if (result.unknownVisits) skip(site.id, "property:visit", now, result.unknownVisits);
   result.droppedProps = [...dropped];
   return result;
 }
@@ -370,5 +365,7 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
     return { account: accountId, user: userId, visit, created };
   });
   if (news) nowShares(site);
-  return { ...told, droppedProps: [...new Set([...a.dropped, ...u.dropped])] };
+  const droppedProps = [...new Set([...a.dropped, ...u.dropped])];
+  for (const what of [...droppedProps, ...(told.visit === "unknown" ? ["visit"] : [])]) skip(site.id, `property:${what}`, now);
+  return { ...told, droppedProps };
 }
