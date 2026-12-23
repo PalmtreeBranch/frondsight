@@ -28,7 +28,12 @@ beforeAll(async () => {
        ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Spring Sale', 5, 'api:7'), ('s1', '2026-12-02', '2026-12-02', 'Paid search', 'Google', 'Åre "vår" \\ 50%', 7, repeat('c', 32))`,
     `insert into frondsight.accounts (site_id, id, utm_source, utm_campaign) values ('s1', 'a', 'Google', 'Spring Sale'), ('s1', 'b', 'google', null), ('s1', 'c', 'google', '21837465910')`,
     `insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, entry_path, exit_path, channel, utm_medium, utm_campaign, utm_term) select gen_random_uuid(), 's1', v, now(), now(), '/', '/', 'Paid search', 'CPC', c, ' Dog  food '
-       from (values ('1', 'Spring Sale'), ('2', '21837465910'), ('3', '120218374659100042_120218374659110042_120218374659120042'), ('4', '20261222'), ('5', null)) x (v, c)`);
+       from (values ('1', 'Spring Sale'), ('2', '21837465910'), ('3', '120218374659100042_120218374659110042_120218374659120042'), ('4', '20261222'), ('5', null)) x (v, c)`,
+    // An alert that spoke long ago and lately, that could not get through once, and that was about to speak when the new version came.
+    `insert into frondsight.alert_rules (site_id, name, kind, config, created_at) values ('s1', 'Stuck', 'stuck', '{"after":"created","until":{"event":"project_created"},"hours":72}', '2026-01-02')`,
+    `insert into frondsight.alert_firings (rule_id, site_id, account_id, dedupe, since, fired_at, delivered_at, attempts, last_error, tried_at) select r.id, 's1', x.* from frondsight.alert_rules r, (values
+       ('long ago', 'once', now(), now() - interval '100 days', now() - interval '100 days', 1, null, now()), ('lately', 'once', now(), now() - interval '3 days', now() - interval '3 days', 1, null, now()),
+       ('unheard', 'once', now(), now() - interval '5 days', null, 24, 'Slack answered 500', now()), ('waits', 'once', now(), now() - interval '10 minutes', null, 1, 'Slack answered 500', now())) x`);
   process.env.TEST_DATABASE_URL = old.href;
 }, 60_000);
 afterAll(async () => { const { pool } = await import("../lib/core/db.ts"); await pool().end(); await run(main, `drop database "${name}" with (force)`); });
@@ -71,6 +76,16 @@ it("turns the team into the one workspace, and everybody may do what they could 
   // Whoever offers the service to others later locks nobody out who was there before.
   const off = hostedOn();
   try { await checkStart(); expect(await standing(home)).toMatchObject({ state: "open", reports: true, collects: true, deletesAt: null }); } finally { off(); }
+});
+
+it("keeps what the alerts sent before in sight, and tells nobody twice", async () => {
+  const { siteById } = await import("../lib/core/sites.ts"), { evaluateAlerts } = await import("../lib/alerts/rules.ts"), { listSent } = await import("../lib/alerts/sent.ts"), site = (await siteById("s1", true))!;
+  const list = async () => (await listSent(site)).rows.map(({ rule, account, words, places: [place] }) => [rule?.name, account, place.kind, place.state, place.why, words && words.lines.length]);
+  const before = [["Stuck", "lately", "unknown", "sent", null, null], ["Stuck", "unheard", "unknown", "failed", "Slack answered 500", null]];
+  expect(await list()).toEqual(before);
+  // What had not got through yet goes on where it was.
+  expect([await evaluateAlerts(site), await evaluateAlerts(site)]).toEqual([{ fired: 0, delivered: 1 }, { fired: 0, delivered: 0 }]);
+  expect(await list()).toEqual([["Stuck", "waits", "none", "failed", expect.any(String), 1], ...before]);
 });
 
 it("makes no workspace for an install that nobody has used yet", async () => {

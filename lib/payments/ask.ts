@@ -22,7 +22,7 @@ export class PaymentProblem extends Error {
 export const because = (error: unknown, why: Trouble): boolean => error instanceof PaymentProblem && error.why === why;
 
 interface Line { next: number; held: number }
-const lines = (): Map<string, Line> => ((globalThis as unknown as { __frondsightLines?: Map<string, Line> }).__frondsightLines ??= new Map());
+const lines = (): Map<string, Line> => ((globalThis as unknown as { __frondsightTurns?: Map<string, Line> }).__frondsightTurns ??= new Map());
 function lineOf(name: string): Line {
   const all = lines(), now = Date.now();
   // One for each key that was ever asked with would never end.

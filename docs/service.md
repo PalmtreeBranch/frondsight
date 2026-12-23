@@ -58,6 +58,8 @@ Signing up, a new password and every message to customers go by mail. After `SMT
 
 Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`. If it lands among the spam, the domain of the sender has no SPF, DKIM or DMARC yet. The company that sends the mail says which lines to add to the domain.
 
+Most mails are alerts and summaries. The alerts of a workspace send up to 500 a day. The rest is counted, and comes in one mail for each person when the day is over.
+
 ## Stripe
 
 By default Stripe sells in its own name and takes care of VAT in every country. Stripe calls this Managed Payments. It has to be switched on in the Dashboard first, and Stripe looks at each business before it lets it in. Customers then see `LINK.COM` on the statement of their card. With `BILLING_TAX=automatic` you sell yourself and Stripe Tax works out the VAT, with `off` nobody does. With `BILLING_STRIPE_KEY=none` there are no plans and no limits.
@@ -149,7 +151,7 @@ What to do afterwards:
 - Write to everybody whom the script named. They signed up in the lost hours, or came to a workspace, and have to do it again. If one of them pays already, cancel that subscription in the Dashboard and [pay it back](#paying-somebody-back), because nothing here belongs to it any more.
 - `./service.sh billing check` asks Stripe about every plan that is here.
 - Addresses of databases and Stripe keys that customers changed in these hours are the old ones again. Their sources page says so when one does not work.
-- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A weekly summary can go out a second time.
+- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A summary can go out a second time.
 
 A restore that was interrupted, by a lost connection or because the server went down, goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service, also not a restart of the server.
 
@@ -228,7 +230,9 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `bot-lists` | Fetches the addresses and keys that makers of bots publish, once a day. | The lists that came with the release go on, and fewer visits of bots can be confirmed. |
 | `bot-months` | Adds up what is older than 90 days by the month. | The table of visits of bots grows. |
 | `imports` | Reads the history of a site from DataFast or Google Analytics with the customer's key, makes the last sums of files that a page has sent, and deletes what was taken back. | Imports by key stand still. They go on where they stopped. |
-| `messages` | Sends alerts and summaries to chats, to programs of customers and to phones, and tries again what did not arrive. | They arrive by mail and in the one Slack channel only. |
+| `alerts` | Looks every ten seconds at what has just happened, for the alerts that somebody made about it, and writes the messages down. | Alerts about events, payments and trials do not go out. The ones of the last day follow when it is back. |
+| `messages` | Sends every alert and summary to its places, by mail, to chats, to programs of customers and to phones, and tries again what did not arrive. | Nothing goes out. What waits stands in the list of messages of each site. |
+| `mornings` | Sends the numbers of the day before to whoever wants them every morning, at the hour each of them chose. | Those messages do not go out. When it is back within four hours they follow, and otherwise they come the next morning. |
 | `notes-feeds` | Asks the feeds that customers follow for something new, every hour, and those at GitHub and GitLab once a day. | No new releases or posts from feeds. |
 | `notes-gone` | Asks once a day whether the posts behind the notes of the last 30 days are still there. | A post that was deleted keeps its note until somebody opens it. |
 | `notes-new-sites` | Notes when another site sent visitors for the first time, once a day. | Those notes are missing. |

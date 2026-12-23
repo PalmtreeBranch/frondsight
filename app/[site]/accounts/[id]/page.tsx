@@ -2,7 +2,7 @@ import { LikelyStep } from "@/components/app/likely";
 import { likelyOf, ratingOf } from "@/lib/insights/shown.ts";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { AccountActions } from "@/components/app/account-actions";
@@ -10,6 +10,7 @@ import { LinkButton } from "@/components/app/link-button";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
+import { joinedTo } from "@/lib/alerts/joined.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
 import { accountName, STATUS } from "@/lib/names.ts";
@@ -24,7 +25,7 @@ export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
   const [detail, events, path, subscriptions, leads] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
-  if (!detail) notFound();
+  if (!detail) { const real = await joinedTo(site.id, id); if (real) redirect(`/${site.id}/accounts/${encodeURIComponent(real)}`); notFound(); }
   const rating = await ratingOf(site), likely = await likelyOf(site, rating, detail.account);
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
   type Mark = { at: Date; title: string; detail?: string };

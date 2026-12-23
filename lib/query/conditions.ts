@@ -1,4 +1,5 @@
 import type { Params } from "../core/db.ts";
+import { cleanText } from "../ingest/privacy.ts";
 
 export type PropOp = "is" | "is_not" | "contains" | "gt" | "lt" | "exists" | "not_exists";
 export interface PropFilter { key: string; op: PropOp; value?: string }
@@ -11,16 +12,25 @@ const OPS: PropOp[] = ["is", "is_not", "contains", "gt", "lt", "exists", "not_ex
 /** Whether a filter says enough to be used. One that is still being written is left out of the numbers shown meanwhile. */
 export const isWritten = ({ key, op, value = "" }: PropFilter) => !!key.trim() && (op === "exists" || op === "not_exists" || (!!value.trim() && ((op !== "gt" && op !== "lt") || Number.isFinite(Number(value)))));
 
+/**
+ * What somebody sent as a word, the way events are stored: without a zero byte or half a letter, which Postgres refuses, and
+ * without signs that nobody sees. A list or an object is no word, and counts as nothing.
+ */
+export const textIn = (value: unknown, most: number): string => (["string", "number", "boolean"].includes(typeof value) ? cleanText(String(value).trim(), most).trim() : "");
+
 export function parseCondition(input: unknown): Condition {
   if (!input || typeof input !== "object") throw new Error("Choose an event or a page.");
   const { event, page, filters } = input as Condition;
-  const condition: Condition = {};
-  if (typeof page === "string" && page.trim()) condition.page = page.trim().startsWith("/") ? page.trim().slice(0, 300) : `/${page.trim().slice(0, 299)}`;
-  else if (typeof event === "string" && event.trim()) condition.event = event.trim().slice(0, 80);
+  const condition: Condition = {}, path = typeof page === "string" ? textIn(page, 300) : "", name = typeof event === "string" ? textIn(event, 80) : "";
+  if (path) condition.page = path.startsWith("/") ? path : cleanText(`/${path}`, 300);
+  else if (name) condition.event = name;
   else throw new Error("Choose an event or a page.");
-  if (Array.isArray(filters) && filters.length) condition.filters = filters.slice(0, 5).map(filter => {
-    if (!filter || typeof filter.key !== "string" || !filter.key.trim() || !OPS.includes(filter.op)) throw new Error("Choose a property, or remove the empty filter.");
-    const key = filter.key.trim().slice(0, 64), value = String(filter.value ?? "").trim().slice(0, 200);
+  // Whatever is left out in silence makes a number of something that nobody asked for.
+  if (filters && !Array.isArray(filters)) throw new Error('filters must be a list, for example [{"key":"plan","op":"is","value":"pro"}].');
+  if (filters && filters.length > 5) throw new Error("5 filters are the most.");
+  if (filters?.length) condition.filters = filters.map(filter => {
+    const key = typeof filter?.key === "string" ? textIn(filter.key, 64) : "", value = textIn(filter?.value, 200);
+    if (!key || !OPS.includes(filter.op)) throw new Error("Choose a property, or remove the empty filter.");
     if (filter.op === "exists" || filter.op === "not_exists") return { key, op: filter.op };
     if (!value) throw new Error(`Write a value for "${key}".`);
     if ((filter.op === "gt" || filter.op === "lt") && !Number.isFinite(Number(value))) throw new Error(`"${value}" is not a number.`);

@@ -46,6 +46,8 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
       props = frondsight.merge_props(${mine}, a.props, '{}'), trusted_keys = array(select distinct k from unnest(a.trusted_keys || b.trusted_keys) k where a.props ? k or ${mine} ? k limit 100)
     from frondsight.accounts b where a.site_id = $1 and a.id = $3 and b.site_id = $1 and b.id = $2 returning ${grown("accounts", "a", "before.id = a.id")}`, [siteId, from, to]);
   await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = $2", [siteId, from]);
+  // What was said about it is about the other one now, so its link leads there, and erasing that one takes it along.
+  await db.query("update frondsight.sent set account_id = $3 where site_id = $1 and account_id = $2", [siteId, from, to]);
   const { rows: gone } = await db.query(`delete from frondsight.accounts where site_id = $1 and id = $2 returning ${sizeOf("accounts")} as bytes`, [siteId, from]);
   tallyRoom(db, [...people, ...kept].reduce((sum, row) => sum + row.grown, 0) - gone.reduce((sum, row) => sum + row.bytes, 0));
   await inherit(db, siteId, to, source);

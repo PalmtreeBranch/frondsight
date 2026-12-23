@@ -38,7 +38,7 @@ export function choices(known: Known, value: Condition): ComboboxOption[] {
 
 const loaded = new Map<string, Promise<KnownProp[]>>();
 /** The properties of one event, read once and only when somebody wants to filter on them. */
-function useProps(siteId: string, event: string | undefined, wanted: boolean): KnownProp[] {
+export function useProps(siteId: string, event: string | undefined, wanted: boolean): KnownProp[] {
   const [props, setProps] = useState<{ event?: string; list: KnownProp[] }>({ list: [] });
   useEffect(() => {
     if (!event || !wanted) return;
@@ -56,8 +56,8 @@ function useProps(siteId: string, event: string | undefined, wanted: boolean): K
 const own = (text: string): ComboboxOption => ({ value: text, label: `Use "${text}"` });
 const withChosen = (list: ComboboxOption[], value: string) => (value && !list.some(option => option.value === value) ? [{ value, label: value }, ...list] : list);
 
-/** Picks an event or a page, and narrows an event down by its properties. A name that has not been recorded yet can be typed too. */
-export function ConditionFields({ siteId, label, hideLabel, value, known, onChange }: { siteId: string; label: string; hideLabel?: boolean; value: Condition; known: Known; onChange: (next: Condition) => void }) {
+/** Picks an event or a page, and narrows an event down by its properties, unless it is `plain`. A name that has not been recorded yet can be typed too. */
+export function ConditionFields({ siteId, label, hideLabel, plain, value, known, onChange }: { siteId: string; label: string; hideLabel?: boolean; plain?: boolean; value: Condition; known: Known; onChange: (next: Condition) => void }) {
   const list = value.filters ?? [], options = useMemo(() => choices(known, value), [known, value]), props = useProps(siteId, value.event, list.length > 0);
   const setFilter = (index: number, next: PropFilter | null) => onChange({ ...value, filters: next ? list.map((item, i) => (i === index ? next : item)) : list.filter((_, i) => i !== index) });
   return <div className={ui.stack} style={{ gap: 10 }} role="group" aria-label={label}>
@@ -73,6 +73,6 @@ export function ConditionFields({ siteId, label, hideLabel, value, known, onChan
         <Button variant="ghost" iconOnly aria-label="Remove this filter" onClick={() => setFilter(index, null)}><Icon icon={Cancel01Icon} /></Button>
       </div>;
     })}
-    {value.event && list.length < 5 && <div><Button variant="ghost" size="sm" onClick={() => onChange({ ...value, filters: [...list, { key: "", op: "is", value: "" }] })}><Icon icon={FilterIcon} />{list.length ? "Add another filter" : "Only when a property…"}</Button></div>}
+    {value.event && !plain && list.length < 5 && <div><Button variant="ghost" size="sm" onClick={() => onChange({ ...value, filters: [...list, { key: "", op: "is", value: "" }] })}><Icon icon={FilterIcon} />{list.length ? "Add another filter" : "Only when a property…"}</Button></div>}
   </div>;
 }

@@ -1,6 +1,7 @@
 import { AGREEMENT_YEARS, ALONE_DAYS, HISTORY_MONTHS, INVITE_DAYS, LINK_HOURS, SESSION_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { billingReady, billingSettings, ownSite } from "../operator.ts";
+import { SHARE_DAYS } from "../share/links.ts";
 import { facts, many } from "./facts.ts";
 import { lines, mailTo, numbered, part, points, say, type Given, type Text, type Words } from "./shape.ts";
 
@@ -37,16 +38,17 @@ export function privacy({ who, changed }: Given): Text {
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
           `Your IP address is not written down. To turn away floods, the server keeps it in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
         f.pages,
+        `When a page that somebody shared with you asks for a password, your browser gets a cookie with the name frondsight_share once you typed the right one. It shows that you know the password, goes only to that page, and is gone after ${many(SHARE_DAYS, "day")}. It is needed for that and does nothing else.`,
         counted && place && say`You can stay out of the count. Open ${{ text: `${place}/privacy?frondsight=ignore`, to: "/privacy?frondsight=ignore" }} once in the browser that you use, and it leaves you out from then on.`),
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, and whether you get alerts and summaries.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, and at what hour and about which sites you want the numbers of the day before.",
           "To sign you in, to show you what you may see, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
         `The links that we send for signing up, for a new password or for a new address work for ${many(LINK_HOURS, "hour")} at most. Then we delete them. If you did not finish signing up, or if somebody else typed your address there, it is deleted with them. Until then we need it to find out whether it was you, which is our legitimate interest ${INTEREST}.`,
-        `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. There is no other cookie. When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.`,
+        `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. Your account uses no other cookie. When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.`,
         "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message. The maker carries the messages. It sees when one comes and how large it is, and not what it says. All of it is deleted when you take the device away, sign out there, set a new password or delete your account.",
         `When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind, so that no more come. It is made with a key that only we have, and the address cannot be read from it. This is our legitimate interest in not writing to you against your will ${INTEREST}. It is deleted with the site.`,
         "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",

@@ -262,7 +262,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
             role="presentation"
           >
             <AutoHeight reduceMotion={reduceMotion}>
-            <div id={listboxId} className={styles.listbox} role="listbox" aria-label={`${label} options`}>
+            {/* The focus stays in the field: neither the tab key nor whoever pulls the scroll bar gets into the list, or it would close. */}
+            <div id={listboxId} className={styles.listbox} role="listbox" aria-label={`${label} options`} tabIndex={-1} onMouseDown={event => event.preventDefault()}>
               {filteredOptions.length ? filteredOptions.map((option, index) => (
                 <Fragment key={option.value}>
                 {option.group && option.group !== filteredOptions[index - 1]?.group && <div className={styles.group} role="presentation">{option.group}</div>}

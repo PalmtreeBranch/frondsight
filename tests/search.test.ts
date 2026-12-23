@@ -18,7 +18,8 @@ import { googleDay, inTurn, readServiceKey, SearchProblem } from "../lib/search/
 import { chooseProperty, pagesPattern, propertyOf, textPattern, usable, wholeSite } from "../lib/search/property.ts";
 import { addUpLines, guessFor, searchReport, type SearchAsk } from "../lib/search/terms.ts";
 import { fromGoogle, searchWorth, shareOut, withWorth } from "../lib/search/worth.ts";
-import type { Site } from "../lib/core/sites.ts";
+import { sendDue } from "../lib/alerts/due.ts";
+import { siteById, type Site } from "../lib/core/sites.ts";
 
 const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightKept?: unknown; __frondsightGoogle?: unknown };
 const CLIENT = "1234-abc.apps.example", SECRET = ["GOCSPX", "made-up-for-tests"].join("-"), BACK = "https://stats.example.com/api/google/search/callback", DOMAIN = "sc-domain:example.com";
@@ -605,8 +606,8 @@ describe("work in the background", () => {
       // Nobody can be told yet, so it is tried again the next day.
       expect(await check.run(site, at())).toEqual({ state: {} }); expect((await searchState("s1")).problem!.why).toBe("ended");
       Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "FrondSight <stats@example.com>" });
-      const team = { ...site, alert_emails: ["team@example.com"] }, told = { state: { told: "search:ended" } };
-      expect(await check.run(team, at())).toEqual(told); expect(await check.run(team, at(told.state))).toEqual(told);
+      await sql("update frondsight.sites set alert_emails = '{team@example.com}'"); const team = (await siteById("s1", true))!, told = { state: { told: "search:ended" } };
+      expect(await check.run(team, at())).toEqual(told); expect(await check.run(team, at(told.state))).toEqual(told); await sendDue(async () => {});
       expect(box.letters).toHaveLength(1); expect(box.letters[0]).toMatchObject({ to: ["team@example.com"], headers: { subject: "Test: Search Console has stopped" } });
       expect(box.letters[0].text).toContain("Google has ended this connection. Connect once more."); expect(box.letters[0].text).toContain("https://stats.example.com/s1/sources?view=search");
       await signIn(); expect(await check.run(team, at(told.state))).toEqual({ state: {} }); expect(box.letters).toHaveLength(1);

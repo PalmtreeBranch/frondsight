@@ -1,6 +1,6 @@
 # Send events from your server
 
-Create a write key under **Settings → Tracking**. It can send events and erase accounts, so keep it on the server.
+Create a write key under **Settings → Tracking**. It can send events, erase accounts and [change alerts](alerts.md#from-a-program), so keep it on the server.
 
 ## JavaScript
 

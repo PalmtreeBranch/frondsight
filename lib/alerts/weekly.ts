@@ -1,76 +1,73 @@
-import { sql } from "../core/db.ts";
+import { one, tx } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
-import { plural, type Site } from "../core/sites.ts";
-import { productTotals } from "../query/accounts.ts";
-import { moneyReport, UNKNOWN } from "../query/attribution.ts";
-import { listFunnels, runFunnel } from "../query/funnels.ts";
-import { isoDate, localDate, resolveRange } from "../query/range.ts";
-import { leadReport } from "../query/leads.ts";
-import { hasSubscriptions, recurringTotals } from "../query/recurring.ts";
-import { webOverview } from "../query/web.ts";
-import { money } from "../format.ts";
-import { gapText } from "../usage/gaps.ts";
-import { refusedDays } from "../usage/meter.ts";
+import type { Site } from "../core/sites.ts";
+import { askOne } from "../query/ask.ts";
+import { periodOf } from "../query/period.ts";
+import { isoDate, localDate } from "../query/range.ts";
 import { standing } from "../workspace/standing.ts";
-import { countMatches, listRules, waitingRules } from "./rules.ts";
 import type { Message } from "../mail.ts";
-import { canReach, notify } from "./notify.ts";
+import { limitKey, limits } from "../ingest/ratelimit.ts";
+import { runSoon } from "../chores/soon.ts";
+import { sendOnce, type Tried } from "./due.ts";
+import { lastPeriod, summaryOf, type Span } from "./summary.ts";
+import { tellSite } from "./tell.ts";
+import { placesFor, waysOf } from "./where.ts";
 
-const number = new Intl.NumberFormat("en-GB");
-const change = (now: number, before: number) => (before === now ? "the same as the week before" : `${number.format(before)} the week before`);
+/** The two summaries of a site: when they are due, and where it is written down that one went out. */
+const SPANS = {
+  week: { kind: "weekly", wanted: "weekly_summary", last: "last_weekly_on" },
+  month: { kind: "monthly", wanted: "monthly_summary", last: "last_monthly_on" },
+} as const satisfies Record<Span, object>;
+/** They are worked out from five in the morning on, so those of everybody are ready when they go out at eight. */
+const BEGIN = 5, OUT = 8;
+/** After so many days in which nothing came in, a summary only says that it is the last. */
+export const NOTHING = 28;
 
-/** Last Monday to Sunday, in plain sentences. Counts come first, because at this size a percentage says little. */
-export async function weeklyMessage(site: Site, now = new Date()): Promise<Message> {
-  const today = localDate(now, site.timezone), sinceMonday = (today.weekday + 6) % 7;
-  const date = (back: number) => isoDate(new Date(now.getTime() - back * 86_400_000), site.timezone);
-  const range = resolveRange({ from: date(sinceMonday + 7), to: date(sinceMonday + 1) }, site.timezone, now);
-  const nouns = plural(site.account_noun), counted = (n: number, word: string) => `${number.format(n)} ${word} ${n === 1 ? site.account_noun : nouns}`;
-  const [web, product, before, revenue, funnels, rules, recurring] = await Promise.all([
-    webOverview(site, range), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), moneyReport(site, range), listFunnels(site.id), listRules(site.id), hasSubscriptions(site.id).then(has => (has ? recurringTotals(site, range) : null)),
-  ]);
-  const lines: Message["lines"] = [
-    { text: `${counted(product.created, "new")}, ${change(product.created, before.created)}` },
-    { text: `${counted(product.active, "active")}, ${change(product.active, before.active)}` },
-    { text: `${number.format(web.totals.visitors)} ${web.totals.visitors === 1 ? "visitor" : "visitors"}, ${change(web.totals.visitors, web.previous.visitors)}` },
-  ];
-  if (product.leads || before.leads) {
-    const top = (await leadReport(site, range, {}, now)).rows.find(row => row.value !== UNKNOWN && row.leads >= 1);
-    lines.push({ text: `${number.format(product.leads)} ${product.leads === 1 ? "lead" : "leads"}, ${change(product.leads, before.leads)}${top ? `. Most came from ${top.value} (${number.format(Math.round(top.leads))})` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/leads` : undefined });
-  }
-  if (product.revenue || before.revenue) {
-    const top = revenue.rows.find(row => row.value !== UNKNOWN && row.revenue > 0);
-    lines.push({ text: `${money(product.revenue, site.currency)} in revenue, ${money(before.revenue, site.currency)} the week before${top ? `. Most came from ${top.value} (${money(top.revenue, site.currency)})` : ""}` });
-  }
-  if (recurring) {
-    const { opening, closing, moves } = recurring.totals, write = (value: number) => money(Math.round(value), site.currency), more = Math.round(closing) - Math.round(opening);
-    const said = [[moves.new.payers, "new"], [moves.returned.payers, "came back"], [moves.upgraded.payers, "upgraded"], [moves.downgraded.payers, "downgraded"], [moves.lost.payers, "left"]].filter(([payers]) => payers).map(([payers, word]) => `${number.format(payers as number)} ${word}`);
-    lines.push({ text: `${write(closing)} in recurring revenue a month, ${more ? `${write(Math.abs(more))} ${more > 0 ? "more" : "less"} than a week earlier` : "the same as a week earlier"}${said.length ? `. ${new Intl.ListFormat("en-GB").format(said)}` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/revenue?view=recurring` : undefined });
-  }
-  for (const funnel of funnels.slice(0, 3)) {
-    const result = await runFunnel(site, funnel, range, undefined, now);
-    if (!result.entered) continue;
-    const worst = result.steps.map((step, i) => ({ step, next: result.steps[i + 1] })).filter(item => item.next).sort((a, b) => b.step.dropped + b.step.waiting - a.step.dropped - a.step.waiting)[0];
-    const lost = worst ? worst.step.dropped + worst.step.waiting : 0;
-    lines.push({ text: `${funnel.name}: ${result.completed} of ${result.entered} finished${lost ? `. ${lost} have not reached "${worst.next!.label}"` : ""}`, url: publicUrl() ? `${publicUrl()}/${site.id}/funnels/${funnel.id}` : undefined });
-  }
-  const waiting = await waitingRules(site, rules);
-  for (const rule of rules.filter(rule => rule.enabled && !waiting.has(rule.id)).slice(0, 5)) {
-    const stuck = await countMatches(site.id, rule);
-    if (stuck) lines.push({ text: `${rule.name}: ${number.format(stuck)} ${stuck === 1 ? site.account_noun : nouns} right now`, url: publicUrl() ? `${publicUrl()}/${site.id}/alerts/${rule.id}` : undefined });
-  }
-  return { subject: `${site.name}, week of ${isoDate(range.from, site.timezone)}`, intro: "What happened last week, Monday to Sunday.", lines, footer: gapText(await refusedDays(site.workspace_id), range), link: publicUrl() ? { label: "Open the overview", url: `${publicUrl()}/${site.id}` } : undefined };
+export const weeklyMessage = async (site: Site, now = new Date()): Promise<Message> => (await summaryOf(site, "week", now)).message;
+
+/** When a site last heard anything from its pages or its product. */
+export const lastSign = async (siteId: string): Promise<Date | null> => (await askOne<{ at: Date | null }>(siteId, "select greatest((select max(started_at) from frondsight.sessions where site_id = $1), (select max(ts) from frondsight.events where site_id = $1 and ts <= now())) as at", [siteId]))!.at;
+const lastOne = (site: Site): Message => ({
+  subject: `${site.name}: the last summary for now`, intro: "Nothing has come in for four weeks, so the summaries stop here. They start again by themselves with the next visit or event.",
+  lines: [{ text: "Does this surprise you? Check that the script is still on your pages.", url: publicUrl() ? `${publicUrl()}/${encodeURIComponent(site.id)}/settings?tab=install` : undefined }],
+});
+
+/** When the summaries of a site ended because nothing came in any more. Null while they go on, and as soon as something came in again. */
+export async function summariesEnded(site: Site): Promise<Date | null> {
+  const ended = site.summaries_ended_at, sign = ended && await lastSign(site.id);
+  return ended && !(sign && sign > ended) ? ended : null;
 }
 
+/** Whether a site counted anything before the end of this week or month. */
+const counted = async (site: Site, span: Span, now: Date): Promise<boolean> => (await periodOf(site, { range: "all" }, now)).from < lastPeriod(span, site.timezone, now).to;
+
+/** The summary of last week at once, for whoever wants to see it where it arrives. Before there is one, a word says that messages arrive. */
+export async function summaryNow(site: Site, now = new Date()): Promise<Tried[]> {
+  const { places, none } = placesFor(await waysOf(site, "weekly"));
+  if (!places.length) throw new Error(none);
+  if (!limits.connect.allow(limitKey(site))) throw new Error("That was a lot at once. Wait a minute, then try again.");
+  const about = (await lastSign(site.id)) && (await counted(site, "week", now)) ? await summaryOf(site, "week", now)
+    : { message: { subject: `Messages from FrondSight about ${site.name}`, intro: `This is a test. Nothing was counted last week, so there is no summary to show yet.${site.weekly_summary ? " The first one comes on a Monday." : ""}`, lines: [] } };
+  return sendOnce(site, places, { rule: null, kind: "weekly", about: { type: "summary.week", path: `/${encodeURIComponent(site.id)}`, ...about }, subject: null, body: null }, { real: true });
+}
+
+/** Puts the summaries on the list of messages that are due at a site: that of the week on a Monday, and that of the month on the first. Says whether there was one. */
 export async function sendWeeklyIfDue(site: Site, now = new Date()): Promise<boolean> {
-  const local = localDate(now, site.timezone);
-  if (!site.weekly_summary || local.weekday !== 1 || local.hour < 8 || !(await canReach(site)) || !(await standing(site.workspace_id)).reports) return false;
-  const today = isoDate(now, site.timezone);
-  // Claim the day first, so two processes cannot both send. A failed send gives the day back.
-  const claimed = await sql("update frondsight.sites set last_weekly_on = $2 where id = $1 and last_weekly_on is distinct from $2::date returning id", [site.id, today]);
-  if (!claimed.length) return false;
-  try { await notify(site, await weeklyMessage(site, now), "weekly", { type: "summary.week" }); return true; }
-  catch (error) {
-    await sql("update frondsight.sites set last_weekly_on = $2 where id = $1", [site.id, site.last_weekly_on]);
-    throw error;
+  const { weekday, day, hour } = localDate(now, site.timezone), today = isoDate(now, site.timezone);
+  const due = (["week", "month"] as const).filter(span => site[SPANS[span].wanted] && (span === "week" ? weekday === 1 : day === 1));
+  if (!due.length || hour < BEGIN || !(await standing(site.workspace_id)).reports) return false;
+  let told = false;
+  for (const span of due) {
+    const { kind, last } = SPANS[span], open = `${last} is distinct from $2::date`, ways = await waysOf(site, kind);
+    if (!placesFor(ways).places.length || !(await one(`select 1 from frondsight.sites where id = $1 and ${open}`, [site.id, today]))) continue;
+    const sign = await lastSign(site.id), over = !!sign && now.getTime() - sign.getTime() > NOTHING * 86_400_000;
+    // Before the first visit, and in the first days after it, there is no week to sum up. Whoever got the last summary hears no more until something comes in.
+    if (!sign || (over && site.summaries_ended_at) || !(await counted(site, span, now))) continue;
+    const about = { type: `summary.${span}`, path: `/${encodeURIComponent(site.id)}`, ...(over ? { message: lastOne(site) } : await summaryOf(site, span, now)) };
+    // The day is claimed together with the messages, so two processes cannot both send and none is lost in between. The end is said once, also when a week and a month end on the same day.
+    told = await tx(async db => !!(await db.query(`update frondsight.sites set ${last} = $2, summaries_ended_at = $3 where id = $1 and ${open}${over ? " and summaries_ended_at is null" : ""}`, [site.id, today, over ? now : null])).rowCount
+      && !!(await tellSite(db, site, ways, { kind, key: `${span}:${today}`, about, from: { day: today, hour: OUT, timezone: site.timezone } }))) || told;
   }
+  if (told) await runSoon("messages", null);
+  return told;
 }

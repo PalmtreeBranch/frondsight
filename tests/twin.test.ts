@@ -10,7 +10,6 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { leadAccounts, previewSpend } from "../app/actions/growth.ts";
-import { previewRule } from "../app/actions/site.ts";
 import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { sql } from "../lib/core/db.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
@@ -28,11 +27,11 @@ const PAGES: Record<string, string[]> = {
   revenue: ["", `by=prop:plan&${QUARTER}`, "by=link", "view=recurring", "view=recurring&split=channel&credit=last", "view=recurring&split=prop:plan", "view=recurring&split=sub:interval"],
   events: ["", "sort=accounts", "origin=server"], "events/[name]": ["", `by=channel&${QUARTER}`, `by=prop:kind&${QUARTER}`, "by=prop:minutes"], funnels: [""], "funnels/new": ["", "start=signup_completed"], "funnels/[id]": ["", "by=country", `by=prop:plan&step=2&${QUARTER}`], "funnels/[id]/edit": [""],
   retention: ["", "entity=user&period=month&start=signup_completed", "back=first_real_call&mode=after"], accounts: ["", "sort=events", "sort=revenue", "status=active&sort=created", "status=excluded", "q=Partner", "p=2"], "accounts/[id]": ["", "pages=hide"],
-  import: [""], notes: ["", "kind=releases", "q=launch"], bots: ["", `class=answer&${QUARTER}`, "bot=company:openai&unconfirmed=1", "q=/blog/*"], alerts: [""], "alerts/[id]": [""], settings: ["", ...["install", "database", "stripe", "exclusions", "sharing", "bots", "claude", "notifications"].map(tab => `tab=${tab}`)],
+  import: [""], notes: ["", "kind=releases", "q=launch"], bots: ["", `class=answer&${QUARTER}`, "bot=company:openai&unconfirmed=1", "q=/blog/*"], alerts: ["", "tab=sent"], "alerts/new": ["", `event=${EVENT}`], "alerts/[id]": [""], "alerts/[id]/edit": [""], settings: ["", ...["install", "database", "stripe", "exclusions", "sharing", "bots", "claude", "notifications"].map(tab => `tab=${tab}`)],
 };
-const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts"];
+const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts", "sent", "sent&rule=RULE&result=failed"];
 /** What the routes below /api/app/<site> can be asked for. */
-const ROUTES = ["notes", "notes?from=2026-01-01&to=2099-01-01", "bots", "live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
+const ROUTES = ["alert", "notes", "notes?from=2026-01-01&to=2099-01-01", "bots", "live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
 
 type Things = { account: string; funnel: string; rule: string; visit: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
@@ -70,6 +69,8 @@ beforeAll(async () => {
   await visit("begun", old, ["$pageview"]); await of("leads", { id: "1", source: "server", at: old, kind: "Demo", kind_key: "demo", visitor_id: "somebody" }, "begun");
   await copy("demo", "twin"); theirs = await thingsOf("twin"); await sql("update frondsight.accounts set excluded = not excluded where site_id = 'twin' and id < '8'"); await sql("update frondsight.sessions set channel = 'Other campaign', utm_source = 'only_there' where site_id = 'twin' and channel = 'Podcast'");
   await visit("twin", now, ["$pageview", "a_only_there", "only_there", "z_only_there"]);
+  // What an alert said, once in each of them.
+  for (const [site, { rule, account }, word] of [["demo", mine, "Not there yet."], ["twin", theirs, "only_there"]] as const) await of("sent", { rule_id: rule, rule: "Stuck", kind: "stuck", key: "stuck:1", place: "none", account_id: account, about: JSON.stringify({ type: "alert.accounts", path: `/${site}/accounts/${account}`, account, words: { subject: `Stuck: ${account}`, body: word, ready: true } }), at: old, try_at: null, last_error: "Nobody is chosen." }, site);
   await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: "{https://claude.ai/cb}" }); const [twins] = await sql("select id from frondsight.sources where site_id = 'twin'"); for (const id of [source.id, twins.id]) await insert("source_cursors", { source_id: id, stream: "accounts", rows_synced: 7 });
   for (const [site, member, workspace_id] of [["demo", admin, ours], ["twin", other, workspace]] as const) for (const kind of ["read", "write"]) { await of("api_keys", { name: `Key of ${site}`, kind, prefix: "fs_x", hash: `${site} ${kind}`, created_by: member.id, last_used_at: old }, site); await of("oauth_grants", { client_id: "app", member_id: member.id, workspace_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) }, site); }
   // Whoever is there now stays there for as long as this takes.
@@ -88,11 +89,15 @@ async function everything(site: string) {
   const steps = [{ event: "$pageview" }, { event: "signup_completed" }], asked: Record<string, object[]> = {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
     get_bots: [{}, { class: "search", bot: "company:google" }], get_bot_pages: [{}, { missing: true }, { page: "/blog/*" }], get_account: [{ account_id: account }], get_visits: [{}, { account_id: account }, { page: "/pricing" }], get_visit: [{ visit_id: visit }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],
+    get_sent_messages: [{}, { limit: 1 }], draft_alert: [{ kind: "event", conditions: { event: { event: EVENT } } }, { kind: "payment" }, { kind: "quiet", conditions: { days: 7 } }],
   };
   // What somebody sees while they write a funnel, an alert or a cost, and what is sent on Mondays.
   const say = async (name: string, answer: unknown) => { found[name] = JSON.stringify(await answer); }, { POST } = await at("api/app/[site]/funnel/route.ts");
   for (const entity of ["account", "user", "visitor", "mixed"]) { const body = JSON.stringify({ entity, window_hours: 336, steps, range: { range: "90d" } }), answer = await ann.ask(POST, `/api/app/${site}/funnel`, { site }, { method: "POST", body }); found[`/api/funnel ${entity}`] = `${answer.status} ${await answer.text()}`; }
-  for (const [kind, config] of [["stuck", { after: "created", until: { event: "first_real_call" }, hours: 24 }], ["stuck", { after: steps[1], until: { event: "first_real_call" }, hours: 24 }], ["quiet", { event: "any", days: 7 }], ["quiet", { event: { event: EVENT }, days: 7 }]] as const) await say(`${kind} ${JSON.stringify(config)}`, ann.run(() => previewRule(site, { name: "x", kind, config })));
+  const { POST: preview } = await at("api/app/[site]/alert/route.ts");
+  for (const [kind, config] of [["stuck", { after: "created", until: { event: "first_real_call" }, hours: 24 }], ["stuck", { after: steps[1], until: { event: "first_real_call" }, hours: 24 }], ["quiet", { event: "any", days: 7 }], ["quiet", { event: { event: EVENT }, days: 7 }], ["event", { event: { event: EVENT } }], ["payment", { which: "all" }], ["trial", { what: "begins" }], ["traffic", { jump: true, stop: true }]] as const) {
+    const answer = await ann.ask(preview, `/api/app/${site}/alert`, { site }, { method: "POST", body: JSON.stringify({ name: "x", kind, config }) }); found[`${kind} ${JSON.stringify(config)}`] = `${answer.status} ${await answer.text()}`;
+  }
   const day = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10); await say("costs", ann.run(() => previewSpend(site, `date,source,campaign,amount\n${day},kitchen-table,autumn-season,10\n${day},google,,20`, { channel: "Podcast" })));
   await say("customers", ann.run(() => leadAccounts(site))); await say("week", weeklyMessage((await siteById(site))!));
   // An app that hears what is wrong with its question learns as little from it as from an answer.

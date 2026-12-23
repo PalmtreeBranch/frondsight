@@ -36,6 +36,7 @@ export const PARTS = {
   shares: { table: "shares", columns: "id, shows, settings, password_hash, expires_at" },
   hooks: { table: "hooks", columns: "id, url_enc, secret_enc, enabled" },
   devices: { table: "push_devices", columns: "id" },
+  mornings: { table: "mornings", columns: "member_id" },
   logins: { table: "member_logins", columns: "provider, subject, member_id" },
   streams: { table: "note_sources", columns: "id, secret_enc, enabled" },
   payments: { table: "payment_connections", columns: "id, key_enc, key_end, key_until, secret_enc" },
@@ -74,10 +75,10 @@ export async function exportRemovals(since: string, out: Say, note: Say): Promis
 /** Where ids of a customer's customers stand. What is found by its mark in `erased` goes from every one of them. */
 export const HOLDS: { kind: Kind; table: string; id: string; only?: string; /** The row stays, and only what leads to a visit goes. */ tie?: true }[] = [
   ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings", "sent"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
-  ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
+  ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" }, { kind: "user", table: "sent", id: "about->'ids'->>'user'" },
   { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
-  { kind: "visitor", table: "events", id: "visitor_id", only: SEEN_EVENTS }, { kind: "visitor", table: "leads", id: "visitor_id", only: SEEN }, { kind: "visitor", table: "sessions", id: "visitor_id" },
+  { kind: "visitor", table: "events", id: "visitor_id", only: SEEN_EVENTS }, { kind: "visitor", table: "leads", id: "visitor_id", only: SEEN }, { kind: "visitor", table: "sessions", id: "visitor_id" }, { kind: "visitor", table: "sent", id: "about->'ids'->>'visitor'" },
   ...["events", "leads"].map(table => ({ kind: "visitor" as const, table, id: "visitor_id", tie: true as const })),
 ];
 
@@ -120,6 +121,8 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
     if (tie) await run(`update frondsight.${table} t set visitor_id = null, session_id = null from ${theirs}`);
     else { const n = await run(`delete from frondsight.${table} t using ${theirs}`); if (table === "events") events += n; }
   }
+  // One message can name several accounts.
+  await run("delete from frondsight.sent t using erased_now g where g.kind = 'account' and t.site_id = g.site_id and t.about->'accounts' ? g.id");
   gone.push([events, "event of theirs erased", "events of theirs erased"]);
 
   // How a workspace stands, and what was bought, come from the newest moment. What is closed or locked there stays so.
@@ -155,6 +158,7 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   const theirs = "exists (select 1 from newest_members m where m.id = t.member_id)";
   gone.push([await run(`delete from frondsight.member_logins t where not exists (select 1 from newest_logins n where n.provider = t.provider and n.subject = t.subject and n.member_id = t.member_id) and ${theirs}`), "way to sign in taken away", "ways to sign in taken away"]);
   gone.push([await missing("push_devices", "devices", theirs), "device for messages removed", "devices for messages removed"]);
+  gone.push([await run(`delete from frondsight.mornings t where not exists (select 1 from newest_mornings n where n.member_id = t.member_id) and ${theirs}`), "message of every morning ended", "messages of every morning ended"]);
   taken.push([await number("from frondsight.members m join newest_members n on n.id = m.id where n.password_hash is distinct from m.password_hash"), "password"]);
   await db.query("update frondsight.members m set password_hash = n.password_hash, session_epoch = n.session_epoch from newest_members n where n.id = m.id");
   // Two may have swapped their addresses, so all of them let go of the old one first.
