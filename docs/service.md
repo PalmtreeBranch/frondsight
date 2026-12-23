@@ -145,7 +145,7 @@ Take your time over the numbers. When they look wrong, answer no. The service st
 
 What to do afterwards:
 
-- Tell the customers which hours are missing. `./service.sh announce <file>` writes to all of them.
+- Tell the customers which hours are missing. `./service.sh announce <file>` writes to all of them, with the first line of the file as the subject.
 - Write to everybody whom the script named. They signed up in the lost hours, or came to a workspace, and have to do it again. If one of them pays already, cancel that subscription in the Dashboard and [pay it back](#paying-somebody-back), because nothing here belongs to it any more.
 - `./service.sh billing check` asks Stripe about every plan that is here.
 - Addresses of databases and Stripe keys that customers changed in these hours are the old ones again. Their sources page says so when one does not work.
