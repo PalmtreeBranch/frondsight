@@ -1,7 +1,7 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
-import { DIMENSIONS, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
+import { DIMENSIONS, NONE, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface WebTotals { visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number }
@@ -47,27 +47,23 @@ export async function webOverview(site: Site, range: Range, filters: Filters = {
 
 export interface BreakdownRow { value: string; visitors: number; share: number; extra?: number }
 export type BreakdownKey = Dimension | "page" | "event";
+export const isBreakdownKey = (value: unknown): value is BreakdownKey => value === "page" || value === "event" || (typeof value === "string" && Object.hasOwn(DIMENSIONS, value));
+/** Most visits carry none of these, so a list of them leaves those out. */
+export const isOptional = (key: BreakdownKey) => key === "referrer" || key.startsWith("utm_");
 
-/** Visitors per value. For pages the extra number is page views, for events it is the count of events. */
-export async function breakdown(site: Site, range: Range, key: BreakdownKey, filters: Filters = {}, limit = 100): Promise<BreakdownRow[]> {
-  const params = new Params();
-  const where = sessionWhere(params, site.id, range.from, range.to, filters);
-  if (key === "page" || key === "event") {
-    const rows = await ask<{ value: string; visitors: number; extra: number; total: number }>(site.id, `
-      with base as (select s.id, s.visitor_id from frondsight.sessions s where ${where}),
-      -- One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
-      each as (select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor_id, count(*) as times from base join frondsight.events e on e.session_id = base.id
-        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} group by 1, 2)
-      select value, count(*) as visitors, sum(times) as extra, (select count(distinct visitor_id) from base) as total from each group by 1 order by 2 desc, 3 desc, 1 limit ${params.add(limit)}`, params.values);
-    return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
-  }
-  const column = DIMENSIONS[key].column;
-  const optional = ["referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].includes(key);
-  const rows = await ask<{ value: string; visitors: number; total: number }>(site.id, `
-    with base as (select s.visitor_id, s.${column} as value from frondsight.sessions s where ${where})
-    select coalesce(value, '(none)') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total
-    from base ${optional ? "where value is not null" : ""} group by 1 order by 2 desc, 1 limit ${params.add(limit)}`, params.values);
-  return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
+/** Visitors per value, the most first. For pages the extra number is page views, for events it is the count of events. `also` are values that must not be missing, however few visitors they have. */
+export async function breakdown(site: Site, range: Range, key: BreakdownKey, filters: Filters = {}, limit = 100, also: string[] = []): Promise<BreakdownRow[]> {
+  const params = new Params(), where = sessionWhere(params, site.id, range.from, range.to, filters), deep = key === "page" || key === "event";
+  // One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
+  const each = deep ? `each as (select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor_id, count(*) as times from base join frondsight.events e on e.session_id = base.id
+      where e.name ${key === "page" ? "=" : "<>"} '$pageview' and e.site_id = ${params.add(site.id)} group by 1, 2),
+    sums as (select value, count(*) as visitors, sum(times) as extra from each group by 1)`
+    : `sums as (select coalesce(value, '${NONE}') as value, count(distinct visitor_id) as visitors, null::int as extra from base ${isOptional(key) ? "where value is not null" : ""} group by 1)`;
+  const rows = await ask<{ value: string; visitors: number; extra: number | null; total: number }>(site.id, `
+    with base as (select s.id, s.visitor_id${deep ? "" : `, s.${DIMENSIONS[key].column} as value`} from frondsight.sessions s where ${where}), ${each}
+    select value, visitors, extra, (select count(distinct visitor_id) from base) as total from (select *, row_number() over (order by visitors desc, extra desc, value) as place from sums) x
+    where place <= ${params.add(limit)}${also.length ? ` or value = any(${params.add(also)}::text[])` : ""} order by place`, params.values);
+  return rows.map(({ total, extra, ...row }) => ({ ...row, share: total ? row.visitors / total : 0, ...(extra === null ? {} : { extra }) }));
 }
 
 export interface LiveSnapshot {

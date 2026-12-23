@@ -1,0 +1,84 @@
+import type { Site } from "../core/sites.ts";
+import { ask } from "./ask.ts";
+import { credit, type Model } from "./attribution-math.ts";
+import { load, NONE, pathOf, UNKNOWN, wayTo, type Step } from "./attribution.ts";
+import type { Dimension, Filters } from "./filters.ts";
+import { slotAt, slotsOf, type Range } from "./range.ts";
+import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
+
+/** What visits can bring. The names are those of the page about sources, and the numbers are the same. */
+export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "revenue"] as const;
+export type Figure = (typeof FIGURES)[number];
+export type Outcome = Record<Figure, number>;
+/** Revenue in its parts: `fresh` is what new customers paid the first time, `repeat` every payment after that. */
+export type OutcomePoint = Outcome & Record<"fresh" | "repeat" | "refunds", number>;
+export interface Outcomes {
+  totals: OutcomePoint;
+  /** The same by the point of the chart, under its local time as YYYY-MM-DDTHH:MM. Points without anything are missing. */
+  points: Map<string, OutcomePoint>;
+  /** What each value of a list brought. */
+  by: Map<BreakdownKey, Map<string, Outcome>>;
+  truncated: boolean;
+}
+
+const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0 });
+export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, refunds: 0 });
+
+/**
+ * What the visits brought that pass the filters, in all, over time, and for every value of the lists in `by`. All of it goes
+ * to one visit of each way, which `model` picks, by default the first. That visit can be older than the period.
+ *
+ * A page and an event get what the visits brought in which they were seen. So a row always says what the whole report says
+ * once it is narrowed to that row. The rows of these two lists add up to more than the total, because a visit has many pages.
+ */
+export async function outcomes(site: Site, range: Range, options: { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model } = {}): Promise<Outcomes> {
+  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = Object.keys(filters).length > 0;
+  const plain = by.filter((key): key is Dimension => key !== "page" && key !== "event"), deep = by.filter(key => key === "page" || key === "event");
+  const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
+
+  const totals = blank(), points = new Map<string, OutcomePoint>(), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>(), slots = slotsOf(range, site.timezone);
+  const of = <T>(map: Map<string, T>, key: string, make: () => T) => { const found = map.get(key); if (found) return found; const made = make(); map.set(key, made); return made; };
+  const when = (at: number) => slots[Math.max(0, slotAt(slots, at))]?.at ?? "";
+  /** Counts something for the visits on its way that get the credit. `amounts` can hold several figures at once. */
+  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: string) => {
+    if (!path.length && narrowed) return;
+    // Of something without a known visit, no list can say more.
+    const shares = path.length ? credit(path, model).flatMap((weight, i) => (weight && path[i].inside ? [{ weight, step: path[i] }] : [])) : [{ weight: 1, step: null }];
+    for (const { weight, step } of shares) {
+      const rows = [totals, of(points, slot, blank), ...plain.map((key, n) => of(lists.get(key)!, step?.values[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
+      for (const [name, amount] of Object.entries(amounts)) for (const row of rows) if (name in row) row[name as Figure] += amount * weight;
+    }
+  };
+  const way = (who: string | null, end: number) => { const person = who === null ? undefined : people.get(who); return person ? pathOf(person, end) : []; };
+  for (const lead of leads) give({ leads: 1 }, wayTo(lead, people), when(lead.at));
+  for (const [who, at] of signups) give({ signups: 1 }, way(who, at), when(at));
+  for (const [who, at] of goals) give({ goals: 1 }, way(who, at), when(at));
+  for (const { who, at, monthly } of customers) give({ customers: 1, recurring: monthly }, way(who, at), when(at));
+  // A payment counts for the way that made its payer a customer, whenever it comes in.
+  for (const { who, won, slot, revenue, gross, fresh, refunds } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds }, won === null ? [] : way(who, won), slot);
+
+  if (visits.size) await Promise.all(deep.map(async key => {
+    const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
+      `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'`, [site.id, [...visits.keys()]]);
+    for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; }
+  }));
+  return { totals, points, by: lists, truncated };
+}
+
+export interface ListRow extends BreakdownRow { brought?: Outcome }
+/**
+ * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
+ * most of anything, and last what came without a known visit.
+ */
+export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome> } = {}): Promise<ListRow[]> {
+  const { filters = {}, limit = 100, brought } = options;
+  if (!brought) return breakdown(site, range, key, filters, limit);
+  const known = [...brought].filter(([value]) => value !== UNKNOWN && !(value === NONE && isOptional(key)));
+  const most = new Set(FIGURES.flatMap(figure => known.filter(([, row]) => row[figure]).sort((a, b) => b[1][figure] - a[1][figure] || (a[0] < b[0] ? -1 : 1)).slice(0, limit).map(([value]) => value)));
+  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most])).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
+  // Whoever paid now may have come long before this period, over something that brought nobody in it.
+  for (const value of most) rows.push({ value, visitors: 0, share: 0, ...(key === "page" || key === "event" ? { extra: 0 } : {}), brought: brought.get(value)! });
+  const rest = brought.get(UNKNOWN);
+  if (rest && FIGURES.some(figure => rest[figure])) rows.push({ value: UNKNOWN, visitors: 0, share: 0, brought: rest });
+  return rows;
+}

@@ -666,4 +666,11 @@ create table frondsight.operator_notes (key text primary key, text text not null
 create index sessions_live on frondsight.sessions (site_id, last_at);
 `,
   },
+  {
+    id: "012_parity",
+    sql: `
+-- What the overview holds visitors against: a figure such as revenue, or an event of the site's own as event:its_name. Empty means the one closest to money.
+alter table frondsight.sites add column aim text;
+`,
+  },
 ];
