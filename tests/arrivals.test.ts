@@ -641,26 +641,29 @@ describe("domains whose visitors are one after a yes", () => {
 });
 
 describe("hosts that visitors agreed on", () => {
+  /** What `apart` says about these hosts, each with one visit or with as many as stand behind it. */
+  const told = (hosts: string, joined: string[] = [], own: string[] = []) => apart(hosts.split(" ").filter(Boolean).map(one => { const [host, visits] = one.split("="); return { host: host!, visits: Number(visits ?? 1) }; }), joined, own);
   it("are those of the last week, and neither an app nor a place for trying things out", async () => {
     const site = await makeSite("s1"), today = new Date().toISOString().slice(0, 19); let people = 100; const see = (u: string, more: Record<string, unknown> = {}, when = today) => browser(site)(when, "$pageview", { u, vid: `7b9d3c52-1111-4222-8333-abcdefabc${++people}`, ...more });
     await see("https://app.shop.example/"); await see("https://www.shop.example/"); await see("https://shop.example/prices"); await see("https://help.shop.example/", { vid: undefined }); await see("app://com.example.shop/basket", { yes: 1 }); await see("http://localhost:3000/"); await see("https://old.example/", {}, "2026-12-01T10:00:00");
-    expect(await agreedOn("s1")).toEqual(["shop.example", "app.shop.example"]); expect(await agreedOn("s2")).toEqual([]);
+    expect(await agreedOn("s1")).toEqual([{ host: "shop.example", visits: 2 }, { host: "app.shop.example", visits: 1 }]); expect(await agreedOn("s2")).toEqual([]);
   });
   it("count a visitor twice while the tag does not name all of them, and the shortest list is what to name", () => {
-    expect(apart(["shop.example"], [], [])).toBeNull(); expect(apart([], [], [])).toBeNull(); expect(apart(["shop.example", "app.shop.example"], ["shop.example"], [])).toBeNull();
-    expect(apart(["shop.example", "app.shop.example"], [], [])).toEqual({ hosts: ["shop.example", "app.shop.example"], name: ["shop.example"] }); expect(apart(["a.shop.example", "b.shop.example"], [], [])?.name).toEqual(["a.shop.example", "b.shop.example"]);
-    expect(apart(["app.shop.example", "shop.example", "other.example"], ["shop.example"], ["shop.example", "other.example"])?.name).toEqual(["shop.example", "other.example"]);
+    expect(told("shop.example")).toBeNull(); expect(told("")).toBeNull(); expect(told("shop.example app.shop.example", ["shop.example"])).toBeNull();
+    expect(told("shop.example app.shop.example")).toEqual({ hosts: ["shop.example", "app.shop.example"], name: ["shop.example"], known: false }); expect(told("a.shop.example b.shop.example")?.name).toEqual(["a.shop.example", "b.shop.example"]);
+    expect(told("app.shop.example shop.example other.example", ["shop.example"], ["shop.example", "other.example"])).toMatchObject({ name: ["shop.example", "other.example"], known: true });
   });
   it("are never those of a stranger, who can send visits that claim to be on their own domain", () => {
     // Without a list of domains every visit is let in, and whatever is named there gets the ids of visitors.
-    expect(apart(["shop.example", "stranger.test.example"], [], [])).toBeNull(); expect(apart(["shop.example", "stranger.org", "app.shop.example"], [], [])).toEqual({ hosts: ["shop.example", "app.shop.example"], name: ["shop.example"] });
-    expect(apart(["acme.github.io", "stranger.github.io"], [], [])).toBeNull(); expect(apart(["acme.co.uk", "stranger.co.uk"], [], [])).toBeNull(); expect(apart(["203.0.113.10", "198.51.113.10"], [], [])).toBeNull(); expect(apart(["acme.co.uk", "app.acme.co.uk"], [], [])?.name).toEqual(["acme.co.uk"]);
-    expect(apart(["shop.example", "stranger.org"], [], ["shop.example"])).toBeNull();
+    expect(told("shop.example stranger.org")).toBeNull(); expect(told("shop.example stranger.org app.shop.example")).toEqual({ hosts: ["shop.example", "app.shop.example"], name: ["shop.example"], known: false });
+    expect(told("a.stranger.org=2 shop.example=1 b.stranger.org=1 app.shop.example=1 help.shop.example=2")?.name).toEqual(["shop.example"]);
+    expect(told("acme.github.io stranger.github.io")).toBeNull(); expect(told("acme.co.uk stranger.co.uk")).toBeNull(); expect(told("203.0.113.10 198.51.113.10")).toBeNull(); expect(told("acme.co.uk app.acme.co.uk")?.name).toEqual(["acme.co.uk"]);
+    expect(told("shop.example stranger.org=9", [], ["shop.example"])).toBeNull();
   });
   it("are named by what they stand below when each customer has one", () => {
-    const customers = Array.from({ length: 40 }, (_, n) => `customer${n}.shop.example`); expect(apart(customers, [], [])).toEqual({ hosts: customers, name: ["shop.example"] }); expect(apart([...customers, "other.example"], [], ["shop.example", "other.example"])?.name).toEqual(["shop.example", "other.example"]);
+    const customers = Array.from({ length: 40 }, (_, n) => `customer${n}.shop.example`); expect(told(customers.join(" "))).toMatchObject({ hosts: customers, name: ["shop.example"] }); expect(told(`${customers.join(" ")} other.example`, [], ["shop.example", "other.example"])?.name).toEqual(["shop.example", "other.example"]);
     // Nobody can name so many, so nothing is said.
-    const domains = Array.from({ length: 21 }, (_, n) => `shop${n}.example`); expect(apart(domains, [], domains)).toBeNull(); expect(joinDomains([], ["shop.example"])).toEqual({ joined: ["shop.example"], added: [] });
+    const domains = Array.from({ length: 21 }, (_, n) => `shop${n}.example`); expect(told(domains.join(" "), [], domains)).toBeNull(); expect(told(domains.slice(1).join(" "), [], domains)?.name).toHaveLength(20);
   });
 });
 
