@@ -76,7 +76,7 @@ export function OwnNames({ siteId, first, proposal, most, editable, ask }: { sit
   const [text, setText] = useState(proposal), [more, setMore] = useState(false), [added, setAdded] = useState<string | null>(null), { busy, error, act } = useAct(), full = most !== null && names.length >= most, form = editable && !full && (!open.length || more);
   // Whoever added a name goes on with its record, also with the keyboard.
   useEffect(() => { if (!added) return; const title = document.getElementById(idOf(added)); if (title) { title.focus(); setAdded(null); } }, [added, names]);
-  return <Section title="With one DNS record" hint="A name below your own domain leads to us, and your site loads the script from there. It takes two minutes, nothing has to run, and it works with every site builder: Webflow, Framer, Wix, Squarespace and Shopify too.">
+  return <Section title="With one DNS record" hint="A name below your own domain leads to FrondSight, and your site loads the script from there. It takes two minutes, nothing has to run, and it works with every site builder: Webflow, Framer, Wix, Squarespace and Shopify too.">
     {names.length > 0 && <ul className={styles.names}>{names.map(name => <OneName key={name.name} siteId={siteId} shown={name} editable={editable} />)}</ul>}
     {editable && open.length > 0 && !more && !full && <div><Button size="sm" variant="secondary" onClick={() => { setText(""); setMore(true); }}>Add another name</Button></div>}
     {form && <form className={`${ui.card} ${ui.form}`} onSubmit={event => { event.preventDefault(); act(() => addOwnName(siteId, text), ({ name }) => { setMore(false); setText(""); setAdded(name); }); }}>
