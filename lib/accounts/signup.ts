@@ -1,4 +1,4 @@
-import { checkPassword, mailKey } from "../auth/rules.ts";
+import { checkEmail, checkPassword, mailKey } from "../auth/rules.ts";
 import { isUuid, one, tx } from "../core/db.ts";
 import { hashPassword, hmac } from "../core/secret.ts";
 import { limits } from "../ingest/ratelimit.ts";
@@ -8,7 +8,7 @@ import { checkParty, makeWorkspace, type Party } from "../workspace/workspaces.t
 import { COUNTRIES } from "./countries.ts";
 import { goIn, invitationsFor, type Asked } from "./invitations.ts";
 import { countTry, dead, lookAt, makeLink, mustBeHosted, network, takeLink, TOO_MANY } from "./links.ts";
-import { afterAnswer, countMail, givenAddress, knownMail, orWrite, signupMail, type Later } from "./mails.ts";
+import { afterAnswer, countMail, knownMail, orWrite, signupMail, type Later } from "./mails.ts";
 import { hasAccount, holdMe, newMember, type Signed } from "./people.ts";
 
 /** Signing up: an address, a link to it, then a password with a company or with an invitation. And one more workspace for somebody who is signed in. */
@@ -21,7 +21,7 @@ function mustBeOpen(): void { if (!signupOpen()) throw new Error(`Signing up is 
  */
 export function askToSignUp(given: { email: unknown; trap?: unknown; headers: Headers }, later: Later): string {
   mustBeHosted(); mustBeOpen();
-  const email = givenAddress(given.email);
+  const email = checkEmail(given.email);
   if (!limits.signupAddress.allow(network(given.headers))) throw new Error(TOO_MANY);
   if (given.trap) return email;
   countMail(email);

@@ -1,5 +1,5 @@
 import type { Role } from "../auth/rights.ts";
-import { checkPassword } from "../auth/rules.ts";
+import { checkEmail, checkPassword } from "../auth/rules.ts";
 import { INVITE_DAYS } from "../billing/plans.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
@@ -9,7 +9,7 @@ import { billingReady } from "../operator.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { lockedText, standingOf, WORKSPACE, type WorkspaceRow } from "../workspace/standing.ts";
 import { countTry, dead, isToken, lookAt, mustBeHosted, pageLink } from "./links.ts";
-import { countMail, givenAddress, invitationMail, mustSend, orWrite, sendNow } from "./mails.ts";
+import { countMail, invitationMail, mustSend, orWrite, sendNow } from "./mails.ts";
 import { hasAccount, hold, holdMe, newMember, type Signed } from "./people.ts";
 
 /**
@@ -55,7 +55,7 @@ async function send(memberId: string, workspaceId: string, email: string, role: 
 /** Asking somebody a second time takes the place of the first: the new role and the new link count. */
 export async function invite(memberId: string, workspaceId: string, given: { email: unknown; role: unknown }): Promise<{ email: string; role: Role }> {
   mustBeHosted();
-  const email = givenAddress(given.email), role = given.role === "admin" ? "admin" : "viewer";
+  const email = checkEmail(given.email), role = given.role === "admin" ? "admin" : "viewer";
   await send(memberId, workspaceId, email, role);
   return { email, role };
 }

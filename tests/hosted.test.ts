@@ -216,6 +216,8 @@ describe("limits", () => {
 describe("addresses of people", () => {
   it("are one plain address, or refused", () => {
     for (const email of ["jo@example.com", " Jo+Test@Example.co.uk ", "o'hara@example.com", "jö@exämple.se", "a@b.c"]) expect(checkEmail(email)).toBe(email.trim().toLowerCase());
+    // The signs that nobody sees go, and those that begin a new line stay, so such an address is still refused.
+    for (const email of ["jo@example.co\0m", "\u202aJo\u200b@exam\u00adple.com\u202c "]) expect(checkEmail(email)).toBe("jo@example.com");
     for (const email of ["", "jo", "jo@example", "jo@@example.com", "a@example.com,b@example.com", "Jo <jo@example.com>", "jo@example.com\nBcc: x@example.com", "jo(x)@example.com", '"jo"@example.com', "jo@[127.0.0.1]", "jo@example.com.", "group:jo@example.com;", `${"x".repeat(200)}@example.com`, null, undefined, {}, ["a", "b"]]) expect(() => checkEmail(email), String(email)).toThrow("Write a complete email address.");
   });
   it("have one key for a mailbox, whatever stands after a plus", () => {

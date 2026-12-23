@@ -1,10 +1,10 @@
 import { setPassword } from "../auth/password.ts";
-import { checkPassword } from "../auth/rules.ts";
+import { checkEmail, checkPassword } from "../auth/rules.ts";
 import { tx } from "../core/db.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { sendMail } from "../mail.ts";
 import { countTry, dead, lookAt, mustBeHosted, network, resetLink, takeLink, TOO_MANY } from "./links.ts";
-import { afterAnswer, countMail, givenAddress, mustSend, resetMail, type Later } from "./mails.ts";
+import { afterAnswer, countMail, mustSend, resetMail, type Later } from "./mails.ts";
 import type { Signed } from "./people.ts";
 
 /** A new password for somebody who forgot theirs. */
@@ -12,7 +12,7 @@ import type { Signed } from "./people.ts";
 /** Asks for the link. An address without an account gets no mail, and the answer is the same and as fast. */
 export function askForPassword(given: { email: unknown; headers: Headers }, later: Later): string {
   mustBeHosted(); mustSend();
-  const email = givenAddress(given.email);
+  const email = checkEmail(given.email);
   if (!limits.signupAddress.allow(network(given.headers))) throw new Error(TOO_MANY);
   countMail(email, "password");
   afterAnswer(later, async () => { const url = await resetLink(email); if (url) await sendMail(email, resetMail(url)); });
