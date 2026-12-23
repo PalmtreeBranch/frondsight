@@ -81,9 +81,9 @@ export function visitFrom(...metadata: unknown[]): { visit: string | null; dataf
  */
 export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown): Whose {
   const all = metadata.map(thing), hints = new Set<string>(), named = new Set([...ACCOUNT, ...USER, ...VISIT, DATAFAST]);
-  // The user with number 12 is not the account with number 12, so a short one is left alone. A text with a space is no id.
-  const hint = (value: unknown) => { const id = typeof value === "string" && value.length >= 8 && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
-  hint(external);
+  // Whatever else stands there can be a number of anything, so a short one is left alone. A text with a space is no id.
+  const hint = (value: unknown, least = 8) => { const id = typeof value === "string" && value.length >= least && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
+  hint(external, 1);
   const beside = all.map(data => data.reference_id).find(value => value && !visitKey(value));
   if (beside) hint(beside);
   for (const data of all) for (const [name, value] of Object.entries(data).slice(0, 60)) if (!named.has(name) && !namesPerson(name)) hint(value);
