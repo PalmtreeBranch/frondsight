@@ -5,7 +5,7 @@ import type { Filters } from "./query/filters.ts";
 /** What tells the most about the visits behind one row. */
 function nextStep(by: SourceBy, value: string, filters: Filters): SourceBy {
   const open = (key: SourceBy) => key !== by && typeof filters[key as "channel"] !== "string";
-  const wish: SourceBy[] = by === "channel" ? (value === "Direct" ? ["entry"] : /^(organic|referral|ai )/i.test(value) ? ["referrer", "entry"] : ["utm_source", "utm_campaign"]) : ({ utm_medium: ["utm_source"], utm_source: ["utm_campaign"], utm_campaign: ["utm_content"], utm_content: ["utm_term"] } as Partial<Record<SourceBy, SourceBy[]>>)[by] ?? [];
+  const wish: SourceBy[] = by === "channel" ? (value === "Direct" ? ["entry"] : /^(organic|referral|ai )/i.test(value) ? ["referrer", "entry"] : ["utm_source", "utm_campaign"]) : ({ utm_medium: ["utm_source"], utm_source: ["utm_campaign"], utm_campaign: ["utm_content"], utm_content: ["utm_term"], region: ["city"] } as Partial<Record<SourceBy, SourceBy[]>>)[by] ?? [];
   return [...wish, "entry", "channel", "country", "device"].find(key => open(key as SourceBy)) as SourceBy ?? by;
 }
 

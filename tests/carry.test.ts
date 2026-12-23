@@ -31,7 +31,7 @@ describe("links between reports", () => {
     // Alerts and settings are not reports, and the frame around the pages of a workspace has no site at hand.
     for (const folder of ["app/[site]", "components"]) for (const file of readdirSync(root + folder, { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file) && !/^(?:alerts|settings)\/|frame-shell/.test(file)) {
       for (const [i, line] of readFileSync(`${root}${folder}/${file}`, "utf8").split("\n").entries()) for (const match of line.matchAll(/(.{0,40})`\/\$\{(?:site\.id|siteId)\}(?:\/(?:sources|leads|revenue|funnels|events|accounts|visits|live|journeys|retention)\b[^`]*)?`/g)) {
-        if (!/(?:carry|withQuery)\((?:id === "overview" \? )?$|\bpath(?: =|:) $|redirect\($/.test(match[1])) found.push(`${folder}/${file}:${i + 1} ${match[0].trim()}`);
+        if (!/(?:carry|withQuery)\((?:id === "overview" \? )?$|\bpath(?: =|:) $|\bpath=\{$|redirect\($/.test(match[1])) found.push(`${folder}/${file}:${i + 1} ${match[0].trim()}`);
       }
     }
     expect(found, "Write such a link with carry() from lib/href.ts, or the period and the filters are lost on the way.").toEqual([]);

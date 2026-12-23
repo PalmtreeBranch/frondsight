@@ -338,6 +338,8 @@ export interface MoneyReport {
   by: MoneyBy; model: Model; totals: MoneyTotals; previous: MoneyTotals; ads: Ads | null;
   /** Money without a single known visit behind it, from accounts and from payments that name none. */
   unknown: number;
+  /** Money of the same kind that filters about the visit leave out, because nobody knows whether it fits. It is in none of the other numbers. */
+  untold: number;
   /** Revenue per value under every model, so it shows how much the answer depends on the choice. */
   rows: { value: string; revenue: number; customers: number; cost: number | null; models: Record<Model, number> }[];
   series: { at: string; revenue: number; fresh: number; repeat: number }[];
@@ -378,18 +380,18 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
     share(person, path, model, narrowed, (value, part) => { row(value).customers += part; });
     if (path.length && part) { took.push(days); needed.push(path.length); const entry = route(path); entry.customers += part; entry.days.push(days); }
   }
-  let unknown = 0, earned = 0;
+  let unknown = 0, untold = 0, earned = 0;
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = wonBy(people, payment), part = partOf(path, model, narrowed);
     const slot = series.get(payment.slot);
     if (slot) { slot.revenue += payment.revenue * part; slot.fresh += payment.fresh * part; slot.repeat += (payment.gross - payment.fresh) * part; }
-    if (!path.length) unknown += payment.revenue * part;
+    if (!path.length) { if (part) unknown += payment.revenue; else untold += payment.revenue; }
     earned += payment.revenue * paidPart(path, model, paid);
     for (const name of names) share(person, path, name, narrowed, (value, part) => { row(value).models[name] += payment.revenue * part; if (name === model) row(value).revenue += payment.revenue * part; });
     if (path.length && part) route(path).revenue += payment.revenue * part;
   }
   return {
-    by, model, totals: totals ?? creditedTotals(loaded, model, narrowed), previous, truncated, unknown, otherCurrencies, recent: recent as MoneyReport["recent"], ads: adsOf(paid, earned),
+    by, model, totals: totals ?? creditedTotals(loaded, model, narrowed), previous, truncated, unknown, untold, otherCurrencies, recent: recent as MoneyReport["recent"], ads: adsOf(paid, earned),
     rows: [...rows.values()].sort((a, b) => b.revenue - a.revenue || (b.cost ?? 0) - (a.cost ?? 0) || (a.value < b.value ? -1 : 1)),
     series: [...series.values()],
     paths: [...byPath.values()].sort((a, b) => b.customers - a.customers || b.revenue - a.revenue).slice(0, 12).map(({ days, ...rest }) => ({ ...rest, days: median(days) })),

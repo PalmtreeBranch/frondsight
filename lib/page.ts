@@ -5,8 +5,11 @@ import { hosted } from "./core/env.ts";
 import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
 import { limits } from "./ingest/ratelimit.ts";
+import { filtersFor, type Asked, type Subject } from "./query/filters.ts";
 import { periodOf } from "./query/period.ts";
 import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
+import { whom } from "./query/whom.ts";
+import { memberView, type Viewer } from "./share/view.ts";
 import { standing } from "./workspace/standing.ts";
 
 export type Query = Record<string, string | string[] | undefined>;
@@ -41,4 +44,16 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
 export function rangeProps(range: Range, timezone: string) {
   const { first, last, versus } = chartPeriod(range, timezone);
   return { value: range.key, label: range.label, from: first, to: last, today: isoDate(new Date(), timezone), versus, earlier: beside(range, -1, timezone), later: beside(range, 1, timezone) };
+}
+
+/** What <FilterButton> and <FilterBar> need to know about a page. */
+export interface BarProps { siteId: string; subject: Subject; noun: string; accounts: boolean }
+/**
+ * What a page is narrowed to. Every page of a report asks this once, hands `filters` to each of its questions and `bar` to the
+ * button and the bar. `subject` says what the page is made of, see `filtersFor`: what it cannot follow is not in `filters`, so
+ * its numbers are those without it, and the bar says why.
+ */
+export async function narrowed(site: Site, member: Insider, query: Query, subject: Subject): Promise<Asked & { viewer: Viewer; bar: BarProps; /** Whether any filter is followed. */ any: boolean }> {
+  const viewer = memberView(member.role), asked = filtersFor(subject, viewer, query);
+  return { ...asked, filters: await whom(site, viewer, asked.filters), viewer, any: Object.keys(asked.filters).length > 0, bar: { siteId: site.id, subject, noun: site.account_noun, accounts: viewer.accounts } };
 }

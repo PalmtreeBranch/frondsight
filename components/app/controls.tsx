@@ -1,7 +1,7 @@
 "use client";
-import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Cancel01Icon, FilterIcon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useState, useTransition } from "react";
+import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
@@ -9,24 +9,11 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type Filters, type FilterTest } from "@/lib/query/filters.ts";
 import { RANGE_OPTIONS, VERSUS, type RangeAddress, type Versus } from "@/lib/query/range.ts";
-import type { BreakdownRow } from "@/lib/query/web.ts";
-import { count } from "@/lib/format.ts";
-import { valueLabel } from "@/lib/labels.ts";
 import { ui } from "./ui";
+import { useQuery } from "./use-query.ts";
 
-/** The address bar holds the state of every report, so a view can be shared, saved and gone back to. */
-export function useQuery() {
-  const router = useRouter(), pathname = usePathname(), search = useSearchParams(), [pending, start] = useTransition();
-  const set = useCallback((changes: Record<string, string | string[] | null | undefined>, options: { replace?: boolean } = {}) => {
-    const next = new URLSearchParams(search);
-    for (const [key, value] of Object.entries(changes)) { next.delete(key); for (const item of Array.isArray(value) ? value : [value]) if (item) next.append(key, item); }
-    const url = next.size ? `${pathname}?${next}` : pathname;
-    start(() => { if (options.replace) router.replace(url, { scroll: false }); else router.push(url, { scroll: false }); });
-  }, [router, pathname, search]);
-  return { search, set, pending };
-}
+export { useQuery };
 
 /**
  * What the overview holds visitors against. It stands in the address, so the chart and all lists agree and a link keeps it.
@@ -84,50 +71,6 @@ export function RangePicker({ value, label, from, to, today, versus, earlier, la
       </div>
     </PopoverContent>
   </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>;
-}
-
-export function FilterMenu({ siteId }: { siteId: string }) {
-  const { search, set } = useQuery(), [open, setOpen] = useState(false), [key, setKey] = useState<FilterKey>("channel"), [state, setState] = useState<{ rows?: BreakdownRow[]; failed?: boolean }>({});
-  const load = async (by: FilterKey) => {
-    setKey(by); setState({});
-    try {
-      const params = new URLSearchParams(search); params.delete(by); params.set("by", by); params.set("limit", "50");
-      const response = await fetch(`/api/app/${siteId}/breakdown?${params}`);
-      if (!response.ok) throw new Error();
-      setState({ rows: await response.json() });
-    } catch { setState({ failed: true }); }
-  };
-  return <Popover open={open} onOpenChange={next => { setOpen(next); if (next) load(key); }}>
-    <PopoverTrigger asChild><Button variant="secondary" size="sm"><Icon icon={FilterIcon} />Filter</Button></PopoverTrigger>
-    <PopoverContent align="end" aria-label="Filter the report">
-      <div className={ui.pop}>
-        <Select label="Filter by" value={key} onValueChange={value => load(value as FilterKey)} options={FILTER_KEYS.map(item => ({ value: item, label: filterLabel(item) }))} />
-        <div className={ui.options} aria-busy={!state.rows && !state.failed}>
-          {state.failed ? <p className={ui.hint}>The values could not be read. Close this and try again.</p>
-            : !state.rows ? <p className={ui.hint}>Loading values…</p>
-              : state.rows.length ? state.rows.map(row => <button key={row.value} type="button" className={ui.option} onClick={() => { setOpen(false); set({ [key]: row.value }); }}><span>{valueLabel(key, row.value)}</span><span className={ui.muted}>{count(row.visitors)}</span></button>)
-                : <p className={ui.hint}>Nothing recorded in this period.</p>}
-        </div>
-      </div>
-    </PopoverContent>
-  </Popover>;
-}
-
-const described = ({ key, test, values }: FilterTest, called: string) => { const names = values.map(value => valueLabel(key, value)); return { name: test === "is" ? called : `${called} ${TESTS[test]}`, value: names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" or ") }; };
-
-export function FilterChips() {
-  const { search, set } = useQuery();
-  return <Chips filters={readFilters(search as URLSearchParams)} onRemove={name => set({ [name]: null })} onClear={() => set(Object.fromEntries(FILTER_NAMES.map(name => [name, null])))} />;
-}
-
-/** What a page is narrowed to. A click on one takes it away. `more` stands for something that is no filter of the reports, such as one visitor. */
-export function Chips({ filters, called = {}, more = [], onRemove, onClear }: { filters: Filters; /** Other names for some of the filters. */ called?: Partial<Record<FilterKey, string>>; more?: { key: string; name: string; value: string }[]; onRemove: (name: string) => void; onClear: () => void }) {
-  const active = [...more, ...testsOf(filters).map(item => ({ key: item.name as string, ...described(item, called[item.key] ?? filterLabel(item.key)) }))];
-  if (!active.length) return null;
-  return <div className={ui.row} role="group" aria-label="Active filters">
-    {active.map(({ key, name, value }) => <button key={key} type="button" className={ui.chip} aria-label={`Remove filter ${name}: ${value}`} onClick={() => onRemove(key)}><i>{name}</i><span>{value}</span><Icon icon={Cancel01Icon} size={14} /></button>)}
-    {active.length > 1 && <Button variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>}
-  </div>;
 }
 
 export function QueryTabs({ name, label, options, value, fallback }: { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string }) {

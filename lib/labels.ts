@@ -29,9 +29,9 @@ export const choiceLabel = (key: FilterKey, value: string): string => (key === "
 
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** A filter in words, in two parts: "Country is" and "Sweden or Norway". `called` is another name for the field, where a page has one. */
-export function filterWords({ key, test, values }: Pick<FilterTest, "key" | "test" | "values">, noun?: string, called?: string): { name: string; value: string } {
+export function filterWords({ key, test, values }: Pick<FilterTest, "key" | "test" | "values">, noun?: string, called?: string, /** With every value, however many there are. */ whole = false): { name: string; value: string } {
   const names = values.map(value => (test === "is" || test === "not" ? choiceLabel(key, value) : value));
-  return { name: key === "reached" ? (test === "not" ? "Never reached" : "Reached") : `${called ?? filterLabel(key, noun)} ${TESTS[test]}`, value: either.format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names) };
+  return { name: key === "reached" ? (test === "not" ? "Never reached" : "Reached") : `${called ?? filterLabel(key, noun)} ${TESTS[test]}`, value: either.format(names.length > 3 && !whole ? [...names.slice(0, 2), `${names.length - 2} others`] : names) };
 }
 
 /** The flag beside a country, a region or a city, if it has one. */

@@ -3,7 +3,7 @@ import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
 import { load, NONE, pathOf, UNKNOWN, wayTo, type Step } from "./attribution.ts";
-import { meanwhile, wantsVisit, type Dimension, type Filters } from "./filters.ts";
+import { besides, namedIn, meanwhile, wantsVisit, type Dimension, type Filters } from "./filters.ts";
 import { slotAt, slotsOf, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
 
@@ -72,15 +72,24 @@ export interface ListRow extends BreakdownRow { brought?: Outcome }
  * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
  * most of anything, and last what came without a known visit. `viewer` is who asks, see `breakdown`.
  */
-export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts"> } = {}): Promise<ListRow[]> {
-  const { filters = {}, limit = 100, brought, viewer } = options;
-  if (!brought) return breakdown(site, range, key, filters, limit, [], viewer);
+export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts">; /** Values that must not be missing. */ also?: string[] } = {}): Promise<ListRow[]> {
+  const { filters = {}, limit = 100, brought, viewer, also = [] } = options;
+  if (!brought) return breakdown(site, range, key, filters, limit, also, viewer);
   const known = [...brought].filter(([value]) => value !== UNKNOWN && !(value === NONE && isOptional(key)));
   const most = new Set(FIGURES.flatMap(figure => known.filter(([, row]) => row[figure]).sort((a, b) => b[1][figure] - a[1][figure] || (a[0] < b[0] ? -1 : 1)).slice(0, limit).map(([value]) => value)));
-  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most], viewer)).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
+  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most, ...also], viewer)).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
   // Whoever paid now may have come long before this period, over something that brought nobody in it.
   for (const value of most) rows.push({ value, visitors: 0, share: 0, ...(key === "page" || key === "event" ? { extra: 0 } : {}), brought: brought.get(value)! });
   const rest = brought.get(UNKNOWN);
   if (rest && FIGURES.some(figure => rest[figure])) rows.push({ value: UNKNOWN, visitors: 0, share: 0, brought: rest });
   return rows;
+}
+
+/**
+ * The rows of a list to choose from, such as a card of the overview. What is chosen already is among them, and so is what else
+ * there is to choose. `brought` is there when the page has worked it out for all its lists with these filters.
+ */
+export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
+  const { filters: given, limit, results, goal, viewer } = options, filters = besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
+  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: namedIn(given, key) });
 }

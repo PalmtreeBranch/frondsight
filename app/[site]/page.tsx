@@ -2,22 +2,25 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
-import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
+import { GoalPicker, RangePicker } from "@/components/app/controls";
+import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
+import { NothingFits } from "@/components/app/nothing-fits";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
+import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
-import { productTotals } from "@/lib/query/accounts.ts";
-import { readFilters } from "@/lib/query/filters.ts";
+import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { accountTotals, productTotals, silentAccounts } from "@/lib/query/accounts.ts";
+import { filterLabel, parseName } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
-import { listRows, outcomes } from "@/lib/query/outcomes.ts";
+import { choiceRows, outcomes } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -27,7 +30,6 @@ import { before, chartPeriod, isoDate } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { NotedBoard } from "@/components/notes/noted-board";
 import { marks, type Mark } from "@/lib/query/marks.ts";
-import { memberView } from "@/lib/share/view.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
@@ -41,46 +43,54 @@ const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return 
 /** The lists that come with the page. Those behind a tab are asked for when somebody opens it. */
 const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
+const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
+  const { site, member, query, range } = await openPage(params, searchParams), nouns = plural(site.account_noun);
   const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
   if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
+  const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = silent !== null && silent.accounts === silent.of;
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
   const [web, came, past, product, earlier, recurring, names, counted, noted, ...lists] = await Promise.all([
     webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
-    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id), whoCounted(site, range), marks(site, range, memberView(member.role)),
-    ...LISTS.map(async key => listRows(site, range, key, { filters, limit: 6, brought: (await brought)?.by.get(key) })),
+    only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
+    any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
+    ...LISTS.map(key => choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought, viewer })),
   ]);
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, card = { siteId: site.id, results, aim, currency: site.currency };
-  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
-    <FilterChips />
+    <FilterBar {...bar} />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {seen && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
+    {seen && !only && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
-    {any.account && !narrowed && <Stats>
+    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay is not shown with {together.format(new Set(own.left.map(({ name }) => filterLabel(parseName(name)!.key, site.account_noun))))}. {own.left[0].why}</p>}
+    <UnknownAccounts silent={silent} noun={site.account_noun} />
+    {product && earlier && !unsaid && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />
       {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta range={range} value={recurring.totals.payers} previous={recurring.totals.openingPayers} before="At the start" />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta range={range} value={recurring.totals.closing} previous={recurring.totals.opening} before="At the start" format={write} />} /></>
         : any.paid && <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta range={range} value={product.paying} previous={earlier.paying} />} />}
     </Stats>}
+    {seen && only && !web.totals.visitors && !Object.values(came?.totals ?? {}).some(Boolean) && <NothingFits site={site} range={range} query={query} path={`/${site.id}`} filters={filters} none="No visits in this period." />}
     {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
-        <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referrer" }, { key: "utm_campaign", label: "Campaign" }]} />
+        <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referring site" }, { key: "utm_campaign", label: "Campaign" }]} />
         <BreakdownCard {...card} title="Pages" first={lists[1]} empty="No page views in this period." tabs={[{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }]} />
         <BreakdownCard {...card} title={credit ? "Places" : "Countries"} first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }, ...(credit ? [{ key: "region" as const, label: "Region" }, { key: "city" as const, label: "City" }] : [])]} map />
         <BreakdownCard {...card} title="Devices" first={lists[3]} empty="No visits in this period." tabs={[{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }]} />
-        <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events from the browser in this period." tabs={[{ key: "event", label: "Event" }]} />
+        <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events in this period." tabs={[{ key: "event", label: "Event" }]} />
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={carry(`/${site.id}/sources`, query)}>Sources</Link> can share it out in other ways.</p>}
       {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}

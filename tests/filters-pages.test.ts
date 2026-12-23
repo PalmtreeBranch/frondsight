@@ -12,6 +12,7 @@ import { journeys } from "../lib/query/journeys.ts";
 import { leadReport } from "../lib/query/leads.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange, type Range } from "../lib/query/range.ts";
+import { fitWithout, neverSeen, type Counted } from "../lib/query/nothing.ts";
 import { recurringReport, recurringTotals } from "../lib/query/recurring.ts";
 import { retention } from "../lib/query/retention.ts";
 import { listVisits } from "../lib/query/visits.ts";
@@ -161,4 +162,22 @@ describe("money, customers, signups and leads", () => {
     }
     expect(pairs.length).toBeGreaterThan(20);
   }, 120_000);
+});
+
+describe("when nothing fits", () => {
+  const counts: Record<Counted, (wanted: Wanted[]) => number> = { visitors: wanted => plain.visitors(visitsOf(wanted)), accounts: wanted => world.accounts.filter(account => plain.account(account, wanted)).length, events: wanted => eventsOf(wanted).filter(event => event.name !== "$pageview").length };
+  it.each(["visitors", "accounts", "events"] as const)("the filter in the way is found, by %s", async what => {
+    let helped = 0;
+    for (let n = 0; n < 80; n++) {
+      const wanted = mixed(all, n + 9_000), filters = n % 2 ? filtersOf(wanted) : await whom(world.site, ME, filtersOf(wanted)), said = await fitWithout(world.site, range, filters, what), count = counts[what];
+      const each = wanted.map(item => ({ name: item.test === "is" && item.key !== "account:plan.not" ? item.key : `${item.key}.${item.test}`, count: count(wanted.filter(other => other !== item)) })), most = Math.max(...each.map(item => item.count));
+      expect({ wanted, all: said.all }).toEqual({ wanted, all: count(wanted) });
+      if (most > said.all) { helped++; expect({ wanted, count: said.without?.count }).toEqual({ wanted, count: most }); expect(each).toContainEqual(said.without); } else expect({ wanted, without: said.without }).toEqual({ wanted, without: null });
+    }
+    expect(helped).toBeGreaterThan(20);
+  }, 120_000);
+  it("an event that no browser ever sent is known by where it comes from", async () => {
+    expect(await neverSeen("s1", ["checkout_paid"])).toBe("your payment provider"); expect(await neverSeen("s1", ["report_made"])).toBe("your server"); expect(await neverSeen("s1", ["invoice_paid"])).toBe("your server or your payment provider"); expect(await neverSeen("s1", ["report_made", "refund"])).toBe("your server or your payment provider");
+    for (const events of [["signup"], ["invoice_paid", "signup"], ["demo_booked"], ["nobody_did_this"], ["invoice_paid", "nobody_did_this"]]) expect(await neverSeen("s1", events), events.join()).toBeNull();
+  });
 });

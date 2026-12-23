@@ -7,8 +7,10 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
+import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { NothingFits } from "@/components/app/nothing-fits";
 import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -16,7 +18,7 @@ import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/li
 import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
-import { itemTitle, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
@@ -24,6 +26,7 @@ import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
 import { getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
 import { known } from "@/lib/query/known.ts";
 import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
+import { notSingly } from "@/lib/query/singly.ts";
 
 type Params = Promise<{ site: string; id: string }>;
 type Names = { one: string; many: string };
@@ -75,17 +78,19 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const { site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
   if (!funnel) notFound();
   const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", admin = member.role === "admin", owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
-  const [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now), runBefore(site, funnel, range, now), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
+  const { filters, bar, any } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now, filters), runBefore(site, funnel, range, now, filters), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const names: Names = funnel.entity === "account" ? { one: site.account_noun, many: plural(site.account_noun) } : funnel.entity === "user" ? { one: "user", many: "users" } : { one: "visitor", many: "visitors" }, noun = (n: number) => (n === 1 ? names.one : names.many);
   const watchable = admin && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
-  const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
+  const [stopped, events] = await Promise.all([owned && lost[step] && !hidden ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
-    actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
+    actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
+    <FilterBar {...bar} />
+    {any && !entered && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} />}
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
     <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
@@ -99,16 +104,16 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
     </Table>
 
     {entered > 0 && <div id="stopped"><Section title={`Stopped after "${steps[step].label}"`} hint={lost[step] ? `${count(lost[step])} ${noun(lost[step])} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
-      action={lost[step] > 0 && <div className={ui.row}>{owned && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}
+      action={lost[step] > 0 && <div className={ui.row}>{owned && !hidden && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}
         {events && <RuleDialog siteId={site.id} known={events} noun={site.account_noun} nouns={plural(site.account_noun)} draft={stuckRule(funnel, step)}><Button variant="secondary" size="sm">Tell me when this happens</Button></RuleDialog>}</div>}>
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
-        {owned && <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
+        {owned && (hidden ? <p className={ui.card}>{hidden}</p> : <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>
             <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? "Unknown channel"}</span></td>
             <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td>{row.waiting ? <Badge tone="info">Until {dateTime(row.deadline, site.timezone)}</Badge> : <Badge tone="warning">Time ran out</Badge>}</td>
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}
-        </Table>{stopped.length > listed.length ? <p className={ui.hint}>The latest {listed.length} are shown. <Link className={ui.link} scroll={false} href={withQuery(path, query, { all: "1" })}>Show {lost[step] > LISTED ? `the latest ${LISTED}` : `all ${count(lost[step])}`}</Link></p> : lost[step] > listed.length && <p className={ui.hint}>The latest {listed.length} are shown. The file has all of them.</p>}</div>}
+        </Table>{stopped.length > listed.length ? <p className={ui.hint}>The latest {listed.length} are shown. <Link className={ui.link} scroll={false} href={withQuery(path, query, { all: "1" })}>Show {lost[step] > LISTED ? `the latest ${LISTED}` : `all ${count(lost[step])}`}</Link></p> : lost[step] > listed.length && <p className={ui.hint}>The latest {listed.length} are shown. The file has all of them.</p>}</div>)}
         <Part instead={busy => <div className={ui.card}>{busy && <h3 className={ui.cardTitle}>What they did instead</h3>}<p className={ui.hint} role="status">{busy ?? "Looking at what they did instead…"}</p></div>}>{() => didInstead({ site, funnel, progress, step, names })}</Part>
       </div>}
     </Section></div>}

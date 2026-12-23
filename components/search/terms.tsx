@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
-import { FilterChips, QueryTabs } from "@/components/app/controls";
+import { QueryTabs } from "@/components/app/controls";
+import { FilterBar } from "@/components/app/filter-bar";
 import { cx, Section, Table, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import type { Insider } from "@/lib/auth/rights.ts";
@@ -10,8 +11,8 @@ import type { Site } from "@/lib/core/sites.ts";
 import { ago, count, date, money, percent, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
-import { text, type Query } from "@/lib/page.ts";
-import { readFilters } from "@/lib/query/filters.ts";
+import { text, type BarProps, type Query } from "@/lib/page.ts";
+import { testsOf, type Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { searchState } from "@/lib/search/connection.ts";
 import { isSearchProblem, SEARCH_SAID, type SearchWhy } from "@/lib/search/google.ts";
@@ -27,7 +28,7 @@ const METRICS = [
 const place = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10), values = (numbers: SearchNumbers) => ({ clicks: numbers.clicks, shown: numbers.shown, rate: numbers.rate ?? 0, position: place(numbers.position) ?? 0 });
 
 /** What people typed at Google, and what it earned. Google is asked when somebody looks, and nothing of it is stored for longer than a day. */
-export async function SearchTerms({ site, member, range, query }: { site: Site; member: Insider; range: Range; query: Query }) {
+export async function SearchTerms({ site, member, range, query, filters, bar }: { site: Site; member: Insider; range: Range; query: Query; filters: Filters; bar: BarProps }) {
   const state = await searchState(site.id), admin = member.role === "admin", why = text(query.search), said = why && Object.hasOwn(SEARCH_SAID, why) ? SEARCH_SAID[why as SearchWhy] : null;
   if (!state.connected) return <>
     {said && admin && <Alert tone="warning" title={said} />}
@@ -35,12 +36,12 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
       {admin ? <ConnectSearch siteId={site.id} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An admin can do that here.</p>}
     </Section></>;
 
-  const given = text(query.by), by = isSearchList(given) ? given : "query", term = text(query.term)?.slice(0, 2_000) || null, filters = readFilters(query);
+  const given = text(query.by), by = isSearchList(given) ? given : "query", term = text(query.term)?.slice(0, 2_000) || null;
   let report: SearchReport | undefined, problem: string | null = null;
   try { report = await searchReport(site, range, { by, term, filters }); } catch (error) { if (!isSearchProblem(error)) throw error; problem = error.message; }
   const now = Date.now(), days = report?.days.filter(day => day.clicks !== null) ?? [], many = text(query.all) === "1" ? 1_000 : MANY, props = report && { report, query, path: `/${site.id}/sources`, many, currency: site.currency };
   return <>
-    <FilterChips />
+    <FilterBar {...bar} besides={testsOf(filters).filter(({ key }) => report?.left.includes(key)).map(({ name }) => ({ name, why: "Google cannot filter by this." }))} />
     {term && <p><Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { term: null, by: null })}>Back to all terms</Link> Only people who typed <strong>{term}</strong>.</p>}
     {!admin && (problem ?? state.problem?.text) && <Alert tone="info" title={problem ?? state.problem!.text} />}
     {props && <Section title="From Google's search" hint={props.report.notes.join(" ") || undefined}>
@@ -60,7 +61,7 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
 }
 
 interface Shown { report: SearchReport; query: Query; path: string; many: number; currency: string; worth?: ReturnType<typeof withWorth>; problem?: string | null }
-async function Earned({ site, range, filters, ...shown }: Shown & { site: Site; range: Range; filters: ReturnType<typeof readFilters> }) {
+async function Earned({ site, range, filters, ...shown }: Shown & { site: Site; range: Range; filters: Filters }) {
   const worth = await searchWorth(site, range, { filters }).catch(error => { if (!isSearchProblem(error)) throw error; return null; });
   return <Rows {...shown} worth={worth && !worth.problem ? withWorth(shown.report, worth) : undefined} problem={worth?.problem} />;
 }

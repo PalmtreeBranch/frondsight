@@ -4,6 +4,7 @@ import { AiBrain01Icon } from "@hugeicons/core-free-icons";
 import { AskAdmin } from "@/components/app/ask-admin";
 import { Companies, Files, Missed, Never, Pages } from "@/components/app/bots-tables";
 import { QueryTabs, RangePicker } from "@/components/app/controls";
+import { FilterBar } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { Pager } from "@/components/app/pager";
 import { SearchBox } from "@/components/app/search-box";
@@ -15,7 +16,7 @@ import { CLASSES, type BotClass } from "@/lib/bots/data.ts";
 import { idsOf, nameOf, wordsIn } from "@/lib/bots/groups.ts";
 import { count, percent, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
-import { openPage, pageNumber, rangeProps, text, type Search } from "@/lib/page.ts";
+import { narrowed as narrowedBy, openPage, pageNumber, rangeProps, text, type Search } from "@/lib/page.ts";
 import { botFiles, botPages, botReport, botSeries, botState, errorShare, neverFetched, type BotFilters } from "@/lib/query/bots.ts";
 
 export const metadata: Metadata = { title: "Bots" };
@@ -30,7 +31,8 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
   const type = Object.hasOwn(CLASSES, text(query.class) ?? "") ? (text(query.class) as BotClass) : undefined, bot = wordsIn([text(query.bot)])[0], doubted = text(query.unconfirmed) === "1", asked = text(query.q)?.slice(0, 200).trim(), number = pageNumber(query.p);
   // A class and a company together mean what is in both, and nothing when there is no such bot.
   const both = [...(bot ? idsOf([bot]) : [])].filter(id => !type || idsOf([`class:${type}`]).has(id)), wide: BotFilters = { ...(bot ? { only: [bot] } : {}), believed: !doubted }, filters: BotFilters = { ...wide, ...(type || bot ? { only: bot ? (both.length ? both : ["-"]) : [`class:${type}`] } : {}) };
-  const [report, everything, narrowed, series, pages, missed, files, never] = await Promise.all([
+  const [{ bar }, report, everything, narrowed, series, pages, missed, files, never] = await Promise.all([
+    narrowedBy(site, member, query, "visits"),
     botReport(site, range, wide), botReport(site, range, { ...wide, believed: false }), type ? botReport(site, range, filters) : null, botSeries(site, range, bot ? "bot" : type ? "company" : "class", filters),
     botPages(site, range, { ...filters, ...(asked ? { page: asked } : {}) }, { limit: EACH, offset: (number - 1) * EACH }), botPages(site, range, filters, { missed: true, limit: 10 }), botFiles(site, range, filters),
     state.first && Date.now() - Date.parse(state.first) > WEEK ? neverFetched(site, range, ["class:answer", "class:search"], { limit: 10 }) : null,
@@ -38,6 +40,7 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
   const shown = narrowed ?? report, share = errorShare(shown.totals), about = shown.exact ? "" : "About ", failed = everything.totals.failed, open = Date.now() - range.to.getTime() < 60_000 ? series.at.length - 1 : undefined;
   const points = series.at.map((at, i) => ({ ...pointLabels(at, range.bucket), values: series.lines.map(line => line.values[i]) }));
   return <Page title="Bots" lead={LEAD} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
+    <FilterBar {...bar} never="Bots are not visitors, so this page counts all of them." />
     <div className={ui.tableScroll}><QueryTabs name="class" label="What they come for" fallback="all" value={type ?? "all"} options={TABS} /></div>
     <p className={ui.hint}>{type ? CLASSES[type].text : "Every page or file that a bot asked for counts once."}{bot && <> Only {nameOf(bot)}. <Link className={ui.link} href={withQuery(path, query, { bot: null, p: null })}>Show all</Link></>}</p>
     <Stats>

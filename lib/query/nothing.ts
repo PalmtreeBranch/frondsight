@@ -1,0 +1,37 @@
+import { Params } from "../core/db.ts";
+import type { Site } from "../core/sites.ts";
+import { PROVIDERS } from "../payments/names.ts";
+import { ask, askOne } from "./ask.ts";
+import { accountSql, eventSql, filterSql, notExcluded, only, testsOf, type FilterName, type Filters } from "./filters.ts";
+import { visitorsSql } from "./people.ts";
+import type { Range } from "./range.ts";
+
+/** What a page is made of, and so what is counted when nothing on it fits. Accounts are those of all time. */
+export type Counted = "visitors" | "accounts" | "events";
+export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. */ without: { name: FilterName; count: number } | null }
+
+/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. */
+export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted): Promise<Fit> {
+  const names = testsOf(filters).map(item => item.name), params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
+  if (!names.length) return { all: 0, without: null };
+  // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
+  const start = what === "accounts" ? "" : params.add(range.from), end = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${start} and ${column} < ${end}`;
+  const [tests, from] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), `frondsight.sessions s where s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
+    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name), "e")), `frondsight.events e where e.site_id = ${id} and e.name <> '$pageview' and ${time("e.ts")} and ${notExcluded("e")}`]
+      : [accountSql(params, site.id, filters, "a"), `frondsight.accounts a where a.site_id = ${id} and not a.excluded`];
+  const passed = tests.map((test, i) => `coalesce(${test}, false) as t${i}`), rest = (left: number) => tests.flatMap((_, i) => (i === left ? [] : [`t${i}`])).join(" and ") || "true";
+  // Whoever fails two of them is not let in by leaving out one.
+  const row = (await askOne<{ all: number; each: number[] }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}) x where ${tests.map((_, i) => `t${i}::int`).join(" + ")} >= ${tests.length - 1})
+    select (select ${many} from v where ${rest(-1)})::int as all, array[${tests.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each`, params.values))!;
+  const most = Math.max(...row.each);
+  return { all: row.all, without: most > row.all ? { name: names[row.each.lastIndexOf(most)], count: most } : null };
+}
+
+/** Where events come from that no browser ever sent, so that they belong to no visit. Null when one of them did come from a browser, or never came. */
+export async function neverSeen(siteId: string, events: string[]): Promise<string | null> {
+  const rows = await ask<{ name: string; seen: boolean; sources: string[] }>(siteId, `select n.name, bool_or(e.session_id is not null) as seen, array_agg(distinct e.source) as sources
+    from unnest($2::text[]) as n(name) cross join lateral (select e.session_id, e.source from frondsight.events e where e.site_id = $1 and e.name = n.name order by e.ts desc limit 500) e group by 1`, [siteId, events]);
+  if (rows.length < events.length || rows.some(row => row.seen)) return null;
+  const sources = new Set(rows.flatMap(row => row.sources)), all = (names: string[]) => [...sources].every(source => names.includes(source));
+  return all(Object.keys(PROVIDERS)) ? "your payment provider" : all(["sync"]) ? "your database" : all(["server"]) ? "your server" : "your server or your payment provider";
+}

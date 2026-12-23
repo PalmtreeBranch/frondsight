@@ -6,12 +6,13 @@ import { Icon } from "@/components/arc/lib/icons";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { LinkButton } from "@/components/app/link-button";
 import { RangePicker } from "@/components/app/controls";
+import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { Part } from "@/components/app/part";
 import { Delta, Page, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { count, percent, span } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { openPage, rangeProps, type Search } from "@/lib/page.ts";
+import { narrowed, openPage, rangeProps, type Search } from "@/lib/page.ts";
 import { listFunnels, runBefore, runFunnel, SMALL_BASE, stepLabel, type FunnelResult } from "@/lib/query/funnels.ts";
 
 export const metadata: Metadata = { title: "Funnels" };
@@ -19,8 +20,9 @@ export default async function Funnels({ params, searchParams }: { params: Promis
   const { site, range, member, query } = await openPage(params, searchParams), funnels = await listFunnels(site.id), nouns = plural(site.account_noun), now = new Date();
   const add = member.role === "admin" ? <LinkButton href={carry(`/${site.id}/funnels/new`, query)}>New funnel</LinkButton> : null;
   if (!funnels.length) return <Page title="Funnels"><EmptyState icon={<Icon icon={FilterIcon} size={20} />} title="No funnels yet" description={`A funnel shows how many ${nouns} get through your onboarding or checkout, and which ones stopped at each step.${add ? " FrondSight suggests the first ones from your own events." : ""}`} action={add} /></Page>;
-  const counted = { account: nouns, user: "users", visitor: "visitors", mixed: "visitors" };
-  return <Page title="Funnels" actions={<><RangePicker {...rangeProps(range, site.timezone)} />{add}</>}>
+  const { filters, bar, any } = await narrowed(site, member, query, "funnels"), counted = { account: nouns, user: "users", visitor: "visitors", mixed: "visitors" };
+  return <Page title="Funnels" actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{add}</>}>
+    <FilterBar {...bar} />
     <div className={ui.columns}>{funnels.map(funnel => {
       // The steps are known before anybody is counted, so a card has its height from the start and nothing below it jumps.
       const card = (said: ReactNode, found?: FunnelResult["steps"]) => <>
@@ -30,8 +32,8 @@ export default async function Funnels({ params, searchParams }: { params: Promis
       return <Link key={funnel.id} href={carry(`/${site.id}/funnels/${funnel.id}`, query)} className={ui.funnelCard}>
         {/* Each is worked out after the one before it, so the last of many can take minutes. With another period a card begins anew instead of showing the old numbers for as long. */}
         <Part key={JSON.stringify(query)} instead={busy => card(busy ?? "Counting…")}>{async () => {
-          const [{ steps, entered, completed, small }, past] = await Promise.all([runFunnel(site, funnel, range, undefined, now), runBefore(site, funnel, range, now)]);
-          return card(<>{entered ? `${count(completed)} of ${count(entered)} ${counted[funnel.entity]} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${counted[funnel.entity]} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta range={range} share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.</>, steps);
+          const [{ steps, entered, completed, small }, past] = await Promise.all([runFunnel(site, funnel, range, undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
+          return card(<>{entered ? `${count(completed)} of ${count(entered)} ${counted[funnel.entity]} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${counted[funnel.entity]}${any ? " that fit your filters" : ""} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta range={range} share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.</>, steps);
         }}</Part>
       </Link>;
     })}</div>

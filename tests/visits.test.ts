@@ -37,7 +37,7 @@ describe("the list of visits", () => {
     await visit(1, { at: 300, pages: ["/", "/pricing"], account_id: "acme" }); await visit(2, { at: 200, events: [["signup_completed"]], device: "Phone" }); await visit(3, { at: 100, account_id: "team" }); await visit(4, { at: 60 * 24 * 50 });
     const ids = async (filters: any, more = {}) => (await listVisits(await site(), ALL, range, filters, more)).visits!.map(row => row.id);
     expect(await ids({})).toEqual([id(2), id(1)]); expect(await ids({ page: "/pricing" })).toEqual([id(1)]); expect(await ids({ event: "signup_completed" })).toEqual([id(2)]); expect(await ids({ "device.not": "Phone" })).toEqual([id(1)]); expect(await ids({}, { account: "acme" })).toEqual([id(1)]); expect(await ids({}, { account: "team" })).toEqual([]);
-    expect(await show({ account: "acme" })).toContain("Only visits of acme"); expect(await show({ event: "nothing" })).toContain("No visits in this period");
+    expect(await show({ account: "acme" })).toContain("Only visits of acme"); expect(await show({ event: "nothing" })).toMatch(/Nobody in this period fits “Event in the visit is Nothing”. Without it there are 2 visitors.*Take it away/s); expect(await show({ event: "nothing", account: "acme" })).toContain("No visits in this period");
   });
   it("goes on by the last visit, so that new ones move nothing, also when two began in the same moment", async () => {
     const at = ago(500); for (let n = 1; n <= 7; n++) await insert("sessions", { id: id(n), site_id: "s1", visitor_id: `v${n}`, started_at: n < 5 ? at : ago(500 - n), last_at: ago(490) });

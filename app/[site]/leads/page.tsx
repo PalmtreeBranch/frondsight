@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
-import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
+import { QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
+import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LeadActions } from "@/components/app/lead-actions";
 import { LeadSetup } from "@/components/app/lead-setup";
+import { NothingFits } from "@/components/app/nothing-fits";
 import { Pager } from "@/components/app/pager";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
@@ -17,10 +19,11 @@ import { accountName, shortId } from "@/lib/names.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { narrow } from "@/lib/narrow.ts";
 import { requestOrigin } from "@/lib/origin.ts";
-import { openPage, pageNumber, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
+import { narrowed, openPage, pageNumber, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
-import { readFilters } from "@/lib/query/filters.ts";
+import type { Filters } from "@/lib/query/filters.ts";
+import { notSingly } from "@/lib/query/singly.ts";
 import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy, type LeadFigures } from "@/lib/query/leads.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 
@@ -28,18 +31,18 @@ export const metadata: Metadata = { title: "Leads" };
 const VIEWS = [{ value: "leads", label: "Leads" }, { value: "setup", label: "Set up" }], PER_PAGE = 25;
 
 export default async function Leads({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup";
-  return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup", { filters, bar } = await narrowed(site, member, query, "money");
+  return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {any && <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="leads" value={setup ? "setup" : "leads"} options={VIEWS} /></div>}
-    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={member.role === "admin"} />}
+    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <><FilterBar {...bar} /><Report site={site} range={range} query={query} filters={filters} editable={member.role === "admin"} /></>}
   </Page>;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const days = (value: number) => (value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
-async function Report({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
-  const path = `/${site.id}/leads`, noun = site.account_noun, nouns = plural(noun), filters = readFilters(query), page = pageNumber(query.p);
+async function Report({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
+  const path = `/${site.id}/leads`, noun = site.account_noun, nouns = plural(noun), page = pageNumber(query.p);
   const [kinds, keys, links, has] = await Promise.all([
     leadKinds(site.id), leadKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
     askOne(site.id, "select exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring", [site.id]),
@@ -48,7 +51,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...Object.entries(LEAD_BY).filter(([value]) => value !== "kind" || (kinds.length > 1 && !kind)).map(([value, label]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))];
   const by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as LeadBy, label = options.find(option => option.value === by)!.label, credited = isSourceBy(by), model = isModel(query.credit) ? query.credit : "first";
   const report = await leadReport(site, range, { by, model, filters, kind }), { totals, previous, ads } = report, paying = has!.money || has!.recurring, write = (value: number) => money(Math.round(value), site.currency);
-  const listed = await leadRows(site.id, report.listed.slice((page - 1) * PER_PAGE, page * PER_PAGE));
+  const hidden = notSingly(filters), listed = hidden ? [] : await leadRows(site.id, report.listed.slice((page - 1) * PER_PAGE, page * PER_PAGE));
 
   type Column = { label: string; cell: (row: LeadFigures & { cost: number | null }) => string; sort?: keyof LeadFigures | "cost" };
   const columns: Column[] = [
@@ -64,7 +67,6 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
   const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: null, sort: null } : null; return step && withQuery(path, query, { ...step, p: null }); };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: point.before ? { leads: point.before.leads, customers: point.before.customers } as Record<string, number> : {} }));
   return <>
-    <FilterChips />
     {kinds.length > 1 && <div className={ui.picks}><QuerySelect name="kind" label="Kind of lead" fallback="all" value={kind ?? "all"} options={[{ value: "all", label: "All kinds" }, ...kinds.map(item => ({ value: item.key, label: item.label }))]} /></div>}
     <MetricBoard label="Leads over time" metrics={[{ key: "leads", label: "Leads", unit: "count" }, ...(paying ? [{ key: "customers", label: "Became customers", unit: "count" as const }] : [])]} totals={{ leads: totals.leads, customers: totals.customers }} previousTotals={{ leads: previous.leads, customers: previous.customers }} points={points} period={chartPeriod(range, site.timezone)} />
     <Stats>
@@ -77,7 +79,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
     </Stats>
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
-      {!shown.length ? <p className={ui.card}>No leads in this period.</p> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
         {shown.map(row => { const href = into(row.value), name = valueLabel(by, row.value, names); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${name}`}>{name}</Link> : <span className={cx(ui.truncate, row.value.startsWith("(") && ui.muted)}>{name}</span>}</td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
@@ -86,6 +88,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
       {report.truncated && <p className={ui.hint}>This period has more leads than one report can follow, so the latest 50,000 are counted.</p>}
     </Section>
+    {hidden && report.listed.length > 0 && <Section title="Latest leads"><p className={ui.card}>{hidden}</p></Section>}
     {listed.length > 0 && <Section title="Latest leads" hint="No names, and nothing that somebody wrote in a form." action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "lead_list", view: null, p: null })} />}>
       <Table label="Latest leads" head={[{ label: "When and where" }, { label: "What" }, { label: "From" }, { label: "Status" }, { label: capital(noun) }, ...(editable ? [{ label: "", num: true }] : [])]}>
         {listed.map(lead => <tr key={lead.id}>

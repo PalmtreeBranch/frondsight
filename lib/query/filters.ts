@@ -126,7 +126,7 @@ function readAll(input: URLSearchParams | Record<string, unknown>): FilterTest[]
 }
 export const filtersOfTests = (tests: Pick<FilterTest, "name" | "values">[]): Filters => Object.fromEntries(tests.map(({ name, values }) => [name, values.length > 1 ? values : values[0]]));
 /** The filters one by one, in the order in which they are offered. */
-export const testsOf = (filters: Filters): FilterTest[] => readAll(filters);
+export const testsOf = (filters: Filters | URLSearchParams): FilterTest[] => readAll(filters);
 
 /** Whether a filter says something about customers, which not everybody may ask. What events are called and how often they came is no secret. */
 const isPrivate = ({ key, test, values }: FilterTest) => propOf(key) !== null || (key === "reached" && values.some(aboutCustomers)) || (key === "event" && values.some(test === "is" || test === "not" ? aboutMoney : maybeMoney));
@@ -135,20 +135,26 @@ export const readFilters = (input: URLSearchParams | Record<string, unknown>, vi
 
 /**
  * What a report is made of, which decides what it can be asked: whole visits, money and customers with the visit that gets the
- * credit, visits that are shown one by one, events with those of a server among them, or accounts, which keep a little of the visit
- * that brought them.
+ * credit, visits that are shown one by one, events with those of a server among them, the way through a funnel, which goes by the
+ * visit of its first step, or accounts, which keep a little of the visit that brought them.
  */
-export type Subject = "visits" | "money" | "single" | "events" | "accounts";
-const DEEP: FilterKey[] = ["exit", "page", "event", "city"];
+export type Subject = "visits" | "money" | "single" | "events" | "funnels" | "accounts" | "search";
+const DEEP: FilterKey[] = ["exit", "page", "event", "city"], GOOGLES: FilterKey[] = ["page", "entry", "country", "device", "channel", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
 const KEEPS = "An account keeps its source, its first page, country, region and device. It does not keep its other pages and the city.";
 /** Why a report cannot follow a filter, or null when it can. */
 export function whyNot(subject: Subject, { key, test }: Pick<FilterTest, "key" | "test">): string | null {
   if (subject === "accounts" && DEEP.includes(key)) return KEEPS;
+  if (subject === "search" && !GOOGLES.includes(key)) return "Google tells the page, the country and the device of a search, and nothing else.";
   if (subject === "single" && test !== "is" && (key === "region" || key === "city")) return "Where visits are shown one by one, a region or a city can be chosen, but not left out or searched.";
   return null;
 }
 /** What to know about a filter that is followed as far as it goes, or null. */
-export const onlyPart = (subject: Subject, key: FilterKey): string | null => (!DEEP.includes(key) ? null : subject === "money" ? "Only customers whose visit is still kept." : subject === "events" ? "Only events that belong to a visit. Your server does not tell in which visit something happened." : null);
+export const onlyPart = (subject: Subject, key: FilterKey): string | null => (DEEP.includes(key) ? PART[subject] ?? null : null);
+const PART: Partial<Record<Subject, string>> = {
+  money: "Customers and revenue: only those whose visit is still kept.",
+  events: "Only events that belong to a visit. Your server does not tell in which visit something happened.",
+  funnels: "Only those whose first step belongs to a visit. Your server does not tell in which visit something happened.",
+};
 export const NO_RIGHT = "Only people who may see customers can use this.", TOO_MANY = "Ten filters are the most. Take one away first.";
 
 export interface Said { name: FilterName; why: string }
@@ -290,7 +296,17 @@ type Found = Map<string, string[]>;
 export const askedOf = ({ name, values }: Pick<FilterTest, "name" | "values">) => JSON.stringify([name, ...values]);
 export const withFound = (filters: Filters, found: Found): Filters => Object.defineProperty({ ...filters }, FOUND, { value: found });
 /** The same filters without one of them. What was looked up about the others stays. */
-export function without(filters: Filters, name: FilterName): Filters { const { [name]: _, ...rest } = filters, found = (filters as { [FOUND]?: Found })[FOUND]; return found ? withFound(rest, found) : rest; }
+export const without = (filters: Filters, name: FilterName): Filters => sameFound(filters, Object.fromEntries(Object.entries(filters).filter(([key]) => key !== name)));
+/** One of the filters alone. */
+export const only = (filters: Filters, name: FilterName): Filters => sameFound(filters, { [name]: filters[name] });
+/**
+ * For a list to choose from: without the filter that names values of this very field, so that a second one can be added to the
+ * first. A visit has several pages and events, so a list of those shows the others anyway.
+ */
+export const besides = (filters: Filters, key: FilterKey): Filters => (isDimension(key) && filters[key] !== undefined ? without(filters, key) : filters);
+/** The values that a filter names, whether it holds one or several. */
+export const namedIn = (filters: Filters, name: FilterName): string[] => [filters[name] ?? []].flat();
+const sameFound = (from: Filters, some: Filters): Filters => { const found = (from as { [FOUND]?: Found })[FOUND]; return found ? withFound(some, found) : some; };
 /** Whether a person passes a filter about people. `person` is an expression such as `personSql("s")`. */
 function personPasses(params: Params, site: SiteParam, filters: Filters, item: FilterTest, person: string): string {
   const keys = (filters as { [FOUND]?: Found })[FOUND]?.get(askedOf(item)), others = othersThan(item);

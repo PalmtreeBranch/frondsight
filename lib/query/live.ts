@@ -47,6 +47,7 @@ export interface LiveNow extends LiveMoment {
   /** Visitors in each of the last 30 minutes, the oldest first. */ minutes: number[];
   /** Null where visits may not be looked at one by one. */ people: LivePerson[] | null; events: LiveEvent[] | null;
   /** The visit that everything is narrowed to, also when it is over. */ visit?: LivePerson | null;
+  /** They are not shown because the filters lead to a place where too few people live. */ few?: true;
 }
 /** What the page is narrowed to. A visit is known by its id and is no filter of the reports. */
 export interface LiveOnly { filters?: Filters; visit?: string | null }
@@ -121,7 +122,7 @@ const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.string
 /** Now. Everybody who looks at the same view within two seconds gets the same answer. */
 export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, given), 2, async () => {
   const only = { ...given, filters: await whom(site, viewer, given.filters ?? {}) };
-  const follow = mayFollow(site, viewer) && namesAll(only.filters), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
+  const may = mayFollow(site, viewer), follow = may && namesAll(only.filters), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
   // Of each visitor the visit that they are in, and only then the filters. The other way round somebody who went on to another page would still be on the first one.
   const site1 = here.add(site.id), present = `select now() as at, s.* from (select distinct on (s.visitor_id) s.* from frondsight.sessions s
     where s.site_id = ${site1} and s.last_at > now() - interval '${PRESENT}' and ${notExcluded("s")} order by s.visitor_id, s.last_at desc, s.id) s where ${passed(here, site, only)}`;
@@ -146,7 +147,7 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   return {
     at: iso(now!.at as unknown as string), visitors: now!.visitors, lists: lists(now!.counts), places: places(now!.spots), minutes: each,
     people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
-    ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}),
+    ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}), ...(may && !follow ? { few: true as const } : {}),
   };
 });
 

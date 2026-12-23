@@ -547,6 +547,8 @@
   & .insight .bar[data-tone="bars"] { background: color-mix(in oklab, var(--bar-first) 16%, transparent); }
   & .listRow[data-still], & .cellButton[data-still] { cursor: default; color: var(--text-secondary); }
   & .listRow[data-still]:hover { background: transparent; }
+  /* Others are chosen, and this one is there to be added. */
+  & .listRow[data-out] { color: var(--text-secondary); }
 
   & .fullList { display: grid; min-width: 0; gap: 12px; }
   & .fullList .tableTools { margin: 0; }

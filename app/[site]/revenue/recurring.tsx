@@ -7,7 +7,9 @@ import { QuerySelect } from "@/components/app/controls";
 import { FlowChart, type FlowPoint } from "@/components/app/flow-chart";
 import { LeaveOutShort } from "@/components/app/leave-out-short";
 import { LinkButton } from "@/components/app/link-button";
+import { NothingFits } from "@/components/app/nothing-fits";
 import { cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an, count, date, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
@@ -15,25 +17,27 @@ import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
-import { propKeys } from "@/lib/query/accounts.ts";
+import { propKeys, silentAccounts } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
+import type { Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, isRunning, type Range } from "@/lib/query/range.ts";
 import { average, ENOUGH, KINDS, lifetime, lossRate, type Figures, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, recurringReport, SHORT, subscriptionKeys, type RecurringBy } from "@/lib/query/recurring.ts";
+import { notSingly } from "@/lib/query/singly.ts";
 
 const COMING = { trial: "Trial ends", ends: "Subscription ends", late: "Payment is late" } as const;
 /** With less than ten customers for a month, one who leaves would look like a crowd. */
 const STEADY = 10;
 
 /** What customers pay every month, how that changed, and where those customers came from. */
-export async function Recurring({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
+export async function Recurring({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
   const noun = site.account_noun, nouns = plural(noun), settings = `/${site.id}/settings`;
   if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={`${settings}?tab=stripe`}>Connect payments</LinkButton><LinkButton variant="secondary" href={`${settings}?tab=database`}>Read your database</LinkButton></div>} />;
   const [keys, details, links] = await Promise.all([propKeys(site.id), subscriptionKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]);
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
-  const report = await recurringReport(site, range, { by, model }), { totals, previous, left, coming } = report, write = (value: number) => money(Math.round(value), site.currency), change = (value: number) => (Math.round(value) ? `${value > 0 ? "+" : "−"}${write(Math.abs(value))}` : "");
+  const [report, silent] = await Promise.all([recurringReport(site, range, { by, model, filters }), silentAccounts(site, filters)]), hidden = notSingly(filters), { totals, previous, left, coming } = report, write = (value: number) => money(Math.round(value), site.currency), change = (value: number) => (Math.round(value) ? `${value > 0 ? "+" : "−"}${write(Math.abs(value))}` : "");
   const board = (figures: Pick<Figures, "closing" | "payers">) => ({ monthly: Math.round(figures.closing), payers: figures.payers, each: Math.round(average(figures) ?? 0) }), start = { closing: totals.opening, payers: totals.openingPayers };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: board({ closing: point.monthly, payers: point.payers }), previous: {} })), flows: FlowPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), values: point.moves }));
   const running = isRunning(range) ? points.length - 1 : undefined, moved = (Object.keys(KINDS) as Kind[]).filter(kind => totals.moves[kind].payers), lost = lossRate(totals), lostBefore = lossRate(previous), life = lifetime(totals), still = totals.opening ? totals.grown / totals.opening : null;
@@ -41,6 +45,7 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
   const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   return <>
+    <UnknownAccounts silent={silent} noun={noun} />
     <MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />
     <Stats>
       <Stat label="Lost per month" value={lost === null ? "Unknown" : percent(lost, 1)} delta={lost !== null && lostBefore !== null && previous.months >= STEADY ? <Delta range={range} value={lost} previous={lostBefore} lowerIsBetter share /> : undefined} note={totals.moves.lost.payers ? `${count(totals.moves.lost.payers)} ${totals.moves.lost.payers === 1 ? noun : nouns} left` : `No ${noun} left`} />
@@ -63,7 +68,7 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
     </Section>
     <Section title="Where it comes from" hint={credited ? MODELS[model].hint : by === "plan" ? `Whoever has two plans counts under both.` : by.startsWith("prop:") ? `By what each ${noun} has as its ${by.slice(5)} now.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "recurring", view: null })} />}>
       <div className={ui.picks}><QuerySelect name="split" label="Split by" fallback="plan" value={by} options={options} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
-      {!shown.length ? <p className={ui.card}>Nobody paid a subscription in this period.</p> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head}>
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/revenue`} filters={filters} of="accounts" none="Nobody paid a subscription in this period." /> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head}>
         {shown.map(({ value, figures }) => { const rate = lossRate(figures), fresh = figures.moves.new.payers + figures.moves.returned.payers; return <tr key={value}><td><span className={ui.truncate}>{valueLabel(by, value, Object.fromEntries(links.map(link => [link.id, link.name])))}</span></td><td className={ui.num}>{write(figures.closing)}</td><td className={ui.num}>{totals.closing && figures.closing > 0 ? percent(figures.closing / totals.closing) : ""}</td><td className={ui.num}>{part(figures.payers)}</td><td className={ui.num}>{change(figures.closing - figures.opening)}</td><td className={ui.num}>{fresh >= .05 ? part(fresh) : ""}</td><td className={ui.num}>{figures.moves.lost.payers >= .05 ? part(figures.moves.lost.payers) : ""}</td>{steady && <td className={ui.num}>{rate !== null && figures.months >= STEADY ? percent(rate, 1) : ""}</td>}</tr>; })}
       </Table>}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}
@@ -78,11 +83,12 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
         {coming.ends.subscriptions > 0 && <Stat label="Subscriptions that will end" value={count(coming.ends.subscriptions)} note={`${change(-coming.ends.monthly)} a month`} />}
         {coming.late.subscriptions > 0 && <Stat label="Late payments" value={count(coming.late.subscriptions)} note={`${write(coming.late.monthly)} a month at risk`} />}
       </Stats>
-      <Table label="What comes next" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "A month", num: true }]}>
+      {hidden ? <p className={ui.card}>{hidden}</p> : <Table label="What comes next" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "A month", num: true }]}>
         {coming.first.map((row, i) => <tr key={i}><td className={ui.nowrap}>{row.at ? date(row.at, site.timezone) : "Now"}</td><td className={ui.nowrap}>{who(row)}</td><td className={ui.nowrap}>{COMING[row.what]}</td><td>{row.plan ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{write(row.monthly)}</td></tr>)}
-      </Table>
+      </Table>}
     </Section>}
-    {report.changes.length > 0 && <Section title="Latest changes" hint={report.changed > report.changes.length ? `The last ${report.changes.length} of ${count(report.changed)} in this period.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "changes", view: null })} />}>
+    {hidden && report.changes.length > 0 && <Section title="Latest changes"><p className={ui.card}>{hidden}</p></Section>}
+    {!hidden && report.changes.length > 0 && <Section title="Latest changes" hint={report.changed > report.changes.length ? `The last ${report.changes.length} of ${count(report.changed)} in this period.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "changes", view: null })} />}>
       <Table label="Latest changes" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "Change", num: true }, { label: "A month now", num: true }]}>
         {report.changes.map((row, i) => <tr key={i}><td className={ui.nowrap}>{dateTime(row.at, site.timezone)}</td><td className={ui.nowrap}>{who(row)}</td><td><span className={ui.nowrap}><i className={cx(ui.kind)} data-kind={row.kind} aria-hidden="true" />{KINDS[row.kind].label}</span></td><td>{row.from && row.to && row.from !== row.to ? `${row.from} → ${row.to}` : row.to ?? row.from ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{change(row.after - row.before)}</td><td className={ui.num}>{write(row.after)}</td></tr>)}
       </Table>

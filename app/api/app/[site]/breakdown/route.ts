@@ -1,14 +1,16 @@
 import { goalIn } from "@/lib/aim.ts";
-import { readFilters } from "@/lib/query/filters.ts";
-import { listRows, outcomes } from "@/lib/query/outcomes.ts";
+import { filtersFor } from "@/lib/query/filters.ts";
+import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { periodOf } from "@/lib/query/period.ts";
 import { isBreakdownKey } from "@/lib/query/web.ts";
+import { whom } from "@/lib/query/whom.ts";
+import { memberView } from "@/lib/share/view.ts";
 import { forMember } from "../../access.ts";
 
-/** One list of the overview. With `results` its rows say what they brought, which takes longer to work out. */
-export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async site => {
-  const query = new URL(request.url).searchParams, by = query.get("by"), key = isBreakdownKey(by) ? by : "page", filters = readFilters(query), limit = Math.min(500, Math.max(1, Math.trunc(Number(query.get("limit"))) || 6));
-  const range = await periodOf(site, { range: query.get("range"), from: query.get("from"), to: query.get("to") });
-  const brought = query.has("results") ? (await outcomes(site, range, { by: [key], filters, goal: goalIn(query.get("goal") ?? undefined, site.aim) })).by.get(key) : undefined;
-  return listRows(site, range, key, { filters, limit, brought });
+/** One list of the overview. With `results` its rows say what they brought, which takes longer to work out. With `choose` it also has what is not chosen yet, see `choiceRows`. */
+export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
+  const query = new URL(request.url).searchParams, by = query.get("by"), key = isBreakdownKey(by) ? by : "page", viewer = memberView(member.role), limit = Math.min(500, Math.max(1, Math.trunc(Number(query.get("limit"))) || 6));
+  const [range, filters] = await Promise.all([periodOf(site, { range: query.get("range"), from: query.get("from"), to: query.get("to") }), whom(site, viewer, filtersFor("money", viewer, query).filters)]), goal = goalIn(query.get("goal") ?? undefined, site.aim), results = query.has("results");
+  if (query.has("choose")) return choiceRows(site, range, key, { filters, limit, results, goal, viewer });
+  return listRows(site, range, key, { filters, limit, viewer, brought: results ? (await outcomes(site, range, { by: [key], filters, goal })).by.get(key) : undefined });
 });
