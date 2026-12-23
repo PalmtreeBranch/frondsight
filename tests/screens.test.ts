@@ -94,7 +94,8 @@ describe("the page of a workspace", () => {
   });
   it("asks about a purchase before it says how the plan stands", async () => {
     off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); expect(words(await page(ann, id))).toContain("The trial of this workspace has ended.");
-    const asked = vi.spyOn(billing, "refreshForPage").mockImplementation(async () => { await insert("billing", { workspace_id: id, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: inDays(30) }); });
+    // Stripe takes its time, and the page waits for it.
+    const asked = vi.spyOn(billing, "refreshForPage").mockImplementation(async () => { await new Promise(done => setTimeout(done, 200)); await insert("billing", { workspace_id: id, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: inDays(30) }); });
     expect(words(await page(ann, id, { from: "stripe" }))).toContain("The reports of this workspace are open."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
   });
 });
@@ -150,6 +151,9 @@ describe("a new site", () => {
     // The only one that takes a site is named in the form, or the action would ask which of the two is meant.
     const first = await workspaceIn("active", { name: "First" }); await join(first, member); expect(await show(ann, New)).toContain(`<input type="hidden" name="workspace" value="${first}"/>`); expect(shell.workspace.name).toBe("First"); expect(await show(ann, New, {}, { workspace: over })).toBe(`/workspace/${over}`);
     const second = await workspaceIn("active", { name: "Second" }); await join(second, member); const asked = await show(ann, New); expect(asked).not.toContain('type="hidden" name="workspace"'); expect(words(asked)).toContain("Workspace"); expect(shell.workspace.name).toBe("FrondSight");
+    // Whoever runs one and only reads in the other is asked to turn to an admin of that other one, and gets no form for it.
+    const read = await workspaceIn("active", { name: "Read" }); await join(read, member, "viewer"); await makeMember("bo@example.com", "admin", read);
+    const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an admin of a workspace can add a site to it. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
   });
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
     const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An admin has to add the first site."); await makeSite("shop");
