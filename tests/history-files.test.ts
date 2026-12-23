@@ -4,8 +4,10 @@ import { rowsIn, rowsOf, rowText } from "../lib/history/csv.ts";
 import { linesOf, openFiles, type Chosen, type Opened } from "../lib/history/files.ts";
 import { gather, lookThrough } from "../lib/history/look.ts";
 import { fold, linesIn, piecesOf } from "../lib/history/pieces.ts";
+import { cameIn, customersIn, CUSTOMERS_TEMPLATE, originFrom } from "../lib/history/origins.ts";
 import { daysText, planOf, planText, type There } from "../lib/history/plan.ts";
-import { COUNTS, each, howMany, isDay, joined, shared, shares, without, type Counts, type Days, type Line } from "../lib/history/rows.ts";
+import { COLUMNS, COUNTS, each, howMany, isDay, joined, shared, shares, without, type Counts, type Days, type Line } from "../lib/history/rows.ts";
+import { COLUMN_NOTES, TEMPLATE } from "../lib/history/template.ts";
 import { hostAllowed } from "../lib/ingest/origin.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { FILES, ROWS, SOURCES } from "./history-example.ts";
@@ -108,6 +110,70 @@ describe("a file of one's own", () => {
     await refuses(openFiles([]), "no file with history");
     await refuses(lookThrough(await openFiles([text("date,visitors\n2026-11-01,0\n")])), "nothing in it that was counted");
     await refuses(lookThrough(await openFiles([text("date,list,value,visitors\n2026-11-01,page,/,1\n")])), 'Every day needs a row with the list "total"');
+  });
+});
+
+describe("the template", () => {
+  it("can be brought in as it is, with every list in it", async () => {
+    const opened = await openFiles([text(TEMPLATE)]), { lines, bad } = await all(opened), look = await lookThrough(opened);
+    expect(bad).toBe(0);
+    expect(new Set(lines.map(({ kind }) => kind)).size).toBe(11);
+    expect(look).toMatchObject({ first: "2025-01-01", last: "2025-01-02", bad: 0, missing: [], problems: [], crowded: {}, stretches: [["2025-01-01", "2025-01-02"]] });
+    // Every column is explained, and none that is not there.
+    expect(COLUMN_NOTES.flatMap(([names]) => names.split(", "))).toEqual([...COLUMNS]);
+  });
+  it("adds up, because somebody will copy how it does so", async () => {
+    const { lines } = await all(await openFiles([text(TEMPLATE)])), [total] = lines, sources = lines.filter(({ kind }) => kind === "source");
+    for (const name of ["visits", "pageviews", "bounces", "seconds"] as const) expect([name, sources.reduce((sum, line) => sum + line[name]!, 0)]).toEqual([name, total[name]]);
+    for (const line of lines) expect([line.kind, line.visitors! <= line.visits!, line.bounces! <= line.visits!]).toEqual([line.kind, true, true]);
+  });
+});
+
+describe("a list of customers", () => {
+  const list = (content: string, guard?: boolean) => customersIn(text(content, "customers.csv"), guard);
+  it("says who came from where and since when", async () => {
+    expect(await list(CUSTOMERS_TEMPLATE)).toEqual({ bad: 0, problems: [], rows: [
+      { who: "acc_1042", first: "2025-03-01", origin: { utm_source: "google", utm_medium: "cpc", utm_campaign: "spring-sale", landing_path: "/pricing" } },
+      { who: "cus_example", first: "2025-03-02", origin: { referrer: "news.example.org", landing_path: "/" } },
+      { who: "acc_1043", first: null, origin: { utm_source: "newsletter", utm_medium: "email" } },
+    ] });
+    // Other names for the columns, semicolons, and a source that is the name of a site.
+    expect((await list("Account ID;First visit;Source;UTM medium\na1;1.5.2026;Hacker News;\na2;2026-05-02 10:22;hn;Social\na3;;direct;\na4;31.12.2025;;\n")).rows).toEqual([
+      { who: "a1", first: "2026-05-01", origin: { referrer: "news.ycombinator.com" } }, { who: "a2", first: "2026-05-02", origin: { utm_source: "hn", utm_medium: "social" } }, { who: "a3", first: null, origin: { channel: "Direct" } }, { who: "a4", first: "2025-12-31", origin: null },
+    ]);
+  });
+  it("leaves out what cannot be read, and says what that is", async () => {
+    const { rows, bad, problems } = await list('customer,source,first_seen\na1,google,2025-01-01\nsomebody@example.com,google,2025-01-01\na1,bing,2025-01-02\n,google,\na2,,\na3,google,tomorrow\n"+46 70 123 45 67",x,\n');
+    expect(rows).toEqual([{ who: "a1", first: "2025-01-01", origin: { referrer: "google.com" } }]);
+    expect(bad).toBe(6);
+    expect(problems).toEqual(["Row 3: Send your own id or the customer's number, not an email address.", "Row 4: This customer stands further up already.", "Row 5: There is no id in it.", "Row 6: It does not say where this customer came from.", 'Row 7: "tomorrow" is not a day.']);
+  });
+  it("is refused as a whole when nothing in it helps", async () => {
+    await refuses(list("customer,source\na@example.com,google\nb@example.com,bing\n"), "Send your own id or the customer's number, not an email address.");
+    await refuses(list("name,source\nAcme,google\n"), 'needs a line of names at the top, with "customer" among them');
+    await refuses(list(""), 'with "customer" among them');
+    await refuses(list("customer,source\n"), "There is no customer in this list");
+    await refuses(list("customer,first_seen\na1,3/4/2025\na2,5/6/2025\n"), "Write them as 2026-04-03.");
+    await refuses(list(`customer,source\n${"a,b\n".repeat(20_001)}`), "A list has room for 20,000 customers.");
+    await refuses(customersIn({ blob: { size: 30_000_000 } as Blob }), "too large");
+    expect((await list("customer,first_seen\na1,3/4/2025\na2,25/6/2025\n")).rows.map(({ first }) => first)).toEqual(["2025-04-03", "2025-06-25"]);
+  });
+  it("passes the guard on a page and once more on the server", async () => {
+    const { rows } = await list("customer,source,medium,campaign,referrer,landing_page\na1,Jo@Example.com,Mail,Spring Sale,https://www.google.com/search?q=secret,https://example.com/invite/8f14e45fceea167a5a36dedd4bea2543?email=jo@example.com\n");
+    expect(rows).toEqual([{ who: "a1", first: null, origin: { utm_medium: "mail", utm_campaign: "spring-sale", referrer: "google.com", landing_path: "/invite/:id" } }]);
+    expect(cameIn(rows)).toEqual(rows);
+    // A page could have been told to send anything.
+    expect(cameIn([...rows, { who: "jo@example.com", first: "2025-01-01" }, { who: "a2", first: "2025-02-31", origin: { referrer: "Google", utm_source: "jo@example.com", nonsense: 1 } }, { who: "a3", origin: { utm_source: ["x"] } }, null, 7, { who: { a: 1 }, first: "2025-01-01" }])).toEqual([...rows, { who: "a2", first: null, origin: { referrer: "google.com" } }]);
+    expect(() => cameIn({})).toThrow("no list of customers");
+    expect(() => cameIn(new Array(20_001).fill(rows[0]))).toThrow("no list of customers");
+    // Whoever switched the guard off keeps addresses as ids.
+    expect((await list("customer,source\nJo@example.com,google\n", false)).rows[0].who).toBe("Jo@example.com");
+  });
+  it("knows a direct visit only when that is said", () => {
+    for (const [given, made] of [[{}, null], [{ referrer: "checkout.stripe.com" }, null], [{ referrer: "Direct / None" }, { channel: "Direct" }], [{ utm_source: "(direct)" }, { channel: "Direct" }], [{ landing_path: "/a" }, null], [{ referrer: "Direct", landing_path: "/a" }, { channel: "Direct", landing_path: "/a" }], [{ referrer: "Some Letter" }, { utm_source: "some-letter" }]] as const) {
+      expect(originFrom(given)).toEqual(made);
+      if (made) expect(originFrom(made)).toEqual(made);
+    }
   });
 });
 

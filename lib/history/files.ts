@@ -30,7 +30,7 @@ const UNKNOWN = (name: string) => `${name} cannot be read. It needs a line of na
 
 /** The names of the columns, from the beginning of a file. */
 async function namesOf(bytes: AsyncIterable<Uint8Array>): Promise<string[]> { for await (const { rows } of rowsOf(bytes)) return tidyNames(rows[0]); return []; }
-const tidyNames = (names: string[]) => names.map(name => name.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+export const tidyNames = (names: string[]) => names.map(name => name.trim().toLowerCase().replace(/[\s-]+/g, "_"));
 
 /** Looks what the chosen files are, without reading them. It throws a sentence for the page when there is nothing to be done with them. */
 export async function openFiles(chosen: Chosen[], most = MOST_BYTES): Promise<Opened> {
@@ -68,20 +68,27 @@ const KNOWN_LISTS: Record<string, Kind> = { ...LISTS, totals: "all", all: "all",
 /** In 3/4/2026 either number can be the month. The first date with a number above 12 settles it for the whole file. */
 type Slashes = "dmy" | "mdy" | null;
 const SLASHES = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/, timeless = (text: string) => text.trim().replace(/[T ]\d\d?:\d\d.*$/, "");
+/** What one date says about it. Null is a date without slashes, and with that every date is one. */
+const slashOf = (text: string): Slashes | "unsure" => { const [, a, b] = SLASHES.exec(timeless(text)) ?? []; return !a ? null : +a > 12 ? "dmy" : +b > 12 ? "mdy" : "unsure"; };
+const TWO_WAYS = "The dates in this file can be read in two ways, because 3/4/2026 is a day in March or in April. Write them as 2026-04-03.";
+/** The same for dates that are all there already. */
+export function slashesOf(dates: string[]): Slashes {
+  const said = dates.filter(text => text.trim()).map(slashOf), found = said.find(way => way !== "unsure");
+  if (found === undefined && said.length) throw new Error(TWO_WAYS);
+  return found as Slashes ?? null;
+}
 async function slashesIn(part: Part): Promise<Slashes> {
   let column = -1, unsure = false;
   for await (const { rows } of rowsOf(part.bytes())) for (const row of rows) {
     if (column < 0) { column = tidyNames(row).findIndex(name => DATE.includes(name)); continue; }
-    const [, a, b] = SLASHES.exec(timeless(row[column] ?? "")) ?? [];
-    if (!a) return null;
-    if (+a > 12) return "dmy";
-    if (+b > 12) return "mdy";
+    const said = slashOf(row[column] ?? "");
+    if (said !== "unsure") return said;
     unsure = true;
   }
   if (!unsure) return null;
-  throw new Error("The dates in this file can be read in two ways, because 3/4/2026 is a day in March or in April. Write them as 2026-04-03.");
+  throw new Error(TWO_WAYS);
 }
-function dayIn(given: string, slashes: Slashes): string | null {
+export function dayIn(given: string, slashes: Slashes): string | null {
   const text = timeless(given), [, a, b, year] = (slashes && SLASHES.exec(text)) || /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(text) || [], two = (n: string) => n.padStart(2, "0");
   const day = year ? `${year}-${slashes === "mdy" ? `${two(a)}-${two(b)}` : `${two(b)}-${two(a)}`}` : text.replace(/^(\d{4})[/.]?(\d\d)[/.]?(\d\d)$/, "$1-$2-$3");
   return isDay(day) ? day : null;
