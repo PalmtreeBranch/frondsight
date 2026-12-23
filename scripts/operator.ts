@@ -3,13 +3,14 @@ import { text as readAll } from "node:stream/consumers";
 import { resetLink } from "../lib/accounts/links.ts";
 import { checkEmail } from "../lib/auth/rules.ts";
 import { cancelPlan } from "../lib/billing/billing.ts";
-import { planById, plans, RESET_HOURS } from "../lib/billing/plans.ts";
+import { LINK_HOURS, planById, plans, RESET_HOURS } from "../lib/billing/plans.ts";
 import { checkBilling, setUpBilling } from "../lib/billing/setup.ts";
 import { isUuid, one, sql, tx } from "../lib/core/db.ts";
 import { hosted, publicUrl } from "../lib/core/env.ts";
 import { sha256 } from "../lib/core/secret.ts";
 import { checkStart } from "../lib/core/start.ts";
 import { ago, bytes, count, date, percent, several } from "../lib/format.ts";
+import { inviteLink, letIn, ownSiteOf, ownWorkspace } from "../lib/launch/own.ts";
 import { mailProblem, mailReady, sendMail } from "../lib/mail.ts";
 import { billingReady, supportEmail } from "../lib/operator.ts";
 import { printable } from "../lib/operator-notes.ts";
@@ -243,6 +244,33 @@ async function announce([file]: string[], say: Say, send: boolean) {
   if (missed.length) throw new Error(`It reached nobody in ${several(missed.length, "workspace")}: ${missed.map(row => `${row.name} (${row.id})`).join(", ")}. Run the command again for those. Whoever has it does not get it twice.`);
 }
 
+/** The first way in for whoever runs the service. Nobody could sign up before everything is set, and a customer has a trial and a limit. */
+async function account([address]: string[], say: Say, sure: boolean) {
+  if (address === undefined) {
+    const own = await ownWorkspace(), inside = own?.admins.filter(admin => admin.password).map(admin => admin.email) ?? [];
+    if (!own) throw new Error("You have no account of your own here yet. This makes one: account you@example.com");
+    if (!inside.length) throw new Error(`${own.admins[0].email} has an account, and nobody has chosen a password for it yet. This prints a link for that: account ${own.admins[0].email}`);
+    say(`${new Intl.ListFormat("en-GB").format(inside)} can sign in to ${own.name}, your own workspace.`); return;
+  }
+  const email = checkEmail(address);
+  if (!publicUrl()) throw new Error("Set PUBLIC_URL first, because the link begins with it.");
+  const { own, made } = await letIn(email, sure), first = own.admins.some(admin => admin.email === email && !admin.password);
+  say(made.workspace ? `${own.name} is your own workspace. It has no limit and no end, and ${email} is its admin.` : `${email} is ${made.place ? "now " : ""}an admin of ${own.name}, your own workspace.`);
+  say(`${first ? "Choose the password" : "For a new password"} here. The link works once, for ${several(RESET_HOURS, "hour")}:`); say((await resetLink(email))!);
+  say(`Whoever opens it gets in as ${email}.${first ? "" : " Until then the password of before counts."}`);
+}
+
+async function ownSite(_: string[], say: Say) {
+  const { id, made } = await ownSiteOf();
+  say(`${made ? "Made a site" : "There is a site"} for the public pages of this service in your own workspace. It counts their visits once .env has this line, and after a start:`); say(`OWN_SITE=${id}`);
+}
+
+async function invite([address]: string[], say: Say) {
+  const email = checkEmail(address), url = await inviteLink(email);
+  say(`${email} can sign up with this link, also while strangers cannot. It works once, for ${several(LINK_HOURS, "hour")}:`); say(url);
+  say("Send it to that address and to nobody else.");
+}
+
 const COMMANDS: Record<string, Command> = {
   workspaces: { usage: "[text]", about: "All workspaces, or those that fit a name, an address, a site or a Stripe customer.", words: [0, Infinity], run: workspaces },
   workspace: { usage: "<id>", about: "Everything about one: its people, sites, errors, use, dates and messages.", words: [1, 1], run: workspace },
@@ -267,6 +295,9 @@ const COMMANDS: Record<string, Command> = {
     else if (what === "apply") await applyRemovals(given === "-" ? await readAll(process.stdin) : await readFile(given, "utf8"), sure, say);
     else throw new Error("Write it like this: removals export \"2026-12-20 14:00\", or: removals apply <file>");
   } },
+  account: { usage: "[email]", about: "Makes your own account, with a workspace without a limit, and prints a link for its password.", words: [0, 1], flag: "--yes", run: account },
+  "own-site": { usage: "", about: "Makes a site in your own workspace that counts visits to the public pages.", words: [0, 0], run: ownSite },
+  invite: { usage: "<email>", about: "Prints a link to sign up with, also while strangers cannot sign up.", words: [1, 1], run: invite },
 };
 export const HELP = `For the service:\n${columns(Object.entries(COMMANDS).map(([name, { usage, about }]) => [`${name} ${usage}`, about]), "  ").join("\n")}`;
 

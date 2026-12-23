@@ -39,7 +39,7 @@ const program = (args: string[], env: Record<string, string | undefined> = {}, i
   return { status, stdout, stderr };
 };
 
-const EVERY: string[][] = [["workspaces"], ["workspace", NOBODY], ["gift", NOBODY, "growth"], ["trial", NOBODY, "7"], ["lift", NOBODY], ["suspend", NOBODY, "spam"], ["resume", NOBODY], ["close", NOBODY], ["reopen", NOBODY], ["reopen-site", "s1"], ["admin", NOBODY, "jo@example.com"], ["link", "jo@example.com"], ["mail", "jo@example.com"], ["announce", "news.txt"], ["billing", "setup"], ["billing", "check"], ["removals", "export", "2026-12-20"], ["removals", "apply", "file.json"]];
+const EVERY: string[][] = [["workspaces"], ["workspace", NOBODY], ["gift", NOBODY, "growth"], ["trial", NOBODY, "7"], ["lift", NOBODY], ["suspend", NOBODY, "spam"], ["resume", NOBODY], ["close", NOBODY], ["reopen", NOBODY], ["reopen-site", "s1"], ["admin", NOBODY, "jo@example.com"], ["link", "jo@example.com"], ["mail", "jo@example.com"], ["announce", "news.txt"], ["billing", "setup"], ["billing", "check"], ["removals", "export", "2026-12-20"], ["removals", "apply", "file.json"], ["account"], ["account", "jo@example.com"], ["own-site"], ["invite", "jo@example.com"]];
 
 describe("an install of one's own", () => {
   const OWN = `Usage:
@@ -79,7 +79,7 @@ describe("the commands of the operator", () => {
   });
   it("say how they are written when words are missing or too many", async () => {
     const id = await workspaceIn("trial");
-    for (const args of [["workspace"], ["workspace", id, "x"], ["gift", id], ["gift", id, "growth", "3", "x"], ["trial", id], ["trial", id, "7", "days"], ["lift"], ["suspend", id], ["resume"], ["close"], ["reopen"], ["reopen-site"], ["admin", id], ["link"], ["mail"], ["announce"], ["billing"], ["removals"], ["removals", "export"], ["announce", "a.txt", "--now"]]) expect(await refused(...args), args.join(" ")).toMatch(new RegExp(`^Write it like this: ${args[0]} `));
+    for (const args of [["workspace"], ["workspace", id, "x"], ["gift", id], ["gift", id, "growth", "3", "x"], ["trial", id], ["trial", id, "7", "days"], ["lift"], ["suspend", id], ["resume"], ["close"], ["reopen"], ["reopen-site"], ["admin", id], ["link"], ["mail"], ["announce"], ["billing"], ["removals"], ["removals", "export"], ["announce", "a.txt", "--now"], ["account", "a@example.com", "b@example.com"], ["own-site", "x"], ["invite"]]) expect(await refused(...args), args.join(" ")).toMatch(new RegExp(`^Write it like this: ${args[0]} `));
     for (const args of [["billing", "start"], ["removals", "show", "x"]]) expect(await refused(...args)).toMatch(/^Write it like this: /);
     expect(await operate(["nonsense"])).toBe(false); expect(await operate(["toString"])).toBe(false);
   });
