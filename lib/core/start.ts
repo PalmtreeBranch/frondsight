@@ -3,6 +3,7 @@ import { hostedProblems } from "../operator.ts";
 import { SEVERAL } from "../workspace/workspaces.ts";
 import { one, sql } from "./db.ts";
 import { hosted, hostedSays } from "./env.ts";
+import { makeIndexes } from "./indexes.ts";
 import { explainDatabaseError } from "./pg-errors.ts";
 
 /** The app does not start over this one. Any other error is the database, and that is asked again. */
@@ -48,5 +49,6 @@ export async function startUp(work: () => void): Promise<void> {
     }
     console.log("[frondsight] database ready");
     work();
+    makeIndexes().then(made => { if (made) console.log("[frondsight] new indexes are ready"); }, error => console.warn("[frondsight] an index could not be made, so some pages are slower. The next start tries again:", error instanceof Error ? error.message : error));
   } catch (error) { console.error(`[frondsight] ${error instanceof Error ? error.message : error}`); process.exit(1); }
 }

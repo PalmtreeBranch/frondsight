@@ -9,6 +9,7 @@ if (!/test/.test(database)) throw new Error("The test database name must contain
 const { sql, pool, ready } = await import("../lib/core/db.ts");
 const { migrations } = await import("../lib/core/migrations.ts");
 const { hosted } = await import("../lib/core/env.ts");
+const { INDEXES, makeIndexes } = await import("../lib/core/indexes.ts");
 const { siteById, forgetSite } = await import("../lib/core/sites.ts");
 const { limits } = await import("../lib/ingest/ratelimit.ts");
 const { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
@@ -17,11 +18,11 @@ const { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
  * While a version is being made, its last migration still changes, and a database runs each of them only once. So whoever
  * finds a database that was made from another text begins with an empty one.
  */
-const text = createHash("sha256").update(JSON.stringify(migrations)).digest("hex").slice(0, 16);
+const text = createHash("sha256").update(JSON.stringify([migrations, INDEXES])).digest("hex").slice(0, 16);
 const [there] = (await pool().query("select obj_description(oid) as text from pg_namespace where nspname = 'frondsight'")).rows;
 const old = there?.text === "an old install";
 if (there && !old && there.text !== text) await pool().query("drop schema frondsight cascade");
-if (!old && there?.text !== text) { await ready(); await pool().query(`comment on schema frondsight is '${text}'`); }
+if (!old && there?.text !== text) { await ready(); await makeIndexes(); await pool().query(`comment on schema frondsight is '${text}'`); }
 
 /** The name of a role for a test. Roles belong to the whole server, and other databases are tested on it at the same time. At most 17 letters. */
 export const own = (name: string) => `${name}_${database}`;
