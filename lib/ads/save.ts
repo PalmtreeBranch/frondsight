@@ -1,7 +1,7 @@
 import { sql, type Queryable } from "../core/db.ts";
 import { sorted, sortSpend, unsort } from "../core/rules.ts";
 import { siteById } from "../core/sites.ts";
-import { learnNames, nameCosts, roomForNames, spread } from "../ingest/campaign.ts";
+import { learnNames, nameCosts, roomForNames, spread, tagsOf } from "../ingest/campaign.ts";
 import { ruleFor } from "../ingest/channel.ts";
 import type { Doubled } from "../spend.ts";
 import { storing, tally } from "../usage/meter.ts";
@@ -88,7 +88,7 @@ export async function saveCosts(siteId: string, rows: readonly Cost[], { window,
 
   const stored = await storing(site, async db => {
     if (only && !(await only(db))) return null;
-    const fit = await thatFit(db, siteId, titles, paid);
+    const fit = await thatFit(db, siteId, titles, paid), tags = await tagsOf(db, siteId, [...fit.titles.keys()]);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
     // What a site counts in can have changed since the file was read.
     const now = (await db.query("select currency, convert from frondsight.sites where id = $1", [siteId])).rows[0] as { currency: string; convert: boolean }, names = await sourceNames(db, siteId), known = new Map<string, Awaited<ReturnType<Exchange>>>();
@@ -130,7 +130,7 @@ export async function saveCosts(siteId: string, rows: readonly Cost[], { window,
 
     // Everything old goes before anything new comes, or two rows of one file could take each other's place.
     if (old.size) await db.query("delete from frondsight.spend where site_id = $1 and id = any($2::uuid[])", [siteId, [...old.keys()]]);
-    const learned = await learnNames(db, siteId, fit.titles);
+    const learned = await learnNames(db, siteId, fit.titles, tags);
     if (write.length) {
       // What the campaigns are called here, the same way as `nameCosts` has it, which goes through all costs that a site ever had.
       const known = (await db.query("select id, title, name from frondsight.campaigns where site_id = $1 and (id = any($2) or title = any($3))", [siteId, write.flatMap(row => row.number ?? []), write.flatMap(row => row.title ?? [])])).rows as { id: string; title: string | null; name: string }[];
