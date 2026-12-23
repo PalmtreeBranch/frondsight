@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
+import { forgetMessages } from "../lib/alerts/forget.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
 import { awaitsOf, type Only } from "../lib/alerts/kinds.ts";
 import { evaluateAlerts, parseRule } from "../lib/alerts/rules.ts";
+import { tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
@@ -130,6 +132,10 @@ describe("somebody who is erased", () => {
   it("takes along what was said, also where only the user is known, and what is still on the list", async () => {
     const { slack } = await shop(); await rule("event", EVERY); await happen({ event: "signup", userId: "u1", accountId: "org_1", id: "x" }, { event: "signup", userId: "u2" }); await go(); expect(slack.seen).toHaveLength(1); expect(await rows()).toHaveLength(2);
     expect((await sql("select key from frondsight.alert_queue")).length).toBe(1); await eraseUser("s1", "u2"); expect(JSON.stringify(await rows())).not.toContain("u2"); await eraseAccount("s1", "org_1"); expect(await rows()).toEqual([]); expect(await sql("select * from frondsight.alert_queue")).toEqual([]);
+  });
+  it("takes along what was said about a visitor, of whom only the id in the browser is known", async () => {
+    await shop(); await rule("event", EVERY); for (const visitor_id of ["p1", "p2"]) await insert("alert_queue", { site_id: "s1", event_id: (await insert("events", { site_id: "s1", name: "signup", source: "browser", visitor_id, ts: new Date() })).id });
+    await go(); const about = async () => (await rows()).map(row => row.about.ids); expect(await about()).toEqual([{ visitor: "p1" }, { visitor: "p2" }]); await tx(db => forgetMessages(db, "s1", [], [], ["p1"])); expect(await about()).toEqual([{ visitor: "p2" }]);
   });
 });
 
