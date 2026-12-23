@@ -9,10 +9,9 @@ function nextStep(by: SourceBy, value: string, filters: Filters): SourceBy {
   return [...wish, "entry", "channel", "country", "device"].find(key => open(key as SourceBy)) as SourceBy ?? by;
 }
 
-/** A click on a row narrows the page to it, and splits what is left by the next thing worth knowing. These are the changes to the address. */
+/** A click on a row narrows the page to it, and splits what is left by the next thing worth knowing. These are the changes to the address, which also says the usual one, or the split that somebody left there would come instead (remember.ts). */
 export function narrow(by: SourceBy, value: string, filters: Filters, links: ({ id: string } & Record<Tag, string | null>)[]): Record<string, string | null> | null {
   if (value === UNKNOWN) return null;
-  if (by === "link") { const link = links.find(item => item.id === value); return link ? { ...Object.fromEntries(TAGS.map(tag => [tag, link[tag]])), by: "entry", sort: null } : null; }
-  const next = nextStep(by, value, filters);
-  return { [by]: value, by: next === "channel" ? null : next, sort: null };
+  if (by === "link") { const link = links.find(item => item.id === value); return link ? { ...Object.fromEntries(TAGS.map(tag => [tag, link[tag]])), by: "entry" } : null; }
+  return { [by]: value, by: nextStep(by, value, filters) };
 }

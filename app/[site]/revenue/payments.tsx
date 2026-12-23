@@ -18,6 +18,7 @@ import { humanEvent } from "@/lib/query/conditions.ts";
 import { asksVisit, type Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
+import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
 const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
@@ -29,8 +30,14 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
   const report = await moneyReport(site, range, { by, model, filters }), hidden = notSingly(filters), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
-  const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
-  const head: Head[] = [{ label: options.find(option => option.value === by)!.label }, { label: "Revenue", num: true }, { label: "Share", num: true }, { label: `New paying ${nouns}`, num: true }, ...(spent ? [{ label: "Ad spend", num: true }, { label: "Cost per new paying", num: true }, { label: "Return", num: true }] : [])];
+  const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost);
+  type Row = (typeof report.rows)[number];
+  const some = (value: number | null, text: (value: number) => string) => (value === null ? "" : text(value)), perNew = (row: Row) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: Row) => (row.cost ? row.revenue / row.cost : null);
+  const columns: Column<Row>[] = [
+    { key: "revenue", label: "Revenue", cell: row => write(row.revenue), value: row => row.revenue }, { key: "share", label: "Share", cell: row => (positive && row.revenue > 0 ? percent(row.revenue / positive) : ""), value: row => row.revenue }, { key: "customers", label: `New paying ${nouns}`, cell: row => (row.customers ? part(row.customers) : ""), value: row => row.customers },
+    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: Row) => some(row.cost || null, write), value: (row: Row) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: Row) => some(perNew(row), write), value: perNew }, { key: "return", label: "Return", cell: (row: Row) => some(back(row), percent), value: back }] : []),
+  ];
+  const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 100), head: Head[] = [{ label: options.find(option => option.value === by)!.label }, ...headings(columns, sort, "revenue", path, query)];
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !previous.payers && !totals.revenue && !previous.revenue;
   return <>
@@ -43,10 +50,9 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats></>}
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>
-      <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} />{!owned && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={names.map(value => ({ value, label: MODELS[value].label }))} />}</div>
+      <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "revenue" }} />{!owned && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={names.map(value => ({ value, label: MODELS[value].label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No payments in this period." /> : <Table label="Revenue by source" head={head}>
-        {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td><td className={ui.num}>{write(row.revenue)}</td><td className={ui.num}>{positive && row.revenue > 0 ? percent(row.revenue / positive) : ""}</td><td className={ui.num}>{row.customers ? part(row.customers) : ""}</td>
-          {spent && <><td className={ui.num}>{row.cost ? write(row.cost) : ""}</td><td className={ui.num}>{row.cost && row.customers >= .05 ? write(row.cost / row.customers) : ""}</td><td className={ui.num}>{row.cost ? percent(row.revenue / row.cost) : ""}</td></>}</tr>)}
+        {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}

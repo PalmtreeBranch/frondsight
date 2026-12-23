@@ -17,18 +17,20 @@ import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { eventList, pickEvents, silentEvents } from "@/lib/query/events.ts";
+import { asLeft } from "@/lib/remember.ts";
 
 export const metadata: Metadata = { title: "Events" };
 
 export default async function Events({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), path = `/${site.id}/events`, now = Date.now(), nouns = plural(site.account_noun), { filters, bar, any } = await narrowed(site, member, query, "events"), [{ rows, missing }, silent] = await Promise.all([eventList(site, range, filters), silentEvents(site, range, filters)]);
+  const opened = await openPage(params, searchParams), { site, member, range, query } = opened, path = `/${site.id}/events`, now = Date.now(), nouns = plural(site.account_noun), { filters, bar, any } = await narrowed(site, member, query, "events"), [{ rows, missing }, silent] = await Promise.all([eventList(site, range, filters), silentEvents(site, range, filters)]);
+  asLeft(opened, "events");
   const page = { title: "Events", lead: "Everything that happened besides page views, from every place that sends to this site.", actions: <>{rows.length > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "events" })} />}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></> };
   const unknown = <UnknownAccounts silent={silent} noun="event" empty={!rows.length} />, none = any && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" none="No events in this period." silent={silent} />;
   if (!rows.length && !missing.length) return <Page {...page}><FilterBar {...bar} />{unknown}{none || <EmptyState icon={<Icon icon={CursorMagicSelection02Icon} size={20} />} title={range.key === "all" ? "No events yet" : "No events in this period"} description="Page views count on their own. Send an event for anything else worth knowing, such as a signup, an order or an export." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Send an event</LinkButton>} />}</Page>;
 
   const found = (Object.keys(ORIGINS) as Origin[]).filter(origin => rows.some(row => row.origins.includes(origin))), origin = found.find(item => item === text(query.origin)), q = text(query.q)?.trim() ?? "";
   const listed = pickEvents(rows, { origin, q, sort: text(query.sort) }), sort = (["accounts", "visitors", "last"] as const).find(key => key === text(query.sort)) ?? "count", has = { accounts: rows.some(row => row.accounts), visitors: rows.some(row => row.visitors) };
-  const by = (key: typeof sort) => ({ href: withQuery(path, query, { sort: key === "count" ? null : key }), sorted: key === sort });
+  const by = (key: typeof sort) => ({ href: withQuery(path, query, { sort: key }), sorted: key === sort, keep: ["events", key === "count" ? null : key] as [string, string | null] });
   const head: Head[] = [{ label: "Event" }, { label: "Sent from" }, { label: "Times", num: true, ...by("count") }, ...(range.versus === "none" ? [] : [{ label: "Change", num: true }]), ...(has.accounts ? [{ label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true, ...by("accounts") }] : []), ...(has.visitors ? [{ label: "Visitors", num: true, ...by("visitors") }] : []), { label: "Trend" }, { label: "Last seen", ...by("last") }];
   const to = (name: string) => carry(`${path}/${encodeURIComponent(name)}`, query);
   return <Page {...page}>

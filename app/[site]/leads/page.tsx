@@ -27,12 +27,15 @@ import type { Filters } from "@/lib/query/filters.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy, type LeadFigures } from "@/lib/query/leads.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
+import { asLeft } from "@/lib/remember.ts";
+import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
 export const metadata: Metadata = { title: "Leads" };
 const VIEWS = [{ value: "leads", label: "Leads" }, { value: "setup", label: "Set up" }], PER_PAGE = 25;
 
 export default async function Leads({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup", { filters, bar } = await narrowed(site, member, query, "money");
+  const page = await openPage(params, searchParams), { site, member, range, query } = page, any = await hasLeads(site.id), setup = !any || text(query.view) === "setup", { filters, bar } = await narrowed(site, member, query, "money");
+  if (!setup) asLeft(page, "leads");
   return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {any && <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="leads" value={setup ? "setup" : "leads"} options={VIEWS} /></div>}
     {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <><FilterBar {...bar} /><Report site={site} range={range} query={query} filters={filters} editable={member.role === "admin"} /></>}
@@ -54,18 +57,16 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
   const report = await leadReport(site, range, { by, model, filters, kind }), { totals, previous, ads } = report, paying = has!.money || has!.recurring, write = (value: number) => money(Math.round(value), site.currency);
   const hidden = notSingly(filters), listed = hidden ? [] : await leadRows(site.id, report.listed.slice((page - 1) * PER_PAGE, page * PER_PAGE));
 
-  type Column = { label: string; cell: (row: LeadFigures & { cost: number | null }) => string; sort?: keyof LeadFigures | "cost" };
-  const columns: Column[] = [
-    { label: "Leads", cell: row => part(row.leads), sort: "leads" },
-    { label: "Signed up", cell: row => (row.accounts >= .05 ? part(row.accounts) : ""), sort: "accounts" },
-    ...(paying ? [{ label: "Customers", cell: row => (row.customers >= .05 ? part(row.customers) : ""), sort: "customers" }, { label: "Of the leads", cell: row => (row.leads >= .05 && row.customers >= .05 ? percent(row.customers / row.leads) : "") }] satisfies Column[] : []),
-    ...(has!.recurring ? [{ label: "New recurring", cell: row => (row.recurring ? write(row.recurring) : ""), sort: "recurring" }] satisfies Column[] : []),
-    ...(has!.money ? [{ label: "Revenue", cell: row => (row.revenue ? write(row.revenue) : ""), sort: "revenue" }] satisfies Column[] : []),
-    ...(report.rows.some(row => row.cost) ? [{ label: "Ad spend", cell: row => (row.cost ? write(row.cost) : ""), sort: "cost" }, { label: "Cost per lead", cell: row => (row.cost && row.leads >= .05 ? write(row.cost / row.leads) : "") }, ...(paying ? [{ label: "Cost per customer", cell: row => (row.cost && row.customers >= .05 ? write(row.cost / row.customers) : "") }] satisfies Column[] : [])] satisfies Column[] : []),
+  type Row = LeadFigures & { cost: number | null };
+  const people = (key: string, label: string, value: (row: Row) => number): Column<Row> => ({ key, label, cell: row => (value(row) >= .05 ? part(value(row)) : ""), value }), amount = (key: string, label: string, value: (row: Row) => number | null): Column<Row> => ({ key, label, cell: row => { const is = value(row); return is ? write(is) : ""; }, value });
+  const won = (row: Row) => (row.leads >= .05 && row.customers >= .05 ? row.customers / row.leads : null), columns: Column<Row>[] = [
+    { key: "leads", label: "Leads", cell: row => part(row.leads), value: row => row.leads }, people("accounts", "Signed up", row => row.accounts),
+    ...(paying ? [people("customers", "Customers", row => row.customers), { key: "rate", label: "Of the leads", cell: (row: Row) => { const is = won(row); return is === null ? "" : percent(is); }, value: won, of: (row: Row) => row.leads }] : []),
+    ...(has!.recurring ? [amount("recurring", "New recurring", row => row.recurring)] : []), ...(has!.money ? [amount("revenue", "Revenue", row => row.revenue)] : []),
+    ...(report.rows.some(row => row.cost) ? [amount("cost", "Ad spend", row => row.cost || null), amount("perLead", "Cost per lead", row => (row.cost && row.leads >= .05 ? row.cost / row.leads : null)), ...(paying ? [amount("perNew", "Cost per customer", row => (row.cost && row.customers >= .05 ? row.cost / row.customers : null))] : [])] : []),
   ];
-  const sort = columns.find(column => column.sort && column.sort === text(query.sort))?.sort, rows = sort ? [...report.rows].sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0)) : report.rows, shown = rows.slice(0, 200);
-  const head: Head[] = [{ label }, ...columns.map(column => ({ label: column.label, num: true, href: column.sort && withQuery(path, query, { sort: column.sort === sort ? null : column.sort, p: null }), sorted: !!column.sort && column.sort === sort }))];
-  const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: null, sort: null } : null; return step && withQuery(path, query, { ...step, p: null }); };
+  const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label }, ...headings(columns, sort, "leads", path, query)];
+  const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: "channel" } : null; return step && withQuery(path, query, { ...step, p: null }); };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: point.before ? { leads: point.before.leads, customers: point.before.customers } as Record<string, number> : {} }));
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !previous.leads;
@@ -81,7 +82,7 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
       {ads && <Stat label="Cost per lead from ads" value={ads.leads >= .05 ? write(ads.spent / ads.leads) : "No leads"} note={`${write(ads.spent)} for ${part(ads.leads)}`} />}
     </Stats></>}
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>
-      <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
+      <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "leads" }} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
         {shown.map(row => { const href = into(row.value), name = valueLabel(by, row.value, names); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${name}`}>{name}</Link> : <span className={cx(ui.truncate, row.value.startsWith("(") && ui.muted)}>{name}</span>}</td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}

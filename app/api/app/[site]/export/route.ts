@@ -48,7 +48,7 @@ const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown
 /** The tables of the dashboard, whole and as they are filtered on screen. */
 const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters, viewer: Viewer) => Promise<string>> = {
   async sources(site, range, query, filters) {
-    const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
+    const by = isSourceBy(query.by) ? query.by : "channel", goal = goalIn(query.goal, null), [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
     return toCsv([SOURCE_BY[by].label, "Visitors", "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [valueLabel(by, row.value, links), row.visitors, row.leads, ...(goal ? [row.goals] : []), row.signups, row.customers, ...(recurring ? [cents(row.recurring)] : []), row.revenue, row.cost]));
   },
   async breakdown(site, range, query, filters, viewer) {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
-import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
+import { BreakdownCard, BreakdownGrid, type BreakdownTab } from "@/components/arc-pro/analytics/breakdown-card";
 import { GoalPicker, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
@@ -28,6 +28,7 @@ import { whoCounted } from "@/lib/history/read.ts";
 import { howMany, SOURCES } from "@/lib/history/rows.ts";
 import { before, chartPeriod, isoDate } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { fill } from "@/lib/remember.ts";
 import { NotedBoard } from "@/components/notes/noted-board";
 import { marks, type Mark } from "@/lib/query/marks.ts";
 import { placesShown } from "@/lib/places/credit.ts";
@@ -40,31 +41,41 @@ export const metadata: Metadata = { title: "Overview" };
 
 /** Marks with the number of their point. In the night of a year that has an hour twice, two points have the same time, and the marks stand in their order. */
 const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return noted.flatMap(mark => { const point = series.findIndex(({ at }, i) => i >= from && at === mark.at); if (point < 0) return []; from = point + 1; return [{ ...mark, point }]; }); };
-/** The lists that come with the page. Those behind a tab are asked for when somebody opens it. */
-const LISTS = ["channel", "page", "country", "device", "event"] as const;
+/** The cards with their tabs. The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them. */
+const CARDS = [
+  { name: "where", title: "Where from", empty: "No visits in this period.", tabs: [{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referring site" }, { key: "utm_campaign", label: "Campaign" }] },
+  { name: "pages", title: "Pages", empty: "No page views in this period.", tabs: [{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }] },
+  { name: "places", title: "Countries", empty: "No visits in this period.", tabs: [{ key: "country", label: "Country" }], map: true },
+  { name: "devices", title: "Devices", empty: "No visits in this period.", tabs: [{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }] },
+  { name: "did", title: "Events", empty: "No events in this period.", tabs: [{ key: "event", label: "Event" }] },
+] satisfies { name: string; title: string; empty: string; tabs: BreakdownTab[]; map?: boolean }[];
+/** Only where a file for places is there. */
+const PLACES: BreakdownTab[] = [{ key: "region", label: "Region" }, { key: "city", label: "City" }];
 
 const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query, range } = await openPage(params, searchParams), nouns = plural(site.account_noun);
+  const page = await openPage(params, searchParams), { site, member, query, range, view } = page, nouns = plural(site.account_noun);
   const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
   if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  fill(page, "goal", view.goal);
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
-  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
+  const cards = CARDS.map(card => { const tabs: BreakdownTab[] = card.name === "places" && credit ? [...card.tabs, ...PLACES] : card.tabs; return { ...card, title: card.name === "places" && credit ? "Places" : card.title, tabs, open: (tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? tabs[0]).key }; }), open = cards.map(card => card.open);
+  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? open : [], filters, goal }) : null;
   const [web, came, past, product, earlier, recurring, names, counted, noted, ...lists] = await Promise.all([
     webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
     only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
     any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
-    ...LISTS.map(key => choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought, viewer })),
+    ...open.map(key => choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought, viewer })),
   ]);
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
-  }, card = { siteId: site.id, results, aim, currency: site.currency };
+  }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
   return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     {/* The page says at its end where places are from. */}
@@ -83,15 +94,11 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {seen && only && !web.totals.visitors && !Object.values(came?.totals ?? {}).some(Boolean) && <NothingFits site={site} range={range} query={query} path={`/${site.id}`} filters={filters} none="No visits in this period." />}
     {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
-        <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} />
+        <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
-        <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referring site" }, { key: "utm_campaign", label: "Campaign" }]} />
-        <BreakdownCard {...card} title="Pages" first={lists[1]} empty="No page views in this period." tabs={[{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }]} />
-        <BreakdownCard {...card} title={credit ? "Places" : "Countries"} first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }, ...(credit ? [{ key: "region" as const, label: "Region" }, { key: "city" as const, label: "City" }] : [])]} map />
-        <BreakdownCard {...card} title="Devices" first={lists[3]} empty="No visits in this period." tabs={[{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }]} />
-        <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events in this period." tabs={[{ key: "event", label: "Event" }]} />
+        {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} first={{ by: open, rows: lists[i] }} />)}
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={carry(`/${site.id}/sources`, query)}>Sources</Link> can share it out in other ways.</p>}
       {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}

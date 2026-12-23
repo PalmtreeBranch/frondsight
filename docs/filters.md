@@ -23,6 +23,14 @@ A segment is a set of filters with a name, such as "Customers in the Nordics". S
 
 Whoever may only look can use segments. Making and changing them takes an admin or an editor.
 
+## What a site remembers
+
+You find a site as you left it: the period, the steps of the chart, what the period is compared with, the figure on the chart and what the lists count, the open tab and the order of each list and table. It is kept for you alone, for each site, and comes along to your other devices.
+
+- A link counts for more. It always names its period, so whoever opens yours sees what you saw, and it changes nothing that is remembered for them.
+- Filters are not remembered, nor are days that you chose yourself. A forgotten filter would show too little without anybody noticing. Save them as a segment, and they are one press away.
+- Choose the usual again, such as "Last 30 days", and it stays that way.
+
 ## What you can filter by
 
 | | |

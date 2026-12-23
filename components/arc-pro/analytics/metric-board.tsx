@@ -8,6 +8,7 @@ import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Icon } from "@/components/arc/lib/icons";
 import { Switch } from "@/components/arc/switch/switch";
 import { useAim, useQuery } from "@/components/app/controls";
+import { useKeep, useView } from "@/components/app/use-view";
 import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
 import { count, duration, money, percent, short } from "@/lib/format.ts";
@@ -69,13 +70,13 @@ export const rateText = (result: Result, values: Record<string, number>, currenc
  * what came of the visits: a second row of figures, one of them drawn as bars beneath the line. Which one is kept in the
  * address, because the lists on the page show the same one.
  */
-export function MetricBoard({ label, metrics, results = [], aim = null, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = "No earlier data", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark }: {
-  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; currency?: string; canCompare?: boolean;
+export function MetricBoard({ label, metrics, results = [], aim = null, remembers = false, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = "No earlier data", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark }: {
+  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; /** The figure that somebody chooses is drawn again the next time. Only the overview does that. */ remembers?: boolean; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; currency?: string; canCompare?: boolean;
   /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
   /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void;
 }) {
-  const uid = useId(), { search, set } = useQuery(), [result, choose] = useAim(results, aim);
-  const [chosen, setChosen] = useState(metrics[0].key), [compare, setCompare] = useState(false);
+  const uid = useId(), { search, set } = useQuery(), keep = useKeep(), [result, choose] = useAim(results, aim);
+  const [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, chosen = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
   // The share of visitors that did it, or what each of them was worth, belongs to the result that is chosen.
   const rate = useMemo<BoardMetric | null>(() => (!result ? null : result.unit === "money" ? { key: "rate", label: "Per visitor", unit: "money", hint: `${result.label}, divided by visitors` } : { key: "rate", label: "Conversion", unit: "percent", hint: `${result.label}, for every hundred visitors` }), [result]);
   const lines = useMemo(() => (rate ? [...metrics, rate] : metrics), [metrics, rate]), base = lines.find(item => item.key === chosen) ?? lines[0];
@@ -112,8 +113,8 @@ export function MetricBoard({ label, metrics, results = [], aim = null, totals, 
         <div className={styles.chartTools}>
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {tools}
-          {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => set({ per: bucket }) }))} />}
-          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={setCompare} />}
+          {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => { const other = bucket === period.usual ? null : bucket; set({ per: other }); keep({ per: other }); } }))} />}
+          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
       <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={onZoom} marks={marks} onMark={onMark} />

@@ -41,8 +41,8 @@ afterAll(stop);
 describe("a page where nothing fits", () => {
   it("names the filter in the way, and takes it away with one press", async () => {
     const one = await shows(Overview, { country: "NO", range: "30d" }); expect(one.text).toContain("Nobody in this period fits “Country is Norway”. Without it there are 3 visitors. Take it away"); expect(one.html).toContain('href="/s1?range=30d"');
-    const two = await shows(Sources, { country: "NO", channel: "Email", by: "referrer" }); expect(two.text).toContain("Nobody in this period fits all of this. Without “Country is Norway” it is 3 visitors."); expect(two.html).toContain('href="/s1/sources?channel=Email&amp;by=referrer"');
-    const none = await shows(Visits, { country: "NO", device: "Tablet", p: "3" }); expect(none.text).toContain("Nobody in this period fits all of this, whichever filter is taken away. A longer period may have more. Clear filters"); expect(none.html).toContain('href="/s1/visits"');
+    const two = await shows(Sources, { country: "NO", channel: "Email", by: "referrer" }); expect(two.text).toContain("Nobody in this period fits all of this. Without “Country is Norway” it is 3 visitors."); expect(two.html).toContain('href="/s1/sources?channel=Email&amp;by=referrer&amp;range=30d"');
+    const none = await shows(Visits, { country: "NO", device: "Tablet", p: "3" }); expect(none.text).toContain("Nobody in this period fits all of this, whichever filter is taken away. A longer period may have more. Clear filters"); expect(none.html).toContain('href="/s1/visits?range=30d"');
   });
   it("counts what the page is made of", async () => {
     expect((await shows(Accounts, { "account:plan": "Gold" })).text).toContain("No company fits “Company: plan is Gold”. Without it there are 3 companies.");
@@ -69,7 +69,7 @@ describe("a page where nothing fits", () => {
     expect((await shows(Revenue, { country: "SE" })).text).toContain("SEK 40 more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out."); expect((await shows(Revenue, {})).text).not.toContain("without a recorded visit. Nobody");
   });
   it("tells of an event that belongs to no visit, and leads to everybody who did it", async () => {
-    const { html, text } = await shows(Visits, { event: "report_made", reached: "signed_up" }); expect(text).toContain("Report made comes from your server, so it belongs to no visit. Show everybody who ever did it"); expect(html).toContain('href="/s1/visits?reached=signed_up&amp;reached=report_made"');
+    const { html, text } = await shows(Visits, { event: "report_made", reached: "signed_up" }); expect(text).toContain("Report made comes from your server, so it belongs to no visit. Show everybody who ever did it"); expect(html).toContain('href="/s1/visits?range=30d&amp;reached=signed_up&amp;reached=report_made"');
     expect((await shows(Events, { event: "report_made" })).text).toContain("Report made comes from your server, so it belongs to no visit.");
   });
 });

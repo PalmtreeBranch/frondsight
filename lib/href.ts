@@ -1,4 +1,5 @@
 import { isFilterName } from "./query/filters.ts";
+import { namesPeriod } from "./query/range.ts";
 
 type Asked = URLSearchParams | Record<string, string | string[] | undefined>;
 type Change = Record<string, string | string[] | null | undefined>;
@@ -30,4 +31,11 @@ export function carry(path: string, query: Asked, own: Change = {}, what: "all" 
   for (const [key, value] of query instanceof URLSearchParams ? query : Object.entries(query)) if (!(key in own) && (TIME.has(key) || (what === "all" && (WHOM.has(key) || isFilterName(key))))) put(next, key, value);
   for (const [key, value] of Object.entries(own)) put(next, key, value);
   return written(path, next);
+}
+
+/** An address together with what its page filled in (remember.ts), as if it said it itself. One that names a period says all there is to say about time. */
+export function named(search: URLSearchParams | string, added: Record<string, string>): URLSearchParams {
+  const next = new URLSearchParams(search), time = namesPeriod(Object.fromEntries(next));
+  for (const [key, value] of Object.entries(added)) if (!(time && TIME.has(key)) && !next.get(key)) next.set(key, value);
+  return next;
 }

@@ -74,7 +74,7 @@ describe("what an address says", () => {
     expect(readFilters(new URL(withQuery("https://x.se/s1", query, {})).searchParams)).toEqual({ channel: ["Direct", "Email"], "page.not": "/" });
   });
   it("still leaves something to split by when a filter has several values", () => {
-    expect(narrow("country", "SE", { channel: ["Direct", "Email"], entry: "/" }, [])).toMatchObject({ country: "SE", by: null });
+    expect(narrow("country", "SE", { channel: ["Direct", "Email"], entry: "/" }, [])).toMatchObject({ country: "SE", by: "channel" });
     expect(narrow("country", "SE", { channel: "Direct", entry: "/" }, [])).toMatchObject({ country: "SE", by: "device" });
     expect(narrow("country", "SE", { "entry.not": "/" }, [])).toMatchObject({ by: "entry" });
   });

@@ -11,7 +11,7 @@ export interface Range {
   months: number;
   /** The same moment twice when it is held against nothing. */
   previousFrom: Date; previousTo: Date; versus: Versus;
-  bucket: Bucket; /** What the chart can also be cut into, without too many points or too few. */ buckets: Bucket[];
+  bucket: Bucket; /** What the chart can also be cut into, without too many points or too few. */ buckets: Bucket[]; /** What it is cut into as long as nobody says otherwise. */ usual: Bucket;
 }
 
 /** The picker shows them in two columns, six and five. */
@@ -47,6 +47,9 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** What an address or a question says about time. */
 export interface RangeInput { range?: string | null; from?: string | null; to?: string | null; /** One of BUCKETS: how much time a point of the chart stands for. */ per?: string | null; /** One of VERSUS. */ versus?: string | null }
+
+/** Whether it says which time a report is about. If not, it is the last 30 days, or what somebody chose the last time (remember.ts). */
+export const namesPeriod = ({ range, from, to }: { range?: unknown; from?: unknown; to?: unknown }) => RANGE_OPTIONS.some(({ key }) => key === range) || (typeof from === "string" && typeof to === "string" && DATE.test(from) && DATE.test(to));
 
 /** `since` is when the first thing happened. Only "All time" has to know, and `periodOf` looks it up. */
 export function resolveRange(input: RangeInput, timeZone: string, now = new Date(), since: Date | null = null): Range {
@@ -93,7 +96,7 @@ function finish(range: Pick<Range, "key" | "from" | "to" | "label" | "months">, 
   const buckets = (Object.keys(BUCKETS) as Bucket[]).filter(bucket => fits[bucket]), usual: Bucket = length <= 2 * DAY + HOUR ? "hour" : length <= 100 * DAY ? "day" : length <= 200 * DAY ? "week" : "month";
   return {
     ...range, days: Math.max(1, Math.round(length / DAY)), versus, previousFrom: versus === "none" ? from : new Date(start), previousTo: versus === "none" ? from : new Date(end),
-    buckets, bucket: buckets.find(bucket => bucket === input.per) ?? usual,
+    buckets, usual, bucket: buckets.find(bucket => bucket === input.per) ?? usual,
   };
 }
 
@@ -111,12 +114,12 @@ export function beside(range: Pick<Range, "key" | "from" | "to" | "months">, dir
   const to = end < today ? end : today;
   // One that has a name of its own goes by it, so the way back from last month ends at "This month".
   const known = RANGE_OPTIONS.find(({ key }) => { if (key === "24h" || key === "all") return false; const named = resolveRange({ range: key }, timeZone, now); return named.months === range.months && isoDate(named.from, timeZone) === from && isoDate(new Date(named.to.getTime() - 1), timeZone) === to; });
-  return known ? { range: known.key === "30d" ? null : known.key, from: null, to: null } : { range: "custom", from, to };
+  return known ? { range: known.key, from: null, to: null } : { range: "custom", from, to };
 }
 
 /** What a chart has to know about its period, in days of the site's time zone. */
-export interface ChartPeriod { bucket: Bucket; buckets: Bucket[]; versus: Versus; first: string; last: string; running: boolean }
-export const chartPeriod = (range: Range, timeZone: string): ChartPeriod => ({ bucket: range.bucket, buckets: range.buckets, versus: range.versus, first: isoDate(range.from, timeZone), last: isoDate(new Date(range.to.getTime() - 1), timeZone), running: isRunning(range) });
+export interface ChartPeriod { bucket: Bucket; buckets: Bucket[]; usual: Bucket; versus: Versus; first: string; last: string; running: boolean }
+export const chartPeriod = (range: Range, timeZone: string): ChartPeriod => ({ bucket: range.bucket, buckets: range.buckets, usual: range.usual, versus: range.versus, first: isoDate(range.from, timeZone), last: isoDate(new Date(range.to.getTime() - 1), timeZone), running: isRunning(range) });
 
 /** The period before, as a range of its own. */
 export const before = (range: Range): Range => ({ ...range, from: range.previousFrom, to: range.previousTo });

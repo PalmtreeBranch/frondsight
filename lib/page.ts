@@ -1,4 +1,6 @@
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
+import { prefsOf } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
 import { can } from "./auth/roles.ts";
 import { currentMember, requireMember } from "./auth/session.ts";
@@ -11,6 +13,7 @@ import { filtersFor, testsOf, type Asked, type Subject } from "./query/filters.t
 import { periodOf } from "./query/period.ts";
 import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
 import { whom } from "./query/whom.ts";
+import { viewOf, withTime, type Added, type View } from "./remember.ts";
 import { segmentsOf, type Segment } from "./segments.ts";
 import { memberView, type Viewer } from "./share/view.ts";
 import { standing } from "./workspace/standing.ts";
@@ -31,23 +34,29 @@ export async function itemTitle(siteId: string, read: () => Promise<string | und
   return { title: (found && (await standing(found.site.workspace_id)).reports && (await read())) || otherwise };
 }
 
+/** How somebody left a site. Asked once for the frame and the page in it. */
+export const viewFor = cache(async (memberId: string, siteId: string): Promise<View> => viewOf(await prefsOf(memberId), siteId));
+
+/** What a page starts with. `query` is what its address says, together with what was filled in from how somebody left the site. */
+export interface Opened { member: Insider; site: Site; query: Query; range: Range & { /** What was filled in, for `rangeProps`. */ added: Added }; view: View }
 /**
  * Every page of a site starts here: somebody who is signed in, a site of theirs, and the search parameters. A site that they
  * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine.
  */
-export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<{ member: Insider; site: Site; query: Query; range: Range }> {
+export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<Opened> {
   const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]);
-  const { site, role } = (await siteFor(member.id, id, true)) ?? notFound();
+  const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role } = found ?? notFound();
   if (options.role === "admin" && role !== "admin") notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
-  // A copy, because `narrowed` takes out of it what no longer exists.
-  return { member: { ...member, role }, site, query: { ...query }, range: await periodOf(site, timeOf(query)) };
+  // A copy, because what is remembered comes in, and `narrowed` takes out what no longer exists.
+  const own = { ...query }, added = withTime(own, view);
+  return { member: { ...member, role }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
 }
 
-export function rangeProps(range: Range, timezone: string) {
+export function rangeProps(range: Range & { added?: Added }, timezone: string) {
   const { first, last, versus } = chartPeriod(range, timezone);
-  return { value: range.key, label: range.label, from: first, to: last, today: isoDate(new Date(), timezone), versus, earlier: beside(range, -1, timezone), later: beside(range, 1, timezone) };
+  return { value: range.key, label: range.label, from: first, to: last, today: isoDate(new Date(), timezone), versus, earlier: beside(range, -1, timezone), later: beside(range, 1, timezone), added: range.added ?? {} };
 }
 
 /** What <FilterButton> and <FilterBar> need to know about a page. */

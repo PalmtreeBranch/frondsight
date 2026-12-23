@@ -110,7 +110,7 @@ async function everything(site: string) {
 describe("what a site shows", () => {
   it("is asked for here on every page, and by every route", () => {
     const below = (path: string, file: RegExp) => readdirSync(fileURLToPath(new URL(`../app/${path}`, import.meta.url)), { recursive: true }).map(String).filter(name => file.test(name)).map(name => name.replace(file, "")).sort();
-    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
+    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", "view", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
   });
   it("does not depend on what another workspace holds", async () => {
     const all = async () => ({ demo: await everything("demo"), begun: await everything("begun"), empty: await everything("empty") }), next = await all();

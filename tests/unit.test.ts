@@ -170,8 +170,8 @@ describe("ranges", () => {
     expect(go({ range: "today" }, -1, -1, 1, 1)).toEqual({ range: "today", from: null, to: null });
     expect(go({ range: "24h" }, -1)).toEqual({ range: "yesterday", from: null, to: null });
     expect(go({}, -1)).toEqual({ range: "custom", from: "2026-10-25", to: "2026-11-23" });
-    // The usual period has no name in the address.
-    expect(go({}, -1, 1)).toEqual({ range: null, from: null, to: null });
+    // The address names the usual period too, or the one that was chosen the last time would come (remember.ts).
+    expect(go({}, -1, 1)).toEqual({ range: "30d", from: null, to: null });
     for (const range of ["today", "24h", "week", "month", "year", "7d", "30d", "12m"]) expect(go({ range }, 1), range).toBeNull();
     expect([go({ range: "all" }, -1), go({ range: "all" }, 1)]).toEqual([null, null]);
   });
@@ -238,19 +238,19 @@ describe("funnels", () => {
 describe("a click on a row", () => {
   const link = { id: "l1", utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null };
   it("keeps to that row, and splits it by what is worth knowing next", () => {
-    expect(narrow("channel", "Paid search", {}, [])).toEqual({ channel: "Paid search", by: "utm_source", sort: null });
+    expect(narrow("channel", "Paid search", {}, [])).toEqual({ channel: "Paid search", by: "utm_source" });
     expect(narrow("channel", "Organic search", {}, [])).toMatchObject({ by: "referrer" });
     expect(narrow("channel", "Direct", {}, [])).toMatchObject({ by: "entry" });
     expect(narrow("utm_source", "google", {}, [])).toMatchObject({ utm_source: "google", by: "utm_campaign" });
     // The channel is what the page is split by when the address says nothing.
-    expect(narrow("country", "SE", { entry: "/", country: "SE" } as any, [])).toEqual({ country: "SE", by: null, sort: null });
+    expect(narrow("country", "SE", { entry: "/", country: "SE" } as any, [])).toEqual({ country: "SE", by: "channel" });
   });
   it("never splits by something that has one value left", () => {
     expect(narrow("channel", "Paid search", { utm_source: "google" } as any, [])).toMatchObject({ by: "utm_campaign" });
-    expect(narrow("utm_term", "table", { entry: "/", channel: "Paid search", country: "SE", device: "mobile" } as any, [])).toEqual({ utm_term: "table", by: "utm_term", sort: null });
+    expect(narrow("utm_term", "table", { entry: "/", channel: "Paid search", country: "SE", device: "mobile" } as any, [])).toEqual({ utm_term: "table", by: "utm_term" });
   });
   it("opens a saved link by its tags, and goes nowhere from what is not known", () => {
-    expect(narrow("link", "l1", {}, [link])).toEqual({ utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null, by: "entry", sort: null });
+    expect(narrow("link", "l1", {}, [link])).toEqual({ utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null, by: "entry" });
     expect(narrow("link", "gone", {}, [link])).toBeNull(); expect(narrow("channel", UNKNOWN, {}, [])).toBeNull();
   });
 });
