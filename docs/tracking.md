@@ -115,7 +115,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | `data-click-ids="true"` | Sends the ids that Google and Microsoft put on a click on an ad (`gclid`, `gbraid`, `wbraid`, `msclkid`), from visitors who agreed and from nobody else. They are for files that tell an ad account which clicks became customers. Those come in a later version, and until then the server keeps no id. |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
 | `data-debug="true"` | Says in the browser console [what became of each message](#try-it-out). |
-| `data-api` | Sends the visits to another address, such as one [on your own site](#through-your-own-site) that passes them on. |
+| `data-api` | Sends the visits to another address, such as one [on your own site](#through-your-own-site) that passes them on. A plain proxy to `/api/e` makes all visitors with the same browser one, because FrondSight then sees only your server. |
 
 Some of them fetch a second small file from the same place, `/f-more.js`. Nothing has to be done for it, unless your own server hands out a copy of `/f.js`. Then put that file next to it.
 
