@@ -138,7 +138,7 @@ describe("setting up", () => {
       else for (const [, script] of text.matchAll(/<script(?: is:inline)?>([\s\S]*?)<\/script>/g)) expect(() => new Function(script), key).not.toThrow();
     }
     const prompt = assistantPrompt({ origin, siteId: "acme-x1", noun: "organisation", signup: "signup_completed", extras: all });
-    for (const part of [`src="${origin}/f.js"`, 'data-payments="true"', "an organisation", `${origin}/sdk/frondsight.mjs`, '"signup_completed"', 'data-frondsight-lead="Demo request"', 'name="frondsight_visit"', "analytics.lead("]) expect(prompt).toContain(part);
+    for (const part of [`src="${origin}/f.js"`, 'data-payments="true"', "an organisation", `${origin}/sdk/frondsight.mjs`, '"signup_completed"', 'data-frondsight-lead="Demo request"', 'name="frondsight_visit"', "analytics.lead(", "only if no payment provider such as Stripe is connected"]) expect(prompt).toContain(part);
   });
 
   it("chooses between a and an", () => {

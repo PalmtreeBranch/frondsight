@@ -159,6 +159,7 @@ export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key
 4. Where a new ${noun} is created on the server, send analytics.track("${signup}", { accountId, userId }).
 
 5. Find the five to ten moments in this product that show that ${an(noun)} gets value from it, such as finishing setup, the first real use, inviting someone or paying. Send one event for each from the server, after the work has been saved. Use names in snake_case and in the past tense, such as report_exported. Before a serverless function returns, call await analytics.flush().
+   For a payment, add revenue and currency only if no payment provider such as Stripe is connected under Settings, Payments in FrondSight. The same payment from both would count twice. Ask me if you do not know.
 
 6. Find where people can ask for something, such as a contact form, a demo request, a booking calendar or a phone number. Put data-frondsight-lead="Demo request" on each form, link or button, or around an embedded calendar, with a name that says what was asked for. If the form checks its answers in code, call frondsight("lead", "Demo request") in the browser once they are saved, instead of the attribute.
    Put <input type="hidden" name="frondsight_visit"> in each form. On the server, once the request has been saved, call analytics.lead({ id: request.id, kind: "Demo request", visit: body.frondsight_visit }), with the same name as on the page. When it becomes ${an(noun)}, send the same id again with accountId and a status such as "won".

@@ -9,6 +9,8 @@ import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
+import { doubled } from "@/lib/payments/twice.ts";
+import { twiceWords } from "@/lib/payments/words.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
@@ -22,7 +24,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
-  const report = await moneyReport(site, range, { by, model }), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
+  const [report, twice] = await Promise.all([moneyReport(site, range, { by, model }), doubled(site.id)]), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
@@ -44,6 +46,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
       </Table>}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
       {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}
+      {twice && <p className={ui.hint}>{twiceWords(twice).title}. {twiceWords(twice).text} <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Say which of the two counts</Link>.</p>}
       {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/sources?view=spend`}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}

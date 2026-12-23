@@ -32,6 +32,7 @@ import { Widgets } from "@/components/settings/widgets";
 import { LOOKS } from "@/lib/share/looks.ts";
 import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
 import { StripeSettings } from "@/components/settings/stripe";
+import { CountedTwice } from "@/components/settings/twice";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
@@ -79,7 +80,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
-    {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
+    {tab === "stripe" && <><CountedTwice site={site} /><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <><Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
