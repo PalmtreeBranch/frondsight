@@ -37,7 +37,7 @@ describe("what a role may do", () => {
 });
 
 it("knows who looks: only a member and a key that may read money see single accounts, and a link never does", () => {
-  expect(memberView("viewer")).toEqual({ kind: "member", role: "viewer", money: true, visits: true, accounts: true });
+  expect(memberView("viewer")).toEqual({ kind: "member", role: "viewer", money: true, visits: true, accounts: true, people: false }); expect(memberView("viewer", true)).toMatchObject({ people: true });
   expect(keyView(["read"])).toEqual({ kind: "key", role: null, money: false, visits: false, accounts: false });
   expect(keyView(["read", "money"])).toMatchObject({ money: true, visits: false, accounts: true });
   expect(keyView(["read", "visits"])).toMatchObject({ money: false, visits: true, accounts: false });

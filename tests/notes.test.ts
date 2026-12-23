@@ -11,7 +11,7 @@ const { tx } = await import("../lib/core/db.ts");
 const { addNote, changeNote, countNotes, deleteNote, hideNote, listNotes, namesOf, noteById, PER_DAY, PER_SITE, saveFound } = await import("../lib/notes/store.ts");
 
 const holder = globalThis as unknown as { __frondsightOutside?: Outside };
-const member = memberView("editor"), key: By = { kind: "key", id: "k1", name: "Build" }, app: By = { kind: "app", id: "a1", name: "Assistant" };
+const member = memberView("editor", true), key: By = { kind: "key", id: "k1", name: "Build" }, app: By = { kind: "app", id: "a1", name: "Assistant" };
 let site: Site, person: By;
 
 /** Lets all of them go at the same moment: nobody can write before each has looked at what is there. */
@@ -393,6 +393,8 @@ describe("reading", () => {
     expect(await noteById(site, hidden.note!.id, shareView([]))).toBeUndefined();
     expect((await listNotes(site, {}, keyView(["read"]))).notes.map(note => note.author)).toEqual([null, null, null, null, null]);
     expect((await listNotes(site, {}, member)).notes.filter(note => note.author === "jo@example.com")).toHaveLength(2);
+    // Whoever is in for some sites reads the note, and not who else works here.
+    expect((await listNotes(site, {}, memberView("admin"))).notes.map(note => note.author)).toEqual([null, null, null, null, null]);
     // Whoever left the workspace is not named any more. Their notes stay.
     await sql("delete from frondsight.workspace_members");
     expect((await listNotes(site, {}, member)).notes.map(note => note.author)).toEqual([null, null, null, null, null]);

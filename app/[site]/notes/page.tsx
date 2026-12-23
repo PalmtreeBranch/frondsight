@@ -38,7 +38,7 @@ function told(site: Site, source: SourceView, now: number): string {
 
 export default async function Notes({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), editable = can(member.role, "notes"), connects = can(member.role, "share"), path = `/${site.id}/notes`, given = text(query.kind) ?? "all", show = Object.hasOwn(SHOWN, given) ? given : "all", asked = text(query.q)?.slice(0, 200).trim(), after = text(query.after);
-  const [counted, { notes, next }, sources, origin] = await Promise.all([countNotes(site), listNotes(site, { kinds: SHOWN[show].kinds, hidden: show === "hidden", text: asked, after: isPlace(after) ? after : undefined, limit: EACH }, memberView(member.role)), listSources(site), requestOrigin()]);
+  const [counted, { notes, next }, sources, origin] = await Promise.all([countNotes(site), listNotes(site, { kinds: SHOWN[show].kinds, hidden: show === "hidden", text: asked, after: isPlace(after) ? after : undefined, limit: EACH }, memberView(member.role, member.all)), listSources(site), requestOrigin()]);
   const { hidden, ...rest } = counted, all = Object.values(rest).reduce((sum, n) => sum + n, hidden), now = Date.now(), today = isoDate(new Date(now), site.timezone), place = { siteId: site.id, timezone: site.timezone, currency: site.currency, editable };
   return <Page title="Notes" lead={LEAD} actions={editable ? <AddNote siteId={site.id} timezone={site.timezone} today={today} /> : undefined}>
     {!all ? <EmptyState icon={<Icon icon={Note01Icon} size={20} />} title="No notes yet" description="Write down a new price, a launch or a post. Or let GitHub, a feed or a build do it." /> : <>

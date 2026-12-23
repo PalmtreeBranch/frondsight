@@ -108,7 +108,7 @@ const DAY = "case when $3::text is null and $4::timestamptz is null then $2::dat
 const whenValues = (site: Site, { day, time, at }: When) => [day, time, at, site.timezone];
 
 const MADE: Record<By["kind"], MadeBy> = { member: "person", key: "key", app: "app" };
-const viewerOf = (by: By): Pick<Viewer, "kind"> => ({ kind: by.kind === "member" ? "member" : "key" });
+const viewerOf = (by: By): Pick<Viewer, "kind" | "people"> => (by.kind === "member" ? { kind: "member", people: true } : { kind: "key" });
 /**
  * Writes a note that somebody wants to have. `added` is false when it was there already, and then that one comes back, or null
  * when somebody deleted it. Whoever writes down by hand what was deleted or hidden before wants it back, a program that sends
@@ -246,11 +246,11 @@ export const momentOf = (zone: string) => `coalesce(n.at, n.day::timestamp at ti
 const read = (zone: string, workspace: string) => `n.id, n.kind, coalesce(n.day, (n.at at time zone ${zone})::date) as day, n.at, n.body, n.link, n.made_by, n.word, n.hidden, n.link_id, n.created_at,
   (select s.kind from frondsight.note_sources s where s.id = n.source_id) as source,
   (select m.email from frondsight.members m join frondsight.workspace_members p on p.member_id = m.id and p.workspace_id = ${workspace} where m.id = n.member_id) as author`;
-function noteOf(row: Row, viewer: Pick<Viewer, "kind">): Note {
-  const link = row.link as string | null, member = viewer.kind === "member";
+function noteOf(row: Row, viewer: Pick<Viewer, "kind" | "people">): Note {
+  const link = row.link as string | null, colleague = viewer.kind === "member" && viewer.people;
   return {
     id: row.id, kind: row.kind, day: row.day, at: row.at?.toISOString() ?? null, text: row.body, link, service: (serviceOf(link) ?? (row.kind === "source" && row.word ? serviceAt(row.word) : null))?.label ?? null, title: titleOf({ kind: row.kind, text: row.body, link }),
-    by: row.made_by, author: member ? row.author : null, source: row.source as SourceKind | null, word: viewer.kind === "share" ? null : row.word, hidden: row.hidden, linkId: viewer.kind === "share" ? null : row.link_id, created: row.created_at.toISOString(),
+    by: row.made_by, author: colleague ? row.author : null, source: row.source as SourceKind | null, word: viewer.kind === "share" ? null : row.word, hidden: row.hidden, linkId: viewer.kind === "share" ? null : row.link_id, created: row.created_at.toISOString(),
   };
 }
 
@@ -289,7 +289,7 @@ export async function listNotes(site: Site, search: NoteSearch, viewer: Viewer):
 }
 
 /** One note, as members see it, or undefined when there is none with this number here. */
-export async function noteById(site: Site, id: number, viewer: Pick<Viewer, "kind"> = { kind: "member" }): Promise<Note | undefined> {
+export async function noteById(site: Site, id: number, viewer: Pick<Viewer, "kind" | "people"> = { kind: "member" }): Promise<Note | undefined> {
   if (!Number.isSafeInteger(id) || id < 1) return undefined;
   const row = await one(`select ${read("$3", "$4")} from frondsight.notes n where n.site_id = $1 and n.id = $2 and ${mayRead(viewer)}`, [site.id, id, site.timezone, site.workspace_id]);
   return row && noteOf(row, viewer);

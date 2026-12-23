@@ -25,7 +25,7 @@ import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
 import { ADDS } from "../lib/auth/rights.ts";
-import { can, onlyFor, type Right } from "../lib/auth/roles.ts";
+import { can, onlyFor, type Right, type Role } from "../lib/auth/roles.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { hashPassword } from "../lib/core/secret.ts";
@@ -69,6 +69,19 @@ async function service() {
 }
 /** Pat looks after another site of the first workspace, and is in for that one alone. For the others he is a stranger. */
 async function beside(): Promise<Browser> { await makeSite("beside", { workspace_id: ours.workspace, name: "Beside", hostnames: ["beside.example.com"] }); return signedIn(await makeMember("pat@example.com", "editor", ours.workspace, ["beside"])); }
+/** Eve did something in every table that keeps who did it, at a site that Cleo and Pam are in for and Pat is not. */
+async function busy({ id: site_id, workspace }: Home): Promise<Record<"cleo" | "pam", Browser>> {
+  const by = (await sql("select id from frondsight.members where email = 'eve@example.com'"))[0].id as string, created_by = by, enc = { secret_enc: "x", created_by }, of = (table: string, row: object) => insert(table, { site_id, ...row });
+  for (const kind of ["read", "write"]) await of("api_keys", { name: `Her ${kind}`, kind, prefix: "fs_her_x", hash: `her ${kind}`, created_by });
+  for (const kind of ["page", "widget"]) await of("shares", { id: `her-${kind}`, kind, name: `Her ${kind}`, shows: ["web"], settings: { look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }, created_by });
+  for (const kind of ["github", "feed", "posts"]) await of("note_sources", { kind, settings: { name: "acme/shop" }, ...enc }); for (const service of ["google_search", "meta_ads"]) await of("outside", { service, kind: "person", ...enc });
+  await of("hooks", { name: "Hers", url_enc: "x", ...enc }); await of("imports", { source: "csv", first_day: "2026-01-01", last_day: "2026-01-02", ready: true, created_by }); await of("payment_connections", { provider: "paddle", key_enc: "x", key_end: "1234", created_by });
+  await of("notes", { at: new Date(), kind: "note", body: "Her note", made_by: "person", member_id: by }); await of("oauth_grants", { client_id: "app", member_id: by, workspace_id: workspace, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) });
+  await sql("update frondsight.sites set alert_emails = '{ann@example.com,eve@example.com}' where id = $1", [site_id]); forgetSite(site_id);
+  const only = async (email: string, role: Role) => signedIn(await makeMember(email, role, workspace, [site_id])); await beside(); return { cleo: await only("cleo@example.com", "viewer"), pam: await only("pam@example.com", "editor") };
+}
+/** Whose addresses stand in an answer, apart from where it says whom to ask and where to get help. */
+const named = (answer: unknown) => [...new Set(String(answer).replace(/Ask <a [^>]*>ann@example\.com<\/a>/g, "").match(/\b\w+(?=@example\.com)/g))].filter(name => name !== "support").sort();
 /** Every row that belongs to a workspace, whichever table it is in, apart from what is Pat's to change. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
 async function everything({ workspace, id }: Home) {
   const write: (now: boolean) => Promise<void> = written; await write(true);
@@ -270,6 +283,16 @@ describe("a page", () => {
     }
     expect(there).toBeGreaterThan(15);
   });
+  it("does not tell whoever is in for some sites who else did something there", async () => {
+    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
+    // To show that all of it is there: whoever is in for every site reads who wrote the note.
+    expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
+    for (const me of ["cleo", "pam"] as const) {
+      for (const name of files) { const shown = await see(who[me], name, "ours", ours); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(named(shown).filter(name => name !== me), `${me} at ${name}`).toEqual([]); }
+      // An editor chooses who gets the messages of a site, among those who may open it.
+      for (const tab of tabs) expect(named(await who[me].show(Page, { site: "ours" }, { tab })), `${me} at ${tab}`).toEqual(me === "pam" && tab === "notifications" ? ["ann", "cleo", "eve", "pam", "vic"] : []);
+    }
+  });
   it("leads to the plan while the workspace is locked, apart from the settings", async () => {
     await lock(ours);
     for (const name of files) for (const who of [ann, vic]) expect(await see(who, name, "ours", ours), name).toEqual(free.includes(name) ? expect.stringMatching(/^(<!--.*?-->)*</) : `/workspace/${ours.workspace}`);
@@ -320,6 +343,11 @@ describe("a route of the dashboard", () => {
       expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
       expect(await said(await ask(nobody, name, "ours")), name).toEqual({ status: 401, body: JSON.stringify({ error: "Sign in again." }) }); expect((await said(await ask(vic, name, "ours"))).status, name).toBe(200);
     }
+  });
+  it("does not tell whoever is in for some sites who else did something there", async () => {
+    const who = await busy(ours), today = new Date().toISOString().slice(0, 10), query = `report=accounts&account=acme&event=order&from=${today}&to=${today}`; await pictures();
+    expect(named((await said(await ask(vic, "notes", "ours", query))).body)).toEqual(["eve"]);
+    for (const name of names) for (const me of ["cleo", "pam"] as const) { const { status, body } = await said(await ask(who[me], name, "ours", query)); expect(status, name).toBe(200); expect(named(body), `${me} at ${name}`).toEqual([]); }
   });
   it("exports nothing of another site by its id", async () => {
     for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
