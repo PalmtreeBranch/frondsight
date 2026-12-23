@@ -130,6 +130,8 @@ export async function accountTotals(site: Site, from: Date, to: Date, filters: F
 
 /** Those of whom nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and what goes by accounts says so. */
 export interface Silent { /** What nobody knows. */ keys: FilterKey[]; many: number; of: number }
+/** Of none of them it is known, so whatever is counted says nothing. */
+export const allSilent = (silent: Silent | null): silent is Silent => silent !== null && silent.many === silent.of;
 /** Counts them in `from`, with the tests of `silentTests`. */
 export async function silentIn(siteId: string, asked: [FilterKey, string][], from: string, values: unknown[]): Promise<Silent | null> {
   if (!asked.length) return null;
@@ -141,7 +143,7 @@ const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what they are, such as what the site calls an account. Where one came from is all known or not at all, by whether its first visit is. */
 export function silentWords({ keys, many, of }: Silent, noun: string): string {
   const what = LIST.format([...new Set(keys.map(key => (groupOf(key) === "from" || key === "entry" ? "visit behind them" : filterLabel(key).toLowerCase())))]);
-  return many === of ? `Nobody knows the ${what} for any of these ${plural(noun)}, so none can be shown here.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows the ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
+  return allSilent({ keys, many, of }) ? `Nobody knows the ${what} for any of these ${plural(noun)}, so none can be shown here.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows the ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
 }
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

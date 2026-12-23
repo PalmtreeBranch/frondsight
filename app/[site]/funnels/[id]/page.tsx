@@ -20,7 +20,7 @@ import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
-import { propKeys } from "@/lib/query/accounts.ts";
+import { allSilent, propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
@@ -84,17 +84,17 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const one = entityNoun(site, funnel), names: Names = { one, many: plural(one) }, noun = (n: number) => (n === 1 ? names.one : names.many);
   // Where nobody started who fits the filters, a drawing of zeros says less than what is in the way. Those of whom nobody knows whether they fit did start.
-  const { silent } = result, blank = any && !entered, unsaid = silent !== null && silent.many === silent.of;
+  const { silent } = result, blank = any && !entered, unsaid = allSilent(silent);
   const watchable = admin && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
   const [stopped, events] = await Promise.all([owned && lost[step] && !hidden ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
-    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
+    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     <FilterBar {...bar} />
-    <UnknownAccounts silent={silent} noun={one} />
-    {blank && !unsaid && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} />}
+    <UnknownAccounts silent={silent} noun={one} empty={blank} />
+    {blank && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} silent={silent} noun={one} />}
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
     {!blank && <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />}
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}

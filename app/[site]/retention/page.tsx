@@ -27,9 +27,9 @@ export default async function Retention({ params, searchParams }: { params: Prom
   const people = entity === "user" ? "users" : nouns, name = period.charAt(0).toUpperCase() + period.slice(1);
   return <Page title="Retention" lead={`Of the ${people} that started in a ${period}, how many came back in the ${period}s after it.`} actions={<FilterButton {...bar} />}>
     <FilterBar {...bar} />
-    <UnknownAccounts silent={silent} noun={site.account_noun} />
+    <UnknownAccounts silent={silent} noun={site.account_noun} empty={!result.cohorts.length} />
     <RetentionControls entity={entity} period={period} start={start} back={back} mode={mode} events={names.events} noun={site.account_noun} nouns={nouns} />
-    {!result.cohorts.length ? any ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/retention`} filters={filters} of="accounts" none={`Nobody started in these ${COHORTS[period]} ${period}s.`} /> : <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="Nothing to compare yet" description={start === "created" ? `No ${site.account_noun} has a creation date in these ${COHORTS[period]} ${period}s. Send it with identify, or sync it from your database.` : `Nobody started in these ${COHORTS[period]} ${period}s.`} />
+    {!result.cohorts.length ? any ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/retention`} filters={filters} of="accounts" none={`Nobody started in these ${COHORTS[period]} ${period}s.`} silent={silent} /> : <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="Nothing to compare yet" description={start === "created" ? `No ${site.account_noun} has a creation date in these ${COHORTS[period]} ${period}s. Send it with identify, or sync it from your database.` : `Nobody started in these ${COHORTS[period]} ${period}s.`} />
       : <><div className={cx(ui.card, ui.flush)}><div className={ui.tableScroll} style={{ padding: 12 }} tabIndex={0} role="region" aria-label="Retention by cohort"><table className={ui.cohorts}>
         <thead><tr><th scope="col">Started</th><th scope="col">{people.charAt(0).toUpperCase() + people.slice(1)}</th>{result.average.map((_, k) => <th key={k} scope="col">{name} {k}</th>)}</tr></thead>
         <tbody>

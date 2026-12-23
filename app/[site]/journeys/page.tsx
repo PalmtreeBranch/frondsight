@@ -23,14 +23,14 @@ export default async function Journeys({ params, searchParams }: { params: Promi
   if (start && !starts.some(option => option.value === start)) starts.unshift({ value: start, label: start });
   return <Page title="Journeys" lead="What people do next, step by step." actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterBar {...bar} />
-    <UnknownAccounts silent={silent} noun={site.account_noun} />
+    <UnknownAccounts silent={silent} noun={site.account_noun} empty={!result.total} />
     <div className={ui.stats}>
       <QuerySelect name="unit" label="Follow" fallback="session" value={unit} options={[{ value: "session", label: "Visits" }, { value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }]} />
       <QuerySelect name="show" label="Show" fallback="pages" value={show} options={[{ value: "pages", label: "Pages" }, { value: "events", label: "Events" }, { value: "both", label: "Pages and events" }]} />
       <QuerySelect name="start" label="Starting from" fallback="$first" value={start ?? "$first"} options={[{ value: "$first", label: "Whatever came first" }, ...starts]} />
       <QuerySelect name="depth" label="Steps" fallback="4" value={String(depth)} options={["3", "4", "5", "6"].map(value => ({ value, label: value }))} />
     </div>
-    {!result.total ? any ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/journeys`} filters={filters} of={unit === "session" ? "visitors" : "accounts"} none={start ? "No journeys from there in this period." : "No journeys in this period."} /> : <EmptyState icon={<Icon icon={Route01Icon} size={20} />} title="No journeys in this period" description="Choose a longer period, or follow something else." /> : <>
+    {!result.total ? any ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/journeys`} filters={filters} of={unit === "session" ? "visitors" : "accounts"} none={start ? "No journeys from there in this period." : "No journeys in this period."} silent={silent} /> : <EmptyState icon={<Icon icon={Route01Icon} size={20} />} title="No journeys in this period" description="Choose a longer period, or follow something else." /> : <>
       {result.sampled && <p className={ui.hint}>Read from {count(result.total)} {people} picked at random, because this period holds more.</p>}
       <JourneyView result={result} unit={unit === "session" ? ["visit", "visits"] : [site.account_noun, nouns]} />
       <Section title="Most common paths"><div className={ui.card}><ol className={ui.paths}>{result.paths.map((path, i) => <li key={i}><span className={ui.pathSteps}>{path.steps.map((step, index) => <span key={index} className={ui.row} style={{ gap: 8 }}>{index > 0 && <i aria-hidden="true">→</i>}{step}</span>)}</span><span className={ui.nowrap}>{count(path.count)} {result.total >= 30 && <span className={ui.muted}>{percent(path.count / result.total)}</span>}</span></li>)}</ol></div></Section>

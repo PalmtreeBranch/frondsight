@@ -40,7 +40,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
-  const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." />;
+  const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." silent={silent} />;
   return <Page title={human} back={{ href: carry(`/${site.id}/events`, query), label: "Events" }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />
@@ -48,7 +48,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
       {names && <LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { start: name })}>Make a funnel</LinkButton>}
       {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
     <FilterBar {...bar} />
-    <UnknownAccounts silent={silent} noun="event" />
+    <UnknownAccounts silent={silent} noun="event" empty={!totals.count} />
     {any && nothing}
     {!(any && nothing && !previous.count) && <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />}

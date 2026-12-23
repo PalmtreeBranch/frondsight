@@ -4,6 +4,7 @@ import { count, several } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { filterWords } from "@/lib/labels.ts";
 import type { Query } from "@/lib/page.ts";
+import { allSilent, silentWords, type Silent } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { testsOf, type Filters } from "@/lib/query/filters.ts";
 import { fitWithout, neverSeen, type Counted } from "@/lib/query/nothing.ts";
@@ -16,15 +17,15 @@ const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
  * What stands where a report has nothing to show. Without filters that is `none`, such as "No leads in this period." With
  * filters it says which one is in the way and takes it away with one press.
  */
-export async function NothingFits({ site, range, query, path, filters, of = "visitors", event: named, none }: { site: Site; range: Range; query: Query; /** The page itself, for the way out. */ path: string; filters: Filters; /** What the page is made of. */ of?: Counted; /** The one event that it is about. */ event?: string; none: string }) {
+export async function NothingFits({ site, range, query, path, filters, of = "visitors", event: named, none, silent = null, noun = of === "events" ? "event" : site.account_noun }: { site: Site; range: Range; query: Query; /** The page itself, for the way out. */ path: string; filters: Filters; /** What the page is made of. */ of?: Counted; /** The one event that it is about. */ event?: string; none: string; /** Of how many nobody knows what the filters ask, on a page that goes by accounts or by what a server says about them. */ silent?: Silent | null; /** What those are. */ noun?: string }) {
   const tests = testsOf(filters), event = tests.find(item => item.name === "event"), names = event?.values ?? [];
   if (!tests.length) return <p className={ui.card}>{none}</p>;
-  const [fit, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
+  const unknown = allSilent(silent), [fit, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
   const nouns = plural(site.account_noun), said = (number: number) => (of === "visitors" ? several(number, "visitor") : of === "events" ? several(number, "event") : `${count(number)} ${number === 1 ? site.account_noun : nouns}`), quoted = (name: string) => { const { name: what, value } = filterWords(tests.find(item => item.name === name)!, site.account_noun); return `“${what} ${value}”`; };
   const to = (changes: Record<string, string | string[] | null>) => withQuery(path, query, { ...changes, p: null, after: null }), nobody = of === "visitors" ? "Nobody" : of === "events" ? "Nothing that happened" : `No ${site.account_noun}`, during = of === "accounts" ? "" : " in this period";
   if (!fit.all && from) return <div className={cx(ui.card, ui.stack)}><p>{list.format(names.map(humanEvent))} {names.length > 1 ? "come" : "comes"} from {from}, so {names.length > 1 ? "they belong" : "it belongs"} to no visit.</p><div><LinkButton variant="secondary" href={to({ event: null, reached: [...new Set([...[query.reached ?? []].flat(), ...names])] })}>Show everybody who ever did it</LinkButton></div></div>;
   return <div className={cx(ui.card, ui.stack)}>
-    <p>{fit.all ? `${none} That is among the ${said(fit.all)} that fit your filters.`
+    <p>{unknown ? `${silentWords(silent, noun)}${fit.without && of !== "visitors" ? ` Without ${quoted(fit.without.name)} it is ${said(fit.without.count)}.` : ""}` : fit.all ? `${none} That is among the ${said(fit.all)} that fit your filters.`
       : !fit.without ? `${nobody}${during} fits ${tests.length > 1 ? "all of this, whichever filter is taken away" : quoted(tests[0].name)}.${of === "accounts" ? "" : " A longer period may have more."}`
         : tests.length > 1 ? `${nobody}${during} fits all of this. Without ${quoted(fit.without.name)} it is ${said(fit.without.count)}.` : `${nobody}${during} fits ${quoted(fit.without.name)}. Without it there ${fit.without.count === 1 ? "is" : "are"} ${said(fit.without.count)}.`}</p>
     <div className={ui.row}>{fit.without && !fit.all ? <LinkButton variant="secondary" href={to({ [fit.without.name]: null })}>Take it away</LinkButton> : <LinkButton variant="secondary" href={to(Object.fromEntries(tests.map(item => [item.name, null])))}>Clear filters</LinkButton>}</div>
