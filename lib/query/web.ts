@@ -1,7 +1,7 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
-import { DIMENSIONS, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
+import { DIMENSIONS, eventsSince, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface WebTotals { visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number }
@@ -57,16 +57,16 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
       with base as (select s.id, s.visitor_id from frondsight.sessions s where ${where}),
       -- One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
       each as (select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor_id, count(*) as times from base join frondsight.events e on e.session_id = base.id
-        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} group by 1, 2)
+        where ${key === "page" ? "e.name = '$pageview'" : "e.name <> '$pageview'"} and e.site_id = ${params.add(site.id)} and ${eventsSince("e", params.add(range.from), key === "event")} group by 1, 2)
       select value, count(*) as visitors, sum(times) as extra, (select count(distinct visitor_id) from base) as total from each group by 1 order by 2 desc, 3 desc, 1 limit ${params.add(limit)}`, params.values);
     return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
   }
-  const column = DIMENSIONS[key].column;
+  const column = `s.${DIMENSIONS[key].column}`;
   const optional = ["referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].includes(key);
   const rows = await ask<{ value: string; visitors: number; total: number }>(site.id, `
-    with base as (select s.visitor_id, s.${column} as value from frondsight.sessions s where ${where})
-    select coalesce(value, '(none)') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total
-    from base ${optional ? "where value is not null" : ""} group by 1 order by 2 desc, 1 limit ${params.add(limit)}`, params.values);
+    with each as (select ${optional ? column : `coalesce(${column}, '(none)')`} as value, s.visitor_id from frondsight.sessions s where ${where} group by 1, 2)
+    select value, count(*) as visitors, (select count(distinct visitor_id) from each) as total
+    from each ${optional ? "where value is not null" : ""} group by 1 order by 2 desc, 1 limit ${params.add(limit)}`, params.values);
   return rows.map(({ total, ...row }) => ({ ...row, share: total ? row.visitors / total : 0 }));
 }
 

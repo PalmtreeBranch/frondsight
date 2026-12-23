@@ -7,6 +7,7 @@ import { saveSubscription } from "../lib/ingest/subscriptions.ts";
 import { accountPath, sourceReport, UNKNOWN } from "../lib/query/attribution.ts";
 import { accountLeads, leadKeys, leadKinds, leadReport, leadRows, type LeadBy } from "../lib/query/leads.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { breakdown, webOverview } from "../lib/query/web.ts";
 import { productTotals } from "../lib/query/accounts.ts";
 import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { reportByName } from "../lib/reports/registry.ts";
@@ -96,6 +97,14 @@ describe("leads in the other reports", () => {
     // A call can carry the tags of a saved link too.
     await sql("insert into frondsight.links (id, site_id, name, url, utm_source, utm_campaign) values ('11111111-2222-4333-8444-555555555555', 's1', 'Spring ad', 'https://x.se/', 'meta', 'spring')");
     expect((await sourceReport(site, range(), { by: "link" })).rows.find(row => row.value.startsWith("1111"))).toMatchObject({ leads: 1, customers: 1 });
+  });
+  it("are found in their visit, also when they say that they are older than it", async () => {
+    const site = await makeSite(), period = range(), visits = async (filters: object) => (await webOverview(site, period, filters)).totals.visits;
+    await seen(site, "a", 20, { k: "view-000001" }); await seen(site, "a", 19.999, { n: "order" }); await seen(site, "b", 10);
+    await recordLeads(site, [{ id: "call", kind: "Phone call", visit: "fs_visit_view-000001", timestamp: ago(40).getTime() }], ago(19));
+    expect(await sql("select ts < $1 as before, session_id is not null as visit from frondsight.events where name = 'lead'", [period.from])).toEqual([{ before: true, visit: true }]);
+    expect((await breakdown(site, period, "event")).map(row => [row.value, row.visitors, row.extra])).toEqual([["lead", 1, 1], ["order", 1, 1]]);
+    expect([await visits({ event: "lead" }), await visits({ event: "order" }), await visits({ page: "/" }), await visits({ event: "lead", page: "/" }), await visits({ event: "never" })]).toEqual([1, 1, 2, 1, 0]);
   });
   it("stand on the way of the account, among its visits", async () => {
     const site = await story();

@@ -252,8 +252,8 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   const [loaded, visits, cost, paid] = await Promise.all([
     load(site, range, { by, filters, goal, signups: true, leads: true }),
     ask<{ value: string; visitors: number; total: number; direct: number }>(site.id,
-      `with base as (select s.visitor_id, s.channel, ${SOURCE_BY[by].visit("s")} as value from frondsight.sessions s where ${where})
-       select coalesce(value, '${NONE}') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total, (select count(distinct visitor_id) from base where channel = 'Direct') as direct from base group by 1`, params.values),
+      `with each as (select s.visitor_id, coalesce(${SOURCE_BY[by].visit("s")}, '${NONE}') as value, bool_or(s.channel = 'Direct') as direct from frondsight.sessions s where ${where} group by 1, 2)
+       select value, count(*) as visitors, (select count(distinct visitor_id) from each) as total, (select count(distinct visitor_id) from each where direct) as direct from each group by 1`, params.values),
     spendIn(site, range, by, filters), spendIn(site, range, "channel", filters),
   ]);
   const { people, payments, customers, signups, goals, leads, truncated } = loaded, rows = new Map<string, SourceFigures & { value: string }>();
