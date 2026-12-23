@@ -40,6 +40,8 @@ import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { FILTERS, filtersOf, object } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
+import type { LivePerson } from "../query/live.ts";
+import { listVisits, visitOf } from "../query/visits.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -52,6 +54,9 @@ const RANGE = {
   from: { type: "string", description: "First day, YYYY-MM-DD. Use together with to." },
   to: { type: "string", description: "Last day, YYYY-MM-DD, included." },
 };
+/** What an assistant can do nothing with: the picture that goes with a made-up name. */
+const plain = <T extends LivePerson>({ look: _, ...visit }: T) => visit;
+const NO_VISITS = "This site does not show visits one by one. An admin can switch that on in Settings.";
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
 const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
@@ -156,6 +161,25 @@ const every: Report[] = [
       const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by) });
       const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {};
       return { currency: site.currency, period: said(range), ...estimated, ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
+    },
+  },
+  {
+    name: "get_visits", title: "Single visits", input: object({ account_id: { type: "string", description: "Only visits of this account." }, after: { type: "string", description: "The value of next in the answer before, for older visits." }, limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 25." }, ...RANGE, ...FILTERS }),
+    description: "Single visits, the latest first: a made-up name or the account, where they came from, the first and the last page, what they did, and what the account has paid. Use filters to find visits, for example page=/pricing, or event= with an event that the website sends. Events from servers and payments belong to accounts: for those, take account_id. Names change every day, so the same visitor has another one tomorrow, unless they signed in or agreed to be recognised.",
+    async run(site, args) {
+      const range = await rangeOf(site, args), { visits, next, until, few } = await listVisits(site, FULL, range, filtersOf(args), { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
+      if (!visits) throw new Error(NO_VISITS);
+      return { period: said(range), visits: visits.map(plain), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
+    },
+  },
+  {
+    name: "get_visit", title: "One visit", input: object({ visit_id: { type: "string", description: "The id of a visit, from get_visits or get_live." } }, ["visit_id"]),
+    description: "One visit from its first page on: what happened in a few sentences, every page with how long it was open in seconds, every event with its properties, where it came from, and up to 20 other visits of the same visitor or account. known says by what they were recognised. With day the other visits can be of several people behind one connection.",
+    async run(site, args) {
+      if (!site.single_visits) throw new Error(NO_VISITS);
+      const visit = await visitOf(site, FULL, String(args.visit_id));
+      if (!visit) throw new Error("No visit has that id.");
+      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },

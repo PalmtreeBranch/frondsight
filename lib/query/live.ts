@@ -88,10 +88,10 @@ const passed = (params: Params, { filters = {}, visit }: LiveOnly) => ["true", .
 const isNarrow = ({ filters = {}, visit }: LiveOnly) => !!visit || testsOf(filters).length > 0;
 
 /** `s` is the row of a visit, `a` its account. Only the one property that names the account is read, because all of them can be a lot. */
-const person = (label: string) => `s.id, s.visitor_id, s.account_id, a.props ->> ${label} as label, s.exit_path, s.channel, coalesce(s.utm_source, s.referrer_host) as source, s.country, s.region, s.city, s.device, s.browser, s.os, s.started_at, s.last_at, s.pageviews, s.custom_events`;
-type PersonRow = Record<"id" | "visitor_id" | "channel" | "started_at" | "last_at", string> & Record<"account_id" | "label" | "exit_path" | "source" | "country" | "region" | "city" | "device" | "browser" | "os", string | null> & Record<"pageviews" | "custom_events", number>;
+export const person = (label: string) => `s.id, s.visitor_id, s.account_id, a.props ->> ${label} as label, s.exit_path, s.channel, coalesce(s.utm_source, s.referrer_host) as source, s.country, s.region, s.city, s.device, s.browser, s.os, s.started_at, s.last_at, s.pageviews, s.custom_events`;
+export type PersonRow = Record<"id" | "visitor_id" | "channel" | "started_at" | "last_at", string> & Record<"account_id" | "label" | "exit_path" | "source" | "country" | "region" | "city" | "device" | "browser" | "os", string | null> & Record<"pageviews" | "custom_events", number>;
 const accountOf = (site: Site, viewer: Viewer, id: string | null, label: string | null) => (id && viewer.accounts ? { id, name: accountName(site, id, site.account_label_prop ? { [site.account_label_prop]: label } : null) } : null);
-const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson => ({
+export const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson => ({
   id: row.id, name: visitorName(row.visitor_id), look: visitorLook(row.visitor_id), lasting: isLasting(row.visitor_id), account: accountOf(site, viewer, row.account_id, row.label),
   page: row.exit_path, source: row.source, channel: row.channel, country: row.country, place: called(placeOf(row)), device: row.device, browser: row.browser, os: row.os,
   since: iso(row.started_at), last: iso(row.last_at), pages: row.pageviews, events: row.custom_events,
@@ -100,7 +100,7 @@ const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson => ({
 /** Ids that only the provider knows say nothing to whoever reads along. */
 const HIDDEN = new Set(["customer", "payment", "reason", "subscription"]);
 const words = (value: unknown) => { const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value); return text.length > LONG ? `${text.slice(0, LONG)}…` : text; };
-function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEvent {
+export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEvent {
   const props = Object.entries((row.props ?? {}) as Record<string, unknown>), paid = isProvider(row.source);
   return {
     id: row.id, ts: iso(row.ts), name: row.name, source: row.source, path: row.path, country: row.country, device: row.device, visit: row.session_id, who: row.visitor_id ? visitorName(row.visitor_id) : null, account: accountOf(site, viewer, row.account_id, row.label),
@@ -113,7 +113,7 @@ function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEven
 /** Whether visits may be looked at one by one: by whoever asks, and on this site at all. */
 export const mayFollow = (site: Site, viewer: Viewer) => viewer.visits && site.single_visits;
 /** Where few people live, whoever looks at a single visit from there could guess who it was. So a filter that leads to such a place shows sums only. */
-const namesAll = (filters: Filters = {}) => testsOf(filters).every(({ key, test, values }) => (key !== "region" && key !== "city") || (test === "is" && values.every(value => value !== NONE && mayName(placeIn(key, value)))));
+export const namesAll = (filters: Filters = {}) => testsOf(filters).every(({ key, test, values }) => (key !== "region" && key !== "city") || (test === "is" && values.every(value => value !== NONE && mayName(placeIn(key, value)))));
 /** What an answer depends on besides the site, so that nobody gets what was worked out for somebody who may see more. */
 const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null]);
 

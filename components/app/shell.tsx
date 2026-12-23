@@ -18,7 +18,7 @@ export function AppShell({ sites, siteId, email, role, nouns, bots, place, child
       name: site?.name ?? "FrondSight", mark: <SiteTile name={site?.name ?? "U"} />, options: sites.map(item => ({ ...item, mark: <SiteTile name={item.name} /> })), activeId: siteId, onSelect: id => go(`/${id}`),
       actions: role === "admin" && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go(place ? `/new?workspace=${place.id}` : "/new") }] : undefined,
     }}
-    nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "live", label: "Live", icon: icons.live }]}
+    nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "visits", label: "Visits", icon: icons.visits }, { id: "live", label: "Live", icon: icons.live }]}
     sections={[
       { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },
       { id: "product", label: "Product", items: [{ id: "funnels", label: "Funnels", icon: icons.funnels }, { id: "retention", label: "Retention", icon: icons.retention }, { id: "journeys", label: "Journeys", icon: icons.journeys }, { id: "events", label: "Events", icon: icons.events }, { id: "accounts", label: nouns.charAt(0).toUpperCase() + nouns.slice(1), icon: icons.accounts }] },

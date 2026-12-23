@@ -1,3 +1,4 @@
+import { SingleVisits } from "@/components/settings/single-visits";
 import { ScoreSettings } from "@/components/settings/score";
 import { scoreOn } from "@/lib/insights/score.ts";
 import { ratingOf } from "@/lib/insights/shown.ts";
@@ -70,6 +71,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
   return <Page narrow title="Settings" lead={hosted() && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
     {tab === "site" && <><SiteForm key={site.id} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
       <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
+      <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}

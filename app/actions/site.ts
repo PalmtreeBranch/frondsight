@@ -1,4 +1,5 @@
 "use server";
+import { forgetKept } from "@/lib/core/kept.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
@@ -72,6 +73,12 @@ export const rateAccounts = async (siteId: string, on: boolean) => run(async () 
   await sql("update frondsight.sites set score = $2 where id = $1", [site.id, on === true]); forgetSite(site.id);
   if (on === true) await runSoon(SCORES, site.id); else { await forgetScores(site.id); await forgetLearned(site.id); }
   refresh();
+});
+
+/** Whether visits may be looked at one by one, on the pages and by assistants. */
+export const showVisits = async (siteId: string, on: boolean) => run(async () => {
+  const { site } = await openSite(siteId, "admin");
+  await sql("update frondsight.sites set single_visits = $2 where id = $1", [site.id, on === true]); forgetSite(site.id); forgetKept(site.id); refresh();
 });
 
 const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };

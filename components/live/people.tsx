@@ -39,7 +39,7 @@ export function Person({ siteId, person, at, timezone, noun, onBack }: { siteId:
     <div className={styles.alone}><Face look={person.look} size={48} /><div className={ui.headText}><h2 className={ui.cardTitle}>{person.account?.name ?? person.name}</h2><span className={ui.hint}>{here ? `Here for ${since(person.since, at) === "Just came" ? "less than a minute" : since(person.since, at)}` : "This visit is over"}</span></div></div>
     <dl className={ui.facts}>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <p className={ui.hint}>{person.account ? `On this page they are also called ${person.name}.` : person.lasting ? "They agreed to be recognised, so the name stays the same on their next visit." : `A made-up name. Tomorrow they get another one, unless they sign in.`}</p>
-    <div className={ui.row}>{person.account && <Link className={ui.link} href={`/${siteId}/accounts/${encodeURIComponent(person.account.id)}`}>Open the {noun}</Link>}<Button variant="secondary" size="sm" onClick={onBack}>Back to everybody</Button></div>
+    <div className={ui.row}><Link className={ui.link} href={`/${siteId}/visits/${person.id}`}>Open the visit</Link>{person.account && <Link className={ui.link} href={`/${siteId}/accounts/${encodeURIComponent(person.account.id)}`}>Open the {noun}</Link>}<Button variant="secondary" size="sm" onClick={onBack}>Back to everybody</Button></div>
     <span className={ui.unseen} role="status">{`Only ${person.name} is shown, with ${several(person.pages, "page")}.`}</span>
   </section>;
 }

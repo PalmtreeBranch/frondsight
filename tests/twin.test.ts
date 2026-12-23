@@ -23,7 +23,7 @@ import { hostedOn, insert, makeMember, makeSite, reset, stop, workspaceIn } from
 const BY = ["channel", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "entry", "country", "device"], EVENT = "lead", QUARTER = "range=90d";
 /** What each page below /<site> can be asked for. */
 const PAGES: Record<string, string[]> = {
-  "": ["", `${QUARTER}&channel=Email`, "page=/pricing", "event=signup_clicked"], live: [""], journeys: ["", "unit=account&show=events", "show=both&start=signup_clicked"],
+  "": ["", `${QUARTER}&channel=Email`, "page=/pricing", "event=signup_clicked"], live: [""], visits: ["", `${QUARTER}&channel=Email`, "page=/pricing", "event=signup_completed"], "visits/[id]": [""], journeys: ["", "unit=account&show=events", "show=both&start=signup_clicked"],
   sources: ["", "by=utm_campaign&credit=last&goal=first_real_call", `by=link&${QUARTER}`, "view=links", "view=spend", "view=rules", "view=search"], leads: ["", `by=utm_campaign&${QUARTER}`, "by=status", "by=prop:size", "kind=demorequest", "view=setup"],
   revenue: ["", `by=prop:plan&${QUARTER}`, "by=link", "view=recurring", "view=recurring&split=channel&credit=last", "view=recurring&split=prop:plan", "view=recurring&split=sub:interval"],
   events: ["", "sort=accounts", "origin=server"], "events/[name]": ["", `by=channel&${QUARTER}`, `by=prop:kind&${QUARTER}`, "by=prop:minutes"], funnels: [""], "funnels/new": ["", "start=signup_completed"], "funnels/[id]": ["", "by=country", `by=prop:plan&step=2&${QUARTER}`], "funnels/[id]/edit": [""],
@@ -34,11 +34,11 @@ const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Par
 /** What the routes below /api/app/<site> can be asked for. */
 const ROUTES = ["notes", "notes?from=2026-01-01&to=2099-01-01", "bots", "live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
 
-type Things = { account: string; funnel: string; rule: string; last: string };
+type Things = { account: string; funnel: string; rule: string; visit: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
 const at = async (path: string) => import(/* @vite-ignore */ fileURLToPath(new URL(`../app/${path}`, import.meta.url)));
 /** Of the customer who did most, and of whom the other site knows nothing special. */
-const thingsOf = async (site: string) => (await sql<Things>(`select a.id as account, (select id from frondsight.funnels where site_id = $1 order by position limit 1) as funnel, (select id from frondsight.alert_rules where site_id = $1 order by name limit 1) as rule, (select max(id)::text from frondsight.events where site_id = $1 and account_id = a.id) as last
+const thingsOf = async (site: string) => (await sql<Things>(`select a.id as account, (select id from frondsight.funnels where site_id = $1 order by position limit 1) as funnel, (select s.id from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id order by s.started_at limit 1) as visit, (select id from frondsight.alert_rules where site_id = $1 order by name limit 1) as rule, (select max(id)::text from frondsight.events where site_id = $1 and account_id = a.id) as last
   from frondsight.accounts a where site_id = $1 and not excluded order by (select count(*) from frondsight.events e where e.site_id = $1 and e.account_id = a.id) desc, id limit 1`, [site]))[0];
 
 /** Every customer gets the id of one who was last seen a little earlier, half of the visitors get other names, each amount is three times as high, and all of it happened a day earlier. */
@@ -82,12 +82,12 @@ afterAll(async () => { vi.useRealTimers(); off(); await stop(); });
 const still = (route: string, text: string) => (route.startsWith("live") ? JSON.stringify(JSON.parse(text), (key, value) => (["at", "minutes"].includes(key) ? undefined : value)) : text);
 /** Every answer about a site, by what was asked. The demo site is asked for its own things, and the others for those of the twin. */
 async function everything(site: string) {
-  const { account, funnel, rule, last } = site === "demo" ? mine : theirs, found: Record<string, string> = {}; found.layout = String(await ann.show((await at("[site]/layout.tsx")).default, { site }));
-  for (const [path, queries] of Object.entries(PAGES)) { const page = (await at(`[site]/${path && `${path}/`}page.tsx`)).default, id = path.startsWith("funnels") ? funnel : path.startsWith("alerts") ? rule : account; for (const query of queries) found[`/${path}?${query}`] = String(await ann.show(page, { site, name: EVENT, id }, Object.fromEntries(new URLSearchParams(query)))); }
+  const { account, funnel, rule, visit, last } = site === "demo" ? mine : theirs, found: Record<string, string> = {}; found.layout = String(await ann.show((await at("[site]/layout.tsx")).default, { site }));
+  for (const [path, queries] of Object.entries(PAGES)) { const page = (await at(`[site]/${path && `${path}/`}page.tsx`)).default, id = path.startsWith("funnels") ? funnel : path.startsWith("alerts") ? rule : path.startsWith("visits") ? visit : account; for (const query of queries) found[`/${path}?${query}`] = String(await ann.show(page, { site, name: EVENT, id }, Object.fromEntries(new URLSearchParams(query)))); }
   for (const route of ROUTES) { const { GET } = await at(`api/app/[site]/${route.split("?")[0]}/route.ts`), answer = await ann.ask(GET, `/api/app/${site}/${route.replace("ACCOUNT", account).replace("FUNNEL", funnel).replace("RULE", rule).replace("OWN", last).replace("FOREIGN", theirs.last)}`, { site }); found[`/api/${route}`] = `${answer.status} ${still(route, await answer.text())}`; }
   const steps = [{ event: "$pageview" }, { event: "signup_completed" }], asked: Record<string, object[]> = {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
-    get_bots: [{}, { class: "search", bot: "company:google" }], get_bot_pages: [{}, { missing: true }, { page: "/blog/*" }], get_account: [{ account_id: account }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],
+    get_bots: [{}, { class: "search", bot: "company:google" }], get_bot_pages: [{}, { missing: true }, { page: "/blog/*" }], get_account: [{ account_id: account }], get_visits: [{}, { account_id: account }, { page: "/pricing" }], get_visit: [{ visit_id: visit }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],
   };
   // What somebody sees while they write a funnel, an alert or a cost, and what is sent on Mondays.
   const say = async (name: string, answer: unknown) => { found[name] = JSON.stringify(await answer); }, { POST } = await at("api/app/[site]/funnel/route.ts");
