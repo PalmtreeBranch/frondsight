@@ -44,9 +44,9 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 ![A funnel from signup to the first real use, with how many got to each step and how many stopped](docs/funnel.png)
 
-**Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
-
 **People** who only read, who run sites or who look after everything, for all sites or for some of them. [People and roles](docs/people.md).
+
+**Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
 
 **The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
 
