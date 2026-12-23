@@ -520,6 +520,7 @@ describe("asking Stripe", () => {
     there.close();
     expect([said, stripe.asked]).toEqual([expect.stringMatching(SILENT), []]);
   });
+
   it("has nothing to ask about without a customer or a key", async () => {
     for (const workspace of [await workspaceIn("trial"), await workspaceIn("ended", {}, { status: "none" }), "nobody", "3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f"]) await refreshSubscription(workspace);
     const workspace = await workspaceIn("active");
@@ -1183,6 +1184,9 @@ describe("repairing", () => {
     stripe.key = "sk_test_new";
     await repairSubscriptions(new Date());
     expect((await notes())[0]).toContain("Was it replaced?");
+    // Stripe repeats a part of the key, and that stays out of the log.
+    const logged = vi.mocked(console.error).mock.calls.flat().join(" ");
+    expect(logged).toContain("Invalid API Key provided: the key"); expect(logged).not.toContain("sk_test");
     delete process.env.HOSTED;
     stripe.asked.length = 0;
     await repairSubscriptions(new Date());
@@ -1473,6 +1477,8 @@ describe("what a page says", () => {
       `! The trial has ended, so the reports are closed. Events are taken in until 5 Jan 2027. [Choose a plan] ${tab}`],
     ["after a plan", { ended_at: days(-5) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 31 Dec 2026.", "What is stored is kept until 15 Feb 2027, and then deleted.", "0%, 0 of 500,000 events this month.", "(all) buy: The first payment is due at once.",
       portal, `! The plan Growth has ended, so the reports are closed. Events are taken in until 31 Dec 2026. [Choose a plan] ${tab}`],
+    ["after a plan that is no longer sold", { ended_at: days(-5) }, { status: "canceled", plan: "pro", events: 50_000 }, 0, "ended: The plan has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 31 Dec 2026.", "What is stored is kept until 15 Feb 2027, and then deleted.", "0%, 0 of 50,000 events this month.", "(all) buy: The first payment is due at once.",
+      portal, `! The plan has ended, so the reports are closed. Events are taken in until 31 Dec 2026. [Choose a plan] ${tab}`],
     ["after a gift", { gift_plan: "starter", gift_until: days(-3), ended_at: days(-3) }, undefined, 0, "ended: The plan Starter has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 2 Jan 2027.", "What is stored is kept until 17 Feb 2027, and then deleted.",
       "0%, 0 of 100,000 events this month.", "(all) buy: The first payment is due at once.", `! The plan Starter has ended, so the reports are closed. Events are taken in until 2 Jan 2027. [Choose a plan] ${tab}`],
     ["when nothing is taken in any more", { ended_at: days(-20) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "No events have been taken in since 16 Dec 2026.", "What is stored is kept until 31 Jan 2027, and then deleted.", "(all) buy: The first payment is due at once.",
