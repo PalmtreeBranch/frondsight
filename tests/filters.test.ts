@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { Params } from "../lib/core/db.ts";
 import { GET } from "../app/api/v1/reports/[name]/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
@@ -7,6 +7,7 @@ import { withQuery } from "../lib/href.ts";
 import { hostOf, scrubPath } from "../lib/ingest/privacy.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { narrow } from "../lib/narrow.ts";
+import { listAccounts } from "../lib/query/accounts.ts";
 import { sourceReport, spendIn } from "../lib/query/attribution.ts";
 import { DIMENSIONS, FILTER_NAMES, filterSql, readFilters, testsOf, type Filters } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -121,6 +122,21 @@ describe("whom a filter lets through", () => {
     expect(await over("&filter.contry=SE")).toEqual({ error: expect.stringContaining('There is no filter called "contry"') });
     for (const wrong of [{ contry: "SE" }, { "country.is": "SE" }, { "country.nope": "SE" }]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("There is no filter called");
     for (const wrong of [["SE"], "SE"]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("must be an object");
+  });
+});
+
+describe("what an account did that is left out of the reports", () => {
+  it("was done by that account, and by nobody else who was the same visitor or the same user", async () => {
+    const site = await makeSite("s1"), day = (n: number) => at(`2026-12-${n}T10:00:00Z`), uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    for (const [id, excluded] of [["x", true], ["y", false]] as const) await insert("accounts", { site_id: "s1", id, first_seen_at: day(10), created_at: day(10), excluded, props: "{}" });
+    // Each of the two came without a name, came in as the account and made a report, and came with a user of whom nobody said the account.
+    for (const [n, visitor, user, account] of [[1, "pa", null, null], [2, "pa", "ux", "x"], [3, "pb", "ux", null], [4, "pc", null, null], [5, "pc", "uy", "y"], [6, "pd", "uy", null]] as const) {
+      await insert("sessions", { site_id: "s1", id: uuid(n), visitor_id: visitor.padEnd(19, "0"), user_id: user, account_id: account, started_at: day(10 + n), last_at: day(10 + n), channel: "Direct", auto_channel: "Direct", entry_path: `/${n}`, exit_path: `/${n}`, pageviews: 1 });
+      if (account) await insert("events", { site_id: "s1", ts: day(10 + n), name: "report_made", source: "browser", visitor_id: visitor.padEnd(19, "0"), session_id: uuid(n), user_id: user, account_id: account, path: `/${n}`, props: "{}" });
+    }
+    const came = async (filters: Filters) => (await breakdown(site, range, "entry", filters)).map(row => row.value).sort().join(" "), listed = async (status: "all" | "excluded", filters: Filters) => (await listAccounts(site, { status, filters })).rows.map(row => row.id);
+    expect([await came({}), await came({ reached: "report_made" }), await came({ "reached.not": "report_made" })]).toEqual(["/1 /3 /4 /5 /6", "/4 /5 /6", "/1 /3"]);
+    expect([await listed("all", { reached: "report_made" }), await listed("excluded", { reached: "report_made" }), await listed("excluded", { "reached.not": "report_made" })]).toEqual([["y"], ["x"], []]);
   });
 });
 
