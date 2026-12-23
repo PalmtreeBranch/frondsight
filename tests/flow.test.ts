@@ -36,7 +36,7 @@ it("goes from signing up to deleting the account", async () => {
   const sam = await signedIn();
   expect(await sam.run(() => auth.joinWorkspace(null, form({ token: token("sam@example.com"), password: PASSWORD })))).toBe(`/workspace/${workspace}`);
   expect(await who(sam)).toBe("sam@example.com");
-  expect(await sam.run(() => people.invite(workspace, form({ email: "x@example.com" })))).toEqual(refused("Only an admin can do this."));
+  expect(await sam.run(() => people.invite(workspace, form({ email: "x@example.com" })))).toEqual(refused("Only an admin can do this. Ask jo@example.com."));
   const [, second] = await peopleOf(workspace);
   expect(await phone.run(() => people.setRole(workspace, second.id, "admin"))).toEqual({ ok: true });
   // The site writes to those who are ticked.

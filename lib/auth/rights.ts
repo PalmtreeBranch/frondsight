@@ -1,6 +1,7 @@
-import { isUuid, one, sql } from "../core/db.ts";
+import { isUuid, one, pool, sql, type Queryable } from "../core/db.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import type { Workspace } from "../workspace/workspaces.ts";
+import { onlyFor, type Right, type Role } from "./roles.ts";
 import type { Member } from "./session.ts";
 
 /**
@@ -8,7 +9,7 @@ import type { Member } from "./session.ts";
  * tells somebody whether a site or a workspace exists that is not theirs: that reads the same as one that never was.
  */
 
-export type Role = "admin" | "viewer";
+export type { Role } from "./roles.ts";
 /** A member, with the role they have in the workspace at hand. */
 export interface Insider extends Member { role: Role }
 
@@ -36,3 +37,14 @@ export async function workspaceFor(memberId: string, workspaceId: string): Promi
 /** All they are in, the oldest first. */
 export const workspacesFor = (memberId: string) => sql<Workspace & { role: Role; sites: number }>(`select w.*, p.role, (select count(*) from frondsight.sites s where s.workspace_id = w.id and s.closed_at is null) as sites
   from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null order by w.created_at, w.id`, [memberId]);
+
+/**
+ * Whoever a workspace belongs to: the one who is written down, as long as they are an admin there, or else whoever has been an
+ * admin the longest. Undefined for one without any admin.
+ */
+export const ownerOf = async (workspaceId: string, db: Queryable = pool()): Promise<{ id: string; email: string } | undefined> => (await db.query(`select m.id, m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id join frondsight.workspaces w on w.id = p.workspace_id
+  where p.workspace_id = $1 and p.role = 'admin' order by p.member_id is not distinct from w.owner_id desc, p.created_at, m.email limit 1`, [workspaceId])).rows[0];
+/** Whom to ask who may not do something: the owner alone, because somebody who is in for one site need not learn who else works there. */
+export const whomToAsk = async (workspaceId: string, db?: Queryable): Promise<string> => { const owner = await ownerOf(workspaceId, db); return owner ? ` Ask ${owner.email}.` : ""; };
+/** What an action, a route and a page say to somebody whose role does not reach this far. */
+export const refusedText = async (workspaceId: string, right: Right, db?: Queryable): Promise<string> => `${onlyFor(right)}${await whomToAsk(workspaceId, db)}`;

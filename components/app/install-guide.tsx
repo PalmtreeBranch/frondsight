@@ -39,7 +39,7 @@ export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; host
   const { busy, error, act } = useAct(), toast = useToast();
   if (!hosts.length) return null;
   return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0]} are not counted` : "Visits on some domains are not counted"}>
-    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? "If it is yours, let it in." : "An admin can let them in."}
+    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? "If it is yours, let it in." : "An editor or an admin can let them in."}
     {editable && <div className={ui.row} style={{ marginTop: 10 }}>{hosts.map(host => <Button key={host} variant="secondary" size="sm" disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>Count {host}</Button>)}</div>}
     {error && <p>{error}</p>}
   </Alert>;

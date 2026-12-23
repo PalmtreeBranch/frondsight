@@ -54,10 +54,15 @@ export const changedMail = (next: string): Mail => ({
   lines: supportEmail() ? [{ text: `If it was not you who changed it, write to ${supportEmail()} at once.` }] : [],
   why: "You get this because this was the address of your account until now.",
 });
+const AS: Record<Role, string> = {
+  viewer: "As a viewer you can read every report of the workspace.",
+  editor: "As an editor you can read every report of the workspace, and change its sites.",
+  admin: "As an admin you can read every report of the workspace, and change its sites, its people and its plan.",
+};
 export const invitationMail = (given: { by: string; workspace: string; role: Role; url: string }): Mail => ({
   subject: "You are invited to a workspace on FrondSight", intro: `${address(given.by)} invites you to the workspace “${plain(given.workspace)}” on FrondSight, which shows how people use a website or an app.`,
   lines: [
-    { text: given.role === "admin" ? "As an admin you can read every report of the workspace, and change its sites, its people and its plan." : "As a viewer you can read every report of the workspace." },
+    { text: AS[given.role] },
     { text: `The link works once, for ${INVITE_DAYS} days, and only for this address.` },
     { text: "If you did not expect this, do nothing. You are not in the workspace until you accept." },
   ], link: { label: "Answer the invitation", url: given.url },

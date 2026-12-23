@@ -8,6 +8,7 @@ import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -32,7 +33,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
-  const [split, accounts, latest, names] = await Promise.all([splitEvent(site, range, name, by, who), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name), member.role === "admin" ? known(site.id) : null]);
+  const [split, accounts, latest, names] = await Promise.all([splitEvent(site, range, name, by, who), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name), can(member.role, "manage") ? known(site.id) : null]);
   const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });

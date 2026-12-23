@@ -3,6 +3,7 @@ import { AskAdmin } from "@/components/app/ask-admin";
 import { Section, ui } from "@/components/app/ui";
 import { openInvitations } from "@/lib/accounts/invitations.ts";
 import { keysOf, peopleOf } from "@/lib/accounts/people.ts";
+import { can, ROLES } from "@/lib/auth/roles.ts";
 import { INVITE_DAYS } from "@/lib/billing/plans.ts";
 import { sql } from "@/lib/core/db.ts";
 import { date, several } from "@/lib/format.ts";
@@ -13,8 +14,8 @@ import type { TabProps } from "./tab.ts";
 
 /** Who is in a workspace, and who was asked to come. That is for its admins, so for anybody else it is not even read. */
 export async function PeopleSection({ workspace: { id, name }, member, standing }: TabProps) {
-  if (member.role !== "admin") return <Section title="People"><div className={ui.group}><div className={ui.item}>
-    <div className={ui.itemText}><strong>You are a viewer</strong><span className={ui.hint}>You can read every report of this workspace. Only an admin sees who else is in it, and can change that. <AskAdmin workspace={id} /></span></div><LeaveButton id={id} name={name} />
+  if (!can(member.role, "people")) return <Section title="People"><div className={ui.group}><div className={ui.item}>
+    <div className={ui.itemText}><strong>Your role: {ROLES[member.role].label}</strong><span className={ui.hint}>{ROLES[member.role].hint} Only an admin sees who else is in this workspace, and can change that. <AskAdmin workspace={id} /></span></div><LeaveButton id={id} name={name} />
   </div></div></Section>;
 
   const [people, keys, hooks, invitations, slack] = await Promise.all([peopleOf(id), keysOf(id), hooksOf(id), openInvitations(id), sql<{ id: string; name: string }>("select id, name from frondsight.sites where workspace_id = $1 and closed_at is null and slack_webhook_enc is not null order by created_at, id", [id])]);

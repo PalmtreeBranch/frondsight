@@ -1,5 +1,6 @@
 import { endSearch } from "../search/connection.ts";
-import { sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
+import { refusedText, sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
+import { can, isRole, type Right } from "../auth/roles.ts";
 import { isUuid, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetSite } from "../core/sites.ts";
@@ -24,7 +25,7 @@ export async function wayIn(memberId: string, workspaceId: string): Promise<stri
   const found = await workspaceFor(memberId, workspaceId);
   if (!found) return "/";
   const { workspace: { id }, role } = found, open = (await standing(id)).reports, site = open && (await sitesFor(memberId)).find(site => site.workspace_id === id);
-  return site ? `/${site.id}` : open && role === "admin" ? `/new?workspace=${id}` : `/workspace/${id}`;
+  return site ? `/${site.id}` : open && can(role, "manage") ? `/new?workspace=${id}` : `/workspace/${id}`;
 }
 
 export interface Place { id: string; name: string; role: Role }
@@ -33,12 +34,12 @@ export interface Place { id: string; name: string; role: Role }
  * is counted needs the row. The role is asked once more after the wait, and a stranger holds nothing. Use the id that comes
  * back, because the same id can be written in more than one way.
  */
-export async function hold(db: Queryable, workspaceId: unknown, memberId: string, needed?: "admin"): Promise<Place> {
+export async function hold(db: Queryable, workspaceId: unknown, memberId: string, needed?: Right): Promise<Place> {
   const mine = "exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = $2)";
   const held = isUuid(workspaceId) && (await db.query(`select 1 from frondsight.workspaces w where w.id = $1 and w.closed_at is null and ${mine} for no key update`, [workspaceId, memberId])).rows.length;
   const [place] = held ? (await db.query("select w.id, w.name, p.role from frondsight.workspaces w join frondsight.workspace_members p on p.workspace_id = w.id where w.id = $1 and p.member_id = $2", [workspaceId, memberId])).rows : [];
   if (!place) throw new Error("This workspace no longer exists.");
-  if (needed === "admin" && place.role !== "admin") throw new Error("Only an admin can do this.");
+  if (needed && !can(place.role, needed)) throw new Error(await refusedText(place.id, needed, db));
   return place;
 }
 /** Holds somebody's own account, and gives back its address. It always comes before a workspace, or two tabs of one person could each wait for the other. */
@@ -59,11 +60,11 @@ const personIn = async (db: Queryable, place: Place, id: unknown): Promise<{ id:
 /** Nobody changes their own role, and whoever changes one is an admin, so one always stays. The invitations of somebody who is no admin any more end with it, and come back here by address. `role` is empty when they were taken out in the meantime. */
 export async function changeRole(memberId: string, workspaceId: string, id: string, role: Role): Promise<{ role: Role | null; withdrawn: string[] }> {
   return tx(async db => {
-    const place = await hold(db, workspaceId, memberId, "admin"), person = await personIn(db, place, id), next = role === "admin" ? "admin" : "viewer";
+    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id), next = isRole(role) ? role : "viewer";
     if (person?.id === memberId) throw new Error("Another admin has to change your role.");
     if (!person) return { role: null, withdrawn: [] };
     await db.query("update frondsight.workspace_members set role = $3 where workspace_id = $1 and member_id = $2", [place.id, person.id, next]);
-    const withdrawn = next === "admin" ? [] : (await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2 returning email", [place.id, person.id])).rows;
+    const withdrawn = can(next, "people") ? [] : (await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2 returning email", [place.id, person.id])).rows;
     return { role: next, withdrawn: withdrawn.map(row => row.email) };
   });
 }
@@ -83,7 +84,7 @@ async function endPlace(db: Queryable, place: Place, person: { id: string; email
 /** Takes somebody else out. When hosted they keep their account, because it can be in other workspaces. Elsewhere there is one team, so the account goes. It is no error when somebody else was faster. */
 export async function removePerson(memberId: string, workspaceId: string, id: string): Promise<{ withdrawn: string[] }> {
   const { withdrawn, sites } = await tx(async db => {
-    const place = await hold(db, workspaceId, memberId, "admin"), person = await personIn(db, place, id);
+    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id);
     if (person?.id === memberId) throw new Error("You cannot remove yourself.");
     if (person && hosted()) return endPlace(db, place, person);
     if (person) { await endSearch(db, { member: person.id }); await db.query("delete from frondsight.members where id = $1", [person.id]); }
@@ -110,7 +111,7 @@ export async function leave(memberId: string, workspaceId: string): Promise<{ wo
 export async function rename(memberId: string, workspaceId: string, name: unknown): Promise<{ name: string }> {
   mustBeHosted();
   const given = checkWorkspaceName(name);
-  await tx(async db => db.query("update frondsight.workspaces set name = $2 where id = $1", [(await hold(db, workspaceId, memberId, "admin")).id, given]));
+  await tx(async db => db.query("update frondsight.workspaces set name = $2 where id = $1", [(await hold(db, workspaceId, memberId, "plan")).id, given]));
   return { name: given };
 }
 

@@ -8,7 +8,7 @@ import { MemberShell, useGo, type Place } from "./member-shell";
 import { useService } from "./providers";
 
 /** A workspace with what the menu needs of it. While it is not `open`, all that is left of a site is its settings. */
-export interface FramePlace extends Place { admin: boolean; open: boolean; sites: { id: string; name: string }[] }
+export interface FramePlace extends Place { /** They can add a site to it. */ adds: boolean; /** What their role is called. */ role: string; open: boolean; sites: { id: string; name: string }[] }
 
 export function FrameShell({ email, places, at, children }: { email: string; places: FramePlace[]; at?: string; children: ReactNode }) {
   const go = useGo(), pathname = usePathname(), { hosted, support } = useService();
@@ -18,7 +18,7 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
   const page = (place: FramePlace) => item(`workspace:${place.id}`, "Workspace", icons.workspace, `/workspace/${place.id}`);
   const sites = (place: FramePlace) => [
     ...place.sites.map(site => (place.open ? item(`site:${site.id}`, site.name, icons.site, `/${site.id}`) : item(`site:${site.id}`, `${site.name} settings`, icons.settings, `/${site.id}/settings`))),
-    ...(place.admin && place.open ? [item(`add:${place.id}`, "Add a site", icons.add, `/new?workspace=${place.id}`)] : []),
+    ...(place.adds && place.open ? [item(`add:${place.id}`, "Add a site", icons.add, `/new?workspace=${place.id}`)] : []),
   ];
   const known = places.flatMap(place => place.sites), every = known.length > 1 ? [item("sites", "All sites", icons.sites, "/sites")] : [];
   if (!hosted) return <OwnFrame email={email} places={places} known={known} every={every} paths={paths} active={pathname === "/sites" ? "sites" : ""} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, icons.site, `/${site.id}`)))}>{children}</OwnFrame>;
@@ -30,7 +30,7 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
       actions: [{ id: "new", label: "New workspace", icon: icons.add, onSelect: () => go("/workspace/new") }],
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}
-    email={email} detail={here && (here.admin ? "Admin" : "Viewer")} places={here ? [here] : places}>
+    email={email} detail={here?.role} places={here ? [here] : places}>
     {children}
   </MemberShell>;
 }
@@ -38,14 +38,14 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
 type Item = { id: string; label: string; icon: ScreenShellIcon };
 /** The same on an install of one's own, which has neither workspaces to choose from nor a page for an account. */
 function OwnFrame({ email, places, known, every, items, paths, active, children }: { email: string; places: FramePlace[]; known: { id: string; name: string }[]; every: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
-  const go = useGo(), admin = places.some(place => place.admin);
+  const go = useGo();
   return <MemberShell skip="Skip to the page" activeId={active}
     workspace={{
       name: "FrondSight", mark: <Mark />, options: known.map(({ id, name }) => ({ id, name, mark: <SiteTile name={name} /> })), activeId: "", onSelect: id => go(`/${id}`),
-      actions: admin ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go("/new") }] : [],
+      actions: places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go("/new") }] : [],
     }}
     nav={every} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
-    email={email} detail={admin ? "Admin" : "Viewer"} places={[]} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
+    email={email} detail={places[0]?.role} places={[]} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
     {children}
   </MemberShell>;
 }

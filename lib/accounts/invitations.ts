@@ -1,4 +1,5 @@
 import type { Role } from "../auth/rights.ts";
+import { isRole } from "../auth/roles.ts";
 import { checkEmail, checkPassword } from "../auth/rules.ts";
 import { INVITE_DAYS } from "../billing/plans.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
@@ -25,7 +26,7 @@ const ANSWERED = "This invitation was answered or withdrawn in the meantime.";
 
 /** What has to be right for an invitation. Asked before the mail goes out, and once more when the invitation is stored. */
 async function mayInvite(db: Queryable, memberId: string, workspaceId: string, email: string) {
-  const place = await hold(db, workspaceId, memberId, "admin"), row: WorkspaceRow = (await db.query(`${WORKSPACE} where w.id = $1`, [place.id])).rows[0], now = standingOf(row, row, billingReady());
+  const place = await hold(db, workspaceId, memberId, "people"), row: WorkspaceRow = (await db.query(`${WORKSPACE} where w.id = $1`, [place.id])).rows[0], now = standingOf(row, row, billingReady());
   if (!now.reports) throw new Error(lockedText(now));
   const [found] = (await db.query(`select (select email from frondsight.members where id = $3) as by, exists (select 1 from frondsight.invitations where workspace_id = $1 and email = $2 and expires_at > now()) as open,
     exists (select 1 from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and m.email = $2) as inside`, [place.id, email, memberId])).rows;
@@ -55,14 +56,14 @@ async function send(memberId: string, workspaceId: string, email: string, role: 
 /** Asking somebody a second time takes the place of the first: the new role and the new link count. */
 export async function invite(memberId: string, workspaceId: string, given: { email: unknown; role: unknown }): Promise<{ email: string; role: Role }> {
   mustBeHosted();
-  const email = checkEmail(given.email), role = given.role === "admin" ? "admin" : "viewer";
+  const email = checkEmail(given.email), role = isRole(given.role) ? given.role : "viewer";
   await send(memberId, workspaceId, email, role);
   return { email, role };
 }
 /** The same invitation once more, from whoever presses the button, with seven new days. */
 export async function inviteAgain(memberId: string, workspaceId: string, id: string): Promise<{ email: string }> {
   mustBeHosted();
-  const row = await tx(async db => { const place = await hold(db, workspaceId, memberId, "admin"); return isUuid(id) ? (await db.query("select id, email, role from frondsight.invitations where workspace_id = $1 and id = $2", [place.id, id])).rows[0] : undefined; });
+  const row = await tx(async db => { const place = await hold(db, workspaceId, memberId, "people"); return isUuid(id) ? (await db.query("select id, email, role from frondsight.invitations where workspace_id = $1 and id = $2", [place.id, id])).rows[0] : undefined; });
   if (!row) throw new Error(ANSWERED);
   await send(memberId, workspaceId, row.email, row.role, row.id);
   return { email: row.email };
@@ -71,7 +72,7 @@ export async function inviteAgain(memberId: string, workspaceId: string, id: str
 export async function withdraw(memberId: string, workspaceId: string, id: string): Promise<{ email: string }> {
   mustBeHosted();
   return tx(async db => {
-    const place = await hold(db, workspaceId, memberId, "admin"), [row] = isUuid(id) ? (await db.query("delete from frondsight.invitations where workspace_id = $1 and id = $2 returning email", [place.id, id])).rows : [];
+    const place = await hold(db, workspaceId, memberId, "people"), [row] = isUuid(id) ? (await db.query("delete from frondsight.invitations where workspace_id = $1 and id = $2 returning email", [place.id, id])).rows : [];
     if (!row) throw new Error(ANSWERED);
     return row;
   });

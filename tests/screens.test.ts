@@ -83,12 +83,12 @@ describe("the page of a workspace", () => {
         expect(LOCKED.includes(state), state).toBe(/reports are closed|reports and events wait/i.test(read)); expect(shell.activeId).toBe("");
       }
       // Whoever only reads has no use for that tab, also when they know its address.
-      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Only an admin sees who else is in it, and can change that\. Ask ann@example\.com\./);
+      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Your role: Viewer Sees every report and changes nothing\. Only an admin sees who else is in this workspace, and can change that\. Ask ann@example\.com\./);
     }
   });
   it("tells how it goes on where there is no site", async () => {
     off = hostedOn(); const id = await workspaceIn("trial"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)), vic = await signedIn(await makeMember("vic@example.com", "viewer", id)); await makeMember("bo@example.com", "admin", id);
-    expect(await page(ann, id)).toContain(`href="/new?workspace=${id}"`); const told = await page(vic, id); expect(told).not.toContain("/new"); expect(words(told)).toContain("An admin has to add the first one. Ask ann@example.com or bo@example.com.");
+    expect(await page(ann, id)).toContain(`href="/new?workspace=${id}"`); const told = await page(vic, id); expect(told).not.toContain("/new"); expect(words(told)).toContain("An editor or an admin has to add the first one. Ask ann@example.com.");
     await makeSite("shop", { workspace_id: id }); for (const who of [ann, vic]) expect(words(await page(who, id))).not.toMatch(/first site|no site/);
     // Before there is a plan nobody can add one, so nobody is asked to.
     const over = await workspaceIn("new"); await join(over, { id: (await sql("select id from frondsight.members where email = 'ann@example.com'"))[0].id }); expect(await page(ann, over)).not.toContain("/new");
@@ -154,11 +154,11 @@ describe("a new site", () => {
     const second = await workspaceIn("active", { name: "Second" }); await join(second, member); const asked = await show(ann, New); expect(asked).not.toContain('type="hidden" name="workspace"'); expect(words(asked)).toContain("Workspace"); expect(shell.workspace.name).toBe("FrondSight");
     // Whoever runs one and only reads in the other is asked to turn to an admin of that other one, and gets no form for it.
     const read = await workspaceIn("active", { name: "Read" }); await join(read, member, "viewer"); await makeMember("bo@example.com", "admin", read);
-    const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an admin of a workspace can add a site to it. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
+    const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
   });
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
-    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An admin has to add the first site."); await makeSite("shop");
-    const told = await show(vic, New); expect(words(told)).toContain("Only an admin can do this."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An editor or an admin has to add the first site."); await makeSite("shop");
+    const told = await show(vic, New); expect(words(told)).toContain("Only an editor or an admin can do this."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
   });
 });
 

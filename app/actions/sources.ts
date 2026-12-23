@@ -31,7 +31,7 @@ function readMapping(text: string) {
 
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, where: string) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), known = idOf(id);
+  const { site } = await openSite(siteId, "share"), known = idOf(id);
   // Nobody fills in the whole form, only to read at the end that there is no room for one more, or that this one is connected already.
   if (!id) await roomFor("databases", site.id);
   const place = await placeIn(site.id, known, where);
@@ -43,12 +43,12 @@ export const lookAtSource = async (siteId: string, id: string | null, where: str
 });
 /** `id` is the one that is changed, if there is one. `url_env` holds what the form says about the place. */
 export const testSource = async (siteId: string, input: { id?: string | null; url_env: string; mapping: string }) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), place = await placeIn(site.id, idOf(input.id), input.url_env), mapping = readMapping(input.mapping), check = await checkSource(place, mapping, site);
+  const { site } = await openSite(siteId, "share"), place = await placeIn(site.id, idOf(input.id), input.url_env), mapping = readMapping(input.mapping), check = await checkSource(place, mapping, site);
   return { check, grants: grantSql(mapping, { rls: check.rls, role: check.user && !check.mighty ? check.user : undefined }), login: readerLogin(place) };
 });
 /** `forget` also removes the events of lines that are no longer read. */
 export const saveSource = async (siteId: string, id: string | null, input: { name: string; url_env: string; mapping: string; forget?: boolean }) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), place = given(input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
+  const { site } = await openSite(siteId, input.forget === true ? "delete" : "share"), place = given(input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
   if (place && "env" in place) sourceUrl(place.env);
   // Without a new address, one that is connected already stays where it is.
   const next = { name, mapping, place }, forget = input.forget === true, known = idOf(id);
@@ -61,12 +61,12 @@ export const saveSource = async (siteId: string, id: string | null, input: { nam
 });
 /** `later` says that it is read in the background. A service reads nothing for a click, or a large database would hold up the pages of everybody else. */
 export const syncNow = async (siteId: string, id: string) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), source = await one<{ id: string }>("select id from frondsight.sources where site_id = $1 and id = $2", [site.id, idOf(id)]);
+  const { site } = await openSite(siteId, "share"), source = await one<{ id: string }>("select id from frondsight.sources where site_id = $1 and id = $2", [site.id, idOf(id)]);
   if (!source) throw new Error("This source no longer exists.");
   if (hosted()) { await askForRead(site.id, source.id); refresh(); return { events: 0, subscriptions: 0, leads: 0, skipped: false, later: true }; }
   const result = await syncSource(source.id); refresh();
   if (result.error) throw new Error(result.error);
   return { events: result.events, subscriptions: result.subscriptions, leads: result.leads, skipped: !!result.skipped, later: false };
 });
-export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [site.id, idOf(id), enabled === true]); refresh(); });
-export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }), removed = await removeSource(site.id, idOf(id)!, forget === true); refresh(); return removed; });
+export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [site.id, idOf(id), enabled === true]); refresh(); });
+export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { const { site } = await openSite(siteId, forget === true ? "delete" : "share", { locked: "fine" }), removed = await removeSource(site.id, idOf(id)!, forget === true); refresh(); return removed; });

@@ -34,6 +34,10 @@ export const isRole = (value: unknown): value is Role => typeof value === "strin
 export const can = (role: Role, right: Right): boolean => (ROLES[role].rights as readonly Right[]).includes(right);
 /** The lowest role that may do this, for a page that has to say whom to ask. */
 export const needs = (right: Right): Role => (Object.keys(ROLES) as Role[]).find(role => can(role, right))!;
+/** Everybody who may do this, for a question to the database. */
+export const rolesWith = (right: Right): Role[] => (Object.keys(ROLES) as Role[]).filter(role => can(role, right));
+/** What somebody reads who may not do this. Whom to ask comes after it. */
+export const onlyFor = (right: Right): string => (needs(right) === "editor" ? "Only an editor or an admin can do this." : "Only an admin can do this.");
 /** What a key or an app may do now: the rights it names, as far as whoever made it still has them. */
 export const within = (rights: readonly Right[], role: Role): Right[] => rights.filter(right => can(role, right));
 

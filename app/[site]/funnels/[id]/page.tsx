@@ -11,6 +11,7 @@ import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
 import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -74,18 +75,18 @@ function OverTime({ funnel, result, past, range, chosen, site, now: moment }: { 
 export default async function FunnelPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
   if (!funnel) notFound();
-  const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", admin = member.role === "admin", owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
+  const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", editable = can(member.role, "manage"), owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
   const [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now), runBefore(site, funnel, range, now), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const names: Names = funnel.entity === "account" ? { one: site.account_noun, many: plural(site.account_noun) } : funnel.entity === "user" ? { one: "user", many: "users" } : { one: "visitor", many: "visitors" }, noun = (n: number) => (n === 1 ? names.one : names.many);
-  const watchable = admin && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
+  const watchable = editable && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
   const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, timeOf(query), {}), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
-    actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
+    actions={<><RangePicker {...rangeProps(range, site.timezone)} />{editable && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
     <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}

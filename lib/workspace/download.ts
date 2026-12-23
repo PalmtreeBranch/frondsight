@@ -1,4 +1,5 @@
 import { siteFor } from "../auth/rights.ts";
+import { can } from "../auth/roles.ts";
 import { one } from "../core/db.ts";
 import { Busy, Gate } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
@@ -158,7 +159,8 @@ export async function download(memberId: string, site: Place, table: string, day
   let step: Step = { ...DONE, last: false }, at = 0, over = false, timer: NodeJS.Timeout | undefined;
   const end = () => { clearTimeout(timer); running.delete(key); over = true; step = DONE; };
   const next = () => pages.run(key, async () => {
-    if ((await siteFor(memberId, site.id, true))?.role !== "admin") throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
+    const found = await siteFor(memberId, site.id, true);
+    if (!found || !can(found.role, "export")) throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
     step = (await steps.next()).value; at = 0;
   });
   limits.download.allow(key); running.add(key);

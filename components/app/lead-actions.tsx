@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { leadAccounts, removeLead, tieLead } from "@/app/actions/growth";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -13,7 +13,7 @@ import { useToast } from "./providers";
 import { ui } from "./ui";
 
 /** What only a person can know about a lead: which account it became, or that it was a test. */
-export function LeadActions({ siteId, id, name, noun, accountId, tied, timezone }: { siteId: string; id: string; /** Tells this lead apart from the others in the list. */ name: string; noun: string; accountId: string | null; /** Somebody said so, and not the visit. */ tied: boolean; timezone: string }) {
+export function LeadActions({ siteId, id, name, noun, accountId, tied, timezone, ask }: { /** Whom to ask, for somebody who may not remove one. */ ask?: ReactNode; siteId: string; id: string; /** Tells this lead apart from the others in the list. */ name: string; noun: string; accountId: string | null; /** Somebody said so, and not the visit. */ tied: boolean; timezone: string }) {
   const [tying, setTying] = useState(false), [removing, setRemoving] = useState(false), [chosen, setChosen] = useState(""), [accounts, setAccounts] = useState<{ id: string; name: string; at: string | null }[]>();
   const { busy, error, setError, act } = useAct(), toast = useToast(), Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const open = () => { setChosen(accountId ?? ""); setError(undefined); setTying(true); if (!accounts) act(() => leadAccounts(siteId), result => setAccounts(result.accounts)); };
@@ -35,6 +35,6 @@ export function LeadActions({ siteId, id, name, noun, accountId, tied, timezone 
         </form>
       </DialogContent>
     </Dialog>
-    <ConfirmDialog open={removing} onOpenChange={setRemoving} title="Remove this lead?" text="For a test, or one that should not count. It leaves every report, and does not come back when your server or database sends it again." confirm="Remove lead" done="Lead removed" action={() => removeLead(siteId, id)} />
+    <ConfirmDialog open={removing} onOpenChange={setRemoving} title="Remove this lead?" text="For a test, or one that should not count. It leaves every report, and does not come back when your server or database sends it again." confirm="Remove lead" done="Lead removed" ask={ask} action={() => removeLead(siteId, id)} />
   </>;
 }

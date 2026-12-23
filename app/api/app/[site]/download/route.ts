@@ -11,4 +11,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   try { mayDownload(site, table, days); } catch (error) { if (isBusy(error)) throw error; return json({ error: (error as Error).message }, 400); }
   const file = await download(member.id, site, table, days);
   return new Response(file.stream, { headers: { "content-type": file.type, "content-disposition": `attachment; filename="${file.name}"`, "cache-control": "no-store" } });
-}, { locked: "fine", role: "admin" });
+}, { locked: "fine", right: "export" });

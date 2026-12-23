@@ -1,11 +1,14 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AskAdmin } from "@/components/app/ask-admin";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
 import { LeadActions } from "@/components/app/lead-actions";
 import { LeadSetup } from "@/components/app/lead-setup";
 import { Pager } from "@/components/app/pager";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -31,14 +34,14 @@ export default async function Leads({ params, searchParams }: { params: Promise<
   const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup";
   return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {any && <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="leads" value={setup ? "setup" : "leads"} options={VIEWS} /></div>}
-    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={member.role === "admin"} />}
+    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={can(member.role, "manage")} ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />}
   </Page>;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const days = (value: number) => (value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
-async function Report({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
+async function Report({ site, range, query, editable, ask }: { site: Site; range: Range; query: Query; editable: boolean; ask?: ReactNode }) {
   const path = `/${site.id}/leads`, noun = site.account_noun, nouns = plural(noun), filters = readFilters(query), page = pageNumber(query.p);
   const [kinds, keys, links, has] = await Promise.all([
     leadKinds(site.id), leadKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),

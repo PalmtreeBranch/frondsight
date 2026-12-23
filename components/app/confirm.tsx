@@ -8,18 +8,18 @@ import { useAct } from "./act";
 import { useToast } from "./providers";
 import { ui } from "./ui";
 
-interface Question { title: string; text: string; confirm: string; action: () => Promise<Result>; /** Said in a toast once it is done. */ done?: string }
+interface Question { title: string; text: string; confirm: string; action: () => Promise<Result>; /** Said in a toast once it is done. */ done?: string; /** Whom to ask, for somebody who may see what would go and not do it. */ ask?: ReactNode }
 
 /** What is about to go, what that means, and two buttons. */
-export function ConfirmDialog({ title, text, confirm, action, done, open, onOpenChange, trigger, children }: Question & { open: boolean; onOpenChange: (open: boolean) => void; trigger?: ReactNode; children?: ReactNode }) {
+export function ConfirmDialog({ title, text, confirm, action, done, ask, open, onOpenChange, trigger, children }: Question & { open: boolean; onOpenChange: (open: boolean) => void; trigger?: ReactNode; children?: ReactNode }) {
   const { busy, error, setError, act } = useAct(), toast = useToast(), gone = useRef(false), menu = useRef<HTMLElement | null>(null);
   return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}>
     {trigger}
     {/* The button that opened this has often left with its row, so the page itself takes the focus. The item of a menu has left as well, and there the button of the menu is still where it was. */}
     <DialogContent title={title} description={text} onOpenAutoFocus={() => { menu.current = document.getElementById(document.activeElement?.closest("[role=menu]")?.getAttribute("aria-labelledby") ?? ""); }}
       onCloseAutoFocus={event => { const to = gone.current ? document.querySelector("main") : menu.current; gone.current = false; if (!to) return; event.preventDefault(); to.focus({ preventScroll: true }); }}>
-      <div className={ui.form}>{children}{error && <Alert tone="danger" title={error} />}
-        <div className={ui.row}><Button variant="danger" loading={busy} onClick={() => act(action, () => { gone.current = true; onOpenChange(false); if (done) toast(done); })}>{confirm}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
+      <div className={ui.form}>{ask ? <p>{ask}</p> : children}{error && <Alert tone="danger" title={error} />}
+        <div className={ui.row}>{ask ? <DialogClose asChild><Button variant="secondary">Close</Button></DialogClose> : <><Button variant="danger" loading={busy} onClick={() => act(action, () => { gone.current = true; onOpenChange(false); if (done) toast(done); })}>{confirm}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></>}</div>
       </div>
     </DialogContent>
   </Dialog>;

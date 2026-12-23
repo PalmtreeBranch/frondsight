@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { sitesFor, workspacesFor } from "@/lib/auth/rights.ts";
+import { can, ROLES } from "@/lib/auth/roles.ts";
 import type { Member } from "@/lib/auth/session.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { FrameShell } from "./frame-shell";
@@ -8,6 +9,6 @@ import { FrameShell } from "./frame-shell";
 export async function Frame({ member, workspace, children }: { member: Pick<Member, "id" | "email">; workspace?: string; children: ReactNode }) {
   const [workspaces, sites] = await Promise.all([workspacesFor(member.id), sitesFor(member.id)]);
   // Only what is shown goes to the browser. The row of a workspace also holds what the operator wrote down about it.
-  const places = await Promise.all(workspaces.map(async ({ id, name, role }) => ({ id, name, admin: role === "admin", open: (await standing(id)).reports, sites: sites.filter(site => site.workspace_id === id).map(site => ({ id: site.id, name: site.name })) })));
+  const places = await Promise.all(workspaces.map(async ({ id, name, role }) => ({ id, name, adds: can(role, "manage"), role: ROLES[role].label, open: (await standing(id)).reports, sites: sites.filter(site => site.workspace_id === id).map(site => ({ id: site.id, name: site.name })) })));
   return <FrameShell email={member.email} places={places} at={workspace}>{children}</FrameShell>;
 }

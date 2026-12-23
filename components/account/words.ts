@@ -7,6 +7,6 @@ export interface Invited { id: string; workspace: string; role: Role; by: string
 /** For a page on the server, so that nobody's time zone moves the day. */
 export const invited = ({ id, workspace, role, by, expires_at }: Asked): Invited => ({ id, workspace, role, by, until: date(expires_at, "UTC") });
 
-export const asA = (role: Role) => (role === "admin" ? "As an admin" : "As a viewer");
+export const asA = (role: Role) => (role === "viewer" ? "As a viewer" : `As an ${role}`);
 /** What a role allows, in the words of the mail that asks somebody in. */
-export const CAN: Record<Role, string> = { admin: "As an admin you can read every report of the workspace, and change its sites, its people and its plan.", viewer: "As a viewer you can read every report of the workspace." };
+export const CAN: Record<Role, string> = { admin: "As an admin you can read every report of the workspace, and change its sites, its people and its plan.", editor: "As an editor you can read every report of the workspace, and change its sites.", viewer: "As a viewer you can read every report of the workspace." };

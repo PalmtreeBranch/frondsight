@@ -5,6 +5,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { QueryTabs, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
 import { Page, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { hasSubscriptions } from "@/lib/query/recurring.ts";
@@ -22,6 +23,6 @@ export default async function Revenue({ params, searchParams }: { params: Promis
   const first = paid ? "payments" : "recurring", view = VIEWS.find(item => item.value === text(query.view))?.value ?? first;
   return <Page title="Revenue" lead={view === "payments" ? "Payments minus refunds, and the visits that led to them." : "What customers pay every month, and how that changes."} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback={first} value={view} options={VIEWS} /></div>
-    {view === "payments" ? <Payments site={site} range={range} query={query} /> : <Recurring site={site} range={range} query={query} editable={member.role === "admin"} />}
+    {view === "payments" ? <Payments site={site} range={range} query={query} /> : <Recurring site={site} range={range} query={query} editable={can(member.role, "manage")} />}
   </Page>;
 }

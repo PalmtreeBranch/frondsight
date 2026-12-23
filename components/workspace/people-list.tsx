@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { invite, removeMember, resendInvitation, setRole, withdrawInvitation } from "@/app/actions/people";
 import { AboutAddress } from "@/components/account/help";
+import { asA } from "@/components/account/words.ts";
 import { LeaveButton } from "@/components/account/leave";
 import { useAct } from "@/components/app/act";
 import { ConfirmButton, ConfirmDialog } from "@/components/app/confirm";
@@ -13,7 +14,7 @@ import { Button } from "@/components/arc/button/button";
 import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
-import type { Role } from "@/lib/auth/rights.ts";
+import { ROLES, type Role } from "@/lib/auth/roles.ts";
 import { several } from "@/lib/format.ts";
 
 type Workspace = { id: string; name: string };
@@ -26,7 +27,7 @@ export function PeopleList({ workspace, me, people, slack }: { workspace: Worksp
   const change = async (call: ReturnType<typeof removeMember>) => { const result = await call; if (result.ok) setEnded(result.withdrawn); return result; };
   return <div className={ui.stack}>
     <div className={ui.group}>{people.map(person => <div key={person.id} className={ui.item}>
-      <div className={ui.itemText}><strong>{person.email}</strong><span className={ui.hint}>{person.role === "admin" ? "Admin" : "Viewer"}{person.id === me && ", you"}. Here since {person.since}.{person.id === me && alone && " To leave, make somebody else an admin first."}</span></div>
+      <div className={ui.itemText}><strong>{person.email}</strong><span className={ui.hint}>{ROLES[person.role].label}{person.id === me && ", you"}. Here since {person.since}.{person.id === me && alone && " To leave, make somebody else an admin first."}</span></div>
       {person.id !== me ? <DropdownMenu label="Manage" name={`Manage ${person.email}`} items={[
         person.role === "admin" ? { label: "Make a viewer", onSelect: () => ask("viewer", person) } : { label: "Make an admin", disabled: busy, onSelect: () => act(() => setRole(workspace.id, person.id, "admin"), () => toast("Now an admin", `${person.email} can change everything in this workspace.`)) },
         { label: "Remove", destructive: true, separatorBefore: true, onSelect: () => ask("remove", person) },
@@ -70,7 +71,7 @@ export function OpenInvitations({ workspace, again, invitations }: { workspace: 
   const { busy, error, act } = useAct(), toast = useToast(), [chosen, choose] = useState<string>();
   return <div className={ui.stack}>
     <div className={ui.group}>{invitations.map(({ id, email, role, by, until }) => <div key={id} className={ui.item}>
-      <div className={ui.itemText}><strong>{email}</strong><span className={ui.hint}>{role === "admin" ? "As an admin" : "As a viewer"}, invited by {by}. Works until {until}.</span></div>
+      <div className={ui.itemText}><strong>{email}</strong><span className={ui.hint}>{asA(role)}, invited by {by}. Works until {until}.</span></div>
       <div className={ui.itemActions}>
         {again && <Button size="sm" variant="secondary" aria-label={`Send the invitation to ${email} again`} loading={busy && chosen === id} disabled={busy && chosen !== id} onClick={() => { choose(id); act(() => resendInvitation(workspace.id, id), () => toast("Invitation sent again", "The link in the mail before no longer works.")); }}>Send again</Button>}
         <ConfirmButton label={`Withdraw the invitation to ${email}`} title="Withdraw this invitation?" text={`The link that ${email} got stops working.`} confirm="Withdraw" done="Invitation withdrawn" action={() => withdrawInvitation(workspace.id, id)}>Withdraw</ConfirmButton>

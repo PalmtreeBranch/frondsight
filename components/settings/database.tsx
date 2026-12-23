@@ -2,6 +2,7 @@ import { NoDatabase, SourceBuilder } from "@/components/app/source-builder";
 import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/source-card";
 import { Section, ui } from "@/components/app/ui";
 import type { Insider } from "@/lib/auth/rights.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, dateTime } from "@/lib/format.ts";
@@ -32,12 +33,12 @@ function stateOf(doing: Doing, { last_ok_at: read, due_at }: Listed, timezone: s
 /** Why no further database fits. Said before somebody has gone to look for an address. */
 async function fullText(siteId: string): Promise<string | undefined> { try { await roomFor("databases", siteId); } catch (error) { if (error instanceof Error && !("code" in error)) return error.message; throw error; } }
 
-/** The tab Database in the settings of a site. Only admins get here. */
-export async function DatabaseSettings({ site }: { site: Site; member: Insider }) {
+/** The tab Database in the settings of a site. Viewers do not get here. */
+export async function DatabaseSettings({ site, member }: { site: Site; member: Insider }) {
   const { id: siteId, workspace_id: home, timezone, account_noun: noun } = site, now = Date.now(), service = hosted(), place = await standing(home), locked = !place.reports;
   const [sources, streams, still, full] = await Promise.all([listSources(siteId), sourceStatus(siteId), place.collects ? undefined : refusal(site, "database"), locked ? undefined : fullText(siteId)]), variables = sourceNames();
   // Whoever is suspended is not helped by a plan.
-  const shared = { siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
+  const shared = { keeps: !can(member.role, "delete"), siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
   const rows = sources.map((source): SourceRow => {
     const halted = !!still && source.enabled, doing = halted ? "stopped" : doingOf(source, now), reading = doing === "waiting" || doing === "reading";
     return { id: source.id, name: source.name, url_env: source.url_env, address: source.address, mapping: source.mapping, doing, state: halted ? "Waits until this workspace is open again" : stateOf(doing, source, timezone, now), watch: reading && (!service || !source.last_ok_at),

@@ -13,7 +13,7 @@ import { run, word } from "./run.ts";
 /** Where alerts and the weekly summary of a site go. */
 
 export const saveDelivery = async (siteId: string, form: FormData) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), webhook = word(form.get("slack"), 300), clear = form.get("slack_remove") === "on";
+  const { site } = await openSite(siteId, "share"), webhook = word(form.get("slack"), 300), clear = form.get("slack_remove") === "on";
   if (webhook && !validSlackWebhook(webhook)) throw new Error("A Slack webhook starts with https://hooks.slack.com/.");
   const typed = hosted() ? [] : word(form.get("emails"), 1000).split(/[\s,;]+/).filter(Boolean).map(checkEmail).slice(0, 20);
   await tx(async db => {
@@ -22,4 +22,4 @@ export const saveDelivery = async (siteId: string, form: FormData) => run(async 
   });
   forgetSite(site.id); refresh();
 });
-export const sendTest = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "admin"), done = await notify(site, await weeklyMessage(site), "weekly"); if (!done.sent.length) throw new Error("Everybody who was chosen has stopped the summary."); return done; });
+export const sendTest = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "share"), done = await notify(site, await weeklyMessage(site), "weekly"); if (!done.sent.length) throw new Error("Everybody who was chosen has stopped the summary."); return done; });

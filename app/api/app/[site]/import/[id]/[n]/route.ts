@@ -21,5 +21,5 @@ export async function PUT(request: Request, { params }: { params: Promise<{ site
       catch (error) { if (error instanceof Error && !isBusy(error) && !(error instanceof TypeError) && !("code" in error) && !("severity" in error)) return json({ error: error.message }, 422); throw error; }
       return json({ ok: true });
     });
-  }, { role: "admin", free: true });
+  }, { right: "share", free: true });
 }

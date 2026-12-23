@@ -56,7 +56,7 @@ const RANGE = {
 };
 /** What an assistant can do nothing with: the picture that goes with a made-up name. */
 const plain = <T extends LivePerson>({ look: _, ...visit }: T) => visit;
-const NO_VISITS = "This site does not show visits one by one. An admin can switch that on in Settings.";
+const NO_VISITS = "This site does not show visits one by one. An editor or an admin can switch that on in Settings.";
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
 const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */

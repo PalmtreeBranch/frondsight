@@ -3,6 +3,7 @@ import { AskAdmin } from "@/components/app/ask-admin";
 import { Page, Section, ui } from "@/components/app/ui";
 import { Bring } from "@/components/import/bring";
 import { ImportList, type ImportRow } from "@/components/import/import-list";
+import { can } from "@/lib/auth/roles.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, clock, count, date, several } from "@/lib/format.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -24,11 +25,11 @@ function rowOf(site: Site, one: Import, now: number): ImportRow {
 }
 
 export default async function Imports({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member } = await openPage(params, searchParams), admin = member.role === "admin", now = Date.now();
-  const [imports, there] = await Promise.all([listImports(site), admin ? whatIsThere(site) : null]);
+  const { site, member } = await openPage(params, searchParams), editable = can(member.role, "share"), now = Date.now();
+  const [imports, there] = await Promise.all([listImports(site), editable ? whatIsThere(site) : null]);
   return <Page narrow title="Bring your history" lead="What another tool counted before, as sums of each day. They stand in your reports up to the day before FrondSight counted its first visit." back={{ href: `/${site.id}/settings`, label: "Settings" }}>
-    {imports.length > 0 && <Section title="What is there"><ImportList siteId={site.id} admin={admin} rows={imports.map(one => rowOf(site, one, now))} /></Section>}
+    {imports.length > 0 && <Section title="What is there"><ImportList siteId={site.id} editable={editable} ask={can(member.role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} rows={imports.map(one => rowOf(site, one, now))} /></Section>}
     {there ? <Section title={imports.length ? "Bring in more" : "Bring it in"} hint={there.room ? `There is room for ${count(Math.max(0, there.room.left))} more rows. A day takes one for its total, and one for each page, source, country and the like.` : undefined}><Bring siteId={site.id} timezone={site.timezone} hostnames={site.hostnames} rules={site.channel_rules} there={there} /></Section>
-      : <div className={ui.stack}><p className={ui.hint}>Only an admin can bring something in.</p><AskAdmin workspace={site.workspace_id} /></div>}
+      : <p className={ui.hint}><AskAdmin workspace={site.workspace_id} right="share" /></p>}
   </Page>;
 }

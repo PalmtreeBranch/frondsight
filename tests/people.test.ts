@@ -27,7 +27,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 afterAll(async () => { off(); await box.close(); await stop(); });
 
 const headers = from(), PASSWORD = "correct horse battery", COMPANY = { company: "Acme AB", country: "Sweden", accepts: true };
-const GONE = "This workspace no longer exists.", ADMINS = "Only an admin can do this.", STRANGE = "00000000-0000-4000-8000-000000000000";
+const GONE = "This workspace no longer exists.", ADMINS = "Only an admin can do this. Ask boss@example.com.", STRANGE = "00000000-0000-4000-8000-000000000000";
 /** The newest link that went to an address. */
 const linkTo = (address: string) => /[?&]token=([\w-]{43})(?![\w-])/.exec(box.letters.filter(letter => letter.to.includes(address)).at(-1)?.text ?? "")?.[1] ?? "";
 /** A workspace with its admin, who can type their password. */
@@ -421,7 +421,7 @@ describe("the people of a workspace", () => {
   it("still have one when two admins press at the same moment", async () => {
     const ONLY = "You are the only admin of “Acme”. Make somebody else an admin there, or delete the workspace first.";
     const pairs: [press: (a: string, b: string, workspace: string) => Promise<unknown>[], ...outcomes: string[][]][] = [
-      [(a, b, where) => [changeRole(a, where, b, "viewer"), changeRole(b, where, a, "viewer")], ["done", ADMINS], [ADMINS, "done"]],
+      [(a, b, where) => [changeRole(a, where, b, "viewer"), changeRole(b, where, a, "viewer")], ["done", ADMINS], [ADMINS.replace("boss", "lena"), "done"]],
       [(a, b, where) => [removePerson(a, where, b), removePerson(b, where, a)], ["done", GONE], [GONE, "done"]],
       [(a, b, where) => [leave(a, where), leave(b, where)], ["done", ONLY], [ONLY, "done"]],
       [(a, b, where) => [leave(a, where), removePerson(b, where, a)], ["done", "done"], [GONE, "done"]],
