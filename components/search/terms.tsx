@@ -31,6 +31,7 @@ const place = (value: number | null) => (value === null ? null : Math.round(valu
 export async function SearchTerms({ site, member, range, query, filters, bar }: { site: Site; member: Insider; range: Range; query: Query; filters: Filters; bar: BarProps }) {
   const state = await searchState(site.id), admin = member.role === "admin", why = text(query.search), said = why && Object.hasOwn(SEARCH_SAID, why) ? SEARCH_SAID[why as SearchWhy] : null;
   if (!state.connected) return <>
+    <FilterBar {...bar} />
     {said && admin && <Alert tone="warning" title={said} />}
     <Section title="See what people typed at Google" hint="With Google Search Console connected, this page shows the words that brought people, on which place you stand, and an estimate of what each one earned.">
       {admin ? <ConnectSearch siteId={site.id} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An admin can do that here.</p>}
