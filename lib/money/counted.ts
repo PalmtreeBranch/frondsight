@@ -14,7 +14,7 @@ import { dayOf, FIRST, plusDays, ratesFor, ratesHere, type Found } from "./rates
  */
 export interface MoneySite { currency: string; /** Whether other currencies are counted as well. Left out it means no. */ convert?: boolean }
 /** The settings as they stand now. Whoever stores a lot asks in every transaction, because the site that they hold can be minutes old. */
-export const moneyOf = async (db: Queryable, siteId: string): Promise<Required<MoneySite> | undefined> => (await db.query("select currency, convert from frondsight.sites where id = $1", [siteId])).rows[0];
+export const moneySite = async (db: Queryable, siteId: string): Promise<Required<MoneySite> | undefined> => (await db.query("select currency, convert from frondsight.sites where id = $1", [siteId])).rows[0];
 
 /**
  * What became of an amount. `same`: it was in the currency of the site. `counted`: worked out by a rate. The others stayed as they
@@ -117,12 +117,12 @@ async function countedBy(db: Queryable, siteId: string, site: MoneySite, rows: r
 }
 /** The same for many amounts at once, right before they are stored in this transaction. Nothing comes back for a row without an amount. */
 export async function countedAll(db: Queryable, siteId: string, rows: readonly Paid[], kind: Kind = "payment"): Promise<(Counted | null)[]> {
-  const site = rows.some(row => row.amount !== null && row.currency) && (await moneyOf(db, siteId));
+  const site = rows.some(row => row.amount !== null && row.currency) && (await moneySite(db, siteId));
   return site ? countedBy(db, siteId, site, rows, kind) : rows.map(() => null);
 }
 /** The one exchange for all that a subscription was ever worth: the rate of the day on which it began. With a new rate for each change, an old customer would look like an upgrade. */
 export async function exchangeOf(db: Queryable, siteId: string, currency: string, startedAt: Date | string): Promise<Exchange> {
-  return exchange((await moneyOf(db, siteId)) ?? { currency }, currency, startedAt, db);
+  return exchange((await moneySite(db, siteId)) ?? { currency }, currency, startedAt, db);
 }
 
 /** The lock of whoever writes what was paid for ads (lib/spend.ts). */
@@ -166,7 +166,7 @@ async function countPayments(db: Queryable, siteId: string, site: Settings, { af
 }
 /** Counts some payments again, for whoever has just corrected the day of one or brought the payment of a refund that was here before. */
 export async function countSome(db: Queryable, siteId: string, ids: readonly (number | string)[]): Promise<number> {
-  const site = ids.length ? await moneyOf(db, siteId) : undefined;
+  const site = ids.length ? await moneySite(db, siteId) : undefined;
   return site ? (await countPayments(db, siteId, site, { ids })).changed : 0;
 }
 
@@ -207,7 +207,7 @@ async function countSubs(db: Queryable, siteId: string, site: Settings, { after,
 }
 /** Counts some subscriptions again, for whoever has written down something about their past in the currency that they came with. */
 export async function countSubscriptions(db: Queryable, siteId: string, ids: readonly string[], now = new Date()): Promise<number> {
-  const site = ids.length ? await moneyOf(db, siteId) : undefined;
+  const site = ids.length ? await moneySite(db, siteId) : undefined;
   return site ? (await countSubs(db, siteId, site, { ids, now })).changed : 0;
 }
 
@@ -252,7 +252,7 @@ const OVERLAP = 4;
 
 /** What comes next, and how many rows it had to write. */
 async function advance(db: Queryable, siteId: string, at: Counting, now: Date): Promise<{ at: Counting; wrote: number }> {
-  const site = await moneyOf(db, siteId), here = site?.convert ? await ratesHere(db) : null, settles = (seen?: string) => now.getTime() < Date.parse(seen!) + SETTLES;
+  const site = await moneySite(db, siteId), here = site?.convert ? await ratesHere(db) : null, settles = (seen?: string) => now.getTime() < Date.parse(seen!) + SETTLES;
   // Nothing can be counted before the bank has been asked for the first time. The site is looked up again once it has.
   if (!site || (site.convert && !here)) return { at: { by: at.by, last: at.last, seen: at.seen }, wrote: 0 };
   const by = `${site.currency}${here ? ` ${here.first}` : ""}`, last = here?.last ?? null;
@@ -294,6 +294,10 @@ export async function countAgain(siteId: string, { now = new Date(), signal, for
     }
   } finally { if (wrote) forgetKept(siteId); }
 }
+
+/** How many amounts a change of the currency or of the switch counts again, for the dialog that asks first. */
+export const amountsOf = async (siteId: string): Promise<{ payments: number; subscriptions: number; costs: number }> => (await ask<{ payments: number; subscriptions: number; costs: number }>(siteId,
+  "select (select count(*) from frondsight.events where site_id = $1 and revenue is not null) as payments, (select count(*) from frondsight.subscriptions where site_id = $1) as subscriptions, (select count(*) from frondsight.spend where site_id = $1) as costs", [siteId]))[0];
 
 /** For the page: whether amounts are being counted again, and how far that is. `waits` is for the bank, which has not been asked yet. Null when everything is what the settings say. */
 export async function countingOf(siteId: string): Promise<{ waits: true } | { waits: false; done: number; all: number } | null> {

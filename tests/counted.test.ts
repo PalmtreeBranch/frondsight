@@ -3,7 +3,7 @@ import type { Chore } from "../lib/chores/types.ts";
 import { tx } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { saveSubscription, subscriptionById, type Subscription } from "../lib/ingest/subscriptions.ts";
-import { APART, countAgain, counted, countedAll, countingOf, countSome, countSubscriptions, currenciesOf, decimalsOf, exchange, exchangeOf, moneyChanged, sellsIn, TO_COUNT, type Counting, type MoneySite, type Paid } from "../lib/money/counted.ts";
+import { amountsOf, APART, countAgain, counted, countedAll, countingOf, countSome, countSubscriptions, currenciesOf, decimalsOf, exchange, exchangeOf, moneyChanged, sellsIn, TO_COUNT, type Counting, type MoneySite, type Paid } from "../lib/money/counted.ts";
 import { FIRST, forgetRates, isBankDay, keepRates, plusDays } from "../lib/money/rates.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
 import { hostedOn, insert, makeSite, reset, sql, stop } from "./helpers.ts";
@@ -446,6 +446,7 @@ describe("the currencies of a site", () => {
     const all = await currenciesOf(site);
     expect(all).toEqual([{ currency: "USD", payments: 18, amount: 180, counted: 144, apart: 0 }, { currency: "EUR", payments: 1, amount: 7, counted: 7, apart: 0 }, { currency: "KWD", payments: 1, amount: 3.5, counted: 0, apart: 1 }]);
     expect((await currenciesOf(site, { from: at("2026-11-01"), to: at("2026-12-01") })).map(row => row.currency)).toEqual(["EUR"]);
+    expect(await amountsOf("s1")).toEqual({ payments: 20, subscriptions: 0, costs: 0 });
     expect(sellsIn(all, "EUR")).toBe("USD");
     expect(sellsIn(all, "USD")).toBeNull();
     expect(sellsIn(all.slice(1), "EUR")).toBeNull();
