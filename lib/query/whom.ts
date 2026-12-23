@@ -5,8 +5,8 @@ import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { askedOf, isPeople, peopleSql, testsOf, withFound, type Filters } from "./filters.ts";
 
-/** So many ids go along with every question of a page. With more, the condition stays in each question, where Postgres joins it. */
-const MOST = 5_000;
+/** So many ids go along with every question of a page, which is about a megabyte. With more, the condition stays in each question, where Postgres joins it. That takes longer: the questions about money ask for everybody who ever paid up to six times. */
+const MOST = 30_000;
 
 /**
  * Looks up once whom the filters about people let through, such as everybody who ever paid, because a page asks ten questions
