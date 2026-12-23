@@ -226,14 +226,19 @@ describe("a round over the sites of a hosted install", () => {
   });
 
   it("goes on where sorting a history was broken off, and the next round does not wait for that", async () => {
-    await makeSite("s1"); await insert("sessions", { site_id: "s1", id: "00000000-0000-4000-8000-000000000001", visitor_id: "v", started_at: inDays(-3), last_at: inDays(-3), channel: "Referral", auto_channel: "Referral", referrer_host: "news.example.com" });
-    alerts.mockImplementation(async () => nothing); await saveRules("s1", [{ field: "referrer_host", op: "is", value: "news.example.com", channel: "Friends" }]);
-    const channel = async () => (await sql("select s.channel, x.unsorted_at as note from frondsight.sessions s join frondsight.sites x on x.id = s.site_id"))[0];
+    alerts.mockImplementation(async () => nothing);
+    for (const id of ["s1", "s2"]) {
+      await makeSite(id); await insert("sessions", { site_id: id, id: `00000000-0000-4000-8000-00000000000${id[1]}`, visitor_id: "v", started_at: inDays(-3), last_at: inDays(-3), channel: "Referral", auto_channel: "Referral", referrer_host: "news.example.com" });
+      await saveRules(id, [{ field: "referrer_host", op: "is", value: "news.example.com", channel: "Friends" }]);
+    }
+    const channel = async (id = "s1") => (await sql("select s.channel, x.unsorted_at as note from frondsight.sessions s join frondsight.sites x on x.id = s.site_id where x.id = $1", [id]))[0];
     // In the first minute somebody is at it already.
     await round(); expect((await channel()).channel).toBe("Referral");
-    await sql("update frondsight.sites set unsorted_at = now() - interval '61 seconds'");
-    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect(); await client.query("begin; select 1 from frondsight.sessions for update");
+    await sql("update frondsight.sites set unsorted_at = now() - case id when 's1' then interval '71 seconds' else interval '61 seconds' end");
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect(); await client.query("begin; select 1 from frondsight.sessions where site_id = 's1' for update");
     startScheduler(); await pass(5 * SECOND);
+    // The site that waits longest takes its time, and the other one is done before it.
+    await until(async () => (await channel("s2")).note === null); expect(await channel("s2")).toEqual({ channel: "Friends", note: null });
     await until(async () => (await admin("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount);
     const before = came().sites; await pass(2 * MINUTE); expect(came().sites).toBe(before + 2); expect((await channel()).channel).toBe("Referral");
     await client.query("rollback"); await client.end();

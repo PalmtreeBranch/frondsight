@@ -103,13 +103,10 @@ async function careFor(site: Site, entry: Entry, forMs?: number) {
   });
 }
 
-/** Goes on where sorting the history of a site was broken off, the one that waits longest first. During the first minute whoever saved the rules is mostly still at it. */
-async function sortOn(sites: Site[]) {
-  for (const site of sites.filter(site => site.unsorted_at && Date.now() - site.unsorted_at.getTime() > MINUTE).sort((a, b) => a.unsorted_at!.getTime() - b.unsorted_at!.getTime())) {
-    const errors: string[] = [];
-    await attempt(errors, () => applyRules(site.id)); tell(site.id, errors);
-  }
-}
+/** Where sorting the history of a site was broken off, the one that waits longest first. During the first minute whoever saved the rules is mostly still at it. */
+const brokenOff = (sites: Site[]) => sites.filter(site => site.unsorted_at && Date.now() - site.unsorted_at.getTime() > MINUTE).sort((a, b) => a.unsorted_at!.getTime() - b.unsorted_at!.getTime());
+/** Goes on with it. Where somebody is at it already, nothing happens. */
+async function sortOn(site: Site) { const errors: string[] = []; await attempt(errors, () => applyRules(site.id)); tell(site.id, errors); }
 
 async function round(): Promise<TickReport> {
   const report = await work();
@@ -134,7 +131,7 @@ async function work(): Promise<TickReport> {
     await careFor(site, entry);
     await attempt(entry.errors, () => dropOldData(site));
   }
-  await sortOn(sites);
+  for (const site of brokenOff(sites)) await sortOn(site);
   return report;
 }
 
@@ -144,7 +141,7 @@ const BUDGET = 45 * SECOND, LANES = 3, ASKS = 5 * MINUTE, DELETES = 10 * SECOND;
 const TIDY = 10 * MINUTE;
 /** When a site last had its turn, and when all that was old in it was gone. */
 const turns = new Map<string, { last: number; tidied: number }>();
-let sorting: Promise<void> | undefined;
+let sorting: Promise<unknown> | undefined;
 
 /** One round over the sites of a hosted install. The one that waited longest comes first, and what is left when the time is up comes first in the next round. */
 async function careForSites(): Promise<Entry[]> {
@@ -169,8 +166,8 @@ async function careForSites(): Promise<Entry[]> {
       turn.last = start; taken.delete(site.workspace_id);
     }
   }));
-  // A long history takes its time, and the next round does not wait for it.
-  sorting ??= sortOn(sites).finally(() => { sorting = undefined; });
+  // A long history takes its time. The next round does not wait for it, and neither does a short one, because their steps take turns.
+  sorting = Promise.all([sorting, ...brokenOff(sites).map(sortOn)]);
   return entries;
 }
 
