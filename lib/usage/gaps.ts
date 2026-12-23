@@ -1,4 +1,5 @@
 import { several } from "../format.ts";
+import type { Versus } from "../query/range.ts";
 
 /** What was turned away on a day in UTC, as `refusedDays` gives it. Nothing in this file asks the database, so the browser can use it too. */
 export interface Gap { day: string; refused: number; slowed: number }
@@ -21,7 +22,9 @@ export function whatIsMissing(days: Gap[], now = new Date()): string {
 }
 
 /** What a report says when something is missing from its period, or from the one before that it compares with. Nothing when both are complete. */
-export function gapText(days: Gap[], { from, to, previousFrom, previousTo }: { from: Date; to: Date; previousFrom?: Date; previousTo?: Date }): string | undefined {
-  const missing = gapsIn(days, [from, to], ...(previousFrom && previousTo ? [[previousFrom, previousTo] as [Date, Date]] : []));
-  return missing.length ? `${whatIsMissing(missing)}, so ${missing.length === 1 ? "that day shows" : "these days show"} too little.` : undefined;
+export function gapText(days: Gap[], { from, to, previousFrom, previousTo, versus }: { from: Date; to: Date; previousFrom?: Date; previousTo?: Date; versus?: Versus }): string | undefined {
+  const here = gapsIn(days, [from, to]), missing = previousFrom && previousTo ? gapsIn(days, [from, to], [previousFrom, previousTo]) : here;
+  // Nobody finds a day in a report that begins after it, so then it says what the day is missing from.
+  const low = !here.length ? `the ${versus === "year" ? "year" : "period"} before shows` : missing.length === 1 ? "that day shows" : "these days show";
+  return missing.length ? `${whatIsMissing(missing)}, so ${low} too little.` : undefined;
 }

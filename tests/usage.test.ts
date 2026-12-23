@@ -548,6 +548,8 @@ describe("what was turned away", () => {
     expect(gapText([gap("2026-12-03")], one)).toMatch(/not taken in, so that day shows too little\.$/); expect(gapText([gap("2026-12-02"), gap("2026-12-03")], one)).toMatch(/not taken in, so these days show too little\.$/); expect(gapText([gap("2026-12-04")], one)).toBeUndefined();
     // A period is compared with the one before, and the time between the two is in neither.
     const before = { previousFrom: at("2026-11-01T00:00:00Z"), previousTo: at("2026-11-04T00:00:00Z") }; expect(gapText([gap("2026-11-03")], { ...one, ...before })).toContain("3 November"); expect(gapText([gap("2026-11-04"), gap("2026-11-30")], { ...one, ...before })).toBeUndefined();
+    // Nobody finds a day in a report that begins after it.
+    expect(gapText([gap("2026-11-03")], { ...one, ...before })).toMatch(/so the period before shows too little\.$/); expect(gapText([gap("2026-11-03")], { ...one, ...before, versus: "year" })).toMatch(/so the year before shows too little\.$/); expect(gapText([gap("2026-11-03"), gap("2026-12-03")], { ...one, ...before })).toMatch(/so these days show too little\.$/);
   });
   it("is named by every report of a period, and by those of the last days", async () => {
     const { workspace, site, read } = await open("active"), [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id"), few = whatIsMissing([{ day: inDays(-40).toISOString().slice(0, 10), refused: 5, slowed: 2 }, { day: inDays(-10).toISOString().slice(0, 10), refused: 3, slowed: 0 }]);
