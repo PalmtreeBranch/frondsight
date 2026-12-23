@@ -6,7 +6,7 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 
 ## Site
 
-A new site asks for its name, its domains, the time zone, the currency and your word for a customer. All of that can be changed later.
+**Add a site** stands in the list that opens at the name of a site, at the top of the menu. A new site asks for its name, its domains, the time zone, the currency and your word for a customer. All of that can be changed later.
 
 | Field | What it does |
 | --- | --- |
@@ -71,6 +71,8 @@ Under **Workspace → People** an admin invites a colleague, changes what somebo
 On a service your account is yours and belongs to no workspace, so you can be in several. Under **Your account** you change your email address and your password, leave a workspace, stop the mails of a site, and disconnect an app that reads in your name.
 
 Deleting the account takes your address and your place in every workspace away at once. The data of your sites stays with the others there. If nobody else is an admin, make somebody one first, or delete the workspace.
+
+**Dark theme** stands in the menu behind your address, on every install. It counts for the browser you choose it in. Before you choose, the pages look as your system does.
 
 ## Help
 

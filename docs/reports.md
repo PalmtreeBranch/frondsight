@@ -12,7 +12,7 @@ Marks above the line are [notes](notes.md). **Add a note** makes one, for exampl
 
 ## Periods
 
-Choose one at the top right, or two dates of your own. The arrows beside it go one period back and forward. "This week" begins on Monday, and all days are days in the time zone of the site.
+Choose one at the top right, from today and the last 24 hours to the last 12 months and all time, or two dates of your own. The arrows beside it go one period back and forward. "This week" begins on Monday, and all days are days in the time zone of the site.
 
 **Compare with** in the same menu holds everything against the period before, the same days a year ago, or nothing. A period that still goes on is held against as much of the earlier one. At noon on the 10th, this month is compared with the first nine and a half days of last month.
 
