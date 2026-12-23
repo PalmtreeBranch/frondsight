@@ -187,7 +187,7 @@ describe("one part of it", () => {
     const chosen = await pad.run(["setup", "storage"], [...wrong, [/^Enter tries again/, "later"], [/^The service runs with the answers of before/, ""]]);
     expect(chosen.said).toContain("The answers of before are in .env again."); expect(pad.env).toBe(before);
     // Whoever is gone in the middle has decided nothing.
-    const broken = await pad.run(["setup", "storage"], wrong); expect(broken.said).toContain("The answers of before are in .env again."); expect(pad.env).toBe(before);
+    const broken = await pad.run(["setup", "storage"], wrong); expect(broken.said).toMatch(/The answers of before are in \.env again\.\nThis begins again: \.\/service\.sh setup storage\n$/); expect(pad.env).toBe(before);
     const kept = await pad.run(["setup", "storage"], [...wrong, [/^Enter tries again/, "later"], [/^The service runs with the answers of before/, "new"], [/^The service takes this over when it starts again\. Do that now\? \[yes\]$/, "no"]]);
     expect(pad.value("BACKUP_S3_SECRET")).toBe("another"); expect(kept.said).toContain("Later: ./service.sh start");
   }, 120_000);

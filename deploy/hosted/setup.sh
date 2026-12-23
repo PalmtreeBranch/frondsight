@@ -473,7 +473,7 @@ declare -A SETTINGS=(
   [company]="OPERATOR_NAME OPERATOR_ADDRESS OPERATOR_NUMBER OPERATOR_VAT OPERATOR_LAW SUPPORT_EMAIL SUBPROCESSORS DATA_REGION" [stripe]="BILLING_STRIPE_KEY"
 ) TITLES=([address]="The address" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe") SMTP=() OFFER=()
 PARTS=(address storage mail company stripe) STOOD=() OWN=() ROWS=() HOLDS=() SAID=()
-ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE='' LAST=''
+ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE='' LAST='' AGAIN='./service.sh setup'
 
 # One part: its questions, and then a try, until it works or somebody goes on without it. In the way through all of them, one that is
 # whole is only tried.
@@ -517,8 +517,8 @@ halt() {
   loud
   {
     say ""
-    if [ -n "$BEFORE" ] && [ "$BEFORE" != "$(<.env)" ]; then go_back; tell "This begins again: ./service.sh setup"
-    else tell "" "Stopped. Every answer until here is in $PWD/.env, and this goes on from there: ./service.sh setup"; fi
+    if [ -n "$BEFORE" ] && [ "$BEFORE" != "$(<.env)" ]; then go_back; tell "This begins again: $AGAIN"
+    else tell "" "Stopped. Every answer until here is in $PWD/.env, and this goes on from there: $AGAIN"; fi
   } 2>/dev/null || true
   exit "$1"
 }
@@ -530,7 +530,7 @@ setup() {
     address | storage | mail | company | stripe) parts+=("$word") ;;
     *) fail "There is no part called \"$word\". There is ${PARTS[*]}." ;;
   esac; done
-  [ ${#parts[@]} != 0 ] || parts=("${PARTS[@]}")
+  if [ ${#parts[@]} = 0 ]; then parts=("${PARTS[@]}"); else AGAIN+=" ${parts[*]}"; fi
   tools
   if [ -z "$CHECKING" ]; then settings; elif [ ! -f .env ]; then fail "There is no .env in $PWD yet. This makes one, and asks for what goes into it: ./service.sh setup"; fi
   stand_in; project
