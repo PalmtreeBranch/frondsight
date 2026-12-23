@@ -97,7 +97,7 @@ export const TAKES: Record<string, Taking> = {
       url: needed(text("The whole address that was fetched.")), ua: needed(text("The user agent of the request.")), ip: text("The address that the request came from. It is held against the addresses of the bot's maker and then forgotten. Without it no visit is confirmed."), method: text("`GET` or `HEAD`. Others are left out."),
       status: number("What your server answered, such as 200."), time: moment("When it was, as ISO 8601 or in seconds since 1970. Left out, it is now."), id: text("Your own id for the request. Two records with the same id in one body are one visit."),
     },
-    send: { url: "https://example.com/pricing", method: "GET", status: 200, ua: "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)", ip: "203.0.113.7" },
+    send: { url: "https://example.com/pricing", method: "GET", status: 200, ua: "GPTBot/1.4 (+https://openai.com/gptbot)", ip: "203.0.113.7" },
     answer: {
       visits: number("How many visits of bots were in it."), left: free("How many records were left out, by the reason: `not_a_bot`, `left_out` in your settings, `method`, `other_host`, `file`, `time`, `twice`, `unproven` or `unreadable`."),
       hint: sometimes(text("What to change, when lines could not be read.")),

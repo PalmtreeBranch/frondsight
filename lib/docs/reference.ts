@@ -105,7 +105,7 @@ ${list ? "The answer is a list. Each entry has these fields.\n\n" : ""}${told(an
 
 function pageTo(name: string): ReferenceSheet {
   const { title, about, says, more, key, much, body, several, query, send, answer, given: example, errors } = TAKES[name], address = `${ADDRESS}/api/v1/${name}`;
-  const text = `# ${title}: ${code(name)}
+  const text = `# ${title}: ${code(`/${name}`)}
 
 ${says}
 
@@ -113,9 +113,9 @@ ${more}
 
 ## Send
 
-${block("bash", `curl ${address} \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '${tidy(send)}'`)}
+${block("bash", `curl ${address} \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${tidy(send, undefined, 2, 6)}'`)}
 
-${block("js", `const response = await fetch("${address}", {\n  method: "POST",\n  headers: { Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`, "Content-Type": "application/json" },\n  body: JSON.stringify(${tidy(send, 88, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}
+${block("js", `const url = "${address}";\nconst response = await fetch(url, {\n  method: "POST",\n  headers: {\n    Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`,\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify(${tidy(send, undefined, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}
 
 **Key.** ${key} [Where to make one](../api.md#get-a-key).
 

@@ -66,8 +66,12 @@ Some fields say that a number is not what it seems. They are only there when the
 
 ```bash
 curl https://analytics.example.com/api/v1/events \
-  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \
-  -d '{"event": "invoice_paid", "accountId": "org_1", "revenue": 49, "currency": "EUR", "id": "invoice:2041"}'
+  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event": "invoice_paid", "accountId": "org_1",
+    "revenue": 49, "currency": "EUR", "id": "invoice:2041"
+  }'
 ```
 
 Give everything an `id` of your own when it has one. What comes again under the same id is not counted twice, so a request can be sent again when you do not know whether it arrived.
