@@ -20,7 +20,8 @@ The visit has a name, `frondsight.visit` in the browser, which looks like `fs_vi
 Add `data-payments="true"` to the script tag. That is all.
 
 ```html
-<script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-payments="true"></script>
+<script defer src="https://analytics.example.com/f.js"
+  data-site="your-site-id" data-payments="true"></script>
 ```
 
 A click on a link to `buy.stripe.com` or `buy.polar.sh` then takes the visit along. If somebody is signed in, it takes the id of their account. A link that already carries an id of yours keeps it.
@@ -28,13 +29,16 @@ A click on a link to `buy.stripe.com` or `buy.polar.sh` then takes the visit alo
 Do your payment links have an address of your own, such as `pay.example.com`? Mark them:
 
 ```html
-<a href="https://pay.example.com/b/your-link" data-frondsight-pay>Buy</a>
+<a href="https://pay.example.com/b/your-link"
+  data-frondsight-pay>Buy</a>
 ```
 
 A button that opens the page with code is no link, so it has to add the visit itself. At Polar the name is `reference_id`.
 
 ```js
-location.href = `https://buy.stripe.com/your-link?client_reference_id=${window.frondsight?.visit ?? ""}`;
+const visit = window.frondsight?.visit ?? "";
+location.href =
+  `https://buy.stripe.com/your-link?client_reference_id=${visit}`;
 ```
 
 A link in an email leads past your website, and nobody knows a visit then. Send people to a page of yours first, with [campaign tags](attribution.md#channels) on the link.
@@ -51,7 +55,8 @@ Both take the visit as `client-reference-id`, unless an id of yours stands there
     var table = document.createElement("stripe-pricing-table");
     table.setAttribute("pricing-table-id", "prctbl_...");
     table.setAttribute("publishable-key", "pk_...");
-    if (window.frondsight && frondsight.visit) table.setAttribute("client-reference-id", frondsight.visit);
+    var visit = window.frondsight && frondsight.visit;
+    if (visit) table.setAttribute("client-reference-id", visit);
     document.getElementById("prices").append(table);
   });
 </script>
@@ -99,11 +104,11 @@ Then your server puts it into the checkout. At Stripe that is `client_reference_
 
 ```js
 // JavaScript
-const visit = /^fs_visit_[\w-]{8,40}$/.test(body.visit) ? body.visit : undefined;
+const fits = /^fs_visit_[\w-]{8,40}$/.test(body.visit);
 const session = await stripe.checkout.sessions.create({
   mode: "subscription",
   line_items: [{ price, quantity: 1 }],
-  client_reference_id: visit,
+  client_reference_id: fits ? body.visit : undefined,
   success_url: "https://example.com/welcome",
 });
 ```
@@ -111,10 +116,11 @@ const session = await stripe.checkout.sessions.create({
 ```python
 # Python
 visit = form.get("frondsight_visit", "")
+fits = re.fullmatch(r"fs_visit_[\w-]{8,40}", visit)
 session = stripe.checkout.Session.create(
     mode="subscription",
     line_items=[{"price": price, "quantity": 1}],
-    client_reference_id=visit if re.fullmatch(r"fs_visit_[\w-]{8,40}", visit) else None,
+    client_reference_id=visit if fits else None,
     success_url="https://example.com/welcome",
 )
 ```
@@ -122,10 +128,11 @@ session = stripe.checkout.Session.create(
 ```php
 // PHP
 $visit = $_POST['frondsight_visit'] ?? '';
+$fits = preg_match('/^fs_visit_[\w-]{8,40}$/', $visit);
 $session = $stripe->checkout->sessions->create(array_filter([
     'mode' => 'subscription',
     'line_items' => [['price' => $price, 'quantity' => 1]],
-    'client_reference_id' => preg_match('/^fs_visit_[\w-]{8,40}$/', $visit) ? $visit : null,
+    'client_reference_id' => $fits ? $visit : null,
     'success_url' => 'https://example.com/welcome',
 ]));
 ```
@@ -133,8 +140,10 @@ $session = $stripe->checkout->sessions->create(array_filter([
 ```php
 // Laravel with Cashier
 $visit = (string) $request->input('frondsight_visit');
-return $request->user()->newSubscription('default', $price)->checkout(array_filter([
-    'client_reference_id' => preg_match('/^fs_visit_[\w-]{8,40}$/', $visit) ? $visit : null,
+$fits = preg_match('/^fs_visit_[\w-]{8,40}$/', $visit);
+$subscription = $request->user()->newSubscription('default', $price);
+return $subscription->checkout(array_filter([
+    'client_reference_id' => $fits ? $visit : null,
     'success_url' => route('welcome'),
     'cancel_url' => route('pricing'),
 ]));
@@ -142,10 +151,11 @@ return $request->user()->newSubscription('default', $price)->checkout(array_filt
 
 ```ruby
 # Ruby
+visit = params[:frondsight_visit].to_s[/\Afs_visit_[\w-]{8,40}\z/]
 session = Stripe::Checkout::Session.create({
   mode: "subscription",
   line_items: [{ price: price, quantity: 1 }],
-  client_reference_id: params[:frondsight_visit].to_s[/\Afs_visit_[\w-]{8,40}\z/],
+  client_reference_id: visit,
   success_url: "https://example.com/welcome",
 }.compact)
 ```
@@ -187,10 +197,12 @@ await analytics.identify({ accountId: org.id, visit });
 ```html
 <script>
   addEventListener("load", function () {
-    if (window.frondsight && frondsight.visit) fetch(Shopify.routes.root + "cart/update.js", {
+    var visit = window.frondsight && frondsight.visit;
+    var attributes = { __frondsight_visit: visit };
+    if (visit) fetch(Shopify.routes.root + "cart/update.js", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ attributes: { __frondsight_visit: frondsight.visit } }),
+      body: JSON.stringify({ attributes: attributes }),
     });
   });
 </script>
@@ -203,8 +215,10 @@ add_action('woocommerce_after_order_notes', function () {
     echo '<input type="hidden" name="frondsight_visit">';
 });
 add_action('woocommerce_checkout_create_order', function ($order) {
-    $visit = sanitize_text_field(wp_unslash($_POST['frondsight_visit'] ?? ''));
-    if (preg_match('/^fs_visit_[\w-]{8,40}$/', $visit)) $order->update_meta_data('_frondsight_visit', $visit);
+    $given = wp_unslash($_POST['frondsight_visit'] ?? '');
+    $visit = sanitize_text_field($given);
+    if (!preg_match('/^fs_visit_[\w-]{8,40}$/', $visit)) return;
+    $order->update_meta_data('_frondsight_visit', $visit);
 });
 ```
 

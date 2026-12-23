@@ -27,13 +27,18 @@ curl "https://analytics.example.com/api/v1/reports/get_overview?range=7d" \
 What stands behind the question mark are the settings of the report. In JavaScript they are easier to read in a list of their own:
 
 ```js
-const url = new URL("https://analytics.example.com/api/v1/reports/get_breakdown");
-url.search = new URLSearchParams({ by: "utm_campaign", range: "90d", "filter.country": "SE" });
-
-const response = await fetch(url, { headers: { Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}` } });
+const settings = new URLSearchParams({
+  by: "utm_campaign",
+  range: "90d",
+  "filter.country": "SE",
+});
+const url = `https://analytics.example.com/api/v1/reports/get_breakdown?${settings}`;
+const response = await fetch(url, {
+  headers: { Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}` },
+});
 const answer = await response.json();
 if (!response.ok) throw new Error(answer.error);
-for (const { value, visitors, revenue } of answer.rows) console.log(value, visitors, revenue);
+for (const row of answer.rows) console.log(row.value, row.visitors);
 ```
 
 A setting that a report does not know is passed over, so look at the spelling when one seems to do nothing. A value that makes no sense is an error, and the error says what would.
