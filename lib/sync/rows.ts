@@ -9,6 +9,12 @@ import { cursorColumns, idColumns, planColumn, splitTable, type Hop, type Line, 
 export const PAGE = 1000;
 /** Rows committed late can carry an earlier timestamp, so each run reads the last few minutes again. Doubles are ignored. */
 const LOOKBACK = "5 minutes";
+/**
+ * A time without a zone is what the clock on the wall of the database says, and that is set twice a year. After it is put back in
+ * autumn, new rows look older than the last one. In spring it leaves an hour out, and a time from there, which an app that writes
+ * down UTC has, comes back as the one an hour later. So this is the earliest time to look at for that moment.
+ */
+const onTheWall = (moment: string) => { const time = `${moment}::timestamp`, other = `((${moment} - interval '1 hour')::timestamp + interval '1 hour')`; return `least(${other}, ${time} + (${time} - ${other}))`; };
 type Stream = Line["stream"];
 
 export const plain = (table: string) => table.replace(/^public\./, "");
@@ -79,30 +85,35 @@ export const NOT_PLAIN = /^(json|jsonb|xml|bytea|hstore|tsvector)$|\[\]$/;
 
 /** One page after the other. After `since` alone, it starts a few minutes earlier. With `behind`, it goes on right behind that row. */
 export async function* pages(reader: Reader, stream: Stream, types: Map<string, string>, select: string[], extra: unknown[], since: string | null, behind: string | null = null): AsyncGenerator<Record<string, any>[]> {
-  let ts = since, id = behind, first = behind === null;
-  const key = idOf(stream), cursors = cursorColumns(stream);
+  let ts = since, id = behind, first = behind === null, wall: string | null = null;
+  const key = idOf(stream), cursors = cursorColumns(stream), table = relationOf(stream.table).sql;
+  const ownOf = (name: string) => { const type = types.get(name) ?? ""; return /^timestamp with time zone/.test(type) ? "timestamptz" : /^date/.test(type) ? "date" : "timestamp"; };
+  // Without a zone in any of them, the rows are taken in the order of the clock on the wall.
+  const local = cursors.length > 0 && cursors.every(name => ownOf(name) !== "timestamptz"), stands = `coalesce(${cursors.map(name => `case when isfinite(${q(name)}) then ${q(name)}::timestamp end`).join(", ")})`, asText = `to_char(${stands}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+  // Where that clock was set, a moment does not say which time stood there. The row does.
+  if (local && ts && id !== null) wall = (await reader.read(`select ${asText} as wall from ${table} where ${onTheWall("$1::timestamptz")} <> $1::timestamptz::timestamp and (${cursors.map(name => `${q(name)} between ${onTheWall("$1::timestamptz")} and $1::timestamptz::timestamp`).join(" or ")}) and ${stands}::timestamptz = $1::timestamptz and ${key} = $2 limit 1`, [ts, id]))[0]?.wall ?? null;
   for (;;) {
     const params = [...extra], only = (stream.where ?? []).map(item => condition(item, params)), place = (value: unknown) => { params.push(value); return `$${params.length}`; };
     // The cursor stays text the whole way: a JavaScript date would cut microseconds and lose rows.
-    const at = cursors.length && ts ? place(ts) : null, after = id !== null ? place(id) : null;
+    const at = cursors.length && ts ? `${place(wall ?? ts)}::${wall ? "timestamp" : "timestamptz"}` : null, after = id !== null ? place(id) : null;
     /** One page, by one of the dates. A second one stands in where the first says nothing, so together they give every row once and in order. */
     const page = (name: string | undefined, before: string[]) => {
-      const where = [...only], column = name === undefined ? null : q(name), type = types.get(name ?? "") ?? "";
+      const where = [...only], column = name === undefined ? null : q(name);
       if (column) {
         // Compared in the column's own type, so an index on it can be used.
-        const own = /^timestamp with time zone/.test(type) ? "timestamptz" : /^date/.test(type) ? "date" : "timestamp";
+        const own = ownOf(name!);
         where.push(...before.map(other => undated(q(other))), dated(column));
-        if (at && first) where.push(`${column} >= (${at}::timestamptz - interval '${LOOKBACK}')::${own}`);
+        if (at && first) where.push(`${column} >= ${own === "timestamp" ? `${onTheWall(at)} - interval '${LOOKBACK}'` : `(${at} - interval '${LOOKBACK}')::${own}`}`);
         // A day next to a time stands for its first moment.
-        else if (at) where.push(own === "date" && cursors.length > 1 ? `(${column}::timestamptz, ${key}) > (${at}::timestamptz, ${after})` : `(${column}, ${key}) > (${at}::timestamptz::${own}, ${after})`);
+        else if (at) where.push(own === "date" && cursors.length > 1 ? `(${column}::${wall ? "timestamp" : "timestamptz"}, ${key}) > (${at}, ${after})` : `(${column}, ${key}) > (${at}::${own}, ${after})`);
       } else if (after) where.push(`${key} > ${after}`);
-      return `select ${[`${key} as __id`, `${column ? iso(column) : "null"} as __cursor`, ...select].join(", ")} from ${relationOf(stream.table).sql} ${where.length ? `where ${where.join(" and ")}` : ""} order by ${column ? `${column}, ` : ""}${key} limit ${PAGE}`;
+      return `select ${[`${key} as __id`, `${column ? iso(column) : "null"} as __cursor`, `${local ? asText : "null"} as __wall`, ...select].join(", ")} from ${table} ${where.length ? `where ${where.join(" and ")}` : ""} order by ${column ? `${column}, ` : ""}${key} limit ${PAGE}`;
     };
-    const rows: Record<string, any>[] = await reader.read(cursors.length > 1 ? `select * from (${cursors.map((name, i) => `(${page(name, cursors.slice(0, i))})`).join(" union all ")}) merged order by __cursor collate "C", __id limit ${PAGE}` : page(cursors[0], []), params);
+    const rows: Record<string, any>[] = await reader.read(cursors.length > 1 ? `select * from (${cursors.map((name, i) => `(${page(name, cursors.slice(0, i))})`).join(" union all ")}) merged order by ${local ? "__wall" : "__cursor"} collate "C", __id limit ${PAGE}` : page(cursors[0], []), params);
     if (rows.length > PAGE) throw new Fault("strange");
     if (rows.length) yield rows;
     if (rows.length < PAGE) return;
-    ts = rows[rows.length - 1].__cursor; id = rows[rows.length - 1].__id; first = false;
+    ({ __cursor: ts, __id: id, __wall: wall } = rows[rows.length - 1] as { __cursor: string; __id: string; __wall: string | null }); first = false;
   }
 }
 

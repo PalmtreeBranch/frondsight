@@ -132,6 +132,25 @@ describe("a read that stops at the end of a page", () => {
     expect((await sql("select count(*) as n from frondsight.events"))[0].n).toBe(1_501);
   });
 
+  it.each([["one time", "at"], ["two times", ["changed", "at"]], ["a day and a time", ["day", "at"]]])("loses nothing on the two nights when the clock of the database is set, by %s without a zone", async (_, cursor) => {
+    await admin("create table turns.marks (id int primary key, org_id text, at timestamp, changed timestamp, day date)"); const url = new URL(process.env.TEST_DATABASE_URL!); url.searchParams.set("options", "-c TimeZone=Europe/Stockholm"); process.env.SOURCE_LOCAL_URL = url.href;
+    try {
+      const mapping = { events: [{ name: "marks", table: "turns.marks", id: "id", cursor, time: "at", event: "marked", account: "org_id" }] }, stored = async () => (await sql("select count(*) as n from frondsight.events"))[0].n, from = (at: string) => sql("update frondsight.source_cursors set cursor_ts = $1", [at]);
+      const marks = (first: number, ...times: string[]) => admin(`insert into turns.marks select ${first} + n, 'o1', at::timestamp from unnest(array['${times.join("', '")}']) with ordinality t(at, n)`);
+      await makeSite(); const { id } = await insert("sources", { site_id: "s1", name: "Shop", url_env: "SOURCE_LOCAL_URL", mapping: JSON.stringify(parseMapping(mapping)) });
+      // In autumn the hour from two to three comes twice, so what is written down later looks older.
+      await marks(10, "2026-10-25 01:30", "2026-10-25 02:55"); await readSource(id); expect(await stored()).toBe(2);
+      await marks(20, "2026-10-25 02:05"); await readSource(id); expect(await stored()).toBe(3);
+      // In spring there is no such hour, and an app that writes down UTC has rows from it all the same.
+      await admin("truncate turns.marks"); await marks(30, "2026-03-29 02:40"); await from("2026-03-29T00:30:00Z"); await readSource(id); expect(await stored()).toBe(4);
+      await marks(40, "2026-03-29 02:45", "2026-03-29 03:05"); await readSource(id); expect(await stored()).toBe(6);
+      // The same with many rows in those hours, in one go and page by page.
+      await admin(`truncate turns.marks; insert into turns.marks select i, 'o1', at, case when i % 3 = 0 then at + interval '7 minutes' end, case when i % 3 = 0 then at::date end
+        from (select i, case when i > 9500 then timestamp '2026-10-25 01:30' else '2026-03-29 01:30' end + i % 9500 * interval '1 second' as at from generate_series(1, 19000) i) t`);
+      for (const read of [() => readSource(id), () => inTurns(id)]) { await sql("truncate frondsight.events"); await sql("update frondsight.source_cursors set cursor_ts = null"); await read(); expect(await stored()).toBe(19_000); }
+    } finally { delete process.env.SOURCE_LOCAL_URL; await admin("drop table turns.marks"); }
+  }, 120_000);
+
   it("does not begin again and again where the clock of the database is ahead of ours", async () => {
     await makeSite(); await admin("insert into turns.notes select i, 'o1', 'new', now() - interval '3 minutes', null from generate_series(1, 2500) i");
     const id = await connect(only("notes")); await page(id);
@@ -255,9 +274,10 @@ describe("the database of a customer", () => {
   it("counts only what would be stored when it says whether all of it fits", async () => {
     await begin(100, { retention_months: 12 }); vi.spyOn(limits.connect, "allow").mockReturnValue(true);
     const test = async (mapping: Mapping) => (await checkSource({ address: ADDRESS }, mapping, site)).past;
-    // There is room for 2,400. The site keeps its events for a year, apart from money, and a date that stands for none is never stored.
-    await notesOn([inDays(-500)], 2_500); await admin("insert into turns.notes select 10000 + i, 'o1', 'new', case when i % 2 = 0 then '-infinity' else '1970-01-01' end::timestamptz, null from generate_series(1, 2500) i");
-    expect(await test(only("notes"))).toBeUndefined(); expect(await test(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] }))).toMatchObject({ room: 2_400 });
+    const money = parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] });
+    // There is room for 2,400. A date that stands for none is never stored, and the site keeps its events for a year, apart from money.
+    await admin("insert into turns.notes select 10000 + i, 'o1', 'new', case when i % 2 = 0 then '-infinity' else '1970-01-01' end::timestamptz, null from generate_series(1, 5000) i"); expect(await test(money)).toBeUndefined();
+    await notesOn([inDays(-500)], 2_500); expect(await test(only("notes"))).toBeUndefined(); expect(await test(money)).toMatchObject({ room: 2_400 });
     await admin("insert into turns.asks select i, 'size', 'o1', now() - interval '500 days', now() from generate_series(1, 2500) i"); expect(await test(only("asks"))).toMatchObject({ room: 2_400 });
     // An install of your own has room for everything.
     back(); expect(await checkSource({ env: "SOURCE_TURNS_URL" }, only("asks"), site)).toMatchObject({ ok: true, past: undefined });
