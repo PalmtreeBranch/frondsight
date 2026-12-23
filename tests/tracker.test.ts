@@ -408,6 +408,14 @@ describe("trying it out", () => {
     expect(open("https://shop.example/", { data, storage: new Map([["frondsight_ignore", "1"]]) }).said[0]).toMatch(/frondsight=count/); const page = open("https://shop.example/", { data }); page.api("page", null); page.api("track", "x"); expect(page.said.at(-1)).toMatch(/x was not sent.*frondsight\("page", null\)/);
     expect(open("https://shop.example/", { data: { site: "" } }).said[0]).toMatch(/data-site is missing/);
   });
+  it("says what became of an id from another domain, because that hangs on many things", () => {
+    const id = "49232860897379240012899640373301210841", came = (more: Options = {}, { site = "s1", ago = 0 } = {}) => {
+      const page = open(`https://app.example.com/#frondsight_id_${site}_${id}_${(Date.now() - ago).toString(36)}`, { referrer: "https://www.example.com/", ...more, data: { ...data, hosts: "example.com", ...more.data } }); page.pass(1); return page.said.filter(line => /An id came along/.test(line)).join().replace("[frondsight] An id came along from another domain. ", "");
+    };
+    expect(came()).toBe("This visitor is the same on both."); expect(came({ storage: new Map([["frondsight_id", id]]) })).toBe("This visitor is the same on both."); expect(came({ data: { debug: "" } })).toBe("This visitor is the same on both."); expect(came({ data: { debug: "false" } })).toBe("");
+    expect(came({}, { site: "s2" })).toBe("It was not taken. It comes from a page with another data-site."); expect(came({ referrer: "" })).toBe("It was not taken. The browser does not say which page linked here."); expect(came({ data: { hosts: "example.org" } })).toBe("It was not taken. data-hosts does not name www.example.com."); expect(came({}, { ago: 121_000 })).toBe("It was not taken. It is older than two minutes.");
+    expect(came({ storage: new Map([["frondsight_id", "7654321076543210"]]) })).toBe("It was not taken. This browser has one of its own."); for (const no of [{ gpc: true }, { storage: new Map([["frondsight_ignore", "1"]]) }, { before: `${QUEUE};frondsight("consent", false)` }]) expect(came(no)).toBe("It was not taken. This visitor said no here.");
+  });
 });
 
 describe("a page that was written for DataFast", () => {

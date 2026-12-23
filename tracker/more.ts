@@ -88,11 +88,15 @@ export default function second(send: Send, data: Record<string, string | undefin
   let agreed = false;
   hooks.link = lent;
   if (handed) {
-    const [, site, id, time] = PASS.exec(handed) || [], since = Date.now() - parseInt(time, 36), said = kept("id") || kept("ignore") || nav.globalPrivacyControl || w.frondsight.no;
-    if (!said && site === data.site && since > -LASTS && since < LASTS && ours(tried(() => new URL(document.referrer).hostname))) {
+    const [, site, id, time] = PASS.exec(handed) || [], since = Date.now() - parseInt(time, 36), from = tried(() => new URL(document.referrer).hostname), no = () => kept("ignore") || nav.globalPrivacyControl || w.frondsight.no;
+    const why = site !== data.site ? "It comes from a page with another data-site." : !from ? "The browser does not say which page linked here." : !ours(from) ? `data-hosts does not name ${from}.`
+      : !(since > -LASTS && since < LASTS) ? "It is older than two minutes." : kept("id") ? "This browser has one of its own." : no() ? "This visitor said no here." : "";
+    if (!why) {
       tried(() => localStorage.setItem("frondsight_id", id));
       agreed = !!kept("id");
     }
+    // A moment later, because a no of the page is heard after this.
+    if (on("debug")) setTimeout(() => say(`An id came along from another domain. ${kept("id") === id ? "This visitor is the same on both." : `It was not taken. ${why || (no() ? "This visitor said no here." : "This browser keeps nothing.")}`}`), 1);
     // A browser that was faster than the script looked for a part with the longer name. It goes to the right one now, which takes the notes away.
     const notes = history.state, part = without(location.hash).slice(1);
     if (part && !document.querySelector(":target") && document.getElementById(tried(() => decodeURIComponent(part)) || part)) location.replace(without(location.href));

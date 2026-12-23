@@ -141,6 +141,8 @@ Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_sour
 
 Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. If your site has more than one host, such as `www` and `app`, [name them](#one-visitor-on-several-domains) as well.
 
+Safari, on a Mac as on an iPhone, deletes the id when somebody has not clicked or typed anything on your site for seven days. Whoever comes back later than that counts as new there, until they sign in or agree again.
+
 Some banners load the script only after a yes. Put `data-consent="given"` on the script tag then, which says the same. When such a visitor takes the yes back, the script is not loaded any more, so remove the id yourself: `localStorage.removeItem("frondsight_id")`. That ends the recognising, and what was counted before stays. To have that deleted too, [erase the visitor](privacy.md#a-visitor-who-agreed) first.
 
 A browser that sends Global Privacy Control never gets an id, whatever the page says. One from before is removed when the next page loads.
@@ -261,7 +263,7 @@ Both scripts can stay for as long as you like. Each hears every call, and you ca
 
 ## Try it out
 
-Put `data-debug="true"` on the script tag and open the console of your browser. It names each message, says what the server answered, and which part was left out and why. On localhost add `data-local="true"`. Take both off again before you publish.
+Put `data-debug="true"` on the script tag and open the console of your browser. It names each message, says what the server answered, and which part was left out and why. When a visitor comes from [another of your domains](#one-visitor-on-several-domains), it says whether they are the same person there, or why not. On localhost add `data-local="true"`. Take both off again before you publish.
 
 ## When nothing arrives
 
