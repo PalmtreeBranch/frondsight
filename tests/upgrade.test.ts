@@ -10,7 +10,8 @@ const run = async (address: string, ...texts: string[]) => { const client = new 
 
 beforeAll(async () => {
   await run(main, `drop database if exists "${name}" with (force)`, `create database "${name}"`);
-  await run(old.href, "create schema frondsight; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
+  // What stands here is old on purpose, so the helpers must not make it new.
+  await run(old.href, "create schema frondsight; comment on schema frondsight is 'an old install'; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
     ...migrations.slice(0, since).flatMap(({ id, sql }) => [sql, `insert into frondsight.migrations (id) values ('${id}')`]),
     "insert into frondsight.sites (id, name, timezone, currency, hostnames, created_at) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}', '2026-01-02'), ('s2', 'Blog', 'Europe/Stockholm', 'SEK', '{y.se}', '2026-01-03')",
     // One team: an admin whose app reads one site, and a viewer whose app reads all of them.
