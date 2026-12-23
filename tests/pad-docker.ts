@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Rig } from "./pad.ts";
 
@@ -8,7 +8,7 @@ import type { Rig } from "./pad.ts";
  * A Docker that only remembers what it was told, for tests of deploy/hosted/service.sh. What it would run in a container of the app
  * runs here, with the settings that the container would get. How the real one reads .env is tested in launch-env.test.ts.
  */
-const root = process.env.PAD_ROOT!, at = process.env.PAD!, rig: Rig = JSON.parse(readFileSync(at, "utf8")), args = process.argv.slice(2), save = () => writeFileSync(at, JSON.stringify(rig));
+const root = process.env.PAD_ROOT!, at = process.env.PAD!, rig: Rig = JSON.parse(readFileSync(at, "utf8")), args = process.argv.slice(2), save = () => { writeFileSync(`${at}.${process.pid}`, JSON.stringify(rig)); renameSync(`${at}.${process.pid}`, at); };
 const end = (code = 0, text = "", error = "") => { save(); if (text) console.log(text); if (error) console.error(error); process.exit(code); }, sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function settings(): Record<string, string> {

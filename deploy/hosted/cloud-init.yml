@@ -1,0 +1,51 @@
+#cloud-config
+# Makes a new server with Debian 12, Debian 13 or Ubuntu 24.04 ready for FrondSight as a service. When you make the server, paste all of
+# this into the field that is called "user data", "cloud config" or "cloud-init", and choose your SSH key in the same form.
+#
+# Put no password and no key in here. Every program on the server can read this text again, from an address that the company of the
+# server keeps for it. The secrets are made on the server, and "./service.sh setup" asks for the others.
+#
+# After about ten minutes, sign in. The server says what to type next. When a step has failed, it says which one, and how to go on.
+#
+# This only fetches FrondSight into /opt/frondsight and runs deploy/hosted/server.sh there, which does the rest:
+# - Security updates install themselves. When one of them needs it, the server starts again at 04:30 UTC, well after the nightly backup.
+# - The server gets 4 GB of swap, because every update builds the app there.
+# - A firewall lets in ports 22, 80 and 443 over TCP. It does not hold back what a container publishes, because Docker goes around it.
+#   So compose.yml publishes only ports 80 and 443, and nothing may be added there that not everybody may reach.
+# - Signing in takes a key and no password, once somebody has a key. A server without one stays as its company has made it.
+# - Docker and Docker Compose come from Docker's own packages, and logs cannot fill the disk.
+# - Everything is built, so that the first start does not take long.
+write_files:
+  - path: /usr/local/sbin/frondsight-server
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Fetches FrondSight and makes this server ready for it. It can be run again at any time, and goes on with what is missing.
+      set -euo pipefail
+      # To run another version than the newest, write the name of its branch or tag here before you make the server.
+      version=main
+      from=https://github.com/PalmtreeBranch/frondsight.git to=/opt/frondsight
+      export DEBIAN_FRONTEND=noninteractive HOME=${HOME:-/root}
+      exec 9> /run/frondsight-server.lock
+      flock -n 9 || { echo "This is at work already. To look on: tail -f /var/log/cloud-init-output.log"; exit 1; }
+      fetch() {
+        apt-get -q update && apt-get -yq -o DPkg::Lock::Timeout=300 install git ca-certificates || return
+        rm -rf $to.new && git clone --branch "$version" $from $to.new && mv $to.new $to
+      }
+      # A new server is not always on the internet at once.
+      for pause in 5 15 30 60 120 0; do
+        [ ! -d $to ] || break
+        fetch || { echo "FrondSight could not be fetched."; sleep $pause; }
+      done
+      exec $to/deploy/hosted/server.sh
+  # The words at sign-in. As soon as FrondSight is there, it brings its own.
+  - path: /etc/update-motd.d/99-frondsight
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      echo
+      echo "FrondSight is not on this server yet. If this still stands here after five minutes, the end of"
+      echo "/var/log/cloud-init-output.log says why. As root, this tries it again: frondsight-server"
+      echo
+runcmd:
+  - /usr/local/sbin/frondsight-server

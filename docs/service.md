@@ -29,8 +29,8 @@ The server itself is yours to look after: sign in to it with a key and not with 
 ## The first start
 
 ```bash
-git clone https://github.com/PalmtreeBranch/frondsight.git
-cd frondsight/deploy/hosted
+git clone https://github.com/PalmtreeBranch/frondsight.git /opt/frondsight
+cd /opt/frondsight/deploy/hosted
 ./service.sh setup
 ```
 

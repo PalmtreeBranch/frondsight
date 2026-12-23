@@ -75,8 +75,8 @@ up() {
 
 tools() {
   local docker
-  docker=$(docker version -f '{{.Server.Version}}' 2>/dev/null) || fail "Docker does not answer. Is it installed and running, and may you use it? With sudo you may."
-  newer 25 "$docker" && newer 2.24.4 "$(docker compose version --short | tr -d v)" || fail "This needs Docker 25 and Docker Compose 2.24.4, or newer ones."
+  docker=$(docker version -f '{{.Server.Version}}' 2>/dev/null) || fail "Docker does not answer. If you are not root, become it first: sudo -i" "If Docker is not here yet, this installs it on Debian and Ubuntu: ./server.sh"
+  newer 25 "$docker" && newer 2.24.4 "$(docker compose version --short | tr -d v)" || fail "This needs Docker 25 and Docker Compose 2.24.4, or newer ones. On Debian and Ubuntu, this installs them: ./server.sh"
 }
 # Makes .env, with the secrets that nobody has to know but this server. When two do that at once, the first one counts.
 settings() {
@@ -208,6 +208,7 @@ put() {
   fi
   [ "$(image :runs)" = "$(image "")" ] || { [ -z "$(image :runs)" ] || call :runs :before; call "" :runs; }
   up || fail "" "Not everything runs."
+  mark start
   compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || say "" "Caddy did not take its new settings, and goes on with those of before. This says why: docker compose logs caddy"
   docker image prune -f --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" >/dev/null
 }
@@ -323,6 +324,7 @@ restore() {
   fi
   rm -f $REMOVALS $REMOVALS.part $BEGUN
   up || fail "" "Not everything runs."
+  mark start
   say "" "The service is open again."
   [ -z "$back" ] || say "Should it have been a mistake, this leads back to what was here before, without what happens from now on: ./service.sh restore \"${newest%+00}\" \"${newest%+00}\""
 }

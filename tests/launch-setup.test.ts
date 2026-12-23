@@ -122,7 +122,7 @@ describe("one part of it", () => {
     pad.env = whole({ SMTP_URL: pad.value("SMTP_URL").replace("smtp:", "smtps:").replace(/\?.*/, "") }); box.instead = () => undefined;
     const turned = await pad.run(["setup", "mail"], [[/\[smtp\.example\.com\]$/, ""], [/^Its port/, ""], [/\[acme\]$/, ""], [/^The password.*\[there already, Enter keeps it\]$/, ""], [/\[hello@example\.com\]$/, ""], [/\[FrondSight\]$/, ""], [/\[support@example\.com\]$/, ""], [/^Has it arrived\?/, "no"], [/^Enter tries again/, "later"]]);
     expect(turned.said).toContain("It was changed to that, and is tried once more."); expect(pad.value("SMTP_URL")).toBe(`smtp://acme:${encodeURIComponent(PASSWORD).replace("'", "%27")}@smtp.example.com:${port()}?requireTLS=true`); expect(box.letters.at(-1)!.to).toEqual(["support@example.com"]);
-    expect(existsSync(join(pad.folder, "confirmed"))).toBe(false);
+    expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).not.toMatch(/^mail /m);
   }, 60_000);
 
   it("goes back to the answers that the service runs with, when the new ones do not work", async () => {

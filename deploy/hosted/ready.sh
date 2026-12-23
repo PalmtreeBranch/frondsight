@@ -80,7 +80,7 @@ ready() {
   if ! how=$(sshd -T 2>/dev/null); then unsure=1; elif grep -qiE '^(passwordauthentication|kbdinteractiveauthentication) yes' <<<"$how"; then wrong+=("People can sign in with a password, and programs try passwords all day."); fi
   if ! how=$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null); then unsure=1; elif ! grep -q '"[1-9]' <<<"$how"; then wrong+=("Security updates do not install themselves."); fi
   free -b 2>/dev/null | awk '/^Swap/ && $2 > 0 {found = 1} END {exit !found}' || wrong+=("There is no swap, and an update can run out of memory while it builds the app.")
-  if [ ${#wrong[@]} != 0 ]; then due "The server is not as it should be. ${wrong[*]} This puts it right, on Debian and Ubuntu: sudo ./server.sh"
+  if [ ${#wrong[@]} != 0 ]; then due "The server is not as it should be. ${wrong[*]} This puts it right, on Debian and Ubuntu: ./server.sh"
   elif [ -z "$unsure" ]; then good "The server lets in only what it has to, takes keys and no passwords, and installs security updates by itself."; fi
 
   day=$(noted mail "$(sender)")
@@ -107,7 +107,7 @@ ready() {
 
   asked "$unsure"
   tell ""
-  if [ "$DUE" = 0 ]; then tell "Ready."; return 0; fi
+  if [ "$DUE" = 0 ]; then mark ready; tell "Ready."; return 0; fi
   tell "Not ready yet. $([ "$DUE" = 1 ] && echo "One point is" || echo "$DUE points are") open."; return 1
 }
 # Ports on which others can talk to a program of this server, besides those that belong to the service and to signing in. What Docker
@@ -144,6 +144,8 @@ asked() {
 # What a new server needs before anybody sits there: .env with its secrets, and everything that takes its time.
 prepare() {
   tools; settings; stand_in; project; alone
+  # Then the newest version lies here already, or waits for an update.
+  if runs; then say "The service runs, so there is nothing to build beforehand."; return; fi
   docker compose build db web
   docker compose pull caddy
   say "" "Everything is built. This asks for what the service needs, and starts it: ./service.sh setup"

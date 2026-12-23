@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { openPad, type Pad, type Talk } from "./pad.ts";
@@ -39,7 +39,7 @@ describe("ready", () => {
     expect(second.code).toBe(1); expect(second.said).toMatch(/Not ready yet\. One point is open\.\n$/); expect(second.said).toContain("[ ] Nobody has said yet that a mail arrived.");
     writeFileSync(noted, readFileSync(noted, "utf8") + `mail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
     const third = await pad.run(["ready"]); expect(third.said).toMatch(/\nReady\.\n$/); expect(third.code).toBe(0); expect(third.said).toContain(`every day, also when you are away. You said so on ${day}.`); expect(third.said).not.toContain("[ ]");
-    expect((await pad.run(["ready", "--check"])).code).toBe(0); expect(statSync(noted).mode & 0o777).toBe(0o600);
+    expect((await pad.run(["ready", "--check"])).code).toBe(0); expect(statSync(noted).mode & 0o777).toBe(0o600); expect(readFileSync(noted, "utf8")).toContain(`ready ${day} -\n`);
 
     // What was said about one address says nothing about another one.
     write({ SUPPORT_EMAIL: "help@example.com" }); const changed = await pad.run(["ready", "--check"]);
@@ -66,11 +66,11 @@ describe("the copy of .env", () => {
     expect(first.said).toMatch(/Without \.env nobody can read the backups, and it lies only on this server\. Get a copy of it, on your own computer:\n {2}scp \S+@203\.0\.113\.7:\/\S+\/\.env frondsight-settings\.txt\nPut it where your passwords are, and then say so here: \.\/service\.sh copy\n$/);
     const right = sign()!; expect(right).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}$/); expect(pad.env.trimEnd().split("\n").at(-1)).toContain(right); expect(pad.env).toMatch(/^# A remark\n/);
     // The sign of another copy is not taken, nor is silence.
-    const wrong = await pad.run(["copy"], [[/^Which sign/, "0000-0000"], [/^Which sign/, "yes"], [/^Which sign/, ""]]); expect(wrong.code).toBe(1); expect(wrong.said).toContain("This is the sign of another copy."); expect(wrong.said).toContain("The sign has eight letters and digits"); expect(existsSync(join(pad.folder, "confirmed"))).toBe(false);
+    const wrong = await pad.run(["copy"], [[/^Which sign/, "0000-0000"], [/^Which sign/, "yes"], [/^Which sign/, ""]]); expect(wrong.code).toBe(1); expect(wrong.said).toContain("This is the sign of another copy."); expect(wrong.said).toContain("The sign has eight letters and digits"); expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toBe(`start ${day} -\n`);
     expect((await pad.run(["copy"])).said).toMatch(/Later: \.\/service\.sh copy\n$/);
     const taken = await pad.run(["copy"], [[/^Which sign/, `# The sign of this copy is ${right.toUpperCase()}.`]]); expect(taken.code).toBe(0); expect(taken.said).toContain("That is the right one.");
     // Neither the sign itself nor anything of .env is remembered.
-    expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toMatch(new RegExp(`^copy ${day} [0-9a-f]{64}\\n$`));
+    expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toMatch(new RegExp(`^start ${day} -\\ncopy ${day} [0-9a-f]{64}\\n$`));
     expect((await pad.run(["start"])).said).not.toContain("copy"); expect((await pad.run(["copy"])).said).toBe(`You confirmed on ${day} that you have a copy of these settings. Its last line has the sign ${right}.\n`);
     // A remark changes nothing, and a setting does.
     pad.env = `# Another remark\n${pad.env}`; expect((await pad.run(["start"])).said).not.toContain("copy");

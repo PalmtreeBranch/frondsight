@@ -57,11 +57,11 @@ describe("the runbook", () => {
 });
 
 it("has scripts that can be read", () => {
-  for (const name of ["service.sh", "setup.sh", "ready.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
+  for (const name of ["service.sh", "setup.sh", "ready.sh", "server.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
   execFileSync(process.execPath, ["--check", join(root, "deploy/hosted/views.mjs")]);
 });
 // It reads "at= b=" as a slip, and here it is meant.
 it.skipIf(spawnSync("shellcheck", ["--version"]).status !== 0)("has scripts in which shellcheck finds nothing to warn about", () => {
-  const { stdout } = spawnSync("shellcheck", ["-x", "-a", "-S", "warning", "-e", "SC1007", "-f", "gcc", "service.sh", "postgres/init.sh", "postgres/backup.sh"], { cwd: join(root, "deploy/hosted"), encoding: "utf8" });
+  const { stdout } = spawnSync("shellcheck", ["-x", "-a", "-S", "warning", "-e", "SC1007", "-f", "gcc", "service.sh", "server.sh", "postgres/init.sh", "postgres/backup.sh"], { cwd: join(root, "deploy/hosted"), encoding: "utf8" });
   expect(stdout).toBe("");
 });

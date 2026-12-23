@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
   return {
     folder, names,
     /** Setting a part of it is enough, because it is written at once. */
-    get rig() { return new Proxy(rig(), { set: (_, name, value) => { writeFileSync(state, JSON.stringify({ ...rig(), [name]: value })); return true; } }); },
+    get rig() { return new Proxy(rig(), { set: (_, name, value) => { writeFileSync(`${state}.new`, JSON.stringify({ ...rig(), [name]: value })); renameSync(`${state}.new`, state); return true; } }); },
     get env() { return env(); }, set env(text) { writeFileSync(settings, text, { mode: 0o600 }); },
     value(name) { const text = [...env().matchAll(new RegExp(`^${name}=(.*)$`, "gm"))].at(-1)?.[1] ?? ""; return text.startsWith('"') ? text.slice(1, -1).replace(/\\([\\"$])/g, "$1") : text; },
     says(name, text) { if (text === undefined) rmSync(join(base, "server", name)); else writeFileSync(join(base, "server", name), `${text}\n`); },
