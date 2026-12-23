@@ -20,6 +20,7 @@ import { answerMcp } from "../lib/reports/mcp.ts";
 import { asksAbout, lessOf, sitesNext, type Left } from "../lib/workspace/beyond.ts";
 import { closeSite, closeWorkspace, removeClosed, reopenSite } from "../lib/workspace/close.ts";
 import { leftIn } from "../lib/workspace/left.ts";
+import { writeToAdmins } from "../lib/workspace/notices.ts";
 
 let off = () => {}, box: Mailbox, hashed = "";
 const PASSWORD = "correct horse battery", waiting: (() => Promise<void>)[] = [], later = (work: () => Promise<void>) => { waiting.push(work); }, answered = async () => { for (const work of waiting.splice(0)) await work(); };
@@ -297,6 +298,10 @@ describe("the owner", () => {
     expect(box.letters.map(letter => [letter.to[0], letter.headers.subject])).toEqual([["ann@example.com", 'kim@example.com owns "Acme" now'], ["kim@example.com", 'kim@example.com owns "Acme" now']]); expect(box.letters[0].text).toContain("ann@example.com handed the workspace over and stays an admin.");
     // The one before is an admin like the others now.
     await removePerson(kim.id, workspace, ann.id); expect(await place(workspace, ann)).toBeUndefined();
+  });
+  it("is told apart from somebody whom the operator made one", async () => {
+    const { workspace } = await acme(); await makeMember("kim@example.com", "admin", workspace); expect(await writeToAdmins(workspace, "owner", { to: "kim@example.com", was: "ann@example.com" })).toBe(true); expect(box.letters.map(letter => letter.to[0])).toEqual(["ann@example.com", "kim@example.com"]);
+    expect(box.letters[0].headers.subject).toBe('kim@example.com owns "Acme" now'); expect(box.letters[0].text).toContain("We changed that because we were asked to. Before that it was ann@example.com, who stays an admin."); expect(box.letters[0].text).toContain("If this is a mistake, write to support@example.com.");
   });
   it("is one of the admins after everything, whoever is faster", async () => {
     for (let round = 0; round < 4; round++) {

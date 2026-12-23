@@ -162,8 +162,8 @@ const WORDS: Record<string, (about: About) => Words> = {
       lines: [owner && `${heir} owns the workspace now.`, ...some(over.map(one => line(one, "It ended."))), ...some(on.map(one => line(one, `It goes on in the name of ${heir}.`)))], go: ["people", "See who is here"],
     };
   },
-  owner: ({ row, facts: { from, to } }) => ({
-    subject: `${to} owns ${named(row.name)} now`, intro: from ? `${from} handed the workspace over and stays an admin.` : "We wrote that down for you, because somebody asked us to.",
+  owner: ({ row, facts: { from, to, was } }) => ({
+    subject: `${to} owns ${named(row.name)} now`, intro: from ? `${from} handed the workspace over and stays an admin.` : `We changed that because we were asked to.${was ? ` Before that it was ${was}, who stays an admin.` : ""}`,
     lines: ["Nobody can remove the owner or change their role. In everything else the owner is an admin like the others.", write(email => `If this is a mistake, write to ${email}.`)], go: ["people", "See who is here"],
   }),
   /** The only one that goes out when the workspace is no longer there. */

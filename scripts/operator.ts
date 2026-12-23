@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { text as readAll } from "node:stream/consumers";
 import { resetLink } from "../lib/accounts/links.ts";
+import { ownerOf } from "../lib/auth/rights.ts";
 import { checkEmail } from "../lib/auth/rules.ts";
 import { cancelPlan } from "../lib/billing/billing.ts";
 import { planById, plans, RESET_HOURS } from "../lib/billing/plans.ts";
@@ -17,7 +18,7 @@ import { usageByMonth, usageOf } from "../lib/usage/meter.ts";
 import { closeWorkspace, reopenSite, reopenWorkspace } from "../lib/workspace/close.ts";
 import { writeToAdmins } from "../lib/workspace/notices.ts";
 import { forgetStanding, standingOf, WORKSPACE, type WorkspaceRow } from "../lib/workspace/standing.ts";
-import { adminsOf } from "../lib/workspace/workspaces.ts";
+import { adminsOf, homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { applyRemovals, exportRemovals } from "./removals.ts";
 
 /** The commands of whoever runs FrondSight as a service with many customers. scripts/frondsight.ts starts them. */
@@ -25,6 +26,7 @@ import { applyRemovals, exportRemovals } from "./removals.ts";
 export type Say = (line: string) => void;
 interface Command {
   usage: string; about: string; /** How many words it takes. */ words: [least: number, most: number]; /** The one flag it knows. */ flag?: string;
+  /** How it is written on an install of one's own, where all others have nothing to do. */ own?: Pick<Command, "usage" | "words">;
   /** `out` prints as it is, for what goes into a file. `note` stays out of that file. */
   run(words: string[], say: Say, flag: boolean, out: Say, note: Say): Promise<void>;
 }
@@ -118,7 +120,8 @@ async function workspace([id]: string[], say: Say) {
   if (agreement) say(`Agreement with ${[agreement.company, agreement.country, agreement.company_number].filter(Boolean).join(", ")}. Accepted by ${agreement.accepted_by} on ${day(agreement.accepted_at)}.`);
   if (row.customer_id) say(`Stripe: ${[row.customer_id, row.subscription_id, row.status].filter(Boolean).join(", ")}. Asked ${ago(row.checked_at, now).toLowerCase()}.`);
 
-  list("People", (await sql(`select m.email, p.role, p.created_at, ${theirSites("p")} from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email`, [row.id])).map(person => [person.email, person.role, `since ${day(person.created_at)}`, ...(person.sites ? [`only ${person.sites}`] : [])]));
+  const owns = await ownerOf(row.id);
+  list("People", (await sql(`select m.id, m.email, p.role, p.created_at, ${theirSites("p")} from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email`, [row.id])).map(person => [person.email, person.id === owns?.id ? "owner" : person.role, `since ${day(person.created_at)}`, ...(person.sites ? [`only ${person.sites}`] : [])]));
   list("Invited", (await sql(`select i.email, i.role, i.expires_at, m.email as by, ${theirSites("i")} from frondsight.invitations i join frondsight.members m on m.id = i.invited_by where i.workspace_id = $1 order by i.created_at`, [row.id])).map(person => [person.email, person.role, `until ${day(person.expires_at)}`, `by ${person.by}`, ...(person.sites ? [`only ${person.sites}`] : [])]));
 
   const sites = await sql("select s.id, s.name, s.closed_at, s.delete_after, last.ts from frondsight.sites s left join lateral (select e.ts from frondsight.events e where e.site_id = s.id order by e.ts desc limit 1) last on true where s.workspace_id = $1 order by s.created_at, s.id", [row.id]);
@@ -211,6 +214,30 @@ async function admin([id, address]: string[], say: Say, sure: boolean) {
   if (others.length) say(`Admins besides: ${others.join(", ")}.`);
 }
 
+/**
+ * Hands a workspace over without asking its owner, who may be gone. Whoever had it stays an admin. An install of one's own has
+ * only one, so its id can be left out, and there somebody becomes an admin with it: nobody else could make them one.
+ */
+async function owner(words: string[], say: Say, sure: boolean) {
+  const own = !hosted(), [id, address] = own && words.length < 2 ? [await homeWorkspace(), words[0]] : words, row = await find(id), email = checkEmail(address), called = own ? "this install" : row.name;
+  const before = await tx(async db => {
+    // The same order as everywhere: the workspace first, then its people.
+    await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [id]);
+    const [them] = (await db.query("select m.id, p.role from frondsight.members m left join frondsight.workspace_members p on p.member_id = m.id and p.workspace_id = $2 where m.email = $1", [email, id])).rows, had = await ownerOf(id, db);
+    if (!them) throw new Error(`Nobody signs in as ${email}.${own ? " An admin has to add them first." : " They have to sign up first, or an admin of the workspace invites them."}`);
+    if (them.role !== "admin" && !own) throw new Error(`${email} is no admin of ${row.name}. First: admin ${id} ${email}`);
+    if (them.role !== "admin" && !sure) throw new Error(`${email} is no admin here, and the owner is one. As an admin they read and change everything. If that is right: owner ${email} --yes`);
+    if (them.role !== "admin") await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin') on conflict (workspace_id, member_id) do update set role = 'admin', only_sites = null", [id, them.id]);
+    await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [id, them.id]);
+    return had;
+  });
+  if (before?.email === email) { say(`${email} owns ${called} already.`); return; }
+  say(`${email} owns ${called} now.${before ? ` Before that it was ${before.email}, who stays an admin.` : ""}`);
+  if (!own) return tellAdmins(id, "owner", { to: email, ...(before ? { was: before.email } : {}) }, say);
+  const others = (await adminsOf(id)).filter(person => person.email !== email).map(person => person.email);
+  say(`Nobody was told by mail.${others.length ? ` Tell the other admins yourself: ${others.join(", ")}.` : ""}`);
+}
+
 async function link([address]: string[], say: Say) {
   const email = checkEmail(address);
   if (!publicUrl()) throw new Error("Set PUBLIC_URL first, because the link begins with it.");
@@ -258,6 +285,7 @@ const COMMANDS: Record<string, Command> = {
   reopen: { usage: "<id>", about: "Brings back a workspace that was closed.", words: [1, 1], run: reopen },
   "reopen-site": { usage: "<site>", about: "Brings back a site that was closed.", words: [1, 1], run: reopenOne },
   admin: { usage: "<id> <email>", about: "Makes somebody with an account an admin of it. First be sure who asks.", words: [2, 2], flag: "--yes", run: admin },
+  owner: { usage: "<id> <email>", about: "Hands it over to another of its admins, when its owner is gone. First be sure who asks.", words: [2, 2], flag: "--yes", own: { usage: "<email>", words: [1, 2] }, run: owner },
   link: { usage: "<email>", about: "Prints a link for a new password.", words: [1, 1], run: link },
   mail: { usage: "<email>", about: "Sends a test.", words: [1, 1], run: mail },
   announce: { usage: "<file> [--send]", about: "Writes to the admins of every workspace. Without --send it only shows the text.", words: [1, 1], flag: "--send", run: announce },
@@ -277,9 +305,10 @@ export const HELP = `For the service:\n${columns(Object.entries(COMMANDS).map(([
 export async function operate([name, ...given]: string[], out: Say = line => console.log(line), note: Say = line => console.error(line)): Promise<boolean> {
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (!command) return false;
-  if (!hosted()) throw new Error(`"${name}" belongs to FrondSight as a service with many customers, where HOSTED is on. This install is for one team, so there is nothing for it to do.`);
+  const written = hosted() ? command : command.own;
+  if (!written) throw new Error(`"${name}" belongs to FrondSight as a service with many customers, where HOSTED is on. This install is for one team, so there is nothing for it to do.`);
   const flag = !!command.flag && given.includes(command.flag), words = flag ? given.filter(word => word !== command.flag) : given;
-  if (words.length < command.words[0] || words.length > command.words[1]) throw new Error(`Write it like this: ${name} ${command.usage}`);
+  if (words.length < written.words[0] || words.length > written.words[1]) throw new Error(`Write it like this: ${name} ${written.usage}`);
   await checkStart();
   // Most of what is printed was written by customers. The space in front of a line is ours.
   const clean = (print: Say): Say => line => print(line.slice(0, line.length - line.trimStart().length) + safe(line));

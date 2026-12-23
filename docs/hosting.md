@@ -209,6 +209,7 @@ docker compose exec db psql -U frondsight -d frondsight -c "drop schema frondsig
 | `env_file` is not accepted | Docker Compose is older than 2.24. |
 | No visits arrive | **Settings → Tracking** says when a domain was turned away, and lists what usually stops the script. |
 | You are locked out | `docker compose exec app node scripts/frondsight.ts password you@example.com` prints a new password. |
+| The owner of the install is gone | `docker compose exec app node scripts/frondsight.ts owner you@example.com` makes you the owner. Whoever had it stays an admin, and now you can remove them. |
 
 ## Remove it
 
