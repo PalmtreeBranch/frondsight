@@ -143,6 +143,13 @@ export function fieldsFor(kind: Kind, visits: boolean): Field[] {
   if (kind !== "event" && kind !== "payment" && kind !== "trial") return [];
   return [...ALWAYS.slice(0, 2), ...MONEY, ...(visits ? VISIT : []), ...(visits && kind === "event" ? ["page" as const] : []), ...ALWAYS.slice(2)];
 }
+/** What somebody's own words begin with. It is said of whatever comes, so it holds nothing that was only true of the last one. `named`: these events usually have an account. */
+export function wordsFor(kind: Kind, visits: boolean, named = true): { subject: string; body: string } {
+  const lines = { plan: "Plan: {{plan}}", source: visits ? "Source: {{source}}" : "", country: visits ? "Country: {{country}}" : "", time: "Time: {{time}}" }, all = (...names: (keyof typeof lines)[]) => names.map(name => lines[name]).filter(Boolean).join("\n");
+  if (kind === "payment") return { subject: "{{event}}: {{amount}}, {{account}}", body: all("plan", "source", "country") };
+  if (kind === "trial") return { subject: "{{event}}: {{account}}", body: all("plan", "source", "country") };
+  return { subject: named ? "{{event}}: {{account}}" : "{{event}}", body: kind === "event" ? all("source", "country") || lines.time : "" };
+}
 /** The last hour beside what is usual at this time, or that nobody can know that yet. */
 export function trafficText({ hour, usual }: { hour: number; usual: number | null }): string {
   const now = `${several(hour, "visitor")} came in the last hour`, often = Math.round(usual ?? 0);

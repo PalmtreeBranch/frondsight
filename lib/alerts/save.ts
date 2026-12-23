@@ -69,6 +69,6 @@ export const removeRule = (siteId: string, id: unknown): Promise<void> => change
 export interface Tally { /** How many messages arrived somewhere in the last thirty days. */ sent: number; last: Date | null }
 /** For each alert of a site, by its id. A message to three places is one, and what only waits or failed is none. */
 export async function tallies(siteId: string): Promise<Map<string, Tally>> {
-  const rows = await sql<Tally & { rule: string }>("select rule_id as rule, count(distinct key)::int as sent, max(delivered_at) as last from frondsight.sent where site_id = $1 and rule_id is not null and delivered_at > now() - interval '30 days' and place not in ('raised', 'before') group by 1", [siteId]);
+  const rows = await sql<Tally & { rule: string }>("select rule_id as rule, count(distinct key)::int as sent, max(at) as last from frondsight.sent where site_id = $1 and rule_id is not null and delivered_at > now() - interval '30 days' and place not in ('raised', 'before') group by 1", [siteId]);
   return new Map(rows.map(({ rule, ...tally }) => [rule, tally]));
 }

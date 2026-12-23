@@ -14,7 +14,7 @@ export default async function NewAlert({ params, searchParams }: { params: Promi
   const { site, member, query } = await openPage(params, searchParams);
   if (!can(member.role, "manage")) redirect(`/${site.id}/alerts`);
   const form = await formOf(site, member.role), given = { draft: text(query.draft), kind: text(query.kind), event: text(query.event), page: text(query.page) }, { draft, problem } = readDraft(given, form);
-  return <Page title="New alert" lead="Choose what you want to hear about. Beside it you see the message, and how often it would have come." back={{ href: `/${site.id}/alerts`, label: "Alerts" }}>
+  return <Page title="New alert" lead="Choose what you want to hear about. The preview shows the message, and how often it would have come." back={{ href: `/${site.id}/alerts`, label: "Alerts" }}>
     {problem && <Alert tone="warning" title="This alert could not be opened">{problem} You can write it here instead.</Alert>}
     <AlertForm key={JSON.stringify(given)} {...form} draft={draft} nouns={plural(site.account_noun)} />
   </Page>;

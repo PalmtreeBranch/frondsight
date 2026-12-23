@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Alert } from "@/components/arc/alert/alert";
 import { RuleActions } from "@/components/app/alert-rules";
-import { sentRows, tallyText } from "@/components/app/alert-rows.ts";
+import { saysMore, sentRows, tallyText } from "@/components/app/alert-rows.ts";
 import { SentList } from "@/components/app/alert-sent";
 import { Pager } from "@/components/app/pager";
 import { Part } from "@/components/app/part";
@@ -44,15 +44,15 @@ export default async function AlertPage({ params, searchParams }: { params: Para
   const { site, member, query } = await openPage(params, searchParams), rule = await getRule(site.id, (await params).id);
   if (!rule) notFound();
   const manage = can(member.role, "manage"), accounts = looksAtAccounts(rule) ? rule : null, [titles, waiting, ways, tally, sent] = await Promise.all([titlesOf(site.id), accounts ? waitingRules(site, [accounts]) : null, waysOf(site), tallies(site.id), listSent(site, { rule: rule.id, limit: LATEST })]);
-  const waits = waiting?.get(rule.id), { places, none } = placesFor(ways, rule.to_whom), own = hasOwn(rule.to_whom);
-  return <Page title={rule.name} back={{ href: `/${site.id}/alerts`, label: "Alerts" }} lead={`${describeRule(rule, site.account_noun, { titles, currency: site.currency })}.`} actions={manage && <RuleActions siteId={site.id} id={rule.id} name={rule.name} enabled={rule.enabled} />}>
+  const text = `${describeRule(rule, site.account_noun, { titles, currency: site.currency })}.`, waits = waiting?.get(rule.id), { places, none } = placesFor(ways, rule.to_whom), own = hasOwn(rule.to_whom);
+  return <Page title={rule.name} back={{ href: `/${site.id}/alerts`, label: "Alerts" }} lead={saysMore(rule.name, text) ? text : undefined} actions={manage && <RuleActions siteId={site.id} id={rule.id} name={rule.name} enabled={rule.enabled} />}>
     {!rule.enabled && <Alert tone="info" title="This alert is off">{accounts ? "The list is still kept up to date, but no messages are sent." : "No messages are sent until it is switched on again."}</Alert>}
     {waits && (rule.enabled ? <Alert tone="warning" title="This alert is on hold">{waits}</Alert> : <Alert tone="warning" title={waits} />)}
     {none && rule.enabled && <Alert tone="warning" title="This alert has nowhere to go">{manage ? none : "None of its places can be reached."} Until that changes, it is only listed here. {manage && <Link className={ui.link} href={own ? `/${site.id}/alerts/${rule.id}/edit` : `/${site.id}/settings?tab=notifications`}>{own ? "Choose where it goes" : "Choose where alerts go"}</Link>}</Alert>}
     {rule.kind === "traffic" && <Part instead={busy => <p className={ui.hint} role="status">{busy ?? "Counting the last hour…"}</p>}>{async () => <p className={ui.hint}>{trafficText(await trafficNow(site))}</p>}</Part>}
     {accounts && <Part instead={busy => <Section title={capital(plural(site.account_noun))}><p className={ui.hint} role="status">{busy ?? "Looking for those that match…"}</p></Section>}>{() => Accounts({ site, rule: accounts, page: pageNumber(query.p) })}</Part>}
     <Section title="Sent" hint={`${tallyText(site, tally.get(rule.id))}${manage && places.length ? ` It goes to ${new Intl.ListFormat("en-GB").format(places.map(place => place.name))}.` : ""}`} action={sent.total > LATEST && <Link className={ui.link} href={`/${site.id}/alerts?tab=sent&rule=${rule.id}`}>See all {count(sent.total)}</Link>}>
-      {sent.rows.length > 0 && <SentList siteId={site.id} rows={sentRows(site, member.role, sent.rows)} editable={manage} />}
+      {sent.rows.length > 0 && <SentList siteId={site.id} rows={sentRows(site, member.role, sent.rows, true)} editable={manage} />}
     </Section>
   </Page>;
 }

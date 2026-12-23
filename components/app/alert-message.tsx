@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popove
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { FIELDS } from "@/lib/alerts/fill.ts";
-import { fieldsFor, trafficText, type Kind } from "@/lib/alerts/kinds.ts";
+import { fieldsFor, trafficText, wordsFor, type Kind } from "@/lib/alerts/kinds.ts";
 import type { Preview } from "@/lib/alerts/preview.ts";
 import { count, several } from "@/lib/format.ts";
 import type { KnownProp } from "@/lib/query/known.ts";
@@ -19,17 +19,19 @@ import { cx, ui } from "./ui";
 export interface OwnWords { own: boolean; subject: string; body: string }
 
 /** Our words, or somebody's own with fields in them. A field goes where the cursor stood last. */
-export function WordFields({ kind, visits, words, props, ours, problems, onChange }: { kind: Kind; visits: boolean; words: OwnWords; props: KnownProp[]; ours?: { subject: string; body: string }; problems?: Preview["problems"]; onChange: (words: OwnWords) => void }) {
-  const subject = useRef<HTMLInputElement>(null), body = useRef<HTMLTextAreaElement>(null), last = useRef<"subject" | "body">("body"), [open, setOpen] = useState(false), fields = fieldsFor(kind, visits), caret = useRef<{ box: RefObject<HTMLInputElement | HTMLTextAreaElement | null>; at: number } | null>(null);
+export function WordFields({ kind, visits, named, words, props, problems, onChange }: { kind: Kind; visits: boolean; named: boolean; words: OwnWords; props: KnownProp[]; problems?: Preview["problems"]; onChange: (words: OwnWords) => void }) {
+  const subject = useRef<HTMLInputElement>(null), body = useRef<HTMLTextAreaElement>(null), last = useRef<"subject" | "body" | null>(null), [open, setOpen] = useState(false), fields = fieldsFor(kind, visits), caret = useRef<{ box: RefObject<HTMLInputElement | HTMLTextAreaElement | null>; at: number } | null>(null);
   // The cursor stands behind what was put in, once the field holds it.
   useEffect(() => { const to = caret.current; if (!to) return; caret.current = null; to.box.current?.focus(); to.box.current?.setSelectionRange(to.at, to.at); }, [words.subject, words.body]);
   if (!fields.length) return null;
   const put = (name: string) => {
-    const where = last.current, box = where === "subject" ? subject : body, text = words[where], from = box.current?.selectionStart ?? text.length, to = box.current?.selectionEnd ?? from, field = `{{${name}}}`;
+    // Whoever has not been in one of them yet writes on at the end of the text.
+    const where = last.current ?? "body", box = where === "subject" ? subject : body, text = words[where], from = (last.current && box.current?.selectionStart) ?? text.length, to = (last.current && box.current?.selectionEnd) ?? from, field = `${!last.current && /\S$/.test(text) ? " " : ""}{{${name}}}`;
     caret.current = { box, at: from + field.length }; setOpen(false); onChange({ ...words, [where]: text.slice(0, from) + field + text.slice(to) });
   };
+  const begin = wordsFor(kind, visits, named), untouched = !words.subject && !words.body;
   return <>
-    <SegmentedControl label="Words" options={[{ value: "ours", label: "Our words" }, { value: "own", label: "Your own words" }]} value={words.own ? "own" : "ours"} onValueChange={next => onChange(next === "own" ? { own: true, subject: words.subject || ours?.subject || "", body: words.body || ours?.body || "" } : { ...words, own: false })} />
+    <div className={styles.choice}><SegmentedControl label="Words" options={[{ value: "ours", label: "Our words" }, { value: "own", label: "Your own words" }]} value={words.own ? "own" : "ours"} onValueChange={next => onChange(next === "own" ? { own: true, ...(untouched ? begin : { subject: words.subject, body: words.body }) } : { ...words, own: false })} /></div>
     {!words.own ? <p className={ui.hint}>They say what is known, and leave out what is not. The preview shows them.</p> : <>
       <Input ref={subject} label="Subject" value={words.subject} maxLength={150} error={problems?.subject} onFocus={() => { last.current = "subject"; }} onChange={event => onChange({ ...words, subject: event.target.value })} autoComplete="off" />
       <Textarea ref={body} label="Text" rows={6} value={words.body} maxLength={2_000} error={problems?.body} onFocus={() => { last.current = "body"; }} onChange={event => onChange({ ...words, body: event.target.value })} description="Plain text. If you leave the subject or the text empty, ours stands there." />

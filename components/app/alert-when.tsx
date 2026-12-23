@@ -84,8 +84,8 @@ function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { 
   const compare = (one: Only, field: OnlyField, op: OnlyOp): Only => { const ops = opsFor(field), kept = ops.includes(op) ? op : ops[0], number = (of: OnlyField, by: OnlyOp) => of === "amount" || by === "at_least"; return { field, op: kept, value: field === one.field && number(field, kept) === number(one.field, one.op) ? one.value : "" }; };
   return <div className={ui.stack} style={{ gap: 10 }} role="group" aria-label="Only if">
     {list.length > 0 && <p className={ui.legend}>Only if</p>}
-    {list.map((one, index) => { const property = propertyOf(one.field); return <div key={index} className={ui.filterRow}>
-      {event ? <Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, compare(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." autoFocus={focus === index} {...typing} />
+    {list.map((one, index) => { const property = propertyOf(one.field); return <div key={index} className={cx(ui.filterRow, styles.only)}>
+      {event ? <div className={styles.fixed}><Combobox label={index ? "And if" : "This"} value={one.field} options={withOwn(fields, one.field, property ?? undefined)} create={text => ({ value: `property:${text.slice(0, 64)}`, label: `Use the property "${text}"` })} onValueChange={field => { if (field) set(index, compare(one, field as OnlyField, one.op)); }} placeholder="Choose" emptyMessage="Type the name of a property." autoFocus={focus === index} {...typing} /></div>
         : <Select label={index ? "And if" : "This"} value={one.field} options={fields} onValueChange={field => set(index, compare(one, field as OnlyField, one.op))} />}
       <Select label="Condition" value={one.op} options={opsFor(one.field).map(op => ({ value: op, label: OPS[op] }))} onValueChange={op => set(index, compare(one, one.field, op as OnlyOp))} />
       <OnlyValue one={one} known={known} currency={currency} choices={choices} values={props.find(prop => prop.key === property)?.values ?? []} onChange={value => set(index, { ...one, value })} />
@@ -122,7 +122,7 @@ export function WhenFields({ kind, config, onChange, ...form }: Fields & { kind:
     }
     case "traffic": {
       const { jump, stop } = config as unknown as TrafficConfig;
-      return <div className={ui.stack} role="group" aria-label="Which"><Checkbox label="Many more visitors than usual" description="At least 50 in the last hour, and three times as many as usual on this weekday at this time. Told twice a day at most." checked={jump} onCheckedChange={next => set({ jump: next === true })} />
+      return <div className={cx(ui.stack, styles.ticks)} role="group" aria-label="Which"><Checkbox label="Many more visitors than usual" description="At least 50 in the last hour, and three times as many as usual on this weekday at this time. Told twice a day at most." checked={jump} onCheckedChange={next => set({ jump: next === true })} />
         <Checkbox label="No visitors at all" description="Nobody for two hours in which there are always at least ten. Often the script has gone missing." checked={stop} onCheckedChange={next => set({ stop: next === true })} /></div>;
     }
     case "stuck": {

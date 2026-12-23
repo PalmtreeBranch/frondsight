@@ -3,6 +3,13 @@
 .fields { display: grid; min-width: 0; gap: 16px; }
 .card { display: grid; min-width: 0; gap: 16px; }
 .kind { gap: 0; }
+/* It is always about something, so there is nothing to clear. The cross behind the row takes the whole condition away. */
+.fixed { min-width: 0; }
+.fixed button[aria-label="Clear selection"] { display: none; }
+/* One below the other, a condition keeps the button that takes it away beside its first field. */
+@container screen-main (max-width: 640px) { .only { grid-template-columns: minmax(0, 1fr) auto; } .only > :nth-child(2), .only > :nth-child(3) { grid-column: 1 / -1; } .only > :last-child { grid-column: 2; grid-row: 1; } .only + .only { border-top: 1px solid var(--border-subtle); padding-top: 10px; } }
+/* As wide as its words, and not as the card. */
+.choice { max-width: 100%; justify-self: start; overflow-x: auto; }
 .preview { position: sticky; top: 16px; display: grid; min-width: 0; gap: 14px; }
 .message { display: grid; min-width: 0; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 14px 16px; background: var(--surface-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .subject { font-weight: 500; }
@@ -11,12 +18,15 @@
 .lines { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--text-secondary); }
 .foot { color: var(--text-muted); font-size: var(--text-xs); white-space: pre-line; }
 .go { color: var(--link-accent); }
+/* The squares stand on the edge of the card's other fields, although the part that takes a click is wider. */
+.places, .ticks { margin-left: calc((18px - var(--control-height-md)) / 2); }
 .places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px 20px; max-height: 320px; overflow-y: auto; padding: 2px; }
 .words { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.pick { display: grid; width: min(340px, calc(100vw - 32px)); max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
-.pick button { width: 100%; }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr); width: min(340px, calc(100vw - 32px)); max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .pick i { min-width: 0; overflow: hidden; color: var(--text-muted); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .pending { opacity: .6; transition: opacity var(--duration-fast) var(--ease-standard); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-@container screen-main (max-width: 860px) { .form { grid-template-columns: minmax(0, 1fr); } .preview { position: static; } }
+.outcome { display: grid; min-width: 0; gap: 12px; }
+/* In one column the preview stands before the buttons, so whoever saves has seen it. */
+@container screen-main (max-width: 860px) { .form { grid-template-columns: minmax(0, 1fr); gap: 16px; } .fields { display: contents; } .preview { position: static; order: 1; } .outcome, .actions { order: 2; } }
 @media (prefers-reduced-motion: reduce) { .pending { transition-duration: 0s; } }

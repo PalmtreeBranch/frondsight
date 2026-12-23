@@ -24,7 +24,7 @@ const whole = ({ places, held }: SentRow) => { const failed = places.filter(one 
 
 function Place({ siteId, place, editable }: { siteId: string; place: SentPlace; editable: boolean }) {
   const { busy, error, act } = useAct(), toast = useToast(), [result, setResult] = useState<string>();
-  return <li><span className={styles.place}><b>{place.name}</b> <span className={ui.muted}>{place.state === "sent" ? place.when : place.state === "waiting" ? `Is tried ${place.when}` : "Not sent"}</span>
+  return <li><span className={styles.place}><b>{place.name}</b> <time>{place.state === "sent" ? place.when : place.state === "waiting" ? `Is tried ${place.when}` : "Not sent"}</time>
     {(result ?? error ?? place.why) && <span className={ui.cellSub} role={result || error ? "alert" : undefined}>{result ?? error ?? place.why}</span>}</span>
     {editable && place.again && <Button variant="secondary" size="sm" loading={busy} aria-label={`Send again to ${place.name}`} onClick={() => { setResult(undefined); act(() => sendAgain(siteId, place.id), ({ sent }) => { if (sent.ok) toast("Sent again"); else setResult(sent.why); }); }}>Send again</Button>}</li>;
 }

@@ -31,7 +31,7 @@ export interface Preview {
 export interface Shown {
   subject: string; body: Part[]; lines: string[]; footer?: string; link?: string;
   /** What it was made with, as a sentence: something real and when, or an example. */ from: string;
-  /** Our words with their fields, to begin one's own with. */ ours?: { subject: string; body: string };
+  /** Nobody knows which account it was, as with most of what visitors do. */ nobody?: true;
 }
 type Parsed = ReturnType<typeof parseRule>;
 const MANY = 20_000, DAYS = 30;
@@ -100,7 +100,7 @@ export async function previewRule(site: Site, rule: Parsed, given: Pick<Given, "
   const { note } = lay(site, { rule: rule.name, kind: rule.kind, events: 1, about: said, subject, body }, { credit: await creditFor(subject, body, said), named: await hasOthers(site) });
   return {
     ...figures, ...(wrong || problem ? { problems: { ...(wrong ? { subject: wrong } : {}), ...(problem ? { body: problem } : {}) } } : {}),
-    message: { subject: note.subject, body: note.body ?? [], lines: note.lines.map(line => line.text), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { link: note.link.label } : {}), from: now_.from, ...(said.words && !said.words.ready ? { ours: { subject: said.words.subject, body: said.words.body } } : {}) },
+    message: { subject: note.subject, body: note.body ?? [], lines: note.lines.map(line => line.text), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { link: note.link.label } : {}), from: now_.from, ...(said.account ? {} : { nobody: true as const }) },
   };
 }
 

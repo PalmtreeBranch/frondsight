@@ -1,4 +1,4 @@
-import { sql, tx } from "../core/db.ts";
+import { isUuid, sql, tx } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { creditFor, hasOthers, lay, sendNow } from "./due.ts";
@@ -28,12 +28,14 @@ const GONE: Record<string, string> = { ...SORTS, mail: "Somebody who is not here
 const sortOf = (place: string) => place.split(":")[0], nameOf = (place: string, ways: Way[]) => ways.find(way => way.place === place)?.name ?? GONE[sortOf(place)] ?? place;
 /** What sends messages without being an alert. */
 export const OTHERS: Record<string, string> = { weekly: "Summary of the week", monthly: "Summary of the month", broken: "Something stopped working" }, SUMMARIES = ["weekly", "monthly"];
+/** What stands in an address, as the page and the download read it. An alert that is not there is no alert, and never every alert. */
+export const askedOf = ({ rule, result }: { rule?: string; result?: string }): { rule: string | null; summaries: boolean; result: Result | null } => ({ rule: isUuid(rule) ? rule : null, summaries: rule === "summaries", result: Object.hasOwn(RESULTS, result ?? "") ? (result as Result) : null });
 const at = (id: unknown) => { const n = Number(id); return Number.isSafeInteger(n) && n > 0 ? n : null; };
 
 /** The latest first. One message to three places is one line. */
 export async function listSent(site: Site, { rule = null, summaries = false, result = null, from, to, limit = 50, offset = 0, after }: Asked = {}): Promise<{ rows: Message[]; total: number }> {
   const values = [site.id, rule, from ?? null, to ?? null, after ?? null, summaries ? SUMMARIES : null], where = "s.site_id = $1 and s.place <> 'raised' and ($2::uuid is null or s.rule_id = $2::uuid) and ($6::text[] is null or s.kind = any($6)) and ($3::timestamptz is null or s.at >= $3) and ($4::timestamptz is null or s.at < $4)";
-  const found = await sql<{ key: string; total: number }>(`select key, count(*) over ()::int as total from (select s.key, min(s.at) as at, min(s.id) as id from frondsight.sent s where ${where} group by s.key having ${result ? HAS[result] : "true"} and ($5::bigint is null or min(s.id) < $5)) m order by at desc, id desc limit ${Math.trunc(limit)} offset ${Math.trunc(offset)}`, values);
+  const found = await sql<{ key: string; total: number }>(`select key, count(*) over ()::int as total from (select s.key, min(s.at) as at, min(s.id) as id from frondsight.sent s where ${where} group by s.key having ${result ? HAS[result] : "true"} and ($5::bigint is null or (min(s.at), min(s.id)) < (select min(b.at), min(b.id) from frondsight.sent b where b.site_id = $1 and b.key = (select key from frondsight.sent where site_id = $1 and id = $5)))) m order by at desc, id desc limit ${Math.trunc(limit)} offset ${Math.trunc(offset)}`, values);
   if (!found.length) return { rows: [], total: 0 };
   const [rows, ways, named] = await Promise.all([sql<Row>(`select s.id, s.key, s.place, s.kind, s.rule_id, coalesce(r.name, s.rule) as rule, s.at, s.delivered_at, s.try_at, s.last_error, s.attempts, s.events, s.account_id, s.about, r.subject, r.body
     from frondsight.sent s left join frondsight.alert_rules r on r.id = s.rule_id where s.site_id = $1 and s.place <> 'raised' and s.key = any($2) order by s.id`, [site.id, found.map(row => row.key)]), waysOf(site), hasOthers(site)]);

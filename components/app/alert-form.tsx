@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Input } from "@/components/arc/input/input";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import type { AlertDraft, FormProps, Place } from "@/lib/alerts/form.ts";
-import { nameFor, type EventConfig, type Kind } from "@/lib/alerts/kinds.ts";
+import { nameFor, wordsFor, type EventConfig, type Kind } from "@/lib/alerts/kinds.ts";
 import type { Preview, Tried } from "@/lib/alerts/preview.ts";
 import { useAct } from "./act";
 import styles from "./alert-form.module.css";
@@ -42,7 +42,7 @@ const WAYS: Record<Place["kind"], string> = { slack: "Chat", mail: "Mail", hook:
 function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps, "siteId" | "places" | "share"> & { where: string[] | null; onChange: (where: string[] | null) => void }) {
   const usual = places.filter(way => way.on), reached = usual.filter(way => !way.not), settings = share && <Link className={ui.link} href={`/${siteId}/settings?tab=notifications`}>{places.some(way => way.kind !== "mail") || usual.length ? "Change where they go" : "Set up Slack, mail or a web address"}</Link>;
   return <>
-    <SegmentedControl label="Where to" options={[{ value: "all", label: "Where all alerts go" }, { value: "own", label: "Only here" }]} value={where ? "own" : "all"} onValueChange={next => onChange(next === "own" ? usual.map(way => way.place) : null)} />
+    <div className={styles.choice}><SegmentedControl label="Where to" options={[{ value: "all", label: "Where all alerts go" }, { value: "own", label: "Only here" }]} value={where ? "own" : "all"} onValueChange={next => onChange(next === "own" ? usual.map(way => way.place) : null)} /></div>
     {!where ? <p className={ui.hint}>{reached.length ? `That is ${listed(reached.map(way => way.name))}.` : "No place is set up yet, so nothing would arrive."} {usual.filter(way => way.not).map(way => way.not).join(" ")} {settings}</p>
       : places.length ? <div className={styles.places} role="group" aria-label="Places">{places.map(way => { const closed = !share && way.kind !== "mail" && way.kind !== "phone"; return <Checkbox key={way.place} label={way.name} description={way.not ?? (closed ? "Only whoever may share this site chooses this." : WAYS[way.kind])} disabled={closed && !where.includes(way.place)} checked={where.includes(way.place)} onCheckedChange={on => onChange(on ? [...where, way.place] : where.filter(place => place !== way.place))} />; })}</div>
         : <p className={ui.hint}>There is no place to choose yet. {settings}</p>}
@@ -52,7 +52,7 @@ function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps,
 /** What came of a test, place by place. */
 function TestResult({ sent }: { sent: Tried[] }) {
   const arrived = sent.filter(one => one.ok), failed = sent.filter(one => !one.ok);
-  return <Alert tone={failed.length ? (arrived.length ? "warning" : "danger") : "success"} title={arrived.length ? `Sent to ${listed(arrived.map(one => one.name))}` : "The test did not arrive"}>{failed.length > 0 && failed.map(one => <span key={one.name} style={{ display: "block" }}>{one.name}: {one.why}</span>)}</Alert>;
+  return <Alert tone={failed.length ? (arrived.length ? "warning" : "danger") : "success"} title={arrived.length ? `Sent to ${listed(arrived.map(one => one.name))}` : "The test did not arrive"}>{failed.length > 0 && failed.map(one => <span key={one.name} style={{ display: "block" }}>{one.why?.startsWith(one.name) ? one.why : `${one.name}: ${one.why}`}</span>)}</Alert>;
 }
 
 /** Makes a new alert, or changes one. */
@@ -63,19 +63,20 @@ export function AlertForm({ id, draft, nouns, ...form }: FormProps & { id?: stri
   const body = useMemo(() => (ready ? JSON.stringify({ name, kind, config: finished(config), subject: words.own ? words.subject : "", body: words.own ? words.body : "" }) : null), [ready, name, kind, config, words]), state = usePreview(siteId, body), props = useProps(siteId, event, words.own);
   // Whatever changes makes the last test one of something else.
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setSent(undefined); saving.setError(undefined); testing.setError(undefined); }, error = saving.error ?? testing.error, busy = saving.busy || testing.busy;
+  /** Words that nobody has touched yet go with the kind. */
+  const named = !state.result?.message?.nobody, choose = (next: Kind) => { const untouched = [true, false].some(way => { const before = wordsFor(kind, visits, way); return words.subject === before.subject && words.body === before.body; }); setKind(next); if (words.own && untouched) setWords({ own: true, ...wordsFor(next, visits) }); };
   return <form className={styles.form} onSubmit={e => { e.preventDefault(); setSent(undefined); testing.setError(undefined); saving.act(() => saveRule(siteId, given, id), () => { toast(id ? "Alert changed" : "Alert saved"); router.push(id ? `/${siteId}/alerts/${id}` : `/${siteId}/alerts`); }); }}>
     <div className={styles.fields}>
       <section className={cx(ui.card, styles.card)} aria-label="What it is about">
-        <KindSelect kind={kind} kinds={kinds} onChange={change(setKind)} />
+        <KindSelect kind={kind} kinds={kinds} onChange={change(choose)} />
         <WhenFields key={kind} kind={kind} config={config} onChange={change(next => setConfigs(all => ({ ...all, [kind]: next })))} siteId={siteId} known={known} noun={noun} currency={currency} paid={form.paid} plans={form.plans} />
       </section>
       {!["traffic", "likely", "broken", "shield"].includes(kind) && <section className={cx(ui.card, styles.card)} aria-label="Message"><h2 className={ui.cardTitle}>Message</h2>
-        <WordFields kind={kind} visits={visits} words={words} props={props} ours={state.result?.message?.ours} problems={words.own && state.fresh ? state.result?.problems : undefined} onChange={change(setWords)} /></section>}
+        <WordFields kind={kind} visits={visits} named={named} words={words} props={props} problems={words.own && state.fresh ? state.result?.problems : undefined} onChange={change(setWords)} /></section>}
       <section className={cx(ui.card, styles.card)} aria-label="Where to"><h2 className={ui.cardTitle}>Where to</h2>
         <WhereFields siteId={siteId} places={form.places} share={form.share} where={where} onChange={change(setWhere)} />
-        <Input label="Name" value={name} maxLength={100} placeholder={nameFor(kind, config, { currency })} description="How it stands in your list. Empty, it is called what stands here in grey." onChange={e => setName(e.target.value)} autoComplete="off" /></section>
-      {error && <Alert tone="danger" title={error} />}
-      {sent && <TestResult sent={sent} />}
+        <Input label="Name" value={name} maxLength={100} placeholder={nameFor(kind, config, { currency })} description="What it is called in your list. Leave it empty, and it is called as shown." onChange={e => setName(e.target.value)} autoComplete="off" /></section>
+      {(error || sent) && <div className={styles.outcome}>{error && <Alert tone="danger" title={error} />}{sent && <TestResult sent={sent} />}</div>}
       <div className={styles.actions}><Button type="submit" loading={saving.busy} disabled={testing.busy}>Save alert</Button>
         <Button variant="secondary" loading={testing.busy} disabled={busy || !ready} onClick={() => { setSent(undefined); saving.setError(undefined); testing.act(() => testRule(siteId, given), result => setSent(result.sent)); }}>Send a test</Button>
         <LinkButton variant="secondary" size="md" href={`/${siteId}/alerts${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>

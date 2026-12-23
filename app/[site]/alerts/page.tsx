@@ -5,7 +5,7 @@ import { Alert } from "@/components/arc/alert/alert";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
 import { RuleRow } from "@/components/app/alert-rules";
-import { sentRows, tallyText } from "@/components/app/alert-rows.ts";
+import { saysMore, sentRows, tallyText } from "@/components/app/alert-rows.ts";
 import { SentList } from "@/components/app/alert-sent";
 import sentStyles from "@/components/app/alert-sent.module.css";
 import { AskAdmin } from "@/components/app/ask-admin";
@@ -16,7 +16,7 @@ import { Part } from "@/components/app/part";
 import { cx, Download, Page, ui } from "@/components/app/ui";
 import { countMatches, describeRule, listRules, looksAtAccounts, matchText, staleSource, titlesOf, waitingRules, type Rule } from "@/lib/alerts/rules.ts";
 import { tallies } from "@/lib/alerts/save.ts";
-import { listSent, RESULTS, type Result } from "@/lib/alerts/sent.ts";
+import { askedOf, listSent, RESULTS, type Result } from "@/lib/alerts/sent.ts";
 import { hasOwn, placesFor, waysOf } from "@/lib/alerts/where.ts";
 import { can, type Role } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
@@ -41,8 +41,8 @@ async function Rules({ site, role, rules }: { site: Site; role: Role; rules: Rul
     {stale && <Alert tone="warning" title={`Alerts about ${nouns} are on hold`}>&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {share && <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>See what is wrong</Link>}</Alert>}
     {lost && <Alert tone="warning" title="Alerts have nowhere to go">{why} Until that changes, they are only listed under Sent. {share ? <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>Choose where they go</Link> : hosted() && <AskAdmin workspace={site.workspace_id} />}</Alert>}
     <div className={ui.group}>{rules.map(rule => {
-      const own = hasOwn(rule.to_whom), { places, none } = own ? placesFor(ways, rule.to_whom) : usual, waits = waiting.get(rule.id), accounts = looksAtAccounts(rule) ? rule : null;
-      return <RuleRow key={rule.id} siteId={site.id} id={rule.id} name={rule.name} text={describeRule(rule, site.account_noun, naming)} enabled={rule.enabled} editable={manage} badge={waits ? "Waiting" : own && none ? "Goes nowhere" : undefined}>
+      const own = hasOwn(rule.to_whom), { places, none } = own ? placesFor(ways, rule.to_whom) : usual, waits = waiting.get(rule.id), accounts = looksAtAccounts(rule) ? rule : null, text = describeRule(rule, site.account_noun, naming);
+      return <RuleRow key={rule.id} siteId={site.id} id={rule.id} name={rule.name} text={saysMore(rule.name, text) ? `${text}.` : undefined} enabled={rule.enabled} editable={manage} badge={waits ? "Waiting" : own && none ? "Goes nowhere" : undefined}>
         {accounts && <span className={ui.hint}><Part instead={busy => busy ?? "Counting…"}>{async () => <Link className={ui.link} href={`/${site.id}/alerts/${rule.id}`}>{matchText(site, await countMatches(site.id, accounts))}</Link>}</Part></span>}
         {waits && <span className={ui.hint}>{waits}</span>}
         {manage && own && <span className={ui.hint}>{none ?? `Only to ${new Intl.ListFormat("en-GB").format(places.map(place => place.name))}.`}</span>}
@@ -54,13 +54,13 @@ async function Rules({ site, role, rules }: { site: Site; role: Role; rules: Rul
 
 const PER_PAGE = 50;
 async function Sent({ site, role, rules, query }: { site: Site; role: Role; rules: Rule[]; query: Query }) {
-  const asked = text(query.rule), summaries = asked === "summaries", rule = rules.find(one => one.id === asked), result = (Object.keys(RESULTS) as Result[]).find(key => key === text(query.result)) ?? null, page = pageNumber(query.p);
-  const { rows, total } = await listSent(site, { rule: rule?.id, summaries, result, limit: PER_PAGE, offset: (page - 1) * PER_PAGE }), narrowed = !!(rule || summaries || result);
+  const { summaries, result, ...asked } = askedOf({ rule: text(query.rule), result: text(query.result) }), rule = rules.find(one => one.id === asked.rule)?.id, page = pageNumber(query.p);
+  const { rows, total } = await listSent(site, { rule, summaries, result, limit: PER_PAGE, offset: (page - 1) * PER_PAGE }), narrowed = !!(rule || summaries || result);
   return <>
     <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}><div className={sentStyles.picks}>
-      <QuerySelect name="rule" label="From" fallback="all" value={rule?.id ?? (summaries ? "summaries" : "all")} options={[{ value: "all", label: "Everything" }, ...rules.map(({ id, name }) => ({ value: id, label: name })), { value: "summaries", label: "Summaries" }]} />
+      <QuerySelect name="rule" label="From" fallback="all" value={rule ?? (summaries ? "summaries" : "all")} options={[{ value: "all", label: "Everything" }, ...rules.map(({ id, name }) => ({ value: id, label: name })), { value: "summaries", label: "Summaries" }]} />
       <QuerySelect name="result" label="Result" fallback="all" value={result ?? "all"} options={[{ value: "all", label: "Any result" }, ...(Object.entries(RESULTS) as [Result, string][]).map(([value, label]) => ({ value, label }))]} />
-    </div>{total > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, {}, { report: "sent", rule: rule?.id ?? (summaries ? "summaries" : null), result })} />}</div>
+    </div>{total > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, {}, { report: "sent", rule: rule ?? (summaries ? "summaries" : null), result })} />}</div>
     {rows.length ? <><SentList siteId={site.id} rows={sentRows(site, role, rows)} editable={can(role, "manage")} /><Pager page={page} perPage={PER_PAGE} total={total} /></>
       : <p className={ui.hint}>{narrowed ? "Nothing like this was sent in the last 90 days." : page > 1 ? "There is nothing on this page." : "Nothing was sent yet."}</p>}
   </>;
