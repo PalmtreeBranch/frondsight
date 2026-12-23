@@ -26,7 +26,8 @@ beforeEach(async () => {
   off = hostedOn({ BILLING_STRIPE_ADDRESS: await stripe.start() });
   await setUpBilling(() => {});
   stripe.asked.length = 0;
-});
+  // The first one makes the database, and that has as long as a test.
+}, 30_000);
 afterEach(async () => { off(); await stripe.stop(); vi.restoreAllMocks(); });
 afterAll(stop);
 
@@ -855,6 +856,11 @@ describe("cancelling and keeping", () => {
     expect([sub.status, open.status, (await row(workspace)).status, (await now(workspace)).state]).toEqual(["canceled", "void", "canceled", "ended"]);
     // The invoice goes first, so there is no moment in which somebody pays for a plan that is over.
     expect(stripe.sentTo().slice(-2).map(({ method, path }) => `${method} ${path}`)).toEqual([`POST /v1/invoices/${open.id}/void`, `DELETE /v1/subscriptions/${sub.id}`]);
+    // Stripe has given up before, and nobody told us. What is open is not charged any more then either.
+    const other = await workspaceIn("ended"), second = await buy(other);
+    stripe.card(second.customer, "declined"); stripe.pass(31); stripe.giveUp(second.id);
+    await cancelPlan(other);
+    expect([(await row(other)).status, invoices("open")]).toEqual(["canceled", []]);
   });
 
   it("cancels for the end when the open payment comes in just then", async () => {
@@ -1105,8 +1111,11 @@ describe("what Stripe tells us", () => {
     expect(asked()).toBe(0);
     expect((await deliver({ id: "evt_x", object: "v2.core.event", type: "v1.customer.subscription.updated", related_object: { id: "sub_x" } })).status).toBe(400);
     // Nor about anything else of ours, when somebody has switched on every event in the Dashboard.
-    const { customer } = await buy(await workspaceIn("ended"));
+    const sub = await buy(await workspaceIn("ended")), { customer } = sub, theirs = { ...structuredClone(sub), id: "sub_theirs", customer: "cus_theirs", metadata: {} };
     stripe.asked.length = 0;
+    // What runs there for something else that is sold is not looked at, and nobody hears about it.
+    stripe.subscriptions.set(theirs.id, theirs);
+    await deliver({ type: "customer.subscription.updated", data: { object: theirs } });
     for (const type of ["invoice.created", "charge.succeeded", "customer.tax_id.created", undefined]) expect((await deliver({ type, data: { object: { customer, metadata: { workspace: "x" } } } })).status).toBe(200);
     expect(stripe.asked).toEqual([]);
     expect(await notes()).toEqual([]);
@@ -1168,6 +1177,10 @@ describe("repairing", () => {
     const asked = stripe.asked.length;
     await repairSubscriptions(new Date());
     expect(stripe.asked.length).toBe(asked);
+    // A round has an end, so whoever has waited longest comes first.
+    await old(30); await old(50, `workspace_id = '${begun}'`);
+    await repairSubscriptions(new Date());
+    expect(stripe.asked.slice(asked).filter(({ path }) => path === "/v1/subscriptions").map(({ params }) => params.customer)).toEqual([(await row(begun)).customer_id, sub.customer]);
   });
 
   it("does not stop at one customer who makes trouble, and not start over when nothing works", async () => {
@@ -1464,6 +1477,8 @@ describe("what a page says", () => {
       "0%, 0 of 1,000,000 events this month.", ...others("change"), "[Cancel the plan] cancel: The plan Growth is not renewed and ends on 11 Jan 2027. Until then it can be taken back. After that the plan Scale counts, with 1,000,000 events a month.", portal],
     ["a gift that is smaller than the plan", { gift_plan: "starter" }, {}, 0, "active: Growth", "The plan Growth is paid by the month. It renews on 11 Jan 2027.", "0%, 0 of 500,000 events this month.", ...others("change"),
       "[Cancel the plan] cancel: The plan Growth is not renewed and ends on 11 Jan 2027. Until then it can be taken back. After that the plan Starter counts, with 100,000 events a month.", portal],
+    ["a gift, and a plan behind it that was cancelled", { gift_plan: "scale" }, { cancel_at: days(20) }, 0, "active: Scale, free of charge", "It is free, and it has no end.", "The plan Growth was cancelled and ends on 11 Jan 2027.", "0%, 0 of 1,000,000 events this month.",
+      ...others("not: Keep your plan first, then you can change it."), "[Keep the plan] keep: The plan Growth goes on. It renews on 11 Jan 2027.", portal],
     ["a gift, and an open payment behind it", { gift_plan: "starter" }, { status: "past_due", past_due_since: days(-1) }, 0, "active: Starter, free of charge", "It is free, and it has no end.", "A payment for the plan Growth is still open. When it is paid, the plan goes on.", "0%, 0 of 100,000 events this month.",
       "[Pay or change the card] portal", "[End the plan now] end: The plan Growth ends right away, and what is open is not charged any more. After that the plan Starter counts, with 100,000 events a month.", `! A payment for the plan Growth is still open. [Pay] ${tab}`],
 
