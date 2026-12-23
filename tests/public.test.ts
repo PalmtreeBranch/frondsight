@@ -12,6 +12,7 @@ import { alert, link, monday, pictures } from "../components/public/pictures.ts"
 import { startSession } from "../lib/auth/session.ts";
 import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
 import { pool } from "../lib/core/db.ts";
+import { opening } from "../lib/docs/read.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
@@ -135,6 +136,7 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
       for (const href of attributes(html, "href")) {
         if (/^(mailto:|https:\/\/github\.com\/PalmtreeBranch\/frondsight$|https:\/\/stripe\.com\/privacy$)/.test(href)) continue;
         const [to] = href.split(/[?#]/), [, part] = href.split("#");
+        if (to.startsWith("/docs/")) { expect(opening(href.slice("/docs/".length)), `${path}: ${href}`).toBeDefined(); continue; }
         expect([...PUBLIC_PAGES, "/login", "/signup", "", ...LEGAL.map(text => `${text}/text`)], `${path}: ${href}`).toContain(to);
         // A part of the prices can be left out, and then nothing leads there.
         if (part) expect(ids[to || path], `${path}: ${href}`).toContain(part);
