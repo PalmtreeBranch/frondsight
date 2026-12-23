@@ -58,6 +58,8 @@ Signing up, a new password and every message to customers go by mail. After `SMT
 
 Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`. If it lands among the spam, the domain of the sender has no SPF, DKIM or DMARC yet. The company that sends the mail says which lines to add to the domain.
 
+Most mails are alerts and summaries. A workspace sends up to 500 of them a day. The rest is counted, and comes in one mail for each person when the day is over.
+
 ## Stripe
 
 By default Stripe sells in its own name and takes care of VAT in every country. Stripe calls this Managed Payments. It has to be switched on in the Dashboard first, and Stripe looks at each business before it lets it in. Customers then see `LINK.COM` on the statement of their card. With `BILLING_TAX=automatic` you sell yourself and Stripe Tax works out the VAT, with `off` nobody does. With `BILLING_STRIPE_KEY=none` there are no plans and no limits.
