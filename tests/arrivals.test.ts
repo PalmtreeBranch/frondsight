@@ -16,7 +16,7 @@ import { takeList } from "../lib/ingest/batch.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { attributeAccounts, dropOldSalts } from "../lib/ingest/identity.ts";
-import { agreedOn, apart, joinDomains } from "../lib/ingest/joined.ts";
+import { apart, hostsSeen, joinDomains } from "../lib/ingest/joined.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { inTurn } from "../lib/ingest/lines.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents, takeHit } from "../lib/ingest/record.ts";
@@ -640,13 +640,21 @@ describe("domains whose visitors are one after a yes", () => {
   });
 });
 
-describe("hosts that visitors agreed on", () => {
-  /** What `apart` says about these hosts, each with one visit or with as many as stand behind it. */
-  const told = (hosts: string, joined: string[] = [], own: string[] = []) => apart(hosts.split(" ").filter(Boolean).map(one => { const [host, visits] = one.split("="); return { host: host!, visits: Number(visits ?? 1) }; }), joined, own);
+describe("hosts between which a visitor who agreed counts twice", () => {
+  /** What `apart` says about these hosts, each with one visit or with as many as stand behind it. On those with a dash in front nobody agreed. */
+  const told = (hosts: string, joined: string[] = [], own: string[] = []) => apart(hosts.split(" ").filter(Boolean).map(one => { const [host, visits] = one.replace("-", "").split("="); return { host: host!, visits: Number(visits ?? 1), agreed: !one.startsWith("-") }; }), joined, own);
   it("are those of the last week, and neither an app nor a place for trying things out", async () => {
     const site = await makeSite("s1"), today = new Date().toISOString().slice(0, 19); let people = 100; const see = (u: string, more: Record<string, unknown> = {}, when = today) => browser(site)(when, "$pageview", { u, vid: `7b9d3c52-1111-4222-8333-abcdefabc${++people}`, ...more });
-    await see("https://app.shop.example/"); await see("https://www.shop.example/"); await see("https://shop.example/prices"); await see("https://help.shop.example/", { vid: undefined }); await see("app://com.example.shop/basket", { yes: 1 }); await see("http://localhost:3000/"); await see("https://old.example/", {}, "2026-12-01T10:00:00");
-    expect(await agreedOn("s1")).toEqual([{ host: "shop.example", visits: 2 }, { host: "app.shop.example", visits: 1 }]); expect(await agreedOn("s2")).toEqual([]);
+    await see("https://app.shop.example/"); await see("https://www.shop.example/"); await see("https://shop.example/prices"); await see("app://com.example.shop/basket", { yes: 1 }); await see("http://localhost:3000/"); await see("https://old.example/", {}, "2026-12-01T10:00:00");
+    expect(await hostsSeen("s1")).toEqual([{ host: "shop.example", visits: 2, agreed: true }, { host: "app.shop.example", visits: 1, agreed: true }]); expect(await hostsSeen("s2")).toEqual([]);
+    // Where nobody agreed it takes more than one or two people, who may have opened it by chance.
+    const pass = (n: number) => browser(site, { ip: `203.0.113.${n}` })(today, "$pageview", { u: "https://help.shop.example/" });
+    await pass(1); await pass(2); expect(await hostsSeen("s1")).toHaveLength(2); await pass(3); expect((await hostsSeen("s1"))[0]).toEqual({ host: "help.shop.example", visits: 3, agreed: false });
+  });
+  it("are told also when the banner stands on one of them alone, and not when nobody ever agreed", () => {
+    expect(told("shop.example=9 -app.shop.example=5")?.name).toEqual(["shop.example"]); expect(told("-shop.example=9 -app.shop.example=5")).toBeNull();
+    // A stranger who agreed on a domain of their own says nothing about this site.
+    expect(told("-shop.example=9 -app.shop.example=5 stranger.org=3")).toBeNull();
   });
   it("count a visitor twice while the tag does not name all of them, and the shortest list is what to name", () => {
     expect(told("shop.example")).toBeNull(); expect(told("")).toBeNull(); expect(told("shop.example app.shop.example", ["shop.example"])).toBeNull();

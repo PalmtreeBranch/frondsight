@@ -45,7 +45,7 @@ import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
-import { agreedOn, apart } from "@/lib/ingest/joined.ts";
+import { apart, hostsSeen } from "@/lib/ingest/joined.ts";
 import { notStored, type NotStored } from "@/lib/ingest/skipped.ts";
 import { known } from "@/lib/query/known.ts";
 import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
@@ -125,8 +125,8 @@ function Dropped({ items }: { items: NotStored["dropped"] }) {
 }
 
 async function Install({ siteId, stopped, origin, signup, noun, keys, editable, joined, own }: { /** The domains whose visitors are one after a yes. */ joined: string[]; /** Those that the site lets in. */ own: string[]; siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, { refused, dropped }, agreed] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), notStored(siteId), editable ? agreedOn(siteId) : []]);
-  const unknown = dropped.find(({ name }) => name === "visit"), split = apart(agreed, joined, own);
+  const [seen, { refused, dropped }, hosts] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), notStored(siteId), editable ? hostsSeen(siteId) : []]);
+  const unknown = dropped.find(({ name }) => name === "visit"), split = apart(hosts, joined, own);
   return <>
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is about 3 kB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused} editable={editable} />}
