@@ -1,4 +1,4 @@
-import { canNotify, notify } from "../alerts/notify.ts";
+import { canReach, notify } from "../alerts/notify.ts";
 import { publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 
@@ -9,7 +9,7 @@ export interface Broken { /** What it is about, once for each. */ key: string; s
  * This is the one place to change once `raise(site, "broken", { about, key })` is there, which then asks the rules and the admins.
  */
 export async function tellBroken(site: Site, { subject, text, lines = [], go, label }: Broken): Promise<boolean> {
-  if (!canNotify(site)) return false;
+  if (!(await canReach(site))) return false;
   const base = publicUrl();
   await notify(site, { subject: `${site.name}: ${subject}`, intro: text, lines: lines.map(line => ({ text: line })), ...(base ? { link: { label, url: `${base}/${encodeURIComponent(site.id)}/${go}` } } : {}) });
   return true;

@@ -14,7 +14,7 @@ import { refusedDays } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { countMatches, listRules, waitingRules } from "./rules.ts";
 import type { Message } from "../mail.ts";
-import { canNotify, notify } from "./notify.ts";
+import { canReach, notify } from "./notify.ts";
 
 const number = new Intl.NumberFormat("en-GB");
 const change = (now: number, before: number) => (before === now ? "the same as the week before" : `${number.format(before)} the week before`);
@@ -63,12 +63,12 @@ export async function weeklyMessage(site: Site, now = new Date()): Promise<Messa
 
 export async function sendWeeklyIfDue(site: Site, now = new Date()): Promise<boolean> {
   const local = localDate(now, site.timezone);
-  if (!site.weekly_summary || local.weekday !== 1 || local.hour < 8 || !canNotify(site) || !(await standing(site.workspace_id)).reports) return false;
+  if (!site.weekly_summary || local.weekday !== 1 || local.hour < 8 || !(await canReach(site)) || !(await standing(site.workspace_id)).reports) return false;
   const today = isoDate(now, site.timezone);
   // Claim the day first, so two processes cannot both send. A failed send gives the day back.
   const claimed = await sql("update frondsight.sites set last_weekly_on = $2 where id = $1 and last_weekly_on is distinct from $2::date returning id", [site.id, today]);
   if (!claimed.length) return false;
-  try { await notify(site, await weeklyMessage(site, now), "weekly"); return true; }
+  try { await notify(site, await weeklyMessage(site, now), "weekly", { type: "summary.week" }); return true; }
   catch (error) {
     await sql("update frondsight.sites set last_weekly_on = $2 where id = $1", [site.id, site.last_weekly_on]);
     throw error;

@@ -257,6 +257,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
   // What we know about our own customers and their people.
+  sent: ["dpa", "The words of a message to a channel, a program or a device, until it has arrived", "id site_id rule_id kind key place account_id event_id about at delivered_at attempts try_at last_error"],
   push_devices: ["privacy", "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message", "id member_id endpoint_hash address_enc name short created_at ok_at failed_since"],
   mail_stops: ["privacy", "When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind", "site_id kind address_hash at"],
   hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at"],
@@ -374,6 +375,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("2e6c55cde1cb05f9983f9a47b740ccf860daa83ced58ffc1cd43912723199bd6");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("de81fa082ef1af22b5b0571c85d6fff0e32633aad350c52282c4789429c092ae");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

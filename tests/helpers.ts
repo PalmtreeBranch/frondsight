@@ -33,7 +33,7 @@ const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsight
 /** Empties every table and forgets what was counted against the limits. */
 export async function reset() {
   await ready();
-  await sql("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes cascade");
+  await sql("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes, frondsight.rates cascade");
   forgetAll();
   for (const limiter of Object.values(limits)) (limiter as unknown as { buckets: Map<string, unknown> }).buckets.clear();
 }

@@ -17,7 +17,8 @@ import type { Role } from "@/lib/auth/rights.ts";
 import { several } from "@/lib/format.ts";
 
 type Workspace = { id: string; name: string };
-interface Person { id: string; email: string; role: Role; /** The day they came in. */ since: string; /** The keys they made, and the page where each can be revoked. */ keys: { id: string; name: string; site: string; href: string }[] }
+interface Person { id: string; email: string; role: Role; /** The day they came in. */ since: string; /** The keys they made, and the page where each can be revoked. */ keys: Made[]; /** The chats and programs that get messages because of them. */ addresses: Made[] }
+interface Made { id: string; name: string; site: string; href: string }
 
 export function PeopleList({ workspace, me, people, slack }: { workspace: Workspace; me: string; people: Person[]; /** The sites that write to Slack. */ slack: { id: string; name: string }[] }) {
   const { busy, error, act } = useAct(), toast = useToast(), [asking, setAsking] = useState<{ what: "remove" | "viewer"; person: Person }>(), [open, setOpen] = useState(false), [ended, setEnded] = useState<string[]>();
@@ -41,10 +42,11 @@ export function PeopleList({ workspace, me, people, slack }: { workspace: Worksp
 
 const MOST = 6;
 /** What goes on working without somebody, and where to end it. A key does because servers use it, and Slack because it asks nobody who reads. */
-function GoesOn({ person: { keys }, slack = [] }: { person: Person; slack?: { id: string; name: string }[] }) {
+function GoesOn({ person: { keys, addresses }, slack = [] }: { person: Person; slack?: { id: string; name: string }[] }) {
   const list = <T extends { id: string }>(items: T[], line: (item: T) => ReactNode) => <ul className={ui.bullets}>{items.slice(0, MOST).map(item => <li key={item.id}>{line(item)}</li>)}{items.length > MOST && <li>{items.length - MOST} more</li>}</ul>;
   return <>
     {keys.length > 0 && <div><p>Keys that they made go on working. Revoke those that nobody else needs.</p>{list(keys, key => <><Link className={ui.link} href={key.href}>{key.name}</Link> of {key.site}</>)}</div>}
+    {addresses.length > 0 && <div><p>Messages go on to these addresses, which they added. Remove those that are their own.</p>{list(addresses, one => <><Link className={ui.link} href={one.href}>{one.name}</Link> of {one.site}</>)}</div>}
     {slack.length > 0 && <div><p>Messages to Slack go on too. Look whether they can still read the channel.</p>{list(slack, site => <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>{site.name}</Link>)}</div>}
   </>;
 }

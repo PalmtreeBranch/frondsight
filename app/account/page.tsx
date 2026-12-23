@@ -13,6 +13,7 @@ import { Frame } from "@/components/app/frame";
 import { LinkButton } from "@/components/app/link-button";
 import { Notice } from "@/components/app/notice";
 import { cx, Page, Section, ui } from "@/components/app/ui";
+import { Devices } from "@/components/settings/devices";
 import { PasswordForm } from "@/components/settings/password";
 import { accountPage, type MyApp } from "@/lib/accounts/account.ts";
 import { receiver } from "@/lib/auth/oauth.ts";
@@ -38,6 +39,7 @@ export default async function Account() {
         {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} />}
       </div>)}</div> : <p className={ui.muted}>You are in no workspace.</p>}</Section>
       <Section title="Alerts and summaries" hint="The sites that send you alerts, or a summary of the week.">{messages.length ? <Messages sites={messages.map(({ site_id, site, workspace }) => ({ id: site_id, site, workspace }))} /> : <p className={ui.muted}>No site writes to you.</p>}</Section>
+      <Devices member={member} runs={false} />
       <Section title="Connected apps" hint="They read reports in your name.">{apps.length ? <ConnectedApps apps={apps.map(app => appRow(app, now))} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
       <Section title="Delete your account"><div className={cx(ui.card, ui.form)}>
         <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made go on working until an admin revokes them. If you accepted the terms for a workspace, that agreement keeps your address.</p>

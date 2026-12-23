@@ -5,6 +5,7 @@ import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Message } from "../mail.ts";
+import { furtherPlaces, sendLater, type About } from "./further.ts";
 import { stillWant, stopLink, type StopKind } from "./stops.ts";
 
 /** Only Slack's own webhook host is accepted, so this setting cannot be used to make the server call other addresses. */
@@ -48,10 +49,12 @@ async function mailPeople(site: Site, to: string[], message: Message, kind: Stop
 }
 
 /** Sends to every channel that is set up. It throws when nothing got through, and the caller tries again later. Nothing is sent, and nothing is wrong, when everybody has stopped this kind of mail. */
-export async function notify(site: Site, message: Message, kind: StopKind = "alerts"): Promise<{ sent: string[] }> {
+export async function notify(site: Site, message: Message, kind: StopKind = "alerts", about: Partial<About> = {}): Promise<{ sent: string[] }> {
   // Somebody can have left since the list was saved. Asked before anything goes out, so an error here sends nothing twice.
   const chosen = hosted() && site.alert_emails.length ? (await readers(site)).filter(reader => reader.on).map(reader => reader.email) : site.alert_emails, to = await stillWant(site.id, kind, chosen);
-  const webhook = decrypt(site.slack_webhook_enc), sent: string[] = [], failed: string[] = [];
+  // They come first: when they cannot be put down, nothing went out yet. A summary of the week is nothing to wake a phone for.
+  const places = await furtherPlaces(site.id, kind === "alerts" ? to : []), webhook = decrypt(site.slack_webhook_enc), sent = places.map(({ name }) => name), failed: string[] = [];
+  if (places.length) await sendLater(site.id, kind, places, message, { type: "message", path: `/${encodeURIComponent(site.id)}`, ...about });
   if (webhook) {
     try {
       const response = await fetch(webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(renderSlack(message)), redirect: "error", signal: AbortSignal.timeout(10_000) });
@@ -80,3 +83,5 @@ export function nowhere(site: Site, to = site.alert_emails): string {
   return "No Slack webhook or email address is set up.";
 }
 export const canNotify = (site: Site) => Boolean(decrypt(site.slack_webhook_enc) || (site.alert_emails.length && mailReady()));
+/** The same with the chats and programs whose address stands in the settings. */
+export const canReach = async (site: Site) => canNotify(site) || (await furtherPlaces(site.id, [])).length > 0;

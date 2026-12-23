@@ -9,7 +9,7 @@ import { isActivity } from "../query/filters.ts";
 import { gapsIn, whatIsMissing, type Gap } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
-import { canNotify, notify } from "./notify.ts";
+import { canReach, notify } from "./notify.ts";
 
 export interface StuckConfig { after: Condition | "created"; until: Condition; hours: number }
 export interface QuietConfig { event: Condition | "any"; days: number }
@@ -138,7 +138,7 @@ type Waiting = { id: number; rule_id: string; account_id: string; since: Date; p
 
 /** A message that did not get through is tried again for a day, first after ten minutes and later once an hour. */
 async function deliver(site: Site, rules: Rule[]): Promise<number> {
-  if (!canNotify(site)) return 0;
+  if (!(await canReach(site))) return 0;
   const waiting = await sql<Waiting>(`select f.id, f.rule_id, f.account_id, f.since, a.props from unnest($2::uuid[]) as r (id) cross join lateral (
       select * from frondsight.alert_firings f where f.site_id = $1 and f.rule_id = r.id and f.delivered_at is null and f.fired_at > now() - interval '1 day' and (f.tried_at is null or f.tried_at < now() - least(f.attempts, 6) * interval '10 minutes' + interval '30 seconds')
       order by f.since desc limit 100) f left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
@@ -146,7 +146,9 @@ async function deliver(site: Site, rules: Rule[]): Promise<number> {
   if (!waiting.length) return 0;
   const ids = waiting.map(row => row.id);
   try {
-    await notify(site, messageAbout(site, rules.map(rule => ({ rule, accounts: waiting.filter(row => row.rule_id === rule.id) })).filter(({ accounts }) => accounts.length)));
+    const found = rules.map(rule => ({ rule, accounts: waiting.filter(row => row.rule_id === rule.id) })).filter(({ accounts }) => accounts.length);
+    await notify(site, messageAbout(site, found), "alerts", { type: "alert.accounts", path: `/${encodeURIComponent(site.id)}/alerts${found.length === 1 ? `/${found[0].rule.id}` : ""}`, accounts: [...new Set(waiting.map(row => row.account_id))],
+      facts: { alerts: found.map(({ rule, accounts }) => ({ id: rule.id, name: rule.name, kind: rule.kind, accounts: accounts.map(({ account_id, since }) => ({ id: account_id, since: since.toISOString() })) })) } });
     await sql("update frondsight.alert_firings set delivered_at = now(), tried_at = now(), attempts = attempts + 1, last_error = null where id = any($1)", [ids]);
     return waiting.length;
   } catch (error) {

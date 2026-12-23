@@ -1,7 +1,10 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { addThisDevice, forgetThisDevice } from "@/app/actions/device";
+import { Alert } from "@/components/arc/alert/alert";
+import { Button } from "@/components/arc/button/button";
 import { pushState, turnOff, turnOn } from "@/lib/push/client.ts";
+import { ui } from "./ui";
 
 const WORDS = {
   install: "On an iPhone and an iPad, messages need the app. Tap Share in Safari, then Add to Home Screen, and open FrondSight from there.",
@@ -22,5 +25,5 @@ export function DeviceSwitch({ pushKey, person }: { pushKey: string; person: str
     setState(await pushState());
   });
   if (!state) return null;
-  return <div>{state === "on" || state === "off" ? <button type="button" disabled={busy} onClick={change}>{state === "on" ? "Switch messages off on this device" : "Get messages on this device"}</button> : <p>{WORDS[state]}</p>}{problem && <p role="alert">{problem}</p>}</div>;
+  return <div className={ui.stack}>{state === "on" || state === "off" ? <div><Button variant={state === "on" ? "secondary" : "primary"} loading={busy} onClick={change}>{state === "on" ? "Switch messages off on this device" : "Get messages on this device"}</Button></div> : <p className={ui.hint}>{WORDS[state]}</p>}{problem && <Alert tone="danger" title={problem} />}</div>;
 }
