@@ -107,9 +107,9 @@ async function writeDown(db: Queryable, siteId: string, ties: [customer: string,
 /** What these customers of one provider paid and subscribed to before anybody knew whose it was, or while it was taken for that of `former`. */
 async function claimPayments(db: Queryable, siteId: string, ties: [customer: string, account: string][], former: string | null = null) {
   const values = [siteId, ties.map(([customer]) => customer), ties.map(([, account]) => account), former];
-  // One look for each customer, through the index for payments. With all of them in one condition Postgres reads the whole table. The names of the providers stand in our code.
-  await db.query(`update frondsight.events e set account_id = f.account from (select x.id, t.account from unnest($2::text[], $3::text[]) as t (customer, account) cross join lateral (
-      select p.id from frondsight.events p where p.site_id = $1 and p.source = '${whoIs(ties[0][0])?.provider ?? "stripe"}' and p.props ->> 'customer' = t.customer and (p.account_id is null or p.account_id = $4)) x) f where e.site_id = $1 and e.id = f.id`, values);
+  // One look for each customer, through the index for payments, which `offset 0` holds Postgres to. Otherwise it reads the whole table, and so it does unless the ids come as a list. The names of the providers stand in our code.
+  await db.query(`update frondsight.events e set account_id = t.account from unnest($2::text[], $3::text[]) as t (customer, account) where e.site_id = $1 and t.customer = e.props ->> 'customer' and e.id = any(array(select x.id from unnest($2::text[]) as c (id) cross join lateral (
+      select p.id from frondsight.events p where p.site_id = $1 and p.source = '${whoIs(ties[0][0])?.provider ?? "stripe"}' and p.props ->> 'customer' = c.id and (p.account_id is null or p.account_id = $4) offset 0) x))`, values);
   await db.query("update frondsight.subscriptions s set account_id = t.account from unnest($2::text[], $3::text[]) as t (customer, account) where s.site_id = $1 and s.customer_id = t.customer and (s.account_id is null or s.account_id = $4)", values);
 }
 

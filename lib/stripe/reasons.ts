@@ -36,9 +36,10 @@ export const beganFree = (db: Queryable, siteId: string, customer: string, subsc
  * `follow`.
  */
 export async function judge(db: Queryable, siteId: string, customers: string[], whole: boolean): Promise<string[]> {
+  // One look for each customer, which `offset 0` holds Postgres to. It does not know how little that is, and reads the whole table for a list.
   const { rows } = await db.query(`select e.* from unnest($2::text[]) c (id) cross join lateral (
       select p.id::text, p.ts, p.dedupe_key as key, split_part(p.dedupe_key, '/', 1) as bill, p.props ->> 'subscription' as subscription, p.props ->> 'reason' as reason, p.props ->> 'payment' as payment from frondsight.events p
-      where p.site_id = $1 and p.source = 'stripe' and p.props ->> 'customer' = c.id and p.name = 'invoice_paid' and p.props ->> 'subscription' is not null and p.props ->> 'reason' is distinct from 'manual') e order by e.ts, e.key`, [siteId, customers]);
+      where p.site_id = $1 and p.source = 'stripe' and p.props ->> 'customer' = c.id and p.name = 'invoice_paid' and p.props ->> 'subscription' is not null and p.props ->> 'reason' is distinct from 'manual' offset 0) e order by e.ts, e.key`, [siteId, customers]);
   if (!rows.length) return [];
   const paid = Map.groupBy(rows as { id: string; bill: string; subscription: string; reason: string | null; payment: string | null }[], row => row.subscription), ids = [...paid.keys()];
   const moved = new Set((await db.query("select id from frondsight.subscriptions where site_id = $1 and id = any($2) and props ? 'moved'", [siteId, ids])).rows.map(row => row.id as string));
@@ -65,10 +66,10 @@ const told = (props: Props) => JSON.stringify(Object.entries(props).sort(([a], [
  */
 export async function follow(db: Queryable, siteId: string, payments: string[]): Promise<void> {
   if (!payments.length) return;
-  // One look for each payment: Postgres knows nothing about how rare one is, and with "any" it reads the whole table.
+  // One look for each payment, as above.
   const { rows } = await db.query(`select e.*, p.payment from unnest($2::text[]) p (payment) cross join lateral (
       select l.dedupe_key as key, l.name, l.ts as at, l.account_id as account, coalesce(l.was, l.revenue)::float8 as amount, coalesce(l.was_currency, l.currency) as currency, l.props from frondsight.events l
-      where l.site_id = $1 and l.source = 'stripe' and l.props ->> 'payment' = p.payment and l.revenue is not null) e order by e.at, e.key`, [siteId, [...new Set(payments)]]);
+      where l.site_id = $1 and l.source = 'stripe' and l.props ->> 'payment' = p.payment and l.revenue is not null offset 0) e order by e.at, e.key`, [siteId, [...new Set(payments)]]);
   for (const lines of Map.groupBy(rows as Line[], line => line.payment).values()) {
     const paid = lines.find(line => line.name !== "refund"), back = lines.filter(line => line.name === "refund"), { customer, reason, subscription } = paid?.props ?? {};
     if (!paid || !back.length) continue;

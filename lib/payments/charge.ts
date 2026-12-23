@@ -42,9 +42,9 @@ export const askAgain = (db: Queryable, siteId: string) => db.query("update fron
 /** Something that Stripe told and that is here: a payment, or what went back of it. */
 export interface Row { id: string; key: string; name: string; at: Date; account: string | null; user: string | null; amount: number; currency: string; props: Props; received: Date }
 const ROW = "e.id::text, e.dedupe_key as key, e.name, e.ts as at, e.account_id as account, e.user_id as \"user\", coalesce(e.was, e.revenue)::float8 as amount, coalesce(e.was_currency, e.currency) as currency, e.props, e.received_at as received";
-/** All that Stripe told of these payments. One look for each: Postgres knows nothing about how rare a number is, and for a list it reads the whole table. */
+/** All that Stripe told of these payments. One look for each, which `offset 0` holds Postgres to: it does not know how rare a number is, and would rather read all payments of the site for a page of them. */
 export async function rowsOf(db: Queryable, siteId: string, numbers: string[]): Promise<(Row & { payment: string })[]> {
-  return numbers.length ? (await db.query(`select n.payment, ${ROW} from unnest($2::text[]) as n (payment) cross join lateral (select * from frondsight.events p where p.site_id = $1 and p.source = 'stripe' and p.props ->> 'payment' = n.payment and p.revenue is not null) e`, [siteId, numbers])).rows : [];
+  return numbers.length ? (await db.query(`select n.payment, ${ROW} from unnest($2::text[]) as n (payment) cross join lateral (select * from frondsight.events p where p.site_id = $1 and p.source = 'stripe' and p.props ->> 'payment' = n.payment and p.revenue is not null offset 0) e`, [siteId, numbers])).rows : [];
 }
 
 /** An order as its shop tells it. `ids` are its numbers at Stripe, and `held` is when the card was checked, if the money was taken later. With `sure` only the numbers say which payment it is. */
@@ -74,7 +74,7 @@ export interface Through { id: string; key: string; provider: Other; account: st
 const ORDERS = "e.site_id = $1 and e.props ->> 'charge' is not null and e.revenue is not null and e.name <> 'refund' and (e.source in ('woocommerce', 'shopify') or (e.source = 'dodo' and not exists (select 1 from frondsight.stripe_connections c where c.site_id = $1)))";
 const THROUGH_IT = "e.id::text, e.dedupe_key as key, e.source as provider, e.account_id as account, e.props";
 /** The orders with these numbers. Each is looked up by itself, as in `rowsOf`. */
-const WITH = `unnest($2::text[]) as n (number) cross join lateral (select * from frondsight.events e where ${ORDERS} and e.props ->> 'charge' = n.number) e`;
+const WITH = `unnest($2::text[]) as n (number) cross join lateral (select * from frondsight.events e where ${ORDERS} and e.props ->> 'charge' = n.number offset 0) e`;
 
 /** Which of these numbers belong to an order that is here, and to which one. Some shops copy all that stood on a first order to the ones that follow, so the first one has it. */
 export async function claimed(db: Queryable, siteId: string, numbers: string[]): Promise<Map<string, string>> {

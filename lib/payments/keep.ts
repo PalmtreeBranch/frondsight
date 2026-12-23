@@ -162,11 +162,11 @@ class Keeper {
   private async byKey(keys: string[]) {
     if (keys.length) this.take((await this.db.query(`select ${LINE} from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) and e.revenue is not null`, [this.site.id, unique(keys)])).rows);
   }
-  /** Looked up one after the other, each through the index for payments. With all of them in one condition Postgres reads the whole table. The names stand in our code. */
+  /** Looked up one after the other, each through the index for payments, which `offset 0` holds Postgres to. With all of them in one condition it reads the whole table. The names stand in our code. */
   private async by(prop: "payment" | "customer", values: string[], more = "") {
     const news = unique(values).filter(value => !this.asked.has(`${prop} ${value}`));
     for (const value of news) this.asked.add(`${prop} ${value}`);
-    if (news.length) this.take((await this.db.query(`select f.* from unnest($2::text[]) as n (value) cross join lateral (select ${LINE} from frondsight.events e where e.site_id = $1 and e.props ->> '${prop}' = n.value and e.source = '${this.provider}' and e.revenue is not null ${more}) f`, [this.site.id, news])).rows);
+    if (news.length) this.take((await this.db.query(`select f.* from unnest($2::text[]) as n (value) cross join lateral (select ${LINE} from frondsight.events e where e.site_id = $1 and e.props ->> '${prop}' = n.value and e.source = '${this.provider}' and e.revenue is not null ${more} offset 0) f`, [this.site.id, news])).rows);
   }
   private async loadSubscriptions(payments: Payment[], subscriptions: Subscribed[]) {
     const load = async (where: string, values: string[]) => { if (values.length) for (const row of (await this.db.query(`select ${STORED} from frondsight.subscriptions s where s.site_id = $1 and ${where} for update`, [this.site.id, unique(values)])).rows) this.subs.set(row.id, row); };
