@@ -108,6 +108,9 @@ describe("Where a name leads", () => {
     ["a domain that allows nobody", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", ";"]] } }, "caa", { only: [] }],
     ["a CNAME, for which our own rules count", { "x.acme.com": { cname: GOAL }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "pki.goog"]] } }, "good"],
     ["rules that allow us with a condition", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "letsencrypt.org; validationmethods=http-01"]] } }, "good"],
+    ["rules that allow our authority for the account of somebody else", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "letsencrypt.org; accounturi=https://acme.example.com/acct/1"], ["issue", "pki.goog"], ["issue", "pki.goog; x=1"]] } }, "caa", { only: ["letsencrypt.org", "pki.goog"] }],
+    ["rules that allow our authority for another kind of check", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "letsencrypt.org;ValidationMethods=dns-01"]] } }, "caa", { only: ["letsencrypt.org"] }],
+    ["a second rule that allows us beside such a one", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["issue", "letsencrypt.org; accounturi=https://acme.example.com/acct/1"], ["issue", "letsencrypt.org"]] } }, "good"],
     ["rules that only say where to complain", { "x.acme.com": { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"], caa: [["iodef", "mailto:x@acme.com"]] } }, "good"],
   ];
   it.each(cases)("%s", async (_, records, state, seen = {}) => {
@@ -186,6 +189,7 @@ describe("A new name", () => {
     expect(await says({ cname: `${GOAL}.acme.com` })).toContain(`Put a full stop behind ${GOAL}.`);
     dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await says()).toContain("Write only stats into the field for the name."); dns.set("stats.acme.com.acme.com");
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from pki.goog only. Ours come from letsencrypt.org. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
+    dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "letsencrypt.org; accounturi=https://acme.example.com/acct/1"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from letsencrypt.org for another account or another kind of check only. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
     expect(caddy.asked).toEqual([]);
   });
   it("is what the look says that began last, and not the one that ends last", async () => {

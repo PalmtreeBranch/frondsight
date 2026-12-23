@@ -46,11 +46,16 @@ function judgeOne(found: Answers, ours: Ours, zone?: string): { state: State; to
   return { state: "good" };
 }
 
+/** Who a rule about certificates lets make them. */
+const authorityOf = (rule: string) => plain(rule.split(";")[0]);
+/** Whether we can have one under this rule. It can name our authority for the account of somebody else, or for a kind of check that Caddy does not take here. */
+const letsUs = (rule: string) => authorityOf(rule) === AUTHORITY && !/;\s*accounturi\s*=|;\s*validationmethods\s*=(?![^;]*(?:http-01|tls-alpn-01))/i.test(rule);
+
 export function judge(found: Found, ours: Ours): { state: State; seen: Seen } {
   const all = found.views.map(view => judgeOne(view, ours, found.zone)), bad = all.find(one => one.state !== "good"), seen: Seen = { ...(found.zone ? { zone: found.zone } : {}), ...(found.at ? { at: found.at } : {}), ...(found.nobodys ? { nobodys: found.nobodys } : {}) };
   if (bad && all.some(one => one.state === "good")) return { state: "uneven", seen };
   if (bad) return { state: bad.state, seen: { ...seen, ...(bad.to ? { to: bad.to } : {}) } };
-  if (found.caa && !found.caa.some(value => plain(value.split(";")[0]) === AUTHORITY)) return { state: "caa", seen: { ...seen, only: found.caa.map(value => plain(value.split(";")[0])).filter(Boolean) } };
+  if (found.caa && !found.caa.some(letsUs)) return { state: "caa", seen: { ...seen, only: [...new Set(found.caa.map(authorityOf).filter(Boolean))] } };
   return { state: "good", seen };
 }
 
