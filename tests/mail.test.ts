@@ -51,6 +51,11 @@ describe("a message on a hosted install", () => {
     const { text, html } = renderEmail({ ...message, intro: "The first.\n\nThe <b>second</b>." });
     expect(text).toContain("The first.\n\nThe <b>second</b>."); expect(html).toContain("The first.<br><br>The &lt;b&gt;second&lt;/b&gt;.");
   });
+  it("begins with its first line when there is nothing to say before it", () => {
+    const { text, html } = renderEmail({ ...message, intro: "", lines: [], body: [], footer: undefined });
+    expect(text).toMatch(/^Open: https:/); expect(html).not.toMatch(/<p[^>]*><\/p>/);
+    expect(renderEmail({ ...message, intro: "", lines: [{ text: "One" }], footer: undefined }).text).toMatch(/^- One\n\nOpen: /);
+  });
 });
 
 describe("the mail server", () => {

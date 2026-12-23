@@ -47,10 +47,10 @@ function partHtml(part: Line[]): string {
 }
 
 export function renderEmail(message: Mail) {
-  const end = ending(message), parts = partsOf(message.lines);
-  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && [part, parts[i - 1]].some(one => one.length > 1 || titleOf(one).length) ? [""] : []), ...titleOf(part), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n");
+  const end = ending(message), parts = partsOf(message.lines), intro = message.body ? asHtml(message.body) : html(message.intro).replace(/\n/g, "<br>");
+  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && [part, parts[i - 1]].some(one => one.length > 1 || titleOf(one).length) ? [""] : []), ...titleOf(part), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n").replace(/^\n+/, "");
   const body = `<div style="font-family:Inter,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">
-<p style="font-size:18px;font-weight:500;margin:0 0 8px">${html(message.subject)}</p><p style="margin:0 0 16px;color:#555">${message.body ? asHtml(message.body) : html(message.intro).replace(/\n/g, "<br>")}</p>
+<p style="font-size:18px;font-weight:500;margin:0 0 8px">${html(message.subject)}</p>${intro && `<p style="margin:0 0 16px;color:#555">${intro}</p>`}
 ${parts.map(partHtml).join("\n")}
 ${message.footer ? `<p style="margin:0 0 16px;color:#555">${html(message.footer)}</p>` : ""}${message.link ? `<p style="margin:0"><a href="${html(message.link.url)}" style="color:#1a1a1a">${html(message.link.label)}</a></p>` : ""}${end.html}</div>`;
   return { subject: message.subject, text, html: body };
