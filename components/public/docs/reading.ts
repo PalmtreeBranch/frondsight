@@ -12,7 +12,7 @@ import { reader } from "../signed-in.ts";
 /** Who reads a page of the documentation, and what the examples on it are for. */
 export interface Reading {
   member?: Member; sites: SiteEntry[]; /** The one whose id stands in the examples: the one they chose, or the only one they have. */ site?: SiteEntry;
-  /** The page that is open. */ here: string; /** The address of this install, and the id of the site. */ filling: Filling;
+  /** The page that is open. */ here: string; /** What somebody looks for, on the page with everything that was found. */ asked: string; /** The address of this install, and the id of the site. */ filling: Filling;
   /** The address of another page here, which keeps the site that was chosen. */ way: (to: string) => string; /** Where a place that a guide names is in the app, for this reader and their site. */ place: (said: string) => string | undefined;
 }
 export const reading = cache(async (): Promise<Reading> => {
@@ -22,7 +22,7 @@ export const reading = cache(async (): Promise<Reading> => {
   try { if (member) sites = await sitesFor(member.id); } catch (error) { unstable_rethrow(error); }
   const chosen = sites.find(site => site.id === wanted), site = chosen ?? (sites.length === 1 ? sites[0] : undefined);
   return {
-    member, sites, site, here: asked.pathname, filling: { address: await requestOrigin(), site: site?.id },
+    member, sites, site, here: asked.pathname, asked: asked.searchParams.get("q") ?? "", filling: { address: await requestOrigin(), site: site?.id },
     way: to => { if (!chosen || sites.length < 2 || !to.startsWith("/docs")) return to; const [path, hash] = to.split("#"); return `${path}${path.includes("?") ? "&" : "?"}site=${chosen.id}${hash ? `#${hash}` : ""}`; },
     place: said => { const to = site && placeOf(said, { hosted: hosted(), editor: site.role !== "viewer" }); return to && `/${site.id}/${to}`; },
   };

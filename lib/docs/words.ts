@@ -1,0 +1,20 @@
+/**
+ * What people call things that our guides call something else. Each of these finds what stands on the right as well, and all of
+ * its words. Words that belong together stand here together, so "cookie banner" is not two questions.
+ */
+export const WORDS: [says: string, means: string][] = [
+  ["mrr, arr, monthly recurring revenue, churn, churned", "recurring revenue"], ["ltv, lifetime value, arpu", "paying customer"], ["roas, roi, cac, cost per acquisition", "return ad spend"],
+  ["cookie banner, cookie, cookies, consent banner, opt in", "consent"], ["gdpr, dsgvo, ccpa, eprivacy, data protection, personal data", "privacy"], ["dnt, do not track, global privacy control, gpc", "privacy control"],
+  ["utm, utms, utm tags, utm parameters", "campaign tags"], ["goal, goals, conversion, conversions, kpi", "event"], ["conversion rate, drop off, dropoff", "funnel"], ["chargeback, chargebacks, money back", "refund"],
+  ["realtime, real time, right now, online visitors", "live"], ["globe, 3d globe", "live globe"], ["tv, wallboard, kiosk", "full screen"], ["embed, badge, counter, iframe", "widgets"],
+  ["snippet, tag, pixel, tracking code, javascript tag, script tag", "script"], ["adblock, ad blocker, adblocker, ad blockers, blocked, brave, ublock", "blockers"], ["proxy, first party, custom domain, cname, subdomain", "through your own"], ["hash routing, hash router, single page app, spa", "data-hash"],
+  ["exclude, internal traffic, own visits, ignore me, my own visits, leave out, filter myself", "leave your own visits out"], ["staging, localhost, development, test environment", "localhost"], ["csp, content security policy", "content security policy"],
+  ["user id, userid, login, logged in, signed in, sign in, identity", "say who is signed in"], ["delete user, right to be forgotten, erase, delete data, dsar", "delete someone"], ["export, csv, download", "download"], ["import, migrate, migration, switch from, move from, google analytics, ga4, plausible, umami, datafast, fathom, simple analytics, matomo", "bring your history"],
+  ["webhook, webhooks, zapier, make.com, n8n", "address of your own"], ["mcp, ai, assistant, llm, chatbot, gpt, ask ai", "assistants"], ["rest, http api, endpoint, endpoints, curl", "api"], ["api key, token, access token, secret", "key"], ["rate limit, 429, too many requests, quota", "too many requests"],
+  ["annotation, annotations, deploy, release marker", "notes"], ["cohort, cohorts, stickiness", "retention"], ["user flow, user flows, sankey, path", "journeys"], ["session, sessions, session replay, recording", "visits"], ["bounce, bounces", "bounce rate"], ["report, weekly report, digest, email report", "summary"],
+  ["public dashboard, share link, public link", "share"], ["gsc, seo, keywords, keyword, rankings", "search terms"], ["crawler, crawlers, spider, googlebot, perplexity", "bots"], ["facebook ads, instagram ads, meta ads, google ads, tiktok ads, linkedin ads, bing ads", "what ads cost"], ["click id, gclid, fbclid", "mark ads"],
+  ["wrong, incorrect, mismatch, differs, off, too low, too high, does not match", "looks wrong"], ["not working, nothing shows, no data, empty, broken, missing visits, does not work", "nothing arrives"], ["exchange rate, fx, multi currency", "several currencies"], ["vat, sales tax", "tax"],
+  ["selfhost, self host, self hosted, self hosting, docker, compose, vps, vercel", "hosting"], ["backup, backups", "back up"], ["upgrade, new version", "update"], ["postgres, postgresql, supabase, neon, sql", "database"], ["lead scoring, score, propensity, predict", "likely to pay"], ["prompt, cursor, lovable, bolt, v0, replit", "assistant"],
+];
+/** What a question is asked with, and not what it is about. */
+export const SMALL = new Set("a an the is are was were be been do does did how what why where when which who whom can could should would will i my me we our us you your to of in on for from with and or it its this that these those as at by not no so if about there have has had get gets got see show tell use using need want please".split(" "));

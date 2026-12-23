@@ -1,0 +1,127 @@
+/**
+ * Looks through everything that `library()` holds, in memory. Each heading with the text below it is a place of its own, and a
+ * place answers a question when it has all of its words. Nothing about a question is kept or written down.
+ */
+import { plain, type Block } from "./markdown.ts";
+import { library, OWN, type Sheet } from "./read.ts";
+import { SMALL, WORDS } from "./words.ts";
+
+/** A piece of a line, and whether it is what somebody looked for. */
+export type Piece = [text: string, hit: boolean];
+export interface Found { /** Its address. */ to: string; page: string; /** The part of the page, when it is not the beginning. */ heading?: string; line: Piece[] }
+
+/** `first` is what stands in its title or heading, which says more about it than any line. */
+interface Place { sheet: Sheet; id?: string; heading?: string; first: string; lines: string[] }
+interface Index { places: Place[]; /** Every word with the places that have it, and how much it counts there. */ words: Map<string, Map<number, number>>; /** The same words in the order of their letters. */ vocabulary: string[] }
+
+/** So many letters and words of a question are read. */
+export const LONGEST = 200; const MOST = 24;
+const TITLE = 9, NAME = 6, HEADING = 5, normal = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+/** Words, and names such as `data-payments`, `frondsight.visit` and `/api/v1/events` as one word. */
+const NAMES = /[\p{L}\p{N}]+(?:[-_./:][\p{L}\p{N}]+)*/gu, namesIn = (text: string) => normal(text).match(NAMES) ?? [], partsOf = (name: string) => name.split(/[-_./:]/);
+/** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last. */
+const linesOf = (blocks: Block[]): string[] => blocks.flatMap(block => (block.kind === "text" ? plain(block.words).split(/(?<=[.?:]) (?=[\p{Lu}`"])/u) : block.kind === "list" ? block.items.flatMap(linesOf) : block.kind === "table" ? [...block.rows, block.head].map(row => row.map(plain).filter(Boolean).join(", ")) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
+
+function build(): Index {
+  const places: Place[] = [], words: Index["words"] = new Map();
+  const count = (text: string, at: number, weight: number) => { for (const name of namesIn(text)) for (const word of new Set([name, ...partsOf(name)])) { let where = words.get(word); if (!where) words.set(word, (where = new Map())); const now = where.get(at) ?? 0; where.set(at, weight > now ? weight : now + weight * .1); } };
+  for (const sheet of library().all.values()) {
+    // The guides for all platforms say the same below their first part, and one of them is enough to find it.
+    const guide = sheet.above === "install", worth = guide ? .6 : sheet.group === OWN ? .8 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
+    for (const block of sheet.blocks) if (block.kind === "heading") parts.push({ heading: block, blocks: [] }); else parts.at(-1)!.blocks.push(block);
+    for (const { heading, blocks } of guide ? parts.slice(0, 1) : parts) {
+      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), at = places.push({ sheet, id: heading?.id, heading: said, first: said ?? `${sheet.title} ${names} ${sheet.about}`, lines }) - 1;
+      count(sheet.title, at, (said ? 2 : TITLE) * worth); count(names, at, (said ? 1.5 : NAME) * worth); if (said) count(said, at, HEADING * worth); else count(sheet.about, at, 2 * worth);
+      for (const line of lines) count(line, at, worth);
+    }
+  }
+  return { places, words, vocabulary: [...words.keys()].sort() };
+}
+const holder = globalThis as unknown as { __frondsightDocsIndex?: { of: object; index: Index } };
+const index = (): Index => { const of = library().all; if (holder.__frondsightDocsIndex?.of !== of) holder.__frondsightDocsIndex = { of, index: build() }; return holder.__frondsightDocsIndex!.index; };
+
+/** All words that begin like this. */
+function beginning(stem: string, words: string[]): string[] { let from = 0, to = words.length; while (from < to) { const at = (from + to) >> 1; if (words[at] < stem) from = at + 1; else to = at; } while (to < words.length && words[to].startsWith(stem)) to++; return words.slice(from, to); }
+
+/** Whether one word becomes the other, or the beginning of it, with so many wrong, missing, added or swapped letters. */
+export function near(word: string, other: string, allowed: number): boolean {
+  if (other.length < word.length - allowed) return false;
+  const wide = Math.min(other.length, word.length + allowed); let before: number[] = [], row = Array.from({ length: wide + 1 }, (_, i) => i);
+  for (let i = 1; i <= word.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= wide; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (word[i - 1] === other[j - 1] ? 0 : 1), i > 1 && j > 1 && word[i - 1] === other[j - 2] && word[i - 2] === other[j - 1] ? before[j - 2] + 1 : Infinity);
+    if (Math.min(...next) > allowed) return false;
+    before = row; row = next;
+  }
+  // People look while they still type, so the other word may go on.
+  return Math.min(...row.slice(Math.max(0, word.length - allowed))) <= allowed;
+}
+
+/** The words of our guides that somebody can mean by this one, and how sure that is. */
+type Meant = Map<string, number>;
+function meant(word: string, sure: number, { vocabulary, words }: Index, exactly = false): Meant {
+  const found: Meant = new Map(), add = (name: string, worth: number) => { if (worth * sure > (found.get(name) ?? 0)) found.set(name, worth * sure); };
+  if (words.has(word)) add(word, 1);
+  // "refunds" and "refunded" are about a refund as well.
+  const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
+  if (exactly) { for (const stem of stems) if (words.has(stem)) add(stem, .7); return found; }
+  for (const stem of stems) if (stem.length > 1) for (const name of beginning(stem, vocabulary)) add(name, stem === word ? .8 - Math.min(.3, (name.length - stem.length) * .04) : .7);
+  // The first letter is the one that people get right.
+  if (!found.size && word.length > 3 && !/\d/.test(word)) for (const name of beginning(word[0], vocabulary)) if (near(word, name, word.length > 7 ? 2 : 1)) add(name, .5);
+  return found;
+}
+
+const small = (word: string) => SMALL.has(word), SAYS = WORDS.flatMap(([says, means]) => says.split(", ").map(say => [namesIn(say), namesIn(means)] as const)).sort(([a], [b]) => b.length - a.length);
+
+/** What a question asks for. Each thing can be said in several ways, one of them is enough, and all words of that one have to be there. */
+function thingsIn(question: string, all: Index): Meant[][][] {
+  const things: Meant[][][] = [], way = (words: readonly string[], sure = 1, exactly = false) => words.map(word => meant(word, sure, all, exactly)), known = (words: Meant[]) => words.every(word => word.size);
+  let left = namesIn(question.slice(0, LONGEST)).slice(0, MOST);
+  // "do not track" has nothing but small words, and "delete a user" one too many. So what belongs together is looked for with them, and then without.
+  for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
+    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [way(say), way(means, .9)].filter(known); if (ways.length) things.push(ways); break; } }
+  for (const word of left) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
+  return things;
+}
+
+export function search(question: string, limit = 10): Found[] {
+  const all = index(), things = thingsIn(question, all), worth = new Map<number, { score: number; things: number }>(); if (normal(question).replace(/[^\p{L}\p{N}]/gu, "").length < 2) return [];
+  for (const ways of things) {
+    const best = new Map<number, number>();
+    for (const way of ways) {
+      let together: Map<number, number> | undefined;
+      for (const word of way) {
+        const here = new Map<number, number>(); for (const [name, sure] of word) for (const [at, weight] of all.words.get(name)!) here.set(at, Math.max(here.get(at) ?? 0, weight * sure));
+        const before = together; together = before ? new Map([...here].flatMap(([at, score]) => (before.has(at) ? [[at, before.get(at)! + score] as const] : []))) : here;
+      }
+      for (const [at, score] of together ?? []) best.set(at, Math.max(best.get(at) ?? 0, score / way.length));
+    }
+    for (const [at, score] of best) { const now = worth.get(at) ?? { score: 0, things: 0 }; worth.set(at, { score: now.score + score, things: now.things + 1 }); }
+  }
+  // When no place has everything, those that have most of it are better than none. Less than half of a question is another question.
+  const whole = Math.max(0, ...[...worth.values()].map(one => one.things)), many = new Map<Sheet, number>(); if (whole * 2 < things.length) return [];
+  const asked = new Set(namesIn(question)), hits = things.map(ways => { const names = new Map<string, number>(); for (const [name, sure] of ways.flat(2).flatMap(word => [...word])) if (!small(name) || asked.has(name)) names.set(name, Math.max(names.get(name) ?? 0, sure)); return names; });
+  return [...worth].filter(([, one]) => one.things === whole).sort(([a, one], [b, two]) => two.score - one.score || a - b).flatMap(([at]) => {
+    const place = all.places[at], times = many.get(place.sheet) ?? 0; if (times === 3) return [];
+    many.set(place.sheet, times + 1);
+    return [{ to: `/docs/${place.sheet.path}${place.id ? `#${place.id}` : ""}`, page: place.sheet.title, ...(place.heading && { heading: place.heading }), line: lineOf(place, hits) }];
+  }).slice(0, limit);
+}
+
+/** The line that says most about it, short enough for a list, with the words that were looked for. */
+function lineOf({ sheet, heading, first, lines }: Place, hits: Meant[]): Piece[] {
+  const sure = (name: string, words: Meant) => Math.max(words.get(name) ?? 0, ...partsOf(name).map(part => words.get(part) ?? 0)), hit = (name: string) => hits.some(words => sure(name, words)), about = sheet.about || sheet.description;
+  const worth = (line: string) => { const names = namesIn(line); return hits.reduce((sum, words) => sum + Math.max(0, ...names.map(name => sure(name, words))), 0); };
+  // The sentence about a chapter says best what is in it. A line has to have more of the question than the title to stand there instead.
+  let best = heading ? lines[0] ?? about : about, most = heading ? worth(best) : worth(first); for (const line of lines) { const now = worth(line); if (now > most + .01) { best = line; most = now; } }
+  let from = 0; for (const match of best.matchAll(NAMES)) if (hit(normal(match[0]))) { from = match.index; break; }
+  return pieces(best, from, hit);
+}
+function pieces(line: string, first: number, hit: (name: string) => boolean): Piece[] {
+  const length = 150, from = line.length <= length || first < length * .6 ? 0 : line.indexOf(" ", first - 50) + 1, space = line.lastIndexOf(" ", from + length), end = from + length >= line.length ? line.length : space > from + length * .7 ? space : from + length, said = line.slice(from, end), found: Piece[] = [];
+  const say = (text: string, isHit: boolean) => { const last = found.at(-1); if (last && last[1] === isHit) last[0] += text; else if (text) found.push([text, isHit]); };
+  let at = 0; if (from) say("… ", false);
+  for (const match of said.matchAll(NAMES)) { say(said.slice(at, match.index), false); say(match[0], hit(normal(match[0]))); at = match.index + match[0].length; }
+  say(said.slice(at) + (from + said.length < line.length ? " …" : ""), false);
+  return found;
+}

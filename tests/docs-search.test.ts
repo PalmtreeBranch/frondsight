@@ -1,0 +1,77 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { signedIn, type Browser } from "./signed-in.ts";
+import PublicLayout from "../app/(public)/layout.tsx";
+import DocsLayout from "../app/(public)/docs/layout.tsx";
+import SearchPage, { metadata } from "../app/(public)/docs/search/page.tsx";
+import * as answers from "../app/(public)/docs/search.json/route.ts";
+import { library } from "../lib/docs/read.ts";
+import { near, search } from "../lib/docs/search.ts";
+import { WORDS } from "../lib/docs/words.ts";
+import { createElement } from "react";
+import { hostedOn, makeMember, reset, stop } from "./helpers.ts";
+
+afterAll(stop);
+let off = () => {}; afterEach(() => { off(); off = () => {}; });
+const first = (question: string) => search(question)[0]?.to, places = (question: string) => search(question).map(({ to }) => to), lineOf = (question: string, at = 0) => search(question)[at].line.map(([text]) => text).join("");
+
+describe("looking something up", () => {
+  it("finds what people ask for, also with a wrong letter or in their own words", () => {
+    for (const [question, to] of Object.entries({
+      atribution: "/docs/attribution", "webhok": "/docs/server#a-webhook-to-know-at-once", mrr: "/docs/attribution#recurring-revenue", MRR: "/docs/attribution#recurring-revenue", "cookie banner": "/docs/tracking#returning-visitors", "data-payments": "/docs/selling#a-payment-link",
+      "how do I leave out my own visits?": "/docs/tracking#leave-your-own-visits-out", "delete a user": "/docs/privacy#delete-someone", gdpr: "/docs/privacy", wordpress: "/docs/install/wordpress", "nothing arrives": "/docs/tracking#when-nothing-arrives", "import google analytics": "/docs/history", utm: "/docs/tracking#campaign-tags",
+      "who is there right now": "/docs/live", "public link": "/docs/sharing", "back up": "/docs/hosting#back-up", "how do you sell": "/docs/selling", slack: "/docs/messages",
+    })) expect(first(question), question).toBe(to);
+    expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/payments#what-counts"); expect(places("Réfund")).toEqual(places("refund"));
+  });
+  it("leads only to places that exist, up to ten of them and three on one page", () => {
+    for (const [says] of WORDS) for (const say of says.split(", ")) {
+      const found = search(say); expect(found.length, say).toBeGreaterThan(0); expect(found.length).toBeLessThanOrEqual(10); expect(new Set(found.map(({ to }) => to)).size).toBe(found.length);
+      for (const { to, page, heading, line } of found) {
+        const [path, id] = to.slice("/docs/".length).split("#"), sheet = library().all.get(path); expect(sheet?.title, to).toBe(page);
+        if (id) expect(sheet!.blocks.some(block => block.kind === "heading" && block.id === id), to).toBe(true); else expect(heading).toBeUndefined();
+        expect(line.map(([text]) => text).join("").trim(), to).not.toBe(""); expect(line.map(([text]) => text).join("").length, to).toBeLessThan(170);
+      }
+      for (const path of found.map(({ to }) => to.split("#")[0])) expect(found.filter(({ to }) => to.split("#")[0] === path).length).toBeLessThanOrEqual(3);
+    }
+  });
+  it("marks the words that were looked for", () => {
+    const line = search("consent")[0].line; expect(line.filter(([, hit]) => hit).map(([text]) => text.toLowerCase())).toContain("consent"); expect(line.filter(([, hit]) => !hit).map(([text]) => text).join("")).not.toMatch(/\bconsent\b/i);
+    expect(lineOf("nothing arrives")).toMatch(/nothing/i);
+  });
+  it("says nothing rather than something else, and never breaks", () => {
+    for (const question of ["", " ", "a", "?", "—", "x".repeat(200), "x".repeat(100_000), "qqqqzzzz", "\0", "(((((", "\\", "🌿"]) expect(search(question), question.slice(0, 20)).toEqual([]);
+    for (const question of ["constructor", "__proto__", "toString", "<script>alert(1)</script>"]) expect(Array.isArray(search(question)), question).toBe(true); expect(() => search(Array.from({ length: 5_000 }, (_, i) => `wort${i}`).join(" "))).not.toThrow();
+  });
+  it("takes no longer than somebody notices", () => {
+    search("warm"); const asked = ["how do I leave out my own visits when I am signed in", "atribution of revenu", "x".repeat(200), Array(24).fill("revenue").join(" "), "why is my revenue wrong"], from = performance.now(); for (let i = 0; i < 5; i++) for (const question of asked) search(question);
+    expect((performance.now() - from) / 25).toBeLessThan(20);
+  });
+  it("knows how far one word is from another", () => {
+    expect(near("atribution", "attribution", 1)).toBe(true); expect(near("webhok", "webhooks", 1)).toBe(true); expect(near("trakcing", "tracking", 1)).toBe(true); expect(near("funnel", "tunnel", 1)).toBe(true); expect(near("script", "stripe", 1)).toBe(false); expect(near("identfy", "identify", 1)).toBe(true); expect(near("revenue", "rev", 1)).toBe(false);
+  });
+});
+
+describe("the page and the list below the field", () => {
+  const ask = (person: Browser, question: string, headers: Record<string, string> = {}) => person.run(() => answers.GET(new Request(`https://stats.example.com/docs/search.json?q=${encodeURIComponent(question)}`, { headers })));
+  const open = (person: Browser, question: string, site = "") => { const path = `/docs/search?q=${encodeURIComponent(question)}${site && `&site=${site}`}`; person.headers.set("x-path", path); return person.show(() => createElement(PublicLayout, null, createElement(DocsLayout as any, null, createElement(SearchPage as any)))); };
+  const words = (html: string) => html.replace(/<(script|style)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  beforeAll(reset);
+
+  it("answer everybody on a service, and only who is signed in on an install of one's own", async () => {
+    const stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
+    expect((await ask(stranger, "mrr")).status).toBe(401); expect(await open(stranger, "mrr")).toBe(`/login?next=${encodeURIComponent("/docs/search?q=mrr")}`);
+    expect((await ask(member, "mrr")).status).toBe(200); expect(words(await open(member, "mrr"))).toContain("Found for “mrr”");
+    off = hostedOn(); const answer = await ask(stranger, "mrr"); expect(answer.status).toBe(200); expect((await answer.json()).found).toEqual(search("mrr")); expect(words(await open(stranger, "mrr"))).toContain("Recurring revenue");
+  });
+  it("show what was asked as text, whatever it is", async () => {
+    off = hostedOn({ SUPPORT_EMAIL: "help@example.com" }); const stranger = await signedIn();
+    const html = await open(stranger, "<img src=x onerror=alert(1)>zzqq"); expect(html).not.toContain("<img src=x"); expect(words(html)).toContain("Nothing about “<img src=x onerror=alert(1)>zzqq” Try another word, or write to us ."); expect(html).toContain("mailto:help@example.com?subject=Docs%3A%20search");
+    expect(words(await open(stranger, ""))).toContain("Write a word or a question in the field."); expect(metadata.robots).toEqual({ index: false, follow: true });
+  });
+  it("turn one address away that asks all the time, and nobody else", async () => {
+    off = hostedOn({ TRUSTED_PROXY_HOPS: "1" }); const stranger = await signedIn(), from = (ip: string) => ({ "x-forwarded-for": ip }); let last = 200;
+    for (let i = 0; i < 61; i++) last = (await ask(stranger, "mrr", from("203.0.113.9"))).status;
+    expect(last).toBe(429); expect((await ask(stranger, "mrr", from("203.0.113.10"))).status).toBe(200);
+    stranger.headers.set("x-forwarded-for", "203.0.113.9"); expect(words(await open(stranger, "mrr"))).toContain("That was a lot of searches in a short time.");
+  });
+});

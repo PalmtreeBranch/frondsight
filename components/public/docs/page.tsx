@@ -4,12 +4,11 @@ import type { ReactNode } from "react";
 import { ui } from "@/components/app/ui";
 import { plain, type Block } from "@/lib/docs/markdown.ts";
 import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
-import { supportEmail } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
 import { Blocks, Say, type Around } from "./blocks";
 import styles from "./docs.module.css";
-import { noteOf } from "./frame";
+import { noteOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
 import { Search } from "./search";
 
@@ -50,11 +49,11 @@ const Contents = ({ parts }: { parts: Extract<Block, { kind: "heading" }>[] }) =
 
 /** The way out of a page that did not help. */
 export function Ends({ path, source }: { path?: string; source?: string }) {
-  const support = supportEmail(), about = path ? `Docs: ${path}` : "Docs";
+  const { href, label } = wayOut(path ? `Docs: ${path}` : "Docs");
   return <ul className={styles.ends}>
     {path && <li><a href={`/docs/${path}.md`}>This page as Markdown</a></li>}
     <li><a href={`${REPOSITORY}/edit/main/${source ?? `docs/${path ?? "README"}.md`}`}>Change this page</a></li>
-    <li>Something wrong or missing here? {support ? <a href={`mailto:${support}?subject=${encodeURIComponent(about)}`}>Write to us.</a> : <a href={`${REPOSITORY}/issues/new?title=${encodeURIComponent(about)}`}>Open an issue.</a>}</li>
+    <li>Something wrong or missing here? <a href={href}>{label[0].toUpperCase()}{label.slice(1)}.</a></li>
   </ul>;
 }
 
@@ -71,7 +70,7 @@ function Choice({ now: { sites, site, here }, text }: { now: Reading; text: stri
 export async function DocsHome() {
   const now = await reading(), { intro, groups } = library();
   return <article className={styles.home} data-arc-density="comfortable">
-    <header><h1>Documentation</h1>{intro.slice(0, 1).map((words, i) => <p key={i}><Say words={words} around={around(now, { path: "README", group: "" })} /></p>)}<Search /></header>
+    <header><h1>Documentation</h1>{intro.slice(0, 1).map((words, i) => <p key={i}><Say words={words} around={around(now, { path: "README", group: "" })} /></p>)}<Search site={now.sites.length > 1 ? now.site?.id : undefined} out={wayOut("Docs: search")} shortcuts /></header>
     {groups.map(group => <section key={group.title} aria-labelledby={idOf(group.title)}>
       <div><h2 id={idOf(group.title)}>{group.title}</h2>{noteOf(group.title) && <p>{group.note}</p>}</div>
       <ul>{group.sheets.map(one => <li key={one.path}><a className={ui.link} href={now.way(leads(`${one.path}.md`, "README"))}>{one.name}</a><p>{one.about}</p></li>)}</ul>
