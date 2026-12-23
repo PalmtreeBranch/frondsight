@@ -6,7 +6,7 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const database = new URL(process.env.DATABASE_URL!).pathname.slice(1);
 if (!/test/.test(database)) throw new Error("The test database name must contain \"test\", because its data is deleted.");
 
-const { sql, pool, ready } = await import("../lib/core/db.ts");
+const { sql, tx, pool, ready } = await import("../lib/core/db.ts");
 const { migrations } = await import("../lib/core/migrations.ts");
 const { hosted } = await import("../lib/core/env.ts");
 const { INDEXES, makeIndexes } = await import("../lib/core/indexes.ts");
@@ -33,7 +33,8 @@ const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsight
 /** Empties every table and forgets what was counted against the limits. */
 export async function reset() {
   await ready();
-  await sql("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes, frondsight.rates cascade");
+  // An earlier test can still be writing its sums in the background, and one of the two has to give way. A transaction is tried again.
+  await tx(db => db.query("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes, frondsight.rates cascade"));
   forgetAll();
   for (const limiter of Object.values(limits)) (limiter as unknown as { buckets: Map<string, unknown> }).buckets.clear();
 }

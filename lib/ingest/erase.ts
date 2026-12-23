@@ -86,8 +86,8 @@ export const SEEN = "(source = 'browser' or (account_id is null and user_id is n
 export const SEEN_EVENTS = `${SEEN} and not (dedupe_key is not null and starts_with(dedupe_key, 'l:') and exists (select 1 from frondsight.leads l where l.site_id = t.site_id and l.id = substr(t.dedupe_key, 3) and not (l.source = 'browser' or (l.account_id is null and l.user_id is null))))`;
 /**
  * A visitor who agreed to be recognised, by the id in their browser, with or without the p. An app has the same id under another
- * letter for as long as nobody agreed to it. What your server, your database or
- * a payment company said about an account or a user stays with these, and leads to no visit any more.
+ * letter for as long as nobody agreed to it. What your server, your database or a payment company said about an account or a
+ * user stays with these, and leads to no visit any more.
  */
 export async function eraseVisitor(siteId: string, given: string): Promise<Erased & { visits: number }> {
   return tx(async db => {
