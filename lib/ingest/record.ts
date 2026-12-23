@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
-import { siteById, type Site } from "../core/sites.ts";
+import { forgetSite, siteById, type Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
@@ -12,7 +12,7 @@ import { goneAmong } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
-import { inHitLine, once, type Patience } from "./lines.ts";
+import { inHitLine, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, LOCAL, setAttribution, type Attribution } from "./origin.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, scrubPath } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
@@ -70,7 +70,10 @@ function sayBusy() {
 async function take(hit: BrowserHit & { s: string }, headers: Headers, now = new Date(), patient = once): Promise<HitAnswer> {
   const site = await patient(() => siteById(hit.s));
   if (!site) return "unknown-site";
-  if (limits.siteHits.allow(limitKey(site))) return recordBrowserHit(site, hit, headers, now, patient);
+  if (limits.siteHits.allow(limitKey(site))) {
+    try { return await recordBrowserHit(site, hit, headers, now, patient); }
+    catch (error) { if (!isGone(error)) throw error; forgetSite(site.id); return "unknown-site"; }
+  }
   warnFull(site.id);
   const seen = judge(site, hit, headers);
   if (typeof seen === "object" && isEvent(seen.name)) countUsage(site.workspace_id, now, { slowed: 1 });

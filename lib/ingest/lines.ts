@@ -20,10 +20,14 @@ export async function inLine(line: "short" | "long", site: Pick<Site, "workspace
   if (!hosted()) return work();
   try { return await lines[line].run(site.workspace_id, work); }
   catch (error) {
+    if (isGone(error)) return json({ error: "This site no longer exists." }, 404);
     if (!isBusy(error)) throw error;
     return json({ error: error.message }, 503, { "retry-after": "5" });
   }
 }
+
+/** The site was deleted after this had begun, so nothing can be stored for it any more. */
+export const isGone = (error: unknown) => { const { code, constraint } = (error ?? {}) as { code?: unknown; constraint?: unknown }; return code === "23503" && String(constraint).endsWith("_site_id_fkey"); };
 
 /** Runs something that needs the database, and runs it again for as long as only the connection was lost. `again` says that an earlier try may have gone through without anybody hearing of it. */
 export type Patience = <T>(run: (again: boolean) => Promise<T>) => Promise<T>;

@@ -375,6 +375,15 @@ describe("the script at the door of a hosted install", () => {
     for (const hit of [view(), view({ k: undefined })]) expect(await post(hit)).toBe("202 ok"); expect(lost).toBe(4); expect(await stored()).toEqual({ events: 3, visits: 1 }); expect((await expectCounted(workspace)).events).toBe(3);
     expect(await post(view({ n: "lead", p: { kind: "Demo" } }))).toBe("202 ok"); expect(lost).toBe(6); expect(await stored()).toEqual({ events: 4, visits: 1 }); expect(await sql("select pageviews from frondsight.sessions")).toEqual([{ pageviews: 3 }]); expect((await seen(workspace)).events).toBe(4);
   });
+  it("does not know a site any more that is deleted while its page views wait", async () => {
+    const workspace = await open("active"), other = await workspaceIn("active"); await makeSite("s2", { workspace_id: other }); await post(view()); const all: Promise<string>[] = []; let stays: Promise<string>, gone: Promise<unknown>;
+    await held(async () => {
+      for (let i = 0; i < 12; i++) all.push(post(view(), ip(i))); stays = post(view({ s: "s2" })); await until(async () => expect(await blocked()).toBe(5));
+      gone = sql("delete from frondsight.workspaces where id = $1", [workspace]); await until(async () => expect(await blocked()).toBe(6));
+    });
+    await gone!; expect(new Set(await Promise.all(all))).toEqual(new Set(["404 unknown-site"])); expect(await stays!).toBe("202 ok"); expect(await stored()).toEqual({ events: 1, visits: 1 }); expect((globalThis as any).__frondsightSites.get("s1")?.site).toBeUndefined();
+    await written(true); expect(await sql("select workspace_id, events from frondsight.usage")).toEqual([{ workspace_id: other, events: 1 }]);
+  });
   it("waits for a database that is away, and gives up after a minute", async () => {
     await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); const gone = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }); let tries = 0, later = 0;
     const real = Date.now, failing = vi.spyOn(pool(), "query").mockImplementation((async () => { if (++tries > 2) later = 61_000; throw gone; }) as any); vi.spyOn(Date, "now").mockImplementation(() => real() + later);
@@ -449,6 +458,15 @@ describe("the doors that want a key, on a hosted install", () => {
     // Everything else that goes wrong is for the log.
     for (const wrong of [new TypeError("x is not a function"), Object.assign(new Error("duplicate key"), { code: "23505" }), new Error("Connection terminated unexpectedly")]) { vi.mocked(saveSpend).mockRejectedValueOnce(wrong); await expect(send("spend", row)).rejects.toThrow(wrong.message); }
     off(); off = () => {}; vi.mocked(saveSpend).mockRejectedValueOnce(new Error("anything")); await expect(send("spend", row)).rejects.toThrow("anything");
+  });
+  it("say that a site is gone which is deleted while something waits to be stored", async () => {
+    const { workspace, send } = await open("active"), said = { status: 404, retry: null, error: "This site no longer exists." }; await send("events", order(now)); let all: ReturnType<typeof send>[], gone: Promise<unknown>;
+    await tx(async db => {
+      await db.query("lock table frondsight.accounts, frondsight.events, frondsight.leads, frondsight.spend, frondsight.erased in exclusive mode");
+      all = [send("events", order(now)), send("leads", { kind: "Demo" }), send("identify", { accountId: "other" }), send("spend", [{ date: day(now), channel: "Google Ads", amount: 5 }])]; await until(async () => expect(await blocked()).toBe(4));
+      gone = sql("delete from frondsight.workspaces where id = $1", [workspace]); await until(async () => expect(await blocked()).toBe(5));
+    });
+    await gone!; expect(await Promise.all(all!)).toEqual([said, said, said, said]); expect((await send("events", order(now))).status).toBe(401); await written(true); expect(await sql("select * from frondsight.usage")).toEqual([]);
   });
   it("tell whoever sends far too much at once to come again later", async () => {
     const { send } = await open("active"), other = await open("active"), all: ReturnType<typeof send>[] = [];
