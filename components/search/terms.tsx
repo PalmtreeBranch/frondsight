@@ -55,7 +55,8 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
     {connects && <Section title="Connection">{said && <Alert tone="warning" title={said} />}<SearchConnection siteId={site.id} now={{
       property: state.property?.name ?? null, siteUrl: state.property?.siteUrl ?? null, key: state.address, signIn: state.signIn && state.kind === "person",
       problem: state.problem || problem ? { text: state.problem?.text ?? problem!, link: state.problem?.link ?? null, choose: state.problem?.why === "choose", again: state.problem ? AGAIN.includes(state.problem.why) : false } : null,
-      text: `${state.by ? `Connected by ${state.by.email}. It ends when they leave the workspace. ` : state.kind === "key" ? "Connected with a key. " : ""}${state.okAt ? `Google last answered ${ago(state.okAt, now).toLowerCase()}.` : ""}${state.until ? ` The permission ends on ${date(state.until, site.timezone)}.` : ""}`,
+      text: `${state.part ? `Only the terms of ${new Intl.ListFormat("en-GB").format(state.part)} are shown here. ` : ""}${state.by ? `Connected by ${state.by.email}${state.kind === "key" ? " with a key. " : ". It ends when they can no longer open this site. "}` : state.kind === "key" ? "Connected with a key. " : ""}${state.okAt ? `Google last answered ${ago(state.okAt, now).toLowerCase()}.` : ""}${state.until ? ` The permission ends on ${date(state.until, site.timezone)}.` : ""}`,
+      mine: state.by?.id === member.id, by: state.by?.email ?? null, later: state.later,
     }} /></Section>}
   </>;
 }

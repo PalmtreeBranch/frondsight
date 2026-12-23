@@ -125,17 +125,23 @@ describe("a key", () => {
 });
 
 describe("an update from a version without editors and owners", () => {
+  const update = async () => { for (const line of migrations.find(({ id }) => id === "015_roles")!.sql.match(/^update [^;]+;/gm)!) await sql(line); };
   it("lets every key go on, and gives each workspace an owner who is an admin there", async () => {
     const { workspace, other, ann, bob } = await acme(), vic = await makeMember("vic@example.com", "viewer", workspace), gone = await makeMember("gone@example.com", "admin", other), kim = await makeMember("kim@example.com", "admin", workspace), keys: Record<string, string> = {};
     for (const [name, who] of Object.entries({ ann, vic, gone })) for (const kind of ["read", "write"] as const) keys[`${name} ${kind}`] = await createKey("one", `${name} ${kind}`, kind, who.id);
     // Ann made the workspace. Vic owned the other one and was lowered there. Nobody is written down for a third one, which has no admin either.
     await sql("update frondsight.workspaces set owner_id = $2 where id = $1", [other, vic.id]); const empty = await workspaceIn("active", { name: "Empty" });
     expect([await opens(keys["vic write"], "write"), await opens(keys["gone read"], "read"), await opens(keys["gone write"], "write")]).toEqual([undefined, undefined, undefined]);
-    for (const update of migrations.find(({ id }) => id === "015_roles")!.sql.match(/^update [^;]+;/gm)!) await sql(update);
+    await update();
     // Whoever still has a place that allows it stays written down, so the key ends with it.
     expect(await sql("select k.name, m.email from frondsight.api_keys k left join frondsight.members m on m.id = k.created_by order by k.name")).toEqual([{ name: "ann read", email: "ann@example.com" }, { name: "ann write", email: "ann@example.com" }, { name: "gone read", email: null }, { name: "gone write", email: null }, { name: "vic read", email: "vic@example.com" }, { name: "vic write", email: null }]);
     for (const [name, key] of Object.entries(keys)) expect(await opens(key, name.endsWith("read") ? "read" : "write"), name).toBe("one"); expect(await opens(keys["vic write"], "write", "erase")).toBe("one");
     expect(Object.fromEntries((await sql("select id, owner_id from frondsight.workspaces")).map(row => [row.id, row.owner_id]))).toEqual({ [workspace]: ann.id, [other]: bob.id, [empty]: null }); expect(kim.id).not.toBe(ann.id);
+  });
+  it("holds what a Google account shows at a site to the domains that the site has that day", async () => {
+    await acme(); await sql("update frondsight.sites set hostnames = '{shop.acme.test,blog.acme.test}' where id = 'one'"); const settings = { property: "sc-domain:acme.test", doors: { api: true } };
+    for (const service of ["google_search", "meta_ads"]) await insert("outside", { site_id: "one", service, kind: "key", secret_enc: "x", settings });
+    await update(); expect(await sql("select service, settings from frondsight.outside order by service")).toEqual([{ service: "google_search", settings: { ...settings, hosts: ["shop.acme.test", "blog.acme.test"] } }, { service: "meta_ads", settings }]);
   });
 });
 

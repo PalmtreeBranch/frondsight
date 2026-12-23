@@ -3,24 +3,34 @@
  * the account of somebody who looks after many websites. Whoever is in for one site gets no further than that site through it.
  */
 import { form, signedIn, type Browser } from "./signed-in.ts";
+import { fakeGoogle, type FakeGoogle, type Hit } from "./fake-google.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { called, closeWorld, freshWorld, hosts, openWorld } from "./note-servers.ts";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { createElement, type ComponentType } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addNoteSource, lookAtFeed } from "../app/actions/notes.ts";
 import { linkProvider } from "../app/actions/payments.ts";
+import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices, takeInSearch } from "../app/actions/search.ts";
+import { acceptHost } from "../app/actions/site.ts";
 import { deleteSource, lookAtSource, saveSource, testSource } from "../app/actions/sources.ts";
 import Settings from "../app/[site]/settings/page.tsx";
+import Sources from "../app/[site]/sources/page.tsx";
+import { GET as begin } from "../app/api/app/[site]/search/connect/route.ts";
+import { GET as back } from "../app/api/google/search/callback/route.ts";
 import { Providers } from "../components/app/providers.tsx";
 import { noteChores } from "../lib/chores/notes.ts";
+import { searchChores } from "../lib/chores/search.ts";
 import type { Outside } from "../lib/core/outside.ts";
-import { siteById } from "../lib/core/sites.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
+import { readOf } from "../lib/search/property.ts";
 
 /** What the parts that run in the browser are given. All of it stands in the page, shown or not. */
 const { given, watched } = vi.hoisted(() => { const given: unknown[] = []; return { given, watched: (parts: Record<string, any>) => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, (props: object) => { given.push([name, props]); return part(props); }])) }; });
 vi.mock("@/components/app/source-card", async real => watched(await real<object>()));
 vi.mock("@/components/app/source-builder", async real => watched(await real<object>()));
+const plain = (html: string) => html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 beforeEach(reset);
 afterAll(stop);
@@ -40,7 +50,7 @@ describe("the databases of an install of one's own", () => {
     for (const who of [kim, eve, max]) who.finishes = false;
     mine = (await insert("sources", { site_id: "s1", name: "Ours", url_env: "SOURCE_MINE_URL", mapping })).id as string; await insert("sources", { site_id: "s2", name: "Theirs", url_env: "SOURCE_THEIRS_URL", mapping });
   });
-  const tab = async (who: Browser) => { const html: string = await who.show(props => createElement(Providers, { service: { hosted: false, support: undefined }, children: createElement(Settings as ComponentType<any>, props) } as any), { site: "s1" }, { tab: "database" }); return html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " "); };
+  const tab = async (who: Browser) => { const html: string = await who.show(props => createElement(Providers, { service: { hosted: false, support: undefined }, children: createElement(Settings as ComponentType<any>, props) } as any), { site: "s1" }, { tab: "database" }); return plain(html); };
   const tries = (name: string, id: string | null = null): (() => Promise<unknown>)[] => [() => lookAtSource("s1", id, name), () => testSource("s1", { id, url_env: name, mapping }), () => saveSource("s1", id, { name: "Mine now", url_env: name, mapping })];
 
   it("are named to whoever is in for every site, and not to somebody who is in for one", async () => {
@@ -105,5 +115,94 @@ describe("the own network of an install", () => {
     const twice = form({ shop: "https://blog.example.org", ...key }); twice.append("shop", "https://inside.example.org"); expect(await eve.run(() => linkProvider("s1", "woocommerce", twice))).toEqual({ ok: false, error: INSIDE });
     expect(called).toEqual([]); open();
     const asked = await kim.run(() => linkProvider("s1", "woocommerce", form({ shop: "https://inside.example.org/shop", ...key }))); expect(asked).toMatchObject({ ok: false, error: expect.not.stringContaining("network") }); expect(called[0]).toContain("https://inside.example.org/shop/wp-json/wc/v3/orders");
+  });
+});
+
+describe("the Google account of whoever connected Search Console", () => {
+  const SECRET = ["GOCSPX", "made-up-for-tests"].join("-"), CLIENT = "1234-abc.apps.example", ROBOT = "frondsight@example-project.iam.gserviceaccount.com", WHOLE = "sc-domain:agency.test", OTHER = "sc-domain:other-customer.test";
+  const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  const holder = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightKept?: unknown; __frondsightGoogle?: unknown }, day = (before: number) => new Date(Date.now() - before * 86_400_000).toISOString().slice(0, 10);
+  const hit = (term: string, page: string): Hit => ({ day: day(6), term, page, country: "swe", device: "DESKTOP", clicks: 4, shown: 40, position: 3 }), sees = (...urls: string[]) => urls.map(siteUrl => ({ siteUrl, permissionLevel: "siteOwner" }));
+  let google: FakeGoogle, ann: Browser, eve: Browser, max: Browser, kim: Browser, vic: Browser, annId: string;
+  beforeAll(async () => { google = await fakeGoogle(); });
+  afterAll(() => google.close());
+  beforeEach(async () => {
+    delete holder.__frondsightKept; delete holder.__frondsightGoogle; holder.__frondsightOutside = { instead: url => (/(^|\.)googleapis\.com$/.test(url.hostname) ? `http://127.0.0.1:${google.port}` : undefined), wait: async () => {} };
+    Object.assign(process.env, { PUBLIC_URL: "https://stats.example.com", GOOGLE_SEARCH_CLIENT_ID: CLIENT, GOOGLE_SEARCH_CLIENT_SECRET: SECRET }); google.counted = day(3); google.asked.length = 0;
+    google.clients.set(CLIENT, { secret: SECRET, back: "https://stats.example.com/api/google/search/callback" }); google.keys.set(ROBOT, { key: createPublicKey(pair.publicKey), id: "0a1b2c" });
+    for (const account of ["ann", ROBOT]) google.accounts.set(account, sees(WHOLE, OTHER));
+    google.hits.set(WHOLE, [hit("shop hours", "https://shop.agency.test/hours"), hit("secret plan", "https://secret.agency.test/plan")]); google.hits.set(OTHER, [hit("strange brand", "https://other-customer.test/")]); google.hits.set("https://secret.agency.test/", [hit("secret plan", "https://secret.agency.test/plan")]);
+    await makeSite("s1", { hostnames: ["shop.agency.test"] }); await makeSite("s2", { hostnames: ["agency.test"] });
+    kim = await signedIn(await makeMember("kim@example.com")); const member = await makeMember("ann@example.com"); annId = member.id; ann = await signedIn(member);
+    eve = await signedIn(await makeMember("eve@example.com", "editor", undefined, ["s1"])); max = await signedIn(await makeMember("max@example.com", "editor")); vic = await signedIn(await makeMember("vic@example.com", "viewer"));
+  });
+  afterEach(() => { for (const name of ["PUBLIC_URL", "GOOGLE_SEARCH_CLIENT_ID", "GOOGLE_SEARCH_CLIENT_SECRET"]) delete process.env[name]; delete holder.__frondsightOutside; });
+  const connect = async (who: Browser, site = "s1") => { const answer = await who.ask(begin, `/api/app/${site}/search/connect`, { site }); await who.run(() => back(new Request(google.agree(answer.headers.get("location")!, "ann")))); };
+  const terms = async (who: Browser) => plain(await who.show(Sources, { site: "s1" }, { view: "search" }));
+  /** The settings of a site are for whoever may change it, and its domains are among them. */
+  const domains = async (...names: string[]) => { await sql("update frondsight.sites set hostnames = $1 where id = 's1'", [names]); forgetSite("s1"); };
+  const daily = async () => searchChores.find(({ id }) => id === "search-check")!.run((await siteById("s1", true))!, { state: {}, now: new Date(), signal: AbortSignal.timeout(20_000) });
+  const everybody = () => Object.entries({ ann, kim, max, eve, vic }), LEFT = "The terms of secret.agency.test are left out, because it was added after";
+
+  it("is read for the domains that the site had when they connected it, whatever becomes of its settings", async () => {
+    await connect(ann); const look = async (about: string) => { for (const [name, who] of everybody()) { const seen = await terms(who); expect(seen, `${name}, ${about}`).toContain("shop hours"); expect(seen, `${name}, ${about}`).not.toContain("secret plan"); } };
+    await look("as it was connected"); for (const [name, who] of everybody()) expect(await terms(who), name).not.toContain("left out");
+    expect(await eve.run(() => acceptHost("s1", "secret.agency.test"))).toEqual({ ok: true }); await look("with one more domain");
+    // Asking Google again, choosing the same once more and the look of every day do not widen it either.
+    for (const who of [eve, max, kim]) { expect(await who.run(() => checkSearchNow("s1"))).toEqual({ ok: true }); expect(await who.run(() => chooseSearch("s1", WHOLE))).toEqual({ ok: true }); }
+    await daily(); await look("after everybody tried");
+    // Without a domain of its own below that of the account, the whole account would stand here.
+    for (const names of [["secret.agency.test"], ["agency.test"], ["elsewhere.test"], []]) { await domains(...names); await look(`with ${names}`); await eve.run(() => checkSearchNow("s1")); await daily(); await look(`with ${names}, asked again`); }
+    const patterns = google.asked.flatMap(({ body }) => (body?.dimensions ? [JSON.stringify(body.dimensionFilterGroups ?? null)] : [])); expect(patterns.length).toBeGreaterThan(0); for (const pattern of patterns) { expect(pattern).toContain("shop"); expect(pattern).not.toContain("secret"); }
+    // What is below a domain that they agreed to is part of it, and can stand alone.
+    google.hits.get(WHOLE)!.push(hit("european hours", "https://eu.shop.agency.test/hours")); await domains("eu.shop.agency.test"); const less = await terms(eve); expect(less).toContain("european hours"); expect(less).not.toContain("shop hours"); expect(less).not.toContain("left out");
+  });
+  it("takes a domain in that came later when they say so, and nobody else can", async () => {
+    await connect(ann); await eve.run(() => acceptHost("s1", "secret.agency.test"));
+    const mine = await terms(ann); expect(mine).toContain(`${LEFT} you connected Search Console.`); expect(mine).toContain("Take it in");
+    for (const who of [eve, max, kim]) { const seen = await terms(who); expect(seen).toContain(`${LEFT} ann@example.com connected Search Console.`); expect(seen).toContain("They can take it in, or you disconnect it and connect it yourself."); expect(seen).not.toContain("Take it in"); expect(await who.run(() => takeInSearch("s1", ["secret.agency.test"]))).toMatchObject({ ok: false, error: expect.stringContaining("Only whoever connected") }); }
+    const looks = await terms(vic); expect(looks).toContain("The terms of secret.agency.test are not in these numbers, because this domain was added after Search Console was connected."); for (const word of ["ann@example.com", "take it in"]) expect(looks).not.toContain(word);
+    // One that came while they looked is not taken in with it, and neither is one that the site does not have.
+    await eve.run(() => acceptHost("s1", "more.agency.test")); expect(await ann.run(() => takeInSearch("s1", ["secret.agency.test", "never.agency.test"]))).toEqual({ ok: true });
+    expect(await sql("select settings -> 'hosts' as hosts from frondsight.outside")).toEqual([{ hosts: ["shop.agency.test", "secret.agency.test"] }]); expect(await terms(ann)).toContain("The terms of more.agency.test are left out"); await domains("shop.agency.test", "secret.agency.test");
+    for (const [name, who] of everybody()) { const seen = await terms(who); expect(seen, name).toContain("shop hours"); expect(seen, name).toContain("secret plan"); expect(seen, name).not.toMatch(/left out|not in these numbers/); }
+  });
+  it("names the other websites in it to nobody else, and lets nobody else choose them", async () => {
+    await connect(ann); for (const host of ["other-customer.test", "secret.agency.test", "test"]) expect(await eve.run(() => acceptHost("s1", host))).toEqual({ ok: true });
+    google.accounts.set("ann", sees(WHOLE, OTHER, "https://secret.agency.test/")); const list = async (who: Browser) => (await who.run(() => searchChoices("s1"))).choices.map(({ siteUrl }: { siteUrl: string }) => siteUrl).sort();
+    for (const who of [eve, max, kim]) { expect(await list(who)).toEqual([WHOLE]); for (const other of [OTHER, "https://secret.agency.test/"]) expect(await who.run(() => chooseSearch("s1", other))).toMatchObject({ ok: false }); expect(await terms(who)).toContain("shop hours"); }
+    expect(await list(ann)).toEqual(["https://secret.agency.test/", WHOLE, OTHER].sort());
+    expect(await ann.run(() => chooseSearch("s1", OTHER))).toEqual({ ok: true }); expect(await terms(eve)).toContain("strange brand");
+    // It does not move on to another of theirs by itself either, when the one that was chosen is gone.
+    await connect(ann); expect(await ann.run(() => chooseSearch("s1", WHOLE))).toEqual({ ok: true }); await sql("update frondsight.outside set settings = settings || '{\"hosts\": [\"shop.agency.test\"]}'"); google.accounts.set("ann", sees(OTHER, "https://secret.agency.test/"));
+    for (const who of [eve, kim]) { await who.run(() => checkSearchNow("s1")); expect(await sql("select settings ->> 'property' as property from frondsight.outside")).toEqual([{ property: null }]); expect(await terms(who)).toContain("Choose which property of Search Console belongs to this site."); }
+  });
+  it("counts for a key as well, and somebody new connects anew when whoever brought it is gone", async () => {
+    const key = JSON.stringify({ type: "service_account", project_id: "example-project", private_key_id: "0a1b2c", private_key: pair.privateKey, client_email: ROBOT, client_id: "1" });
+    expect(await ann.run(() => connectSearchWithKey("s1", key))).toEqual({ ok: true }); expect(await terms(eve)).toContain("Connected by ann@example.com with a key."); await eve.run(() => acceptHost("s1", "secret.agency.test")); expect(await terms(eve)).not.toContain("secret plan");
+    await sql("delete from frondsight.members where id = $1", [annId]); const seen = await terms(eve); expect(seen).toContain(`${LEFT} Search Console was connected. Disconnect it and connect it once more to take it in.`); expect(seen).toContain("Connected with a key."); expect(await eve.run(() => searchChoices("s1"))).toMatchObject({ choices: [{ siteUrl: WHOLE }] });
+    expect(await max.run(() => connectSearchWithKey("s1", key))).toEqual({ ok: true }); expect(await terms(eve)).toContain("secret plan");
+  });
+  it("is held to the domains of today when it was connected before anybody wrote them down", async () => {
+    await connect(ann); await sql("update frondsight.outside set settings = settings - 'hosts'"); expect(await terms(eve)).toContain("shop hours"); await eve.run(() => checkSearchNow("s1"));
+    expect(await sql("select settings -> 'hosts' as hosts from frondsight.outside")).toEqual([{ hosts: ["shop.agency.test"] }]); await eve.run(() => acceptHost("s1", "secret.agency.test")); expect(await terms(eve)).not.toContain("secret plan");
+  });
+  it("tells whether another site stands on it to nobody but them", async () => {
+    const end = async (who: Browser) => { const { ok, told } = await who.run(() => endSearchConsole("s1")); expect(ok).toBe(true); return told as string; }, said: string[] = [];
+    for (const who of [eve, max, kim]) { await connect(ann); said.push(await end(who)); await connect(ann); await connect(ann, "s2"); said.push(await end(who)); expect(await sql("select site_id from frondsight.outside")).toEqual([{ site_id: "s2" }]); await ann.run(() => endSearchConsole("s2")); }
+    expect(new Set(said)).toEqual(new Set(["Disconnected. The terms of this site are deleted. The permission at Google ends as well, unless whoever gave it uses it for another site."]));
+    await connect(ann); await connect(ann, "s2"); expect(await end(ann)).toContain("because another site uses it"); await ann.run(() => endSearchConsole("s2")); await connect(ann); expect(await end(ann)).toContain("Google is told in a moment");
+  });
+  it("is cut by plain rules", () => {
+    const cut = (now: string[], agreed: string[], siteUrl = WHOLE) => { const { hosts, narrowed, later } = readOf(siteUrl, now, agreed); return [hosts, narrowed, later]; };
+    expect(cut(["shop.agency.test"], ["shop.agency.test"])).toEqual([["shop.agency.test"], true, []]);
+    expect(cut(["shop.agency.test", "blog.agency.test", "elsewhere.test"], ["shop.agency.test"])).toEqual([["shop.agency.test"], true, ["blog.agency.test"]]);
+    expect(cut(["agency.test"], ["shop.agency.test"])).toEqual([["shop.agency.test"], true, ["agency.test"]]);
+    expect(cut(["notshop.agency.test"], ["shop.agency.test"])).toEqual([["shop.agency.test"], true, ["notshop.agency.test"]]);
+    expect(cut([], ["shop.agency.test", "blog.agency.test"])).toEqual([["shop.agency.test", "blog.agency.test"], true, []]);
+    expect(cut(["blog.agency.test"], ["shop.agency.test", "blog.agency.test"])).toEqual([["blog.agency.test"], true, []]);
+    // Whoever agreed to all of it agreed to every part of it.
+    for (const agreed of [["agency.test"], [], ["elsewhere.test"]]) { expect(cut(["shop.agency.test"], agreed)).toEqual([["shop.agency.test"], true, []]); expect(cut(["agency.test", "shop.agency.test"], agreed)).toEqual([["agency.test"], false, []]); }
+    expect(cut(["anything.test"], ["shop.agency.test"], "https://www.agency.test/")).toEqual([["agency.test"], false, []]);
   });
 });

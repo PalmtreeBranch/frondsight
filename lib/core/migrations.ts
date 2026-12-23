@@ -1027,6 +1027,8 @@ update frondsight.api_keys k set created_by = null where created_by is not null 
 -- A workspace that was made since there are owners has none yet, and one belongs to somebody who is no admin there any more.
 update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1)
   where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
+-- What somebody's Google account shows at a site goes by the domains that the site has today. One that is added from now on waits for whoever connected it.
+update frondsight.outside o set settings = o.settings || jsonb_build_object('hosts', to_jsonb(s.hostnames)) from frondsight.sites s where s.id = o.site_id and o.service = 'google_search';
 `,
   },
 ];

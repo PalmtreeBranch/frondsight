@@ -57,6 +57,18 @@ export function propertyOf(siteUrl: string, hostnames: readonly string[]): Prope
   const under = siteUrl.startsWith("sc-domain:") && !hostnames.includes(bare(siteUrl)) ? hostnames.filter(host => rank(siteUrl, host) === 3) : [];
   return under.length ? { siteUrl, hosts: under, narrowed: true } : { siteUrl, hosts: [bare(siteUrl)], narrowed: false };
 }
+/**
+ * What a site shows of a property. `agreed` are the domains that it had when whoever connected it last had a say: the numbers
+ * are those of their account, and somebody else can add a domain to a site. What came since and is not below one of these waits
+ * for them, and stands in `later`. Whoever agreed to the whole property agreed to every part of it.
+ */
+export function readOf(siteUrl: string, hostnames: readonly string[], agreed: readonly string[] = hostnames): Property & { later: string[] } {
+  const before = propertyOf(siteUrl, agreed), within = (host: string) => before.hosts.some(one => host === one || host.endsWith(`.${one}`));
+  if (!before.narrowed) return { ...propertyOf(siteUrl, hostnames), later: [] };
+  const still = hostnames.filter(within);
+  // A site that has none of these domains any more goes on with them. With nothing to narrow it down to, the whole property would stand there.
+  return { ...before, hosts: still.length ? still : before.hosts, later: hostnames.filter(host => rank(siteUrl, host) < 9 && !within(host)) };
+}
 /** Whether a property has to do with a site at all. Other people's sites can stand in the same list. */
 export const fits = (siteUrl: string, hostnames: readonly string[]) => hostnames.some(host => rank(siteUrl, host) < 9 || bare(siteUrl) === host || bare(siteUrl).endsWith(`.${host}`));
 /** The property for the first hostname that has one, or nothing, and then a person has to choose. */
