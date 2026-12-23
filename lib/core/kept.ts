@@ -5,6 +5,8 @@
  * They are kept as text. So nobody can change what somebody else reads, and their size is known: when they take up too much, the
  * oldest go. Pages and routes each have a copy of this file, so the store stands outside.
  */
+import { whileWaited } from "./waits.ts";
+
 interface Kept { text?: string; until: number; work?: Promise<string> }
 const ALL = 100_000_000, ONE = 20_000_000;
 const holder = globalThis as unknown as { __frondsightKept?: { answers: Map<string, Kept>; size: number } };
@@ -28,7 +30,8 @@ export async function kept<T>(siteId: string, what: string, seconds: number, wor
   if (there && performance.now() < there.until) return JSON.parse(there.text!);
   drop(key);
   const mine: Kept = { until: 0 };
-  mine.work = work().then(answer => JSON.stringify(answer ?? null));
+  // Others may wait for it by the time the first one has gone.
+  mine.work = whileWaited(null, work).then(answer => JSON.stringify(answer ?? null));
   store().answers.set(key, mine);
   try {
     const text = await mine.work;

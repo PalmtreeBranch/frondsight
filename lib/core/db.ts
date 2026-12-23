@@ -12,7 +12,7 @@ const types = {
   },
 } as pg.CustomTypesConfig;
 
-const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean; __frondsightAddress?: string };
+const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean; __frondsightAddress?: string; __frondsightStop?: pg.Pool };
 
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
@@ -26,16 +26,21 @@ const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set 
 /** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). */
 export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", 10, 1, 200);
 
-export function pool(): pg.Pool {
-  if (holder.__frondsightPool) return holder.__frondsightPool;
+/** Where the database is, and how to talk to it. */
+function way(): pg.PoolConfig {
   const { DATABASE_URL, DATABASE_HOST, DATABASE_PASSWORD } = process.env;
   if (!DATABASE_URL && !DATABASE_HOST) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
-  const created = new pg.Pool({
+  return {
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
-    max: poolSize(), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
+    types, query_timeout: CLIENT_LIMIT, connectionTimeoutMillis: 10_000,
     ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
-  });
+  };
+}
+
+export function pool(): pg.Pool {
+  if (holder.__frondsightPool) return holder.__frondsightPool;
+  const created = new pg.Pool({ ...way(), max: poolSize(), idleTimeoutMillis: 30_000 });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
   holder.__frondsightPool = created;
   return created;
@@ -111,8 +116,34 @@ function withoutRow(error: unknown): never {
   throw error;
 }
 
-export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
+/** Tells the database to stop. It takes a connection of its own, since those of the pool can all be busy with what is to end. */
+async function stop(client: pg.PoolClient): Promise<void> {
+  const helper = (holder.__frondsightStop ??= new pg.Pool({ ...way(), max: 1, idleTimeoutMillis: 5_000, allowExitOnIdle: true }).on("error", () => {}));
+  await helper.query("select pg_cancel_backend($1)", [(client as unknown as { processID: number }).processID]).catch(() => {});
+}
+/** A question for as long as somebody waits for the answer. A pooler gives no way to stop one, so there it runs out. */
+async function until<T>(signal: AbortSignal, text: string, values: unknown[]): Promise<T[]> {
+  const client = await pool().connect();
+  let broken: Error | undefined, told: Promise<void> | undefined;
+  const lost = (error: Error) => { broken ??= error; }, end = () => { told = stop(client); };
+  client.on("error", lost);
+  try {
+    signal.throwIfAborted(); signal.addEventListener("abort", end, { once: true });
+    return (await client.query(text, plain(values))).rows as T[];
+  } catch (error) { if (signal.aborted) throw signal.reason; return withoutRow(error); }
+  finally {
+    signal.removeEventListener("abort", end);
+    // Until the database has heard of it, the next question on this connection would be the one that is stopped.
+    await told; client.release(broken);
+    if (!broken) client.off("error", lost);
+  }
+}
+
+/** `signal` ends when nobody waits for the answer any more. */
+export async function sql<T = Row>(text: string, values: unknown[] = [], signal?: AbortSignal | null): Promise<T[]> {
   await ready();
+  signal?.throwIfAborted();
+  if (signal && !holder.__frondsightPooler) return until<T>(signal, text, values);
   if (holder.__frondsightPooler) return (await tx(db => db.query(text, values))).rows as T[];
   return (await pool().query(text, plain(values)).catch(withoutRow)).rows as T[];
 }

@@ -1,6 +1,7 @@
 import { json, noKey } from "@/lib/api/http.ts";
 import { siteForKey } from "@/lib/auth/keys.ts";
 import { isBusy } from "@/lib/core/gate.ts";
+import { whileWaited } from "@/lib/core/waits.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
 import { publicMessage } from "@/lib/reports/mcp.ts";
 import { reportByName, reports } from "@/lib/reports/registry.ts";
@@ -17,5 +18,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
   const { searchParams } = new URL(request.url), args: Record<string, any> = {}, filters: Record<string, string[]> = {};
   for (const [key, value] of searchParams) if (!key.startsWith("filter.")) args[key] = value; else filters[key.slice(7)] = searchParams.getAll(key);
   if (Object.keys(filters).length) args.filters = filters;
-  try { return json(await report.run(site, args)); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }
+  try { return json(await whileWaited(request.signal, () => report.run(site, args))); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }
 }
