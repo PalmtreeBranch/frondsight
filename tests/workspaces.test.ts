@@ -54,7 +54,7 @@ describe("an install of one's own", () => {
   it("makes its first member an admin there, also after the demo", async () => {
     await demo(); expect(await start()).toBe("/");
     expect(await count("workspaces")).toBe(1); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }]);
-    const me = await ann.run(currentMember); expect(Object.keys(me).sort()).toEqual(["email", "id", "session_epoch"]);
+    const me = await ann.run(currentMember); expect(Object.keys(me).sort()).toEqual(["email", "id", "last", "session_epoch"]);
     expect((await sitesFor(me.id)).map(site => [site.id, site.role])).toEqual([["demo", "admin"]]);
   });
   it("lets only one of two become its first admin, whatever else begins at the same time", async () => {
