@@ -114,9 +114,9 @@ async function voided(id: string): Promise<{ paid: boolean }> {
     return { paid: status === "paid" };
   }
 }
-/** Stripe leaves invoices open when their subscription ends, and in the portal they could still be paid. When this fails, the next look makes up for it. */
-async function voidLeftovers({ row, all, counts }: Found): Promise<void> {
-  if (counts?.status !== "canceled") return;
+/** Stripe leaves invoices open when their subscription ends, and in the portal they could still be paid, also next to a new plan. When this fails, the next look makes up for it. */
+async function voidLeftovers({ row, all }: Found): Promise<void> {
+  if (!all.some(isOver)) return;
   try {
     for (const invoice of await stripe.all("/v1/invoices", { customer: row.customer_id!, status: "open" }))
       if (all.some(sub => sub.id === invoice.parent?.subscription_details?.subscription && isOver(sub))) await voided(invoice.id);
@@ -125,14 +125,12 @@ async function voidLeftovers({ row, all, counts }: Found): Promise<void> {
 
 /** Asks Stripe and stores the answer. */
 export async function refreshSubscription(workspaceId: string, ended?: string): Promise<void> {
-  if (!billingSettings().key) return;
-  const found = await look(workspaceId, ended);
-  // Somebody who changes the plan right now does this too when they are done.
-  if (found?.counts?.status === "canceled") await withLease(lease(workspaceId), async () => { await voidLeftovers(found); return true; });
+  const found = billingSettings().key ? await look(workspaceId, ended) : undefined;
+  if (found) await voidLeftovers(found);
 }
 /** After a change. It is made, whatever happens here, and Stripe sends an event for it too. */
 async function settle(workspaceId: string): Promise<void> {
-  try { const found = await look(workspaceId); if (found) await voidLeftovers(found); }
+  try { await refreshSubscription(workspaceId); }
   catch (error) { console.error(`[frondsight] could not look at the plan of ${workspaceId} after a change:`, error instanceof Error ? printable(error.message) : error); }
 }
 
@@ -472,9 +470,5 @@ export async function endSubscription(workspaceId: string): Promise<void> {
 /** Ends a checkout that is still open, then asks Stripe what the workspace has. */
 export async function closeCheckout(workspaceId: string): Promise<void> {
   if (!(await toEnd(workspaceId))) return;
-  await alone(workspaceId, async () => {
-    await endCheckout(workspaceId);
-    const found = await look(workspaceId);
-    if (found) await voidLeftovers(found);
-  });
+  await alone(workspaceId, async () => { await endCheckout(workspaceId); await refreshSubscription(workspaceId); });
 }

@@ -221,6 +221,12 @@ describe("buying", () => {
     expect((await buy(other)).customer).not.toBe("cus_gone");
   });
 
+  it("gives nobody an address for a workspace that is gone in the meantime", async () => {
+    const workspace = await workspaceIn("ended");
+    meanwhile(/^POST \/v1\/checkout\/sessions$/, () => sql("delete from frondsight.workspaces where id = $1", [workspace]));
+    await expect(startCheckout(workspace, "growth", "month", JO)).rejects.toThrow("This workspace no longer exists.");
+  });
+
   it("leaves nothing to pay for the plan before", async () => {
     const workspace = await workspaceIn("ended"), before = await buy(workspace, "starter");
     // Stripe gave up, and nobody has told us.
@@ -361,6 +367,9 @@ describe("asking Stripe", () => {
     // Another one of the same customer that nobody counts says nothing.
     await refreshSubscription(workspace, "sub_other");
     expect((await row(workspace)).status).toBe("active");
+    // Nor does any other event about this one. With the keys of two accounts mixed up, everybody would lose their plan.
+    expect((await deliver({ type: "customer.subscription.updated", data: { object: sub } })).status).toBe(200);
+    expect((await row(workspace)).status).toBe("active");
     expect((await deliver(stripe.last("customer.subscription.deleted"))).status).toBe(200);
     expect(await row(workspace)).toMatchObject({ status: "canceled", plan: "growth", subscription_id: sub.id });
     expect((await now(workspace)).state).toBe("ended");
@@ -467,20 +476,24 @@ describe("asking Stripe", () => {
     expect((await row(other.workspace)).status).toBe("canceled");
     expect((await notes()).at(-1)).toMatch(/^The plan of invoice in_\d+ is over, but Stripe does not void it\. Do it by hand, or it can still be paid\./);
   });
-  it("voids nothing else, and nothing while somebody is at it", async () => {
+  it("voids nothing else, also when several look at the same time", async () => {
     const { workspace, sub } = await bought();
     stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id);
     // Somebody buys again and the bank wants to know something. And the operator has sent an invoice for something else.
     const [open] = invoices("open"), begun = another(sub, { status: "incomplete" }), first = { ...structuredClone(open), id: "in_first" }, other = { ...structuredClone(open), id: "in_other", parent: null };
     first.parent.subscription_details.subscription = begun.id;
     for (const invoice of [first, other]) stripe.invoices.set(invoice.id, invoice);
-    await sql("insert into frondsight.leases (name, holder, until) values ($1, 'somebody', now() + interval '1 minute')", [`billing:${workspace}`]);
-    await refreshSubscription(workspace);
-    expect([(await row(workspace)).status, invoices("open").length]).toEqual(["canceled", 3]);
-    await sql("delete from frondsight.leases");
-    await refreshSubscription(workspace);
+    await Promise.all(Array.from({ length: 5 }, () => refreshSubscription(workspace)));
     expect(invoices("open").map(({ id }) => id)).toEqual([first.id, other.id]);
-    expect(open.status).toBe("void");
+    expect([open.status, await notes()]).toEqual(["void", []]);
+  });
+  it("voids what is open for the plan before, also when a new one runs", async () => {
+    const { workspace, sub } = await bought(), next = another(sub, {});
+    stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id);
+    Object.assign(next, { status: "active" });
+    const [old] = invoices("open").filter(it => it.parent.subscription_details.subscription === sub.id);
+    await refreshSubscription(workspace);
+    expect([(await row(workspace)).subscription_id, (await row(workspace)).status, old.status]).toEqual([next.id, "active", "void"]);
   });
   it("asks one question about a plan that runs, and everybody knows the answer at once", async () => {
     const { workspace } = await bought(), known = async () => (await standing(workspace)).state;
@@ -681,6 +694,19 @@ describe("changing", () => {
     stripe.giveUp(sub.id);
     await both("has no plan to change");
     expect(stripe.sentTo(/^POST \/v1\/subscriptions/)).toEqual([]);
+  });
+
+  it("is made when Stripe has made it, also when nobody can look afterwards", async () => {
+    const workspace = await workspaceIn("ended"), sub = await buy(workspace, "growth"), seen = await previewChange(workspace, "scale", "month");
+    for (const press of [() => changePlan(workspace, "scale", "month", seen), () => cancelPlan(workspace), () => keepPlan(workspace)]) {
+      let made = false;
+      stripe.before = ({ method, path }) => { if (made) return { status: 500 }; made = method === "POST" && path.startsWith("/v1/subscriptions/"); };
+      await press();
+      expect(made).toBe(true);
+      stripe.before = undefined;
+    }
+    await refreshSubscription(workspace);
+    expect(await now(workspace)).toEqual({ state: "active", plan: "scale", until: at(ends(sub)), cancels: false });
   });
 
   it("survives a cancellation in the portal while it runs", async () => {
@@ -1050,6 +1076,11 @@ describe("repairing", () => {
     await repairSubscriptions(new Date());
     expect((await sql("select 1 from frondsight.billing where status = 'active'")).length).toBe(1);
     expect((await row(all[0])).status).toBe("active");
+    // Nor at one here and one there.
+    await sql("update frondsight.billing set status = 'active', checked_at = checked_at - interval '3 days'");
+    stripe.before = ({ params }) => (/^cus_old_(0|2|4|6|8|10)$/.test(String(params.customer)) ? { status: 500 } : undefined);
+    await repairSubscriptions(new Date());
+    expect((await sql("select 1 from frondsight.billing where status = 'active'")).length).toBe(6);
     // Stripe is down: five are enough to know, and after two days a person hears about it.
     await sql("update frondsight.billing set checked_at = now() - interval '30 hours'");
     stripe.asked.length = 0; stripe.before = () => ({ status: 503 });
