@@ -121,6 +121,14 @@ describe("fetching the file of places", () => {
     expect([(await run()).again, asked.length, existsSync(join(folder, FILE))]).toEqual([0, 3, false]);
     expect([(await run()).again, asked.length, there()]).toEqual([undefined, 3, [FILE]]);
   });
+  it("keeps what it has when unpacking takes too long", async () => {
+    const asked = await dbip({ "2026-12": december }), part = `dbip-city-lite-2026-12.${december.length}.part`;
+    mkdirSync(folder); writeFileSync(join(folder, part), december);
+    expect(await failed(places.run(null, { state: {}, now: new Date(NOW), signal: AbortSignal.abort() }))).toBe("The file of places could not be fetched. Unpacking it took too long.");
+    expect(there()).toEqual([part]);
+    await run();
+    expect([there(), asked, city()]).toEqual([[FILE], [], "Malmö"]);
+  });
   it("gives up on somebody who says nothing, when its time is over", async () => {
     await dbip({}, () => true);
     const from = performance.now();
