@@ -6,7 +6,7 @@ A page that is only being read sends nothing. So a visitor counts as there for f
 
 ## The map
 
-Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. **Globe** shows the same on a ball that you can turn. The arrow keys go from place to place, and the lists below have every figure as well.
+Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. On the map, the arrow keys go from place to place. **Globe** shows the same on a ball, which you turn with the mouse, a finger or the arrow keys. The lists below have every figure as well.
 
 A visitor stands in the middle of their city or their region when more than 100,000 people live there, and otherwise in the middle of their country. Without [regions and cities](hosting.md#regions-and-cities) only the country is known.
 
