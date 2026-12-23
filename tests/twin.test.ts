@@ -63,8 +63,8 @@ beforeAll(async () => {
 
   // It is about noon in all of them, so that no day ends while they are asked.
   const hour = now.getUTCHours(), timezone = `Etc/GMT${hour < 12 ? "-" : "+"}${Math.abs(hour - 12)}`;
-  // More files than somebody gets in an hour.
-  vi.spyOn(limits.download, "allow").mockReturnValue(true);
+  // More files than somebody gets in an hour, and more pages than a workspace gets in the one minute for which the clock stands still.
+  vi.spyOn(limits.download, "allow").mockReturnValue(true); vi.spyOn(limits.pages, "allow").mockReturnValue(true);
   off = hostedOn(); const ours = await workspaceIn("active", { name: "Ours" }); workspace = await workspaceIn("active", { name: "Theirs" }); const admin = await makeMember("ann@example.com", "admin", ours), other = await makeMember("bob@example.com", "admin", workspace); ann = await signedIn(admin);
   await sql("update frondsight.sites set workspace_id = $1, timezone = $2", [ours, timezone]); forgetSite("demo"); await sql("delete from frondsight.workspaces where id not in ($1, $2)", [ours, workspace]); for (const [id, workspace_id] of [["empty", ours], ["begun", ours], ["twin", workspace]]) await makeSite(id, { workspace_id, timezone });
   const visit = async (site: string, started_at: Date, names: string[]) => { const session = await of("sessions", { id: randomUUID(), visitor_id: "somebody", started_at, last_at: started_at, entry_path: "/", exit_path: "/", channel: "Direct" }, site); for (const name of names) await of("events", { ts: started_at, name, source: "browser", visitor_id: "somebody", session_id: session.id, path: "/" }, site); };
