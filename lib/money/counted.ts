@@ -94,12 +94,15 @@ export const counted = async (site: MoneySite, amount: number, currency: string,
 
 /** An amount on its way into a table. A refund names the payment that it gives back, and takes the rate of that day, so that both together are nothing. */
 export interface Paid { amount: number | string | null; currency: string | null; at: Date | string; payment?: unknown }
-/** The day of the payment that each refund gives back. A payment that is not here leaves the refund with its own day. */
+/**
+ * The day of the payment that each refund gives back. A payment that is not here leaves the refund with its own day. Each one is
+ * looked up by itself: Postgres takes no numbers from an index on some of the rows, and would read the whole table for a list.
+ */
 async function daysOfPayments(db: Queryable, siteId: string, rows: readonly Paid[]): Promise<(row: Paid) => string> {
   const back = (row: Paid) => (Number(row.amount) < 0 && typeof row.payment === "string" ? row.payment : null), names = [...new Set(rows.flatMap(row => back(row) ?? []))];
   const days = new Map(names.length ? (await db.query(
-    `select props ->> 'payment' as payment, (min(ts) at time zone 'UTC')::date::text as day from frondsight.events
-     where site_id = $1 and source not in ('browser', 'server', 'sync') and props ->> 'payment' = any($2) and coalesce(was, revenue) > 0 group by 1`, [siteId, names])).rows.map(row => [row.payment as string, row.day as string]) : []);
+    `select n.payment, (select min((e.ts at time zone 'UTC')::date)::text from frondsight.events e where e.site_id = $1 and e.source not in ('browser', 'server', 'sync') and e.props ->> 'payment' = n.payment and coalesce(e.was, e.revenue) > 0) as day
+     from unnest($2::text[]) as n (payment)`, [siteId, names])).rows.map(row => [row.payment as string, row.day as string | null]) : []);
   return row => days.get(back(row) ?? "") ?? dayOf(row.at);
 }
 async function countedBy(db: Queryable, siteId: string, site: MoneySite, rows: readonly Paid[], kind: Kind): Promise<(Counted | null)[]> {
@@ -146,9 +149,9 @@ const STEP = 1_000;
 /** Payments, from the newest to the oldest. `ids` is for some of them. Gives back the last one that it looked at. */
 async function countPayments(db: Queryable, siteId: string, site: Settings, { after, since, ids }: { after?: string[] | null; since?: string; ids?: readonly (number | string)[] }): Promise<{ seen: number; changed: number; after: string[] | null }> {
   const { rows } = await db.query(
-    `select id::text, ts::text, revenue::text as amount, currency, was::text, was_currency as "wasCurrency", (ts at time zone 'UTC')::date::text as at, case when revenue < 0 then props ->> 'payment' end as payment
-     from frondsight.events where site_id = $1 and revenue is not null and currency is not null
-       ${ids ? "and id = any($2::bigint[])" : `${after ? "and (ts, id) < ($3::timestamptz, $4::bigint)" : ""} ${since ? `and ts >= $${after ? 5 : 3}::date` : ""} order by ts desc, id desc limit $2`}`,
+    `select e.id::text, e.ts::text, e.revenue::text as amount, e.currency, e.was::text, e.was_currency as "wasCurrency", (e.ts at time zone 'UTC')::date::text as at, case when e.revenue < 0 then e.props ->> 'payment' end as payment
+     from frondsight.events e where e.site_id = $1 and e.revenue is not null and e.currency is not null
+       ${ids ? "and e.id = any($2::bigint[])" : `${after ? "and (e.ts, e.id) < ($3::timestamptz, $4::bigint)" : ""} ${since ? `and e.ts >= $${after ? 5 : 3}::date` : ""} order by e.ts desc, e.id desc limit $2`}`,
     [siteId, ids ?? STEP, ...(after ?? []), ...(since ? [since] : [])]);
   const other = rows.filter(row => row.wasCurrency !== null || row.currency !== site.currency), now = await countedBy(db, siteId, site, other.map(row => ({ amount: row.was ?? row.amount, currency: row.wasCurrency ?? row.currency, at: row.at, payment: row.payment })), "payment");
   const changed = other.flatMap((row, index) => (differs(now[index]!, row) ? [{ row, now: now[index]! }] : []));
@@ -212,7 +215,7 @@ export async function countSubscriptions(db: Queryable, siteId: string, ids: rea
 async function countCosts(db: Queryable, siteId: string, site: Settings, { after, since }: { after?: string[] | null; since?: string }): Promise<{ seen: number; changed: number; after: string[] | null }> {
   await lockCosts(db, siteId);
   const { rows } = await db.query(
-    `select id::text, amount::text, $2::text as currency, was::text, was_currency as "wasCurrency", first_day::text as at from frondsight.spend where site_id = $1 and was_currency is not null ${after ? "and id > $4::uuid" : ""} ${since ? `and first_day >= $${after ? 5 : 4}::date` : ""} order by id limit $3`,
+    `select s.id::text, s.amount::text, $2::text as currency, s.was::text, s.was_currency as "wasCurrency", s.first_day::text as at from frondsight.spend s where s.site_id = $1 and s.was_currency is not null ${after ? "and s.id > $4::uuid" : ""} ${since ? `and s.first_day >= $${after ? 5 : 4}::date` : ""} order by s.id limit $3`,
     [siteId, site.currency, STEP, ...(after ?? []), ...(since ? [since] : [])]);
   const now = await countedBy(db, siteId, site, rows.map(row => ({ amount: row.was, currency: row.wasCurrency, at: row.at })), "cost"), changed = rows.flatMap((row, index) => (differs(now[index]!, row) ? [{ id: row.id as string, now: now[index]! }] : []));
   if (changed.length) await db.query("update frondsight.spend s set amount = t.amount, was = t.was, was_currency = t.was_currency from unnest($2::uuid[], $3::numeric[], $4::numeric[], $5::text[]) as t (id, amount, was, was_currency) where s.site_id = $1 and s.id = t.id",

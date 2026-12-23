@@ -221,6 +221,23 @@ describe("counting again", () => {
     // The one from 2024 has no rate, because the bank's rates here begin two years later.
     expect((await sql("select count(*) as n from frondsight.events where currency = 'USD'"))[0].n).toBe(1);
   });
+  it("leaves out none of many payments in the same second", async () => {
+    await keepRates([whole]); await flat("2026-12-18", { USD: "1.069" });
+    await makeSite("s1", { currency: "EUR", convert: true });
+    // Their ids go from four digits to five, as text 9999 would come after 10000.
+    const [{ next }] = await sql("select greatest(9000, max(id) + 1)::int as next from (select id from frondsight.events union all select 0) e"), first = 10 ** String(next + 1500).length - 1500;
+    await sql("insert into frondsight.events (id, site_id, ts, name, source, revenue, currency) overriding system value select n, 's1', '2026-12-21 12:00Z', 'invoice_paid', 'stripe', 49, 'USD' from generate_series($1::bigint, $1::bigint + 2999) n", [first]);
+    await insert("spend", { site_id: "s1", first_day: "2026-12-21", last_day: "2026-12-21", channel: "Paid search", auto_channel: "Paid search", amount: 0, was: 10, was_currency: "USD" });
+    await chore();
+    expect(await sql("select currency, count(*) as n from frondsight.events group by 1")).toEqual([{ currency: "EUR", n: 3000 }]);
+  });
+  it("goes through more costs than fit into one step", async () => {
+    await keepRates([whole]); await flat("2026-12-18", { USD: "1.25" });
+    await makeSite("s1", { currency: "EUR", convert: true });
+    await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, amount, was, was_currency) select 's1', '2026-12-21', '2026-12-21', 'Paid search', 'Paid search', 0, n, 'USD' from generate_series(1, 2500) n");
+    await chore();
+    expect((await sql("select count(*) as n, bool_and(amount = round(was / 1.25, 2)) as good from frondsight.spend"))[0]).toEqual({ n: 2500, good: true });
+  });
   it("does not write what stays the same", async () => {
     await keepRates(made("2026-11-02"));
     await makeSite("s1", { currency: "EUR", convert: true });
