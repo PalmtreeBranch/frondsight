@@ -27,14 +27,14 @@ describe("a value in .env", () => {
 
   it.skipIf(!compose)("comes out of Docker as it was typed, for the app and for the backups", () => {
     const needs = ["DOMAIN", "APP_SECRET", "POSTGRES_PASSWORD", "BACKUP_KEY", "BACKUP_S3_ENDPOINT", "BACKUP_S3_REGION", "BACKUP_S3_BUCKET", "BACKUP_S3_KEY"], docker = { PATH: process.env.PATH, HOME: process.env.HOME } as unknown as NodeJS.ProcessEnv;
-    bash(needs.map(name => `keep ${name} there`).join("; "));
-    for (const value of VALUES.filter(Boolean)) {
-      // The app gets the whole file, and the backups what stands in compose.yml. The line after it shows whether a quote ended where it should.
-      bash('keep SMTP_URL "$VALUE"; keep MAIL_FROM next; keep BACKUP_S3_SECRET "$VALUE"', { VALUE: value });
-      const { services } = JSON.parse(execFileSync("docker", ["compose", "config", "--format", "json"], { cwd: folder, env: docker, encoding: "utf8" })), of = (part: string, name: string) => services[part].environment[name].replaceAll("$$", "$");
-      expect([of("web", "SMTP_URL"), of("backup", "PGBACKREST_REPO1_S3_KEY_SECRET"), of("web", "MAIL_FROM")], value).toEqual([value, value, "next"]);
-    }
-  }, 60_000);
+    const values = VALUES.filter(Boolean), names = values.map((_, at) => `V${at}`), hard = "aÅ$ö#\"'\\ x=";
+    bash(`for name in ${needs.join(" ")}; do keep $name there; done; for name in ${names.join(" ")} BACKUP_S3_SECRET; do keep "$name" "\${!name}"; done`, { ...Object.fromEntries(values.map((value, at) => [names[at], value])), BACKUP_S3_SECRET: hard });
+    // The app gets the whole file, and the backups what is named for them. Each value shows whether the quotes of the one above it ended where they should.
+    writeFileSync(join(folder, "compose.override.yml"), JSON.stringify({ services: { backup: { environment: Object.fromEntries(names.map(name => [name, `\${${name}}`])) } } }));
+    const { services } = JSON.parse(execFileSync("docker", ["compose", "config", "--format", "json"], { cwd: folder, env: docker, encoding: "utf8" })), of = (part: string, name: string): string => services[part].environment[name].replaceAll("$$", "$");
+    for (const part of ["web", "backup"]) expect(names.map(name => of(part, name)), part).toEqual(values);
+    expect(of("backup", "PGBACKREST_REPO1_S3_KEY_SECRET")).toBe(hard);
+  });
 
   it("is read as others write it", () => {
     writeFileSync(join(folder, ".env"), ["A=one", "A=two", "  B = three # a comment", "export C='it is $5'", 'D="a \\"b\\" \\$c \\\\"  # more', "E= # nothing", "#F=off", "G='a#b' # c", "H=a#b", "I=last\r"].join("\n"));
