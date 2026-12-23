@@ -52,7 +52,7 @@ beforeEach(async () => {
 afterEach(() => {
   // A round goes on when something fails in it, so a mistake in our own code shows only in the log.
   const ours = vi.mocked(console.error).mock.calls.flat().map(String).filter(text => /Cannot read|is not a function|is not iterable|Invalid (time|date)/i.test(text));
-  off(); vi.restoreAllMocks(); expect(ours).toEqual([]);
+  off(); vi.unstubAllEnvs(); vi.restoreAllMocks(); expect(ours).toEqual([]);
 });
 afterAll(async () => { await box.close(); await stop(); });
 
@@ -120,6 +120,11 @@ describe("a message to the admins", () => {
   it("says when the trial ends and what comes after it", async () => {
     expect(await read(await workspaceIn("trial", { trial_ends_at: after(3) }), "trial-ending")).toEqual([
       'The trial of "Acme" ends on 8 March 2027', "Choose a plan before 8 March 2027, and everything goes on as it is. Without one nobody can read the reports from then on.", [TAKEN("22 March 2027"), ...KEPT("7 May 2027")], "Choose a plan (plan)"]);
+  });
+  it("names days as they are in UTC, wherever the server stands", async () => {
+    vi.stubEnv("TZ", "Pacific/Kiritimati"); expect(new Date("2027-03-08T12:00:00Z").getDate()).toBe(9);
+    const id = await workspaceIn("trial", { trial_ends_at: at("2027-03-08T12:00:00Z") }); await join(id); await care(); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" ends on 8 March 2027']);
+    expect(await sql("select kind, period from frondsight.notices")).toEqual([{ kind: "trial-ending", period: "2027-03-08" }]);
   });
   it("says what counts when a free plan ends", async () => {
     const free = { ...old, gift_plan: "scale", gift_until: after(7) }, subject = 'The free plan of "Acme" ends on 12 March 2027', first = '"Acme" has the plan Scale for free until 12 March 2027.', paid = " From then on the plan counts that you pay for: ", LARGER = "If that is not enough, choose a larger plan before then.";
