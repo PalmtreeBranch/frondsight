@@ -34,13 +34,13 @@ export function Join({ token, email, workspace, role, by, until, step, me }: { t
     <div><h1>You are invited</h1><p className={ui.lead}><strong className={styles.who}>{by}</strong> invites you to the workspace <strong className={styles.who}>{workspace}</strong>. {CAN[role]}</p></div>
     <div className={ui.form}>
       {step === "password" && <><p>Choose a password for {who}, and you are in.</p><SendForm action={joinWorkspace} submit="Join" again><input type="hidden" name="token" value={token} /><Username email={email} /><NewPassword /></SendForm></>}
-      {step === "sign-in" && <><p>There is an account for {who} already. Sign in with it, and you come back here.</p><div className={ui.row}><LinkButton href={signInPath(here)} size="md">Sign in</LinkButton></div></>}
+      {step === "sign-in" && <><p>There is an account for {who} already. Sign in with it, and you come back here.</p><LinkButton href={signInPath(here)} size="md">Sign in</LinkButton></>}
       {step === "sign-out" && <><p>The invitation is for {who}, and you are signed in as <strong className={styles.who}>{me}</strong>. Sign out in this browser, and you come back here.</p><SignOutButton next={here}>Sign out</SignOutButton></>}
       {step === "accept" && <><p>You join with your account, {who}.</p>{error && <Alert tone="danger" title={error} />}<Button loading={busy} onClick={accept}>Join</Button></>}
     </div>
     <div className={ui.stack}>
       <p className={ui.hint}>The invitation works until {until}. When you decline it, your address is deleted at once.</p>
-      <div><DeclineButton size="md" workspace={workspace} action={async () => { const result = await declineWithLink({ token }); if (result.ok) setDeclined(true); return result; }} /></div>
+      <div><DeclineButton alone workspace={workspace} action={async () => { const result = await declineWithLink({ token }); if (result.ok) setDeclined(true); return result; }} /></div>
       <Help />
     </div>
   </AuthLayout>;

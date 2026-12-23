@@ -33,7 +33,7 @@ export default async function Account() {
       {invitations.length > 0 && <Section title="Open invitations"><Invitations invitations={invitations.map(invited)} /></Section>}
       <Section title="Email address" hint="You sign in with it, and our mails go there."><AddressForm email={email} /></Section>
       <Section title="Password" hint={<>You do not know the one you have now? <Link className={ui.link} href="/forgot">Get a link by email</Link></>}><PasswordForm email={email} /></Section>
-      <Section title="Workspaces" action={<LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, only_admin }) => <div key={id} className={ui.item}>
+      <Section title="Workspaces" action={!alone && <LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, only_admin }) => <div key={id} className={ui.item}>
         <div className={ui.itemText}><Link className={ui.rowLink} href={`/workspace/${id}`}>{name}</Link><span className={ui.hint}>{only_admin ? "You are the only admin. To leave, make somebody else an admin first, or delete the workspace." : role === "admin" ? "Admin" : "Viewer"}</span></div>
         {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} />}
       </div>)}</div> : <p className={ui.muted}>You are in no workspace.</p>}</Section>

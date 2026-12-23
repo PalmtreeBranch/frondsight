@@ -34,7 +34,7 @@ export function PeopleList({ workspace, me, people, slack }: { workspace: Worksp
     {error && <Alert tone="danger" title={error} />}
     {ended && <Alert tone="info" title={ended.length === 1 ? "An invitation that they sent has ended" : `${several(ended.length, "invitation")} that they sent have ended`}>{ended.join(", ")}. Invite them again if they should still come.</Alert>}
     {asking && (asking.what === "remove"
-      ? <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${asking.person.email}?`} text={`They can no longer see this workspace, and its alerts and summaries stop coming to them. Their account stays.${asking.person.role === "admin" ? " Invitations that they sent end." : ""}`} confirm="Remove" done="Removed" action={() => change(removeMember(workspace.id, asking.person.id))}><GoesOn person={asking.person} slack={slack} /></ConfirmDialog>
+      ? <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${asking.person.email}?`} text={`They can no longer see this workspace, and its alerts and summaries stop coming to them. Their account stays.${asking.person.role === "admin" ? " Invitations that they sent end." : ""}`} confirm="Remove" done="Access removed" action={() => change(removeMember(workspace.id, asking.person.id))}><GoesOn person={asking.person} slack={slack} /></ConfirmDialog>
       : <ConfirmDialog open={open} onOpenChange={setOpen} title={`Make ${asking.person.email} a viewer?`} text="They can still read every report, and no longer change anything. Invitations that they sent end." confirm="Make a viewer" done="Now a viewer" action={() => change(setRole(workspace.id, asking.person.id, "viewer"))}><GoesOn person={asking.person} /></ConfirmDialog>)}
   </div>;
 }

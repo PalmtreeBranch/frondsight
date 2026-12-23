@@ -10,7 +10,7 @@ import { cx, ui } from "./ui";
  * links that keep to themselves where somebody came from, because the address of such a page can hold the token of a link.
  */
 export function AuthLayout({ children }: { children: ReactNode }) {
-  const { hosted, operator } = useService(), name = <><Mark field size={24} />FrondSight</>, main = <main className={ui.authMain}><div className={ui.authBox}>{children}</div></main>;
+  const { hosted, operator } = useService(), name = <><Mark field size={24} />FrondSight</>, main = <main className={cx(ui.authMain, hosted && ui.main)} tabIndex={hosted ? -1 : undefined}><div className={ui.authBox}>{children}</div></main>;
   return <div className={ui.auth}>
     <div className={ui.field}>{hosted ? <a href="/" rel="noreferrer" className={cx(ui.brand, styles.home)}>{name}</a> : <span className={ui.brand}>{name}</span>}<Mark field size={320} /><p className={ui.fieldText}>See what makes your product grow</p></div>
     {hosted ? <div className={styles.side}>{main}<footer className={styles.foot}>

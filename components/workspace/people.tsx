@@ -3,8 +3,9 @@ import { AskAdmin } from "@/components/app/ask-admin";
 import { Section, ui } from "@/components/app/ui";
 import { openInvitations } from "@/lib/accounts/invitations.ts";
 import { keysOf, peopleOf } from "@/lib/accounts/people.ts";
+import { INVITE_DAYS } from "@/lib/billing/plans.ts";
 import { sql } from "@/lib/core/db.ts";
-import { date } from "@/lib/format.ts";
+import { date, several } from "@/lib/format.ts";
 import { lockedText } from "@/lib/workspace/standing.ts";
 import { InviteForm, OpenInvitations, PeopleList } from "./people-list";
 import type { TabProps } from "./tab.ts";
@@ -19,7 +20,7 @@ export async function PeopleSection({ workspace: { id, name }, member, standing 
   const day = (at: Date) => date(at, "UTC"), made = (person: string) => keys.filter(key => key.made_by === person).map(key => ({ id: key.id, name: key.name, site: key.site, href: `/${key.site_id}/settings?tab=${key.kind === "read" ? "claude" : "install"}` }));
   return <>
     <Section title="People" hint="An admin can change everything. A viewer can read every report."><PeopleList workspace={{ id, name }} me={member.id} people={people.map(person => ({ id: person.id, email: person.email, role: person.role, since: day(person.since), keys: made(person.id) }))} slack={slack} /></Section>
-    <Section title="Invite somebody" hint="They get a mail with a link that works for 7 days.">{standing.reports ? <InviteForm workspace={{ id, name }} /> : <p className={ui.card}>Nobody can be invited right now. {lockedText(standing)}</p>}</Section>
+    <Section title="Invite somebody" hint={standing.reports && `They get a mail with a link that works for ${several(INVITE_DAYS, "day")}.`}>{standing.reports ? <InviteForm workspace={{ id, name }} /> : <p className={ui.card}>Nobody can be invited right now. {lockedText(standing)}</p>}</Section>
     {invitations.length > 0 && <Section title="Open invitations" hint="To change a role, invite the same address again."><OpenInvitations workspace={{ id, name }} again={standing.reports} invitations={invitations.map(({ id, email, role, by, expires_at }) => ({ id, email, role, by, until: day(expires_at) }))} /></Section>}
   </>;
 }
