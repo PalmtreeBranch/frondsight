@@ -28,8 +28,8 @@ describe("links between reports", () => {
   /** Whoever adds a link from one report to another without `carry` loses the filters and the period of the reader. */
   it("are all made with it", () => {
     const root = fileURLToPath(new URL("..", import.meta.url)), found: string[] = [];
-    // Alerts and settings are not reports, and the frame around the pages of a workspace has no site at hand.
-    for (const folder of ["app/[site]", "components"]) for (const file of readdirSync(root + folder, { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file) && !/^(?:alerts|settings)\/|frame-shell/.test(file)) {
+    // Alerts and settings are not reports, and neither are the pages of a workspace, of an account, and one that says that something is not allowed.
+    for (const folder of ["app/[site]", "components"]) for (const file of readdirSync(root + folder, { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file) && !/^(?:alerts|settings|account|workspace)\/|frame-shell|ask-admin/.test(file)) {
       for (const [i, line] of readFileSync(`${root}${folder}/${file}`, "utf8").split("\n").entries()) for (const match of line.matchAll(/(.{0,40})`\/\$\{(?:site\.id|siteId)\}(?:\/(?:sources|leads|revenue|funnels|events|accounts|visits|live|journeys|retention)\b[^`]*)?`/g)) {
         if (!/(?:carry|withQuery)\((?:id === "overview" \? )?$|\bpath(?: =|:) $|\bpath=\{$|redirect\($/.test(match[1])) found.push(`${folder}/${file}:${i + 1} ${match[0].trim()}`);
       }
