@@ -41,7 +41,8 @@ async function makeMoment() {
   for (const [key, member_id] of [[61, LEE], [62, CY]] as [number, string][]) await insert("mail_links", { id: id(key), kind: "reset", email: "x@example.com", member_id, token_hash: `link ${key}`, created_at: before, expires_at: soon });
   await insert("billing", { workspace_id: GAMMA, customer_id: "cus_gamma", status: "none", checked_at: before });
   for (const [key, name] of [[71, "Orders"], [72, "People"], [73, "Stock"]] as [number, string][]) await insert("sources", { id: id(key), site_id: "shop", name, url_env: `DATABASE_${key}`, mapping: JSON.stringify({ accounts: [] }), created_at: before });
-  for (const site_id of ["shop", "gamma"]) await insert("stripe_connections", { site_id, key_enc: "x", key_end: "1234", heard_at: before, connected_at: before });
+  await insert("sources", { id: id(74), site_id: "blog", name: "Posts", url_env: "DATABASE_74", mapping: JSON.stringify({ accounts: [] }), created_at: before });
+  for (const site_id of ["shop", "gamma", "blog"]) await insert("stripe_connections", { site_id, key_enc: "x", key_end: "1234", heard_at: before, connected_at: before });
   await insert("removed", { kind: "site", id: "long-gone", at: before }); await insert("leases", { name: "round:care", holder: "worker", until: M });
 
   for (const site_id of ["shop", "gamma"]) {
@@ -55,6 +56,8 @@ async function makeMoment() {
     // A payment of a customer of whom it was not known yet whose it is.
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "st:in_1" });
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_other" }), dedupe_key: "st:in_2" });
+    // What the customer's own server said about it is not from Stripe, and stays.
+    await insert("events", { ...row, name: "invoice_seen", source: "server", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "s:own" });
     for (const [key, source, extra] of [["s:1", "server", {}], ["s:2", "server", {}], ["s:3", "server", { account_id: "org_1" }], ["b:4", "browser", { user_id: "o'rg_ü/jane" }]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: "demo", ...extra }); await insert("events", { ...row, name: "lead", source, dedupe_key: `l:${key}`, ...extra }); }
   }
 }
@@ -64,11 +67,13 @@ const goesOn = () => sql("update frondsight.leases set until = now() where name 
 /** What people take away afterwards, through the same functions as the app. */
 async function liveOn() {
   await goesOn();
-  await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and props->>'customer' = 'cus_late'");
+  await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and source = 'stripe' and props->>'customer' = 'cus_late'");
   expect(await eraseAccount("shop", "org_1")).toMatchObject({ found: true }); expect(await eraseUser("shop", "o'rg_ü/jane")).toMatchObject({ found: true }); expect(await removeLead("shop", "s:1")).toBe(true);
+  // This one began before the moment and counted only after it.
+  await sql("update frondsight.erased set erased_at = $1 where kind = 'lead'", [new Date(+since - 3_600_000)]);
   await closeWorkspace(BETA); await sql("update frondsight.workspaces set delete_after = now() where id = $1", [BETA]); await closeSite("shop2"); await sql("update frondsight.sites set delete_after = now() where id = 'shop2'"); await removeClosed(new Date(Date.now() + 1_000));
   await sql("delete from frondsight.members where id = $1", [BOB]); await insert("removed", { kind: "member", id: BOB });
-  await closeSite("blog"); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Spam' where id = $1", [GAMMA]);
+  await removeSource("blog", id(74)); await disconnectStripe("blog"); await closeSite("blog"); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Spam' where id = $1", [GAMMA]);
   await sql("delete from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [ACME, KIM]); await sql("update frondsight.workspace_members set role = 'admin' where member_id = $1", [LEE]);
   await setPassword(JO, "a new password of Jo"); await sql("update frondsight.members set email = 'jo@acme.example' where id = $1", [JO]);
   await sql("update frondsight.members set email = 'moving' where id = $1", [ANN]); await sql("update frondsight.members set email = 'ann@example.com' where id = $1", [BEN]); await sql("update frondsight.members set email = 'ben@example.com' where id = $1", [ANN]);
@@ -105,7 +110,7 @@ describe("a restore to an earlier moment", () => {
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
       "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  2 leads erased", "  8 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  1 API key deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace",
-      "  2 databases disconnected", "  1 Stripe account disconnected", "  1 database switched off",
+      "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off",
       "From the newest moment:", "  1 plan as it was bought", "  1 role", "  1 password", "  3 addresses", "",
       `The workspace Delta (${DELTA}) was made since then. Its admins: dan@example.com. It pays, as cus_delta at Stripe.`, "sam@example.com came to Acme since then, and has to be invited again.", "",
       "Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know.", "To do it: the same command with --yes",

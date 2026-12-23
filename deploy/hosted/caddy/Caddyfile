@@ -12,9 +12,10 @@
 	servers {
 		# HTTP/3 needs another port, and a browser would try it in vain before it sends a page view.
 		protocols h1 h2
-		# Whoever begins to send something and never ends would fill the memory of the app.
+		# Whoever begins to send something and never ends would fill the memory of the app. A piece of a file with 1 MB still gets
+		# through over a slow line.
 		timeouts {
-			read_body 10s
+			read_body 30s
 		}
 	}
 	# Visits are not logged. Errors are, but not whose they were. When a request fails, the message can name the address too,
