@@ -110,7 +110,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
         about("less", "Keeping little, and only for a time",
           "IP addresses and the full text with which a browser describes itself are not stored. Of what stands after the question mark in the address of a page, only campaign tags and the kind of ad click are kept.",
           "A browser that sends the signal Global Privacy Control never gets an id that stays.",
-          "Properties are left out when they look like an email address or a phone number, have a name such as email or message, or are longer than 200 characters. An id that looks like an email address or a phone number is refused. Ids in the paths of pages are replaced. This is a safety net and not a guarantee.",
+          "Properties are left out when they look like an email address or a phone number, have a name such as email or message, or are longer than 255 characters. An id that looks like an email address or a phone number is refused. Ids in the paths of pages are replaced. This is a safety net and not a guarantee.",
           "Names, email addresses and card details are not taken over from your payment providers. From your database we store only the columns that you pick.",
           `Visits and events are deleted after the time that you choose, and after ${many(HISTORY_MONTHS, "month")} at the latest.`,
           "The server keeps no list of the requests it answers. Its error logs hold no IP addresses, and new lines push out the old ones."),

@@ -210,7 +210,7 @@ test("every number comes from what enforces it", async () => {
   for (const name of NAMES) compare(before[name], all(name, changed), name);
   compare(saidBefore, said, "facts");
   // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
-  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "255 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
 });
 
 test("the numbers that stand in other files are the ones we name", async () => {
@@ -221,7 +221,7 @@ test("the numbers that stand in other files are the ones we name", async () => {
   expect(() => checkPassword("123456789")).toThrow("at least 10 characters");
   expect(checkPassword("1234567890")).toBe("1234567890");
   expect(Object.keys(cleanProps(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`p${i}`, i]))).props)).toHaveLength(30);
-  expect(cleanProps({ fits: "a ".repeat(100), long: "a ".repeat(101), mail: "jo@example.com", phone: "+46 70 123 45 67", email: "x", message: "x" }).props).toEqual({ fits: "a ".repeat(100) });
+  expect(cleanProps({ fits: "a ".repeat(127), long: "a ".repeat(128), mail: "jo@example.com", phone: "+46 70 123 45 67", email: "x", message: "x" }).props).toEqual({ fits: "a ".repeat(127) });
   expect(cleanId("jo@example.com")).toEqual({ id: null, rejected: true });
   // Two days after the day of a salt nothing can be worked out from it any more.
   await reset();
@@ -384,6 +384,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("320980b1727d73c259fa3e3199dc1e722ac68b420d43b57f694d84e17920055f");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c726e2a1de226e748ceacde304b554862c97502ac403fdd51e5621d517054cad");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

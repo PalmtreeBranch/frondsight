@@ -92,8 +92,8 @@ const words = (list: string) => new Set(list.split(" "));
 /** A key ends with what its value is: guest_name, contactEmail, "Phone number". The lists hold English and Swedish. */
 const PRIVATE = words("email mail epost phone telephone telefon mobile mobil cell tel fax address adress password passwd pwd token secret ssn personnummer personnr passport ip dob birthday birthdate message transcript content body note notes comment comments jwt cookie authorization iban firstname lastname fullname middlename surname forename nickname username förnamn efternamn namn phonenumber mobilenumber emailaddress ipaddress postaladdress streetaddress apikey accesstoken "
   + "telefonnummer telefonnr mobilnummer mobilnr mejl epostadress postadress mejladress mailadress gatuadress hemadress fornamn meddelande meddelanden kommentar kommentarer anteckning anteckningar");
-/** These only make "name" personal when they come before it. A plan, a step or a feature has a name too. */
-const NAMED = words("guest customer client user first last full middle given family contact owner company organization organisation org account caller lead person member staff employee author sender recipient patient student parent child driver host buyer seller billing shipping nick legal business display real maiden");
+/** These only make "name" personal when they come before it. A plan, a step, a feature and a company have a name too. */
+const NAMED = words("guest customer client user first last full middle given family contact owner account caller lead person member staff employee author sender recipient patient student parent child driver host buyer seller billing shipping nick legal business display real maiden");
 const NUMBERED = words("phone mobile mobil cell tel telephone telefon fax personal identity passport card bank iban security social ssn id");
 const KEYED = words("api secret private access auth encryption signing");
 const DIGITS = words("phone telephone telefon mobile mobil cell tel fax ssn personnummer personnr passport dob birthday birthdate phonenumber mobilenumber telefonnummer telefonnr mobilnummer mobilnr number nr no");
@@ -112,26 +112,37 @@ export const namesPerson = (key: string) => privateKey(key, "");
 
 export type Props = Record<string, string | number | boolean>;
 
+/** The most properties of one event, and the most characters of one of them. The agreement and the guides name both. */
+export const PROPERTIES = 30, LONGEST = 255;
 /** Counted the way people count: an emoji is one character. */
-const isLong = (text: string) => text.length > 200 && [...text].length > 200;
+const isLong = (text: string) => text.length > LONGEST && [...text].length > LONGEST;
+/** Why a property was left out: it can name a person, it is a long text, it is no plain value, or there are too many. */
+export type Left = "personal" | "long" | "kind" | "many";
 
-/** Flat, short, bounded. With the guard on, keys that name personal data, values that look like it and long texts are left out. */
-export function cleanProps(input: unknown, guard = true): { props: Props; dropped: string[] } {
-  const props: Props = {}, dropped = new Set<string>();
+/**
+ * Flat, short, bounded. With the guard on, keys that name personal data, values that look like it and long texts are left out
+ * whole: a long text is nearly always something that a person wrote. `why` is only there when something was dropped.
+ */
+export function cleanProps(input: unknown, guard = true): { props: Props; dropped: string[]; why?: Map<string, Left> } {
+  const props: Props = {}, dropped = new Map<string, Left>();
   if (!input || typeof input !== "object" || Array.isArray(input)) return { props, dropped: [] };
   let kept = 0, seen = 0;
   for (const rawKey in input) {
     if (++seen > 200) break;
     const value = (input as Record<string, unknown>)[rawKey], key = cleanText(rawKey.slice(0, 200).trim(), 64);
     if (!key || value === null || value === undefined) continue;
-    const text = typeof value === "string" ? value.slice(0, 200 + MARGIN) : null;
-    if (kept >= 30 || !["string", "number", "boolean"].includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) { dropped.add(key); continue; }
-    if (guard && (privateKey(key, value) || looksPersonal(rawKey.slice(0, 200)) || (text !== null && (isLong(text) || looksPersonal(text))))) { dropped.add(looksPersonal(key) ? "(a personal key)" : key); continue; }
+    const text = typeof value === "string" ? value.slice(0, 2 * LONGEST + MARGIN) : null;
+    if (!["string", "number", "boolean"].includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) { dropped.set(key, "kind"); continue; }
+    if (guard) {
+      const left = privateKey(key, value) || looksPersonal(rawKey.slice(0, 200)) ? "personal" : text === null ? null : isLong(text) ? "long" : looksPersonal(text) ? "personal" : null;
+      if (left) { dropped.set(looksPersonal(key) ? "(a personal key)" : key, left); continue; }
+    }
+    if (kept >= PROPERTIES) { dropped.set(key, "many"); continue; }
     // "__proto__" would set the prototype instead of a property.
-    Object.defineProperty(props, key, { value: text === null ? value : cleanText(text, 200), enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(props, key, { value: text === null ? value : cleanText(isLong(text) ? [...text].slice(0, LONGEST).join("") : text, 2 * LONGEST), enumerable: true, writable: true, configurable: true });
     kept++;
   }
-  return { props, dropped: [...dropped] };
+  return { props, dropped: [...dropped.keys()], ...(dropped.size && { why: dropped }) };
 }
 
 /** Ids are opaque strings from your own system. An email address or a phone number is not an acceptable id. */

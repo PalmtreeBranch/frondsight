@@ -43,15 +43,22 @@ describe("privacy", () => {
   it("stops what says who somebody is, wherever it stands", () => {
     const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89"];
     for (const value of personal) { expect(cleanProps({ value }).dropped, value).toEqual(["value"]); expect(cleanId(value).rejected, value).toBe(true); }
-    const mixed = { plan_name: "Pro", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
+    const mixed = { plan_name: "Pro", company_name: "Acme", organization_name: "Acme", org_name: "Acme", companyName: "Acme", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
     expect(cleanProps(mixed)).toEqual({ props: mixed, dropped: [] });
-    for (const key of ["customer_name", "companyName", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);
+    for (const key of ["customer_name", "account_name", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);
     expect(cleanProps({ phone: 46701234567, telefonnummer: 701234567 }).dropped).toEqual(["phone", "telefonnummer"]);
   });
   it("leaves long texts out instead of keeping their beginning", () => {
-    expect(cleanProps({ reason: "a".repeat(200), story: "a".repeat(201) })).toEqual({ props: { reason: "a".repeat(200) }, dropped: ["story"] });
-    expect(cleanProps({ reason: `${"a".repeat(150)}${"😀".repeat(50)}`, story: "😀".repeat(201) }).dropped).toEqual(["story"]);
-    expect(cleanProps({ story: "a".repeat(201) }, false).props.story).toHaveLength(200);
+    expect(cleanProps({ reason: "a".repeat(255), story: "a".repeat(256) })).toMatchObject({ props: { reason: "a".repeat(255) }, dropped: ["story"] });
+    // Counted the way people count, and kept whole.
+    const smiles = `${"a".repeat(155)}${"😀".repeat(100)}`;
+    expect(cleanProps({ reason: smiles, story: "😀".repeat(256) })).toMatchObject({ props: { reason: smiles }, dropped: ["story"] });
+    expect(cleanProps({ story: "a".repeat(256) }, false).props.story).toHaveLength(255); expect(cleanProps({ story: "😀".repeat(300) }, false).props.story).toBe("😀".repeat(255));
+  });
+  it("says why it left something out", () => {
+    const { props, why } = cleanProps({ email: "x", note_to_self: "jo@example.com", story: "a".repeat(256), list: [1], "jo@example.com": 1, nothing: undefined, plan: "pro", ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`p${i}`, i])) });
+    expect([...why!]).toEqual([["email", "personal"], ["note_to_self", "personal"], ["story", "long"], ["list", "kind"], ["(a personal key)", "personal"], ["p29", "many"]]); expect(Object.keys(props)).toHaveLength(30);
+    expect(cleanProps({ plan: "pro" }).why).toBeUndefined();
   });
 });
 

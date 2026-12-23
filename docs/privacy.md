@@ -18,7 +18,7 @@ FrondSight works with ids instead of people.
 
 The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by DB-IP, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). FrondSight writes each region and city in one spelling, and leaves out districts.
 
-**Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 200 characters. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
+**Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 255 characters. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
 **From Stripe:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
 
