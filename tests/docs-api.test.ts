@@ -9,6 +9,7 @@ import { sql } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
 import examples from "../lib/docs/examples.json" with { type: "json" };
+import { kindKey } from "../lib/ingest/leads.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
 import { ids, prepared, shortened } from "../scripts/api-docs.ts";
 
@@ -22,7 +23,7 @@ const MORE: Record<string, Record<string, unknown>[]> = {
   run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
   get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
-  get_account: [{ account_id: ":left" }],
+  get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }],
 };
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
@@ -34,10 +35,16 @@ async function lived(): Promise<void> {
   const latest = "(select id from frondsight.sessions where site_id = 'demo' and account_id is null order by last_at desc limit 1)", day = STRANGE;
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);
-  await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' order by id limit 1");
+  await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' and id = $1", [known.account]);
   await sql("update frondsight.accounts set country = 'SE', region = 'Stockholm', device = 'Mobile', browser = 'Safari', os = 'iOS', hostname = 'www.demo.example', made_by = (select id from frondsight.sources where site_id = 'demo') where site_id = 'demo'");
   await sql("update frondsight.accounts set excluded = true, excluded_by = 'manual' where site_id = 'demo' and id = $1", [known.left]);
   await sql("update frondsight.funnels set steps = jsonb_set(steps, '{0,filters}', '[{\"key\":\"plan\",\"op\":\"is_not\",\"value\":\"Free\"}]') where site_id = 'demo' and position = 1");
+  // What the generator draws depends on the hour. So one account has been through everything: an ad behind every visit, a call before the first of them, and another question after it had paid.
+  const ad = "referrer_host = 'google.com', utm_source = 'google', utm_medium = 'cpc', utm_campaign = 'bookings', utm_content = 'open-all-night', utm_term = 'answering service', campaign_id = '21837465910'";
+  await sql(`update frondsight.accounts set ${ad}, landing_path = '/pricing', attributed_by = 'visit' where site_id = 'demo' and id = $1`, [known.account]);
+  await sql(`update frondsight.sessions set ${ad} where site_id = 'demo' and account_id = $1`, [known.account]);
+  for (const [id, at] of [["s:called", "(select min(started_at) - interval '1 day' from frondsight.sessions where site_id = 'demo' and account_id = $2)"], ["s:asked", "now() - interval '10 seconds'"]]) await sql(`insert into frondsight.leads (site_id, id, source, at, kind, kind_key, account_id, path, status, props, channel, auto_channel, referrer_host, utm_source, utm_campaign) values ('demo', $1, 'server', ${at}, 'Phone call', $3, $2, '/pricing', 'won', '{"minutes":4}', 'Paid social', 'Paid social', 'instagram.com', 'instagram', 'autumn-video')`, [id, known.account, kindKey("Phone call")]);
+  known.paid = (await sql("select id::text from frondsight.sessions where site_id = 'demo' and account_id = $1 order by started_at desc limit 1", [known.account]))[0].id;
   // Whoever makes the call has a company, and the others have none. The channel says the same.
   await sql("update frondsight.accounts a set props = a.props || jsonb_build_object('company', x.made), channel = case when x.made then 'Partner' else 'Fair' end from (select id, exists (select 1 from frondsight.events e where e.site_id = 'demo' and e.account_id = b.id and e.name = 'first_real_call') as made from frondsight.accounts b where site_id = 'demo') x where a.site_id = 'demo' and a.id = x.id");
   // Right after they sign up, those who will make it read something, and those who will not leave something out.
@@ -52,7 +59,7 @@ async function lived(): Promise<void> {
 
 const every = (answer: any, name: string, seen: Set<string>) => [...new Set(ANSWERS[name].list ? (answer as any[]).flatMap(one => odd(one, ANSWERS[name].answer, name, seen)) : odd(answer, ANSWERS[name].answer, name, seen))];
 let known: Record<string, string>;
-beforeAll(async () => { await reset(); await prepared(); known = await ids(); [known.left] = (await sql("select id from frondsight.accounts where site_id = 'demo' and id <> $1 order by id desc limit 1", [known.account])).map(row => row.id); await lived(); }, 60_000);
+beforeAll(async () => { await reset(); await prepared(); known = await ids(); [known.left] = (await sql("select id from frondsight.accounts where site_id = 'demo' and id <> $1 order by last_seen_at, id limit 1", [known.account])).map(row => row.id); await lived(); }, 60_000);
 afterAll(stop);
 
 it("says something about every report, and about none that is not there", () => {
