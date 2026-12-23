@@ -616,7 +616,7 @@ describe("domains whose visitors are one after a yes", () => {
     expect(joinDomains(["example.com"], ["example.com", "example.org"])).toEqual({ joined: ["example.com", "example.org"], added: ["example.org"] });
     // What was not named is not in the code, because the banner may not name it either.
     expect(joinDomains(["example.com", "example.org"], ["example.com"])).toEqual({ joined: ["example.com"], added: [] });
-    expect(joinDomains(["app.example.com", "www.example.com"], ["example.com"])).toEqual({ joined: ["example.com"], added: [] }); expect(joinDomains(["example.com"], ["shop.example.com"])).toEqual({ joined: ["shop.example.com"], added: [] });
+    expect(joinDomains(["app.example.com", "shop.example.com"], ["example.com"])).toEqual({ joined: ["example.com"], added: ["example.com"] }); expect(joinDomains(["example.com"], ["shop.example.com"])).toEqual({ joined: ["shop.example.com"], added: [] });
     // A site without a list lets every domain in, and one name more would shut out all the others.
     expect(joinDomains([], ["example.org"])).toEqual({ joined: ["example.org"], added: [] }); expect(joinDomains(["example.com"], [])).toEqual({ joined: [], added: [] });
     const many = Array.from({ length: 20 }, (_, i) => `shop${i}.example`); expect(joinDomains(many, [many[0]]).joined).toEqual([many[0]]); expect(() => joinDomains(many, ["example.org"])).toThrow("20 domains at most");

@@ -12,9 +12,9 @@ const within = (host: string, domain: string) => host === domain || host.endsWit
 /** What becomes of the domains that somebody asked for: the whole list, and those that the site did not let in until now. `own` is its list, and an empty one lets every domain in. */
 export function joinDomains(own: string[], asked: string[]): { joined: string[]; added: string[] } {
   for (const host of asked) if (!/^[^.]+(?:\.[^.]+)+$/.test(host) || SHARED.test(host)) throw new Error(`"${host}" is not a domain of your own. Write it like example.com.`);
-  const known = (host: string) => own.some(one => within(one, host) || within(host, one));
-  // Whoever names only the other domain means the one that is there already as well.
-  const joined = asked.length && !asked.some(known) ? [...own, ...asked] : asked, added = own.length ? asked.filter(host => !known(host)) : [];
+  const letIn = (host: string) => own.some(one => within(host, one)), related = (host: string) => letIn(host) || own.some(one => within(one, host));
+  // Whoever names only the other domain means the one that is there already as well. And whoever names example.com where only its shop was let in means all of it.
+  const joined = asked.length && !asked.some(related) ? [...own, ...asked] : asked, added = own.length ? asked.filter(host => !letIn(host)) : [];
   if (joined.length > MOST || own.length + added.length > MOST) throw new Error(`A site can have ${MOST} domains at most.`);
   return { joined, added };
 }
