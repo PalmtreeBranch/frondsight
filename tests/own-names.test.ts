@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { GET as asks } from "../app/internal/ask/route.ts";
+import { messages } from "../lib/chores/messages.ts";
 import { names as chore } from "../lib/chores/names.ts";
 import { closeSite } from "../lib/workspace/close.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
@@ -40,6 +41,8 @@ async function customer(id: string, extra: Record<string, unknown> = {}): Promis
 }
 const lead = (name: string, to = GOAL, more: Records = {}) => dns.set(name, { cname: to, ...more });
 const view = async (site: Site, name = "stats.acme.com") => { const row = (await namesOf(site.id)).find(item => item.name === name); return row && viewOf(row, GOAL, "UTC"); };
+/** What has arrived by mail, once everything that waits to be sent has gone. */
+async function letters() { await messages.run(null, { state: {}, now: new Date(), signal: AbortSignal.timeout(20_000) }); return box.letters; }
 /** As if everything about this name had happened so much earlier. */
 const earlier = (ms: number, name = "stats.acme.com") => sql(`update frondsight.site_names set ${["checked_at", "good_until", "certificate_until", "try_at", "gone_at", "created_at", "absent_at", "asked_at", "seen_at"].map(column => `${column} = ${column} - $2 * interval '1 millisecond'`).join(", ")},
   found = case when found ? 'since' then jsonb_set(found, '{since}', to_jsonb(((found->>'since')::timestamptz - $2 * interval '1 millisecond')::text)) else found end where name = $1`, [name, ms]).then(forgetAllowed);
@@ -201,11 +204,11 @@ describe("Whose a name is", () => {
   it("whoever shows it with a record gets it from the one who has it, with its certificate, and that one hears of it", async () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
     // The answer is the same as for a name that nobody has. Somebody else's proof is none.
-    expect((await view(b))!.says).toBe("stats.acme.com leads to FrondSight. One more record shows that this name is yours."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(box.letters).toHaveLength(0);
+    expect((await view(b))!.says).toBe("stats.acme.com leads to FrondSight. One more record shows that this name is yours."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(await letters()).toHaveLength(0);
     prove(b); await tend(b.id, "stats.acme.com", 8_000);
     expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await tagOrigin(a.id, OURS)).toBe(OURS);
     expect((await view(a))!).toMatchObject({ stage: "removed", says: expect.stringContaining("it belongs to another site now"), records: [] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.subject])).toEqual([[["a@example.com"], "stats.acme.com is set up for another site now"]]); expect(box.letters[0].text).toContain("look who can change the records of your domain"); expect(box.letters[0].text).not.toMatch(/\bb\b|b@example/);
+    expect((await letters()).map(letter => [letter.to, letter.headers.subject])).toEqual([[["a@example.com"], "stats.acme.com is set up for another site now"]]); expect(box.letters[0].text).toContain("look who can change the records of your domain"); expect(box.letters[0].text).not.toMatch(/\bb\b|b@example/);
   });
   it("of two who wait for the same record, the one who shows it", async () => {
     const [a, b] = [await customer("a"), await customer("b")];
@@ -223,7 +226,7 @@ describe("Whose a name is", () => {
     const a = await customer("a"), b = await customer("b", { workspace_id: a.workspace_id }); await ready(a);
     await expect(addName(b, jo, "stats.acme.com")).rejects.toThrow("Another site of your workspace has stats.acme.com already. Remove it there first, or take another name."); await expect(addName(a, jo, "stats.acme.com")).rejects.toThrow("stats.acme.com is on the list already.");
     await removeName(a.id, "stats.acme.com"); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
-    expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(box.letters).toHaveLength(0);
+    expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await letters()).toHaveLength(0);
   });
   it("removed by mistake, it is back at once, and the authority hears nothing of it", async () => {
     const a = await customer("a"); await ready(a);
@@ -247,7 +250,7 @@ describe("Certificates", () => {
     await go(); await removeName(site.id, name); await addName(site, jo, name); await tend(site.id, name, 2_000); expect(caddy.ordered).toHaveLength(1); expect((await nameOf(site.id, name))!.misses).toBe(1);
     await earlier(61 * MINUTE); await go(); expect(caddy.ordered).toHaveLength(2); caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 2, waits: "rest" });
     await earlier(61 * MINUTE); caddy.days = 90; await go(); expect((await view(site))!.stage).toBe("certificate");
-    await earlier(60 * MINUTE); await tend(site.id, name, 5_000); expect((await view(site))!.stage).toBe("ready"); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 0, waits: null }); expect(box.letters).toEqual([]);
+    await earlier(60 * MINUTE); await tend(site.id, name, 5_000); expect((await view(site))!.stage).toBe("ready"); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 0, waits: null }); expect(await letters()).toEqual([]);
   });
   it("one that takes its time is waited for", async () => {
     const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); caddy.slow = 1_500; await tend(site.id, "stats.acme.com", 100); expect((await view(site))!.stage).toBe("ready");
@@ -265,9 +268,9 @@ describe("Certificates", () => {
     caddy.forget(); caddy.days = null; await go(); expect((await row())).toMatchObject({ misses: 1, certificate_until: expect.any(Date) }); expect((await row()).again!.getTime() - Date.now()).toBeLessThan(11 * MINUTE);
     await go(); expect((await row())).toMatchObject({ misses: 0, waits: "room", certificate_until: null }); expect(await tagOrigin(site.id, OURS)).toBe(OURS); caddy.giveUp(); await go();
     // The old tag is gone from the pages, so nothing goes on counting there, and the record is as it should be.
-    expect(await view(site)).toMatchObject({ stage: "broken", records: [], says: "stats.acme.com has no certificate right now. The script cannot load there, so visits are missing. A new one is on its way. Until then, use the tag that Settings, Tracking shows." }); expect(box.letters).toEqual([]);
+    expect(await view(site)).toMatchObject({ stage: "broken", records: [], says: "stats.acme.com has no certificate right now. The script cannot load there, so visits are missing. A new one is on its way. Until then, use the tag that Settings, Tracking shows." }); expect(await letters()).toEqual([]);
     // Only now is anything missing for longer than a few minutes.
-    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s); expect((await view(site))!.says).toMatch(/^stats\.acme\.com has no certificate right now\. The script cannot load there, so visits are missing\. We try again at \d\d:\d\d\. Until then, use the tag/);
+    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await letters()).map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s); expect((await view(site))!.says).toMatch(/^stats\.acme\.com has no certificate right now\. The script cannot load there, so visits are missing\. We try again at \d\d:\d\d\. Until then, use the tag/);
     await earlier(61 * MINUTE); caddy.days = 90; await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("many at once wait for their turn, and those who pay come first", async () => {
@@ -292,7 +295,7 @@ describe("Certificates", () => {
   });
   it("one that ends although it should have been renewed is told, once", async () => {
     const site = await customer("a"); caddy.days = 5; await ready(site); await tend(site.id, "stats.acme.com", 8_000);
-    expect((await view(site))!.warning).toMatch(/^The certificate ends on .+, and a new one has not come yet\. We ask for it every day\.$/); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["The certificate of stats.acme.com ends soon"]);
+    expect((await view(site))!.warning).toMatch(/^The certificate ends on .+, and a new one has not come yet\. We ask for it every day\.$/); expect((await letters()).map(letter => letter.headers.subject)).toEqual(["The certificate of stats.acme.com ends soon"]);
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); dns.set("stats.acme.com", { a: [HERE] }); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!).toMatchObject({ stage: "ready", warning: expect.stringMatching(/Add one more CAA record .+ Without it the certificate ends on/) });
   });
 });
@@ -327,18 +330,18 @@ describe("A name that was ready", () => {
   it("is told of when it leads elsewhere twice, goes on for two weeks, and comes back by itself", async () => {
     const site = await customer("a"); await ready(site); dns.set("stats.acme.com"); await look(site.id, "stats.acme.com");
     // Once can be chance.
-    expect((await view(site))!).toMatchObject({ stage: "ready", warning: "There is no record for stats.acme.com any more. Put the record back." }); expect(box.letters).toHaveLength(0);
+    expect((await view(site))!).toMatchObject({ stage: "ready", warning: "There is no record for stats.acme.com any more. Put the record back." }); expect(await letters()).toHaveLength(0);
     await earlier(11 * MINUTE); await look(site.id, "stats.acme.com"); await look(site.id, "stats.acme.com");
     expect((await view(site))!).toMatchObject({ stage: "broken", says: "There is no record for stats.acme.com any more. The script cannot load there, so visits are missing. Put the record back. Until then, use the tag that Settings, Tracking shows." });
-    expect(box.letters.map(letter => letter.headers.subject)).toEqual(["stats.acme.com does not lead to FrondSight any more"]); expect(box.letters[0].text).toContain("https://stats.example.com/a/settings?tab=domain"); expect(await tagOrigin(site.id, OURS)).toBe(OURS);
+    expect((await letters()).map(letter => letter.headers.subject)).toEqual(["stats.acme.com does not lead to FrondSight any more"]); expect(box.letters[0].text).toContain("https://stats.example.com/a/settings?tab=domain"); expect(await tagOrigin(site.id, OURS)).toBe(OURS);
     await earlier(12 * DAY); await look(site.id, "stats.acme.com"); expect(await isAllowed("stats.acme.com")).toBe(true); expect((await nameOf(site.id, "stats.acme.com"))!.again!.getTime() - Date.now()).toBeLessThan(2 * HOUR);
     await earlier(3 * DAY); await look(site.id, "stats.acme.com"); expect(await isAllowed("stats.acme.com")).toBe(false); expect((await nameOf(site.id, "stats.acme.com"))!.again!.getTime() - Date.now()).toBeGreaterThan(20 * HOUR);
-    lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready"); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com"); expect(box.letters).toHaveLength(1);
+    lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready"); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com"); expect(await letters()).toHaveLength(1);
   });
   it("is not given up because name servers are silent, until that has lasted for two days", async () => {
     const site = await customer("a"); await ready(site); dns.set("stats.acme.com", { silent: true });
-    await look(site.id, "stats.acme.com", 200); await earlier(47 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!).toMatchObject({ stage: "ready", warning: "The name servers of acme.com did not answer. We ask again by ourselves." }); expect(box.letters).toHaveLength(0);
-    await earlier(2 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!.stage).toBe("broken"); expect(box.letters).toHaveLength(1);
+    await look(site.id, "stats.acme.com", 200); await earlier(47 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!).toMatchObject({ stage: "ready", warning: "The name servers of acme.com did not answer. We ask again by ourselves." }); expect(await letters()).toHaveLength(0);
+    await earlier(2 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!.stage).toBe("broken"); expect(await letters()).toHaveLength(1);
   });
   it("may go through a proxy of its own as long as visits come through it", async () => {
     const site = await customer("a"); await ready(site); for (const host of ["stats.nobody.com", null, "stats.example.com", "Stats.Acme.com:443"]) noteName(host, '{"s":"a"}'); noteName("stats.acme.com", "nothing");
