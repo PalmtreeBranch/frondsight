@@ -73,8 +73,12 @@ it("asks about the names of customers where the app answers, and lets nobody els
   expect(/@nothing \{\n\s*status ([\dx ]+)\n\s*header !X-Frondsight\n/.exec(caddy)?.[1]).toBe("301 302 303 307 308 404");
 });
 
-it("tells browsers nothing about a customer's domain that they remember", () => {
-  // What runs through proxy.ts gets the rules for our own pages, and "only with https" is one of them.
+it("answers at the name of a customer for the script and the way in for visits, and for nothing else", () => {
+  const names = read("deploy/hosted/caddy/Caddyfile").split("\n(names) {\n")[1].split("\n}\n")[0], ours = new RegExp(/@ours path_regexp file (\S+)\n/.exec(names)![1]);
+  const paths = ["/f.js", "/f-more.js", "/api/e", "/", "/login", "/shop", "/shop/settings", "/api/app/shop/status", "/api/mcp", "/internal/ask", "/p/shop.key/e", "/share/x", "/widget/x", "/sdk/frondsight.mjs", "/sw.js", "/api/e/x", "/x/f.js", "/f.js/x"]; expect(paths.filter(path => ours.test(path))).toEqual(["/f.js", "/f-more.js", "/api/e"]);
+  // Whatever is outside of the one `handle` for them is a plain 404.
+  expect(names.match(/^\t\S.*/gm)).toEqual([expect.stringMatching(/^\t@ours /), "\thandle @ours {", "\t}", "\trespond 404"]);
+  // The cookies of a customer's website stay out. And "only with https", which browsers remember, stays in: what runs through proxy.ts says it for our own pages.
+  for (const line of ["request_header -Cookie", "request_header -Authorization", "header_down -Strict-Transport-Security"]) expect(names.split("\n").map(one => one.trim())).toContain(line);
   const pages = new RegExp(`^${config.matcher[0]}$`), passes = ["/f.js", "/api/e", "/p/shop.key/f.js", "/internal/ask"]; expect(passes.filter(path => pages.test(path))).toEqual([]); expect(pages.test("/login")).toBe(true);
-  expect(read("deploy/hosted/caddy/Caddyfile").split("\n(names) {")[1].split("\n}")[0]).toMatch(/^\s*header_down -Strict-Transport-Security$/m);
 });

@@ -392,6 +392,10 @@ describe("A name that was ready", () => {
     await look(site.id, "stats.acme.com", 200); await earlier(47 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!).toMatchObject({ stage: "ready", warning: "The name servers of acme.com did not answer. We ask again by ourselves." }); expect(await letters()).toHaveLength(0);
     await earlier(2 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!.stage).toBe("broken"); expect(await letters()).toHaveLength(1);
   });
+  it("is used once a visit of its own site has come through it, and not by one of another site", async () => {
+    const site = await customer("a"); await customer("b"); await ready(site); noteName("stats.acme.com", '{"s":"b"}'); noteName("stats.acme.com", '{"s":"nobody"}'); await sql("select pg_sleep(.2)"); expect((await view(site))!.says).toContain("is ready. Replace the tag on your site");
+    noteName("stats.acme.com", '{"s":"a"}'); await vi.waitFor(async () => expect((await view(site))!.says).toBe("Visits arrive through stats.acme.com."));
+  });
   it("may go through a proxy of its own as long as visits come through it", async () => {
     const site = await customer("a"); await ready(site); for (const host of ["stats.nobody.com", null, "stats.example.com", "Stats.Acme.com:443"]) noteName(host, '{"s":"a"}'); noteName("stats.acme.com", "nothing");
     await vi.waitFor(async () => expect((await view(site))!.says).toBe("Visits arrive through stats.acme.com.")); dns.set("stats.acme.com", { a: ["104.20.23.154"] });
@@ -415,7 +419,13 @@ describe("How many there can be", () => {
 
 describe("In the background", () => {
   const run = (signal = new AbortController().signal) => chore.run(null, { state: {}, now: new Date(), signal });
-  it("new names are found when their record is there, and one that goes wrong holds up nobody", async () => {
+  it("one that goes wrong holds up nobody", async () => {
+    const [a, b] = [await customer("a"), await customer("b")], here = world.__frondsightNames as { caddy: object }, said = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const site of [a, b]) { const name = `stats.${site.id}.com`; await addName(site, jo, name); await look(site.id, name); lead(name); await look(site.id, name); await earlier(2 * MINUTE, name); }
+    let calls = 0; world.__frondsightNames = { ...here, get caddy() { if (!calls++) throw new Error("something new"); return here.caddy; } }; try { expect(await run()).toEqual({}); } finally { world.__frondsightNames = here; }
+    expect([(await view(a, "stats.a.com"))!.stage, (await view(b, "stats.b.com"))!.stage].sort()).toEqual(["certificate", "ready"]); expect(said.mock.calls).toEqual([[expect.stringMatching(/^\[frondsight\] could not look at stats\.[ab]\.com:$/), "something new"]]);
+  });
+  it("new names are found when their record is there", async () => {
     const site = await customer("a"), other = await customer("b"); await addName(site, jo, "stats.acme.com"); await addName(other, jo, "stats.other.com"); await run(); expect((await view(site))!.says).toContain("no record");
     lead("stats.acme.com"); lead("stats.other.com"); expect(await run()).toEqual({}); expect((await view(site))!.stage).toBe("waiting");
     await earlier(2 * MINUTE); await earlier(2 * MINUTE, "stats.other.com"); await run(); expect([(await view(site))!.stage, (await view(other, "stats.other.com"))!.stage]).toEqual(["ready", "ready"]);
