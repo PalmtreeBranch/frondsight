@@ -41,7 +41,7 @@ export async function hold(db: Queryable, source: Source) {
  */
 interface Reached { cursor_ts: string | null; cursor_id: string | null; updated_at: Date; left_out: Left }
 const SAVE = `insert into frondsight.source_cursors as c (source_id, stream, cursor_ts, cursor_id, rows_synced, left_out) values ($1, $2, $3, $4, $5, coalesce($6::jsonb, '{}'))
-  on conflict (source_id, stream) do update set cursor_ts = excluded.cursor_ts, cursor_id = excluded.cursor_id, rows_synced = c.rows_synced + excluded.rows_synced, left_out = coalesce($6::jsonb, c.left_out), updated_at = now()`;
+  on conflict (source_id, stream) do update set cursor_ts = excluded.cursor_ts, cursor_id = excluded.cursor_id, rows_synced = case when $7 then 0 else c.rows_synced end + excluded.rows_synced, left_out = coalesce($6::jsonb, c.left_out), updated_at = now()`;
 /** The next read looks at these lines, or at all of them, each from where it stands. One that has no place yet is open anyway. */
 export const open = (db: Queryable, sourceId: string, streams: string[] | null = null) => db.query("update frondsight.source_cursors set cursor_id = coalesce(cursor_id, '') where source_id = $1 and ($2::text[] is null or stream = any($2))", [sourceId, streams]);
 
@@ -80,8 +80,9 @@ export async function* turn({ reader, site, source, growth, enough }: Reading, l
   const { stream } = line, counted = hosted(), dated = cursorColumns(stream).length > 0;
   const place = await one<Reached>("select cursor_ts, cursor_id, updated_at, left_out from frondsight.source_cursors where source_id = $1 and stream = $2", [source.id, stream.name]);
   const since = place?.cursor_ts ?? null, behind = place?.cursor_id && (dated ? since && settled(place) : true) ? place.cursor_id : null;
+  const top = since === null && behind === null, first = line.kind !== "events" && !source.last_ok_at;
   let left: Left = place?.left_out ?? {}, unfinished = typeof place?.cursor_id === "string", seen = 0;
-  if (counted && since === null && behind === null) left = { ...left, seen: {} };
+  if (counted && top) left = { ...left, seen: {} };
   const from = since === null ? -Infinity : Date.parse(since);
   /** A pass through the whole table that has to look back comes upon rows that it counted already, up to the one where it stopped. */
   let again = !!left.seen && since !== null && behind === null;
@@ -99,7 +100,7 @@ export async function* turn({ reader, site, source, growth, enough }: Reading, l
   const save = async (db: Queryable, end: Record<string, any> | null, last: boolean, rows: number, out: Days) => {
     const next = counted ? leaveOut(left, out, last) : null;
     for (const day in next?.news) tally(db, new Date(day), { refused: next.news[day] });
-    if (end) await db.query(SAVE, [source.id, stream.name, end.__cursor, last ? null : end.__id ?? "", rows, next && JSON.stringify(next.left)]);
+    if (end) await db.query(SAVE, [source.id, stream.name, end.__cursor, last ? null : end.__id ?? "", rows, next && JSON.stringify(next.left), first && top && !seen]);
     else await db.query("update frondsight.source_cursors set cursor_id = null, left_out = coalesce($3::jsonb, left_out), updated_at = now() where source_id = $1 and stream = $2", [source.id, stream.name, next && JSON.stringify(next.left)]);
     return next?.left ?? left;
   };
@@ -114,8 +115,8 @@ export async function* turn({ reader, site, source, growth, enough }: Reading, l
       const stored = await storing(site, async db => {
         await hold(db, source);
         const out: Days = {}, fresh = await run(db, (at, id) => { out[dayOf(at)] = (out[dayOf(at)] ?? 0) + (isNew(at, id) ? 1 : 0); });
-        // The rows of the very first read are counted while it runs. After that some come again every time, and adding them up would say nothing.
-        const more = line.kind === "events" ? fresh : source.last_ok_at || source.version > 1 ? 0 : rows.length;
+        // The rows of a first read are counted while it runs. After that the last rows come again every time, and adding them up would say nothing.
+        const more = line.kind === "events" ? fresh : first ? rows.length : 0;
         // The least of all, or a larger plan that came in the middle of a read would hide the rows from before it.
         if (Object.keys(out).length) await db.query("update frondsight.sources set full_at = $2 where id = $1 and (full_at is null or full_at > $2)", [source.id, past]);
         return { fresh, left: await save(db, rows.at(-1)!, last, more, out) };

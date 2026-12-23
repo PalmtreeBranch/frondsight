@@ -7,7 +7,7 @@ import { staleSource } from "../lib/alerts/rules.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
-import { removeSource } from "../lib/sync/change.ts";
+import { changeSource, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
 import { inTurn } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
@@ -129,6 +129,23 @@ describe("a read that stops at the end of a page", () => {
     await admin("insert into turns.notes values (9000, 'o1', 'late', now() - interval '4 minutes', null)");
     expect(await readSource(id)).toMatchObject({ events: 501 });
     expect((await sql("select count(*) as n from frondsight.events"))[0].n).toBe(1_501);
+  });
+
+  it("does not begin again and again where the clock of the database is ahead of ours", async () => {
+    await makeSite(); await admin("insert into turns.notes select i, 'o1', 'new', now() - interval '3 minutes', null from generate_series(1, 2500) i");
+    const id = await connect(only("notes")); await page(id);
+    // As if ours were an hour behind. A place that lies ahead of us would stay a young one for as long.
+    await sql("update frondsight.source_cursors set updated_at = updated_at - interval '1 hour'"); expect(await page(id)).toMatchObject({ events: 1_000 });
+  });
+
+  it("says how many rows of a first read are there, also when it has to start over", async () => {
+    await makeSite(); await fill({ orgs: 2_500, notes: 5 }); const mapping = only("orgs", "notes"), id = await connect(mapping), rows = async () => (await sourceStatus("s1")).find(line => line.stream === "orgs")?.rows_synced;
+    await page(id); await page(id); expect(await rows()).toBe(2_000);
+    // Another property, so all of them are read once more.
+    await changeSource("s1", id, { name: "Shop", url_env: "SOURCE_TURNS_URL", mapping: parseMapping({ ...mapping, accounts: [{ ...LINES.accounts[0], props: { tier: "plan" } }] }) });
+    const counts = []; for (let i = 0; i < 3; i++) { await page(id); counts.push(await rows()); } expect(counts).toEqual([1_000, 2_000, 2_500]);
+    // After the first round the number stays while the last rows come again.
+    await inTurns(id); await page(id); expect(await rows()).toBe(2_500);
   });
 
   it("ends in a table where not every row has an id", async () => {
@@ -432,8 +449,8 @@ describe("the background work of a hosted install", () => {
     const a = await has("a", read(60)), b = await has("b", read(50), a.workspace);
     await shut(); await readDueSources(new Date()); await askForRead(a.site, a.id);
     const second = readDueSources(new Date()); await new Promise(resolve => setTimeout(resolve, 500)); expect(contacted()).toEqual(["a"]);
-    // The other one follows at once. Somebody asked for the first one while it ran, so it comes once more after that.
-    await open(); await second; await readDueSources(new Date()); expect(contacted()).toEqual(["a", "b", "a"]);
+    // The other one follows at once. Somebody asked for the first one while it ran, so it comes once more after that, also when the clock of this server is behind the one of the database.
+    await open(); await second; await readDueSources(new Date(Date.now() - 3_600_000)); expect(contacted()).toEqual(["a", "b", "a"]);
     expect([await at(a.id), await at(b.id)]).toEqual([expect.objectContaining({ doing: "read" }), expect.objectContaining({ doing: "read" })]);
   });
 

@@ -101,6 +101,8 @@ async function alone<T>(id: string, work: () => Promise<T>): Promise<T> {
   return done.result;
 }
 const WHOLE = { slow: true, together: true };
+/** From this age on the alerts wait for a database: `staleSource` in `lib/alerts/rules.ts`. */
+const OLD = "interval '2 hours'";
 /** The background work of a hosted install reads what somebody asked for. Everywhere else `syncSoon` does it. */
 const WANTED = () => (hosted() ? "now()" : "null");
 
@@ -143,9 +145,9 @@ async function change(db: Queryable, siteId: string, id: string, next: Chosen, p
   let before: Mapping = {};
   try { before = parseMapping(source.mapping); } catch { /* Written by hand and never valid. Then nothing was read either. */ }
   const { gone, again, other, props, stale } = compare(before, next.mapping), was = placeNow(source), elsewhere = !!place && !(was && samePlace(was, place)), known = new Set(linesOf(before).map(line => line.stream.name).filter(name => ![...gone, ...again, ...other].includes(name)));
-  // What is read anew comes in from the oldest row on, and on a hosted install in turns. Until all of it is there it counts as never read, or an alert would take the newest rows for missing.
+  // What is read anew comes in from the oldest row on, and on a hosted install in turns. Until all of it is there the database is out of date, or an alert would take the newest rows for missing.
   const anew = hosted() && (elsewhere || linesOf(next.mapping).some(line => !known.has(line.stream.name)));
-  await db.query(`update frondsight.sources set name = $2, mapping = $3, url_env = $4, address_enc = $5, last_error = null, warnings = '[]', version = version + 1, last_started_at = now(), wanted_at = ${WANTED()}, last_ok_at = case when $6 then null else last_ok_at end where id = $1`,
+  await db.query(`update frondsight.sources set name = $2, mapping = $3, url_env = $4, address_enc = $5, last_error = null, warnings = '[]', version = version + 1, last_started_at = now(), wanted_at = ${WANTED()}, last_ok_at = case when $6 and last_ok_at > now() - ${OLD} then now() - ${OLD} else last_ok_at end where id = $1`,
     [id, next.name, JSON.stringify(next.mapping), ...(place ? stored(place) : [source.url_env, source.address_enc]), anew]);
   const of = (kind: Kind, too = forget) => linesOf(before).filter(line => line.kind === kind && [...other, ...(too ? gone : [])].includes(line.stream.name)).map(line => lineKey(id, line.stream.name));
   const removed = await takeOut(db, siteId, { subscriptions: of("subscriptions", true), leads: of("leads"), events: of("events") });
