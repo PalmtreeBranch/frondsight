@@ -1,6 +1,6 @@
 /**
  * Makes the lists in lib/places: large.ts, which cities and regions have more than 100,000 people and where they lie;
- * spellings.ts, the cities that DB-IP writes in several ways; zones.ts, the country of every time zone; and regions.ts, the
+ * spellings.ts, the cities that DB-IP writes in several ways or has under two names; zones.ts, the country of every time zone; and regions.ts, the
  * names of regions, when their table is in the folder.
  *
  *   node scripts/make-places.mjs <folder> [--missing]
@@ -143,15 +143,33 @@ for (const [key, list] of large) {
   }
 }
 
-// ------------------------------------------------------------------ One spelling for each city
-// DB-IP writes some in several ways, "Malmo" and "Malmö", and each would be a row of its own. The one that Wikidata has in English
-// is used, else the one that people there write: with accents, but without the lines that only stand for sounds of another alphabet.
-const ways = new Map(), chosen = new Map(), signs = (name, which) => name.normalize("NFD").match(which)?.length ?? 0;
-for (const { country, region, city, lats } of cities.values()) { const key = `${country}|${region}|${fold(city)}`; ways.set(key, [...(ways.get(key) ?? []), [city, lats.length]]); }
-for (const [key, names] of ways) if (names.length > 1) {
-  const country = key.slice(0, 2), lines = name => (country === "LV" ? 0 : signs(name, /[\u0304\u0323\u0331]/g)), accents = name => signs(name, /[\p{M}øłđßæœıðþ]/giu);
-  names.sort(([a, m], [b, n]) => labels.has(b) - labels.has(a) || lines(a) - lines(b) || accents(b) - accents(a) || n - m);
+// ------------------------------------------------------------------ One name for each city
+// DB-IP writes some in several ways, "Malmo" and "Malmö", and has some under two names, "Cheonan-si" and "Cheonan". Each would be a
+// row of its own in a list. What was chosen once stays, because visits hold it.
+const before = { CITIES: {}, OTHERS: {}, ...await import("../lib/places/spellings.ts").catch(() => ({})) }, kept = (list, name) => Object.values(list ?? {}).includes(name);
+const ways = new Map(), chosen = new Map(), others = new Map(), signs = (name, which) => name.normalize("NFD").match(which)?.length ?? 0;
+for (const { country, region, city, lats, where } of cities.values()) {
+  const area = `${country}|${region}`, plain = fold(city), key = `${area}|${plain}`, way = ways.get(key) ?? { country, area, plain, where, names: [], count: 0 };
+  ways.set(key, way); way.names.push([city, lats.length]); way.count += lats.length;
+}
+// Of several spellings, the one that Wikidata has in English is used, else the one that people there write: with accents, but
+// without the lines that only stand for sounds of another alphabet.
+for (const { country, names } of ways.values()) if (names.length > 1) {
+  const old = before.CITIES[country]?.split("|") ?? [], lines = name => (country === "LV" ? 0 : signs(name, /[\u0304\u0323\u0331]/g)), accents = name => signs(name, /[\p{M}øłđßæœıðþ]/giu);
+  names.sort(([a, m], [b, n]) => old.includes(b) - old.includes(a) || labels.has(b) - labels.has(a) || lines(a) - lines(b) || accents(b) - accents(a) || n - m);
   chosen.set(country, (chosen.get(country) ?? new Set()).add(names[0][0]));
+}
+// Large cities with two names were found above, by where they lie. Of the others, those that only differ in what Korea and Japan add
+// to a name, or by "Saint" and "St.". An American township is another place than the town. The English name of Wikidata is used,
+// unless the file nearly always says another: "Gurugram" 251 times and "Gurgaon" four times.
+const one = [], stem = ({ country, plain }) => (/^(KR|JP)$/.test(country) ? plain.replace(/ (si|shi|gun|gu|ku|city)$/, "") : plain).replace(/^saint /, "st ");
+for (const [area, list] of large) for (const [id, { names }] of list) one.push([id, [...names].flatMap(name => ways.get(`${area}|${name}`) ?? [])]);
+const done = new Set(one.flatMap(([, list]) => list));
+for (const list of Map.groupBy([...ways.values()].filter(way => !done.has(way)), way => `${way.area}|${stem(way)}`).values()) { list.sort((a, b) => b.count - a.count); one.push([null, list.filter(way => away(way.where, list[0].where) < 15)]); }
+for (const [id, list] of one) if (list.length > 1) {
+  const [{ area }] = list, most = Math.max(...list.map(way => way.count)), usualName = way => (way.count * 10 > most && first.get(id)?.has(way.plain)) || false;
+  list.sort((a, b) => kept(before.OTHERS[area], b.names[0][0]) - kept(before.OTHERS[area], a.names[0][0]) || usualName(b) - usualName(a) || b.count - a.count || (a.plain < b.plain ? -1 : 1));
+  for (const { plain } of list.slice(1)) others.set(area, { ...others.get(area), [plain]: list[0].names[0][0] });
 }
 const inOrder = entries => [...entries].sort(([a], [b]) => (a < b ? -1 : 1));
 write("spellings.ts", `/**
@@ -161,6 +179,11 @@ write("spellings.ts", `/**
 /** Cities that DB-IP writes in several ways, each in the one that is used here. */
 export const CITIES: Record<string, string> = {
 ${inOrder(chosen).map(([country, names]) => `  ${country}: ${JSON.stringify([...names].sort().join("|"))},`).join("\n")}
+};
+
+/** Cities that it has under two names, by country and region: the other name as \`fold()\` writes it, and the one that is used here. */
+export const OTHERS: Record<string, Record<string, string>> = {
+${inOrder(others).map(([area, names]) => `  ${JSON.stringify(area)}: { ${inOrder(Object.entries(names)).map(([plain, name]) => `${JSON.stringify(plain)}: ${JSON.stringify(name)}`).join(", ")} },`).join("\n")}
 };
 `);
 
@@ -220,5 +243,5 @@ ${inOrder(byCountry).map(([country, list]) => `  ${country}: "${list.join(" ")}"
 // ------------------------------------------------------------------ How good it is
 const largest = [...known].sort((a, b) => b[1].count - a[1].count), top = largest.slice(0, 1_000), missing = largest.filter(([id]) => !found.has(id));
 console.log(`${known.size} cities of more than ${LARGE} people, ${found.size} of them found in the file. Of the 1,000 largest, ${top.filter(([id]) => found.has(id)).length}.`);
-console.log(`${rows.size} countries, ${[...rows.values()].flat().length} regions, ${[...large.values()].reduce((sum, list) => sum + list.size, 0)} cities, ${zones.size} time zones. ${[...chosen.values()].reduce((sum, names) => sum + names.size, 0)} cities had more than one spelling.`);
+console.log(`${rows.size} countries, ${[...rows.values()].flat().length} regions, ${[...large.values()].reduce((sum, list) => sum + list.size, 0)} cities, ${zones.size} time zones. ${[...chosen.values()].reduce((sum, names) => sum + names.size, 0)} cities had more than one spelling, ${[...others.values()].reduce((sum, names) => sum + Object.keys(names).length, 0)} another name.`);
 if (process.argv.includes("--missing")) for (const [id, { count, where }] of missing) console.log(id, count, where.join(" "), [...(usual.get(id) ?? [])].slice(0, 3).join(" / "));

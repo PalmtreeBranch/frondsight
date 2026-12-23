@@ -12,7 +12,7 @@ import { cityName, countries, countryCode, countryOfZone, regionName, regionsOf 
 import { fold, placeFromHeaders, placeFromRecord, type Place, type PlaceHost } from "../lib/places/place.ts";
 import { REGIONS } from "../lib/places/regions.ts";
 import { mayName, middleOf, placeName, placeOf } from "../lib/places/show.ts";
-import { CITIES } from "../lib/places/spellings.ts";
+import { CITIES, OTHERS } from "../lib/places/spellings.ts";
 import { at, NETWORKS, writeMmdb } from "./write-mmdb.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "places-")), opened: Mmdb[] = [];
@@ -166,7 +166,17 @@ describe("names of places", () => {
     // Others in other countries are not meant.
     expect([cityName("US", "St Louis"), cityName("PL", "Lodz"), cityName("CA", "Montréal"), cityName("IR", "Tehrān"), cityName("NO", "Malmo"), cityName("constructor", "Malmo")]).toEqual(["St. Louis", "Łódź", "Montreal", "Tehran", "Malmo", "Malmo"]);
     for (const [country, names] of Object.entries(CITIES)) { const all = names.split("|"); expect([new Set(all.map(fold)).size, all.filter(name => !fold(name) || cityName(country, name) !== name)], country).toEqual([all.length, []]); }
-    expect(statSync(new URL("../lib/places/spellings.ts", import.meta.url)).size).toBeLessThan(10_000);
+    expect(statSync(new URL("../lib/places/spellings.ts", import.meta.url)).size).toBeLessThan(20_000);
+  });
+  it("are one name for each city, where the file has two", () => {
+    expect([cityName("KR", "Cheonan-si", "Chungcheongnam-do"), cityName("KR", "CHEONAN SI", "Chungcheongnam-do"), cityName("US", "Indpls", "Indiana"), cityName("IT", "Padova", "Veneto")]).toEqual(["Cheonan", "Cheonan", "Indianapolis", "Padua"]);
+    // Only in its region: a Durán is another town elsewhere, and an American township is another place than the town.
+    expect([cityName("EC", "Eloy Alfaro", "Guayas"), cityName("EC", "Eloy Alfaro", "Manabí"), cityName("EC", "Eloy Alfaro"), cityName("US", "Union Township", "New Jersey"), cityName("KR", "constructor", "constructor")]).toEqual(["Durán", "Eloy Alfaro", "Eloy Alfaro", "Union Township", "constructor"]);
+    // Both names lie at the same point, or are both small, and what is used here is no other name of something else.
+    for (const [area, names] of Object.entries(OTHERS)) for (const [other, name] of Object.entries(names)) {
+      const [country, region] = area.split("|"), point = (city: string) => middleOf({ country, region, city });
+      expect([cityName(country, other, region), cityName(country, name, region), fold(name) === other, point(other)], `${area}, ${other}`).toEqual([name, name, false, point(name)]);
+    }
   });
   it("have a country for every time zone that a browser can name", () => {
     expect(Intl.supportedValuesOf("timeZone").filter(zone => !countryOfZone(zone) && !/^(Etc\/|UTC|GMT|EST5EDT|CST6CDT|MST7MDT|PST8PDT|[A-Z]{3}$)/.test(zone))).toEqual([]);
@@ -263,9 +273,11 @@ describe("the place of a visit", () => {
     // Such headers are free text as long as nobody said who stands in front.
     expect(where("192.0.2.1", { "x-vercel-ip-country": "SE", "x-vercel-ip-city": "Lund", "x-vercel-ip-country-region": "M" })).toEqual(["SE", "Stockholm", "Stockholm", 59.3, 18.1]);
   });
-  it("is one place for one city, although the file writes it in two ways", () => {
+  it("is one place for one city, although the file has it in two ways or under two names", () => {
     set({ PLACES: put(writeMmdb([["192.0.2.0/25", at("SE", "Skåne", "Malmo", 55.59, 13.02)], ["192.0.2.128/25", at("SE", "Skane County", "Malmö (Centrum)", 55.61, 13)]])) });
     expect([where("192.0.2.1"), where("192.0.2.200")]).toEqual([["SE", "Skåne", "Malmö", 55.6, 13], ["SE", "Skåne", "Malmö", 55.6, 13]]);
+    set({ PLACES: put(writeMmdb([["192.0.2.0/25", at("KR", "Chungcheongnam-do", "Cheonan-si", 36.8, 127.1)], ["192.0.2.128/25", at("KR", "Chungcheongnam-do", "Cheonan", 36.8, 127.2)]])) });
+    expect([where("192.0.2.1"), where("192.0.2.200")]).toEqual([["KR", "Chungcheongnam-do", "Cheonan", 36.8, 127.1], ["KR", "Chungcheongnam-do", "Cheonan", 36.8, 127.1]]);
     set({ PLACES: "", PLACE_HEADERS: "cloudflare" });
     expect(where("192.0.2.1", { "cf-ipcountry": "SE", "cf-region-code": "M", "cf-ipcity": "Malmo" })).toEqual(["SE", "Skåne", "Malmö", 55.6, 13]);
   });

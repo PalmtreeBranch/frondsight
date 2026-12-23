@@ -24,7 +24,7 @@ export function placeFor(headers: Headers, ip: string): VisitPlace {
     const network = placeHeaders(), said = network ? placeFromHeaders(name => headers.get(name), network, REGIONS) : NOWHERE, file = fromFile(ip);
     const country = said.country ?? countryFromHeaders(headers) ?? file.country, same = file.country === country;
     // A region of one and a city of the other could lie at two ends of a country.
-    const region = said.region ?? (same && !said.city ? file.region : null), found = said.city ?? (same && file.region === region ? file.city : null), city = country && found && cityName(country, found);
+    const region = said.region ?? (same && !said.city ? file.region : null), found = said.city ?? (same && file.region === region ? file.city : null), city = country && found && cityName(country, found, region);
     const middle = middleOf({ country, region, city });
     return { country, region, city, lat: middle?.lat ?? null, lon: middle?.lon ?? null };
   } catch { return { ...NOWHERE, lat: null, lon: null }; }

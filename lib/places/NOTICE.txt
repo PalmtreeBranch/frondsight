@@ -13,8 +13,8 @@ large.ts
   in: DB-IP City Lite, December 2026, as above. Changed: names are in small letters without accents.
 
 spellings.ts
-  Names of cities from DB-IP City Lite, December 2026, as above. Changed: only those that it writes in several ways, and of
-  these ways only one. Names that Wikidata has in English helped to choose.
+  Names of cities from DB-IP City Lite, December 2026, as above. Changed: only those that it writes in several ways or has
+  under two names, and which one of them is used here. Names that Wikidata has in English helped to choose.
 
 zones.ts
   The tz database (https://www.iana.org/time-zones), public domain.

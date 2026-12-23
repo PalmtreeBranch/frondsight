@@ -2,7 +2,7 @@ import { country as nameOf } from "../format.ts";
 import { LARGE } from "./large.ts";
 import { fold, regionCalled } from "./place.ts";
 import { REGIONS } from "./regions.ts";
-import { CITIES } from "./spellings.ts";
+import { CITIES, OTHERS } from "./spellings.ts";
 import { ZONES } from "./zones.ts";
 
 /** Names of countries, regions and cities for lists and filters, and the country of a time zone. */
@@ -38,8 +38,12 @@ export function regionName(country: string, text: string): string | null {
   return own(own(REGIONS.names, country) ?? {}, code) ?? regionCalled(REGIONS, country, text) ?? regionsOf(country).find(name => fold(name) === wanted) ?? null;
 }
 
-/** A city as visits hold it. DB-IP writes some in several ways, "Malmo" and "Malmö", and each would be a row of its own in a list. */
-export function cityName(country: string, name: string): string {
+/**
+ * A city as visits hold it. DB-IP writes some in several ways, "Malmo" and "Malmö", and has some under two names, "Cheonan-si" and
+ * "Cheonan". Each would be a row of its own in a list. Another name is only known in its region, because names repeat.
+ */
+export function cityName(country: string, name: string, region?: string | null): string {
   written ??= new Map(Object.entries(CITIES).flatMap(([code, names]) => names.split("|").map(city => [`${code}|${fold(city)}`, city] as const)));
-  return written.get(`${country}|${fold(name)}`) ?? name;
+  const plain = fold(name);
+  return own(own(OTHERS, `${country}|${region ?? ""}`) ?? {}, plain) ?? written.get(`${country}|${plain}`) ?? name;
 }
