@@ -20,7 +20,7 @@ const hours = (count: number) => (count === 1 ? "one hour" : `${count} hours`);
  * What a customer typed, as nothing but text. Mail programs guess at web addresses and phone numbers and make links of them, so
  * after every sign and digit stands a mark that nobody sees and that ends such a guess. A quotation mark would end the ones around it.
  */
-const plain = (text: string) => text.replace(/\p{C}+/gu, "").replace(/["“”„‟«»]/g, "'").replace(/(?<=[\p{P}\p{N}])(?=[^\s\p{M}])/gu, "\u200c");
+export const plain = (text: string) => text.replace(/\p{C}+/gu, "").replace(/["“”„‟«»]/g, "'").replace(/(?<=[\p{P}\p{N}])(?=[^\s\p{M}])/gu, "\u200c");
 /** An ordinary address stays as it is, so it can be copied. */
 const address = (email: string) => (/^(?!www\.)[\w.+-]+@[\p{L}\d.-]+$/u.test(email) ? email : plain(email));
 
@@ -69,7 +69,8 @@ export function mustSend(): void { if (!mailReady() || !publicUrl()) throw new E
 /** Counts a mail that a stranger can make us write, whether one goes out or not. So this too reads the same for every address. */
 export function countMail(email: string): void { if (!limits.mailTo.allow(mailKey(email))) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
 
-const refused = (error: unknown) => !!(error as { rejected?: unknown[] } | null)?.rejected?.length;
+/** Whether the mail server is there and turned this one address away. */
+export const refused = (error: unknown) => !!(error as { rejected?: unknown[] } | null)?.rejected?.length;
 /** Tells the operator that mail does not go out, and nothing about whom it was for, because mail servers quote the address. One address that is turned away has a note of its own, so it never hides a mail server that is down. */
 export const mailFailed = (error: unknown) => tellOperator(refused(error) ? "mail refused" : "mail", `A mail could not be sent. ${(error instanceof Error ? error.message : String(error)).replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, "(an address)")}`);
 /** Sends while somebody waits, who then reads what went wrong. */

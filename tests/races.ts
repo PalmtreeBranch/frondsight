@@ -60,3 +60,11 @@ export async function wherever(work: () => Promise<unknown>): Promise<number> {
     vi.setSystemTime(Date.now() + 86_400_000);
   }
 }
+
+/** Runs `other` once the first transaction of `work` is over and before its second one begins, for example while a mail is on its way. */
+export async function inBetween(work: () => Promise<unknown>, other: () => Promise<unknown>): Promise<string> {
+  let done = false;
+  const seen = watch(async () => { if (seen.opened === 2 && !done) { done = true; await other(); } });
+  try { return await work().then(() => "done", (error: Error) => error.message); }
+  finally { seen.stop(); expect(done).toBe(true); }
+}

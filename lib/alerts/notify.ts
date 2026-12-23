@@ -1,5 +1,9 @@
+import { mailFailed, orWrite, plain, refused } from "../accounts/mails.ts";
+import { sql, type Queryable } from "../core/db.ts";
+import { hosted, publicUrl } from "../core/env.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
+import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Message } from "../mail.ts";
 
 /** Only Slack's own webhook host is accepted, so this setting cannot be used to make the server call other addresses. */
@@ -15,8 +19,37 @@ export function renderSlack(message: Message) {
   return { text: text.slice(0, 35_000), unfurl_links: false };
 }
 
+export interface Reader { id: string; email: string; /** Gets the alerts and weekly summaries of the site by mail. */ on: boolean }
+/** The people of the workspace of a site, for a form to tick. With many customers nobody else can be on the list, or a site could write to strangers in our name. */
+export const readers = (site: Pick<Site, "workspace_id" | "alert_emails">) => sql<Reader>('select m.id, m.email, m.email = any($2::text[]) as "on" from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email', [site.workspace_id, site.alert_emails]);
+/**
+ * The addresses behind the ticks, for the transaction that stores them with the site. Whoever is not in the workspace is left
+ * out. It holds the workspace, as leaving does, so nobody who goes at this very moment stays on the list.
+ */
+export async function chosenReaders(db: Queryable, workspaceId: string, ids: unknown[]): Promise<string[]> {
+  await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [workspaceId]);
+  const chosen = await db.query("select m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id::text = any($2::text[]) order by p.created_at, m.email", [workspaceId, ids.map(id => String(id).toLowerCase())]);
+  return chosen.rows.map(row => row.email);
+}
+
+/**
+ * The mail of a hosted install, to each person alone: whoever only reads is not told who else is in the workspace. It counts
+ * as sent when one of them got it, like one mail to all. After a server that does not answer it stops, so nobody waits for the rest.
+ */
+async function mailPeople(site: Site, to: string[], message: Message): Promise<void> {
+  if (!limits.alertMail.allow(site.workspace_id, to.length)) throw new Error("This workspace has sent as many messages by mail as it can in a day");
+  const mail = { ...message, why: `You get this because your address is on the list for messages about ${plain(site.name)}. You can take it off in your account (${publicUrl()}/account).` };
+  let taken = 0, down = false;
+  for (let next = 0; next < to.length && !down; next += 5) await Promise.all(to.slice(next, next + 5).map(async address => {
+    try { await sendMail(address, mail); taken++; } catch (error) { down ||= !refused(error); await mailFailed(error); }
+  }));
+  if (!taken) throw new Error("The mail could not be sent");
+}
+
 /** Sends to every channel that is set up. It throws when nothing got through, and the caller tries again later. */
 export async function notify(site: Site, message: Message): Promise<{ sent: string[] }> {
+  // Somebody can have left since the list was saved. Asked before anything goes out, so an error here sends nothing twice.
+  const to = hosted() && site.alert_emails.length ? (await readers(site)).filter(reader => reader.on).map(reader => reader.email) : site.alert_emails;
   const webhook = decrypt(site.slack_webhook_enc), sent: string[] = [], failed: string[] = [];
   if (webhook) {
     try {
@@ -25,16 +58,21 @@ export async function notify(site: Site, message: Message): Promise<{ sent: stri
       sent.push("Slack");
     } catch (error) { failed.push(error instanceof Error ? error.message : "Slack failed"); }
   }
-  if (site.alert_emails.length && mailReady()) {
-    try { await sendMail(site.alert_emails, { ...message, why: `You get this because your address is on the list for messages about ${site.name}.` }); sent.push("email"); }
-    catch (error) { failed.push(`Email: ${error instanceof Error ? error.message : "failed"}`); }
+  if (to.length && mailReady()) {
+    try { await (hosted() ? mailPeople(site, to, message) : sendMail(to, message)); sent.push("email"); }
+    catch (error) { const why = error instanceof Error ? error.message : "failed"; failed.push(hosted() ? why : `Email: ${why}`); }
   }
-  if (!sent.length) throw new Error(failed.length ? failed.join("; ") : nowhere(site));
+  if (!sent.length) throw new Error(failed.length ? failed.join("; ") : nowhere(site, to));
   return { sent };
 }
 
-/** Why a message has nowhere to go. */
-export function nowhere(site: Site): string {
+/** Why a message has nowhere to go. A customer can do nothing about the server, so they read something else than whoever runs it. */
+export function nowhere(site: Site, to = site.alert_emails): string {
+  if (hosted()) {
+    if (site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)) return "The saved Slack webhook cannot be read any more. Paste it again.";
+    if (to.length) return `Mail cannot be sent right now. ${orWrite("Try again later")}`;
+    return site.alert_emails.length ? "Nobody who was chosen for these messages is in this workspace any more. Choose somebody else in the settings of the site." : "No Slack webhook is set up, and nobody is chosen to get these messages by mail.";
+  }
   if (site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)) return "The saved Slack webhook cannot be read any more, because APP_SECRET is not the one it was saved with. Paste the webhook again.";
   if (site.alert_emails.length) return "Email needs SMTP_URL and MAIL_FROM on the server.";
   return "No Slack webhook or email address is set up.";
