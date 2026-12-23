@@ -4,8 +4,14 @@ import { join } from "node:path";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
 import { NETWORKS, writeMmdb } from "./write-mmdb.ts";
+import { flagOf, valueLabel } from "../lib/labels.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
+import { placesShown } from "../lib/places/credit.ts";
 import { lookAgain } from "../lib/places/file.ts";
+import { readFilters, type Filters } from "../lib/query/filters.ts";
+import { liveNow } from "../lib/query/live.ts";
+import { isBreakdownKey, breakdown } from "../lib/query/web.ts";
+import { memberView } from "../lib/share/view.ts";
 
 const set = (settings: Record<string, string>) => { vi.unstubAllEnvs(); for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value); lookAgain(); };
 beforeEach(async () => { await reset(); set({ PLACES: "", PLACE_HEADERS: "" }); });
@@ -26,4 +32,27 @@ it("stores the country alone without a file, also for time zones with an old nam
   const site = await makeSite();
   for (const [i, tz] of ["Europe/Stockholm", "Asia/Saigon", "Europe/Moscow", "Asia/Calcutta", undefined].entries()) await recordBrowserHit(site, page(tz), from(`5.6.7.${i}`), at(`2026-12-01T10:0${i}:00Z`));
   expect(await rows()).toEqual(["SE", "VN", "RU", "IN", null].map(country => [country, null, null, null, null]));
+});
+
+it("lists regions and cities with where they lie, and narrows a report to them", async () => {
+  const site = await makeSite(), now = Date.now(), range = { from: new Date(now - 86_400_000), to: new Date(now + 60_000) } as Parameters<typeof breakdown>[1];
+  const places: [string, string | null, string | null][] = [["SE", "Stockholm", "Stockholm"], ["SE", "Stockholm", "Solna"], ["US", "Illinois", "Springfield"], ["US", "Missouri", "Springfield"], ["SG", null, "Singapore"], ["VN", null, null]];
+  for (const [i, [country, region, city]] of places.entries()) await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, country, region, city, entry_path, exit_path) values (gen_random_uuid(), $1, $2, now() - interval '1 minute', now(), $3, $4, $5, '/', '/')", [site.id, `v${i}`, country, region, city]);
+  const list = async (by: string, filters: Filters = {}) => { if (!isBreakdownKey(by)) throw new Error(by); return Object.fromEntries((await breakdown(site, range, by, filters)).map(row => [row.value, row.visitors])); };
+  expect(await list("region")).toEqual({ "(none)": 2, "SE:Stockholm": 2, "US:Illinois": 1, "US:Missouri": 1 });
+  expect(await list("city")).toEqual({ "(none)": 1, "SE:Stockholm:Stockholm": 1, "SE:Stockholm:Solna": 1, "US:Illinois:Springfield": 1, "US:Missouri:Springfield": 1, "SG::Singapore": 1 });
+  expect(await list("city", readFilters(new URLSearchParams("region=SE:Stockholm")))).toEqual({ "SE:Stockholm:Stockholm": 1, "SE:Stockholm:Solna": 1 });
+  expect(await list("region", readFilters(new URLSearchParams("city.has=springfield")))).toEqual({ "US:Illinois": 1, "US:Missouri": 1 });
+  expect(await list("country", readFilters(new URLSearchParams("city=SG::Singapore")))).toEqual({ SG: 1 });
+  expect(await list("country", readFilters(new URLSearchParams("region.not=SE:Stockholm")))).toEqual({ US: 2, SG: 1, VN: 1 });
+  expect([valueLabel("city", "US:Illinois:Springfield"), valueLabel("city", "SG::Singapore"), valueLabel("region", "SE:Stockholm"), valueLabel("city", "SE:Stockholm:Stockholm"), valueLabel("region", "(none)")]).toEqual(["Springfield, Illinois, United States", "Singapore", "Stockholm, Sweden", "Stockholm, Sweden", "Unknown region"]);
+  expect([flagOf("city", "SE:Stockholm:Solna"), flagOf("country", "SE"), flagOf("device", "SE"), flagOf("region", "(none)")]).toEqual(["\u{1f1f8}\u{1f1ea}", "\u{1f1f8}\u{1f1ea}", "", ""]);
+  // Of a city with many people single visits may be seen. Of a small one, and of whatever a word finds, there are only sums.
+  const live = async (query: string) => { const now = await liveNow(site, memberView("admin"), { filters: readFilters(new URLSearchParams(query)) }); return [now.visitors, now.people?.length ?? null, now.events && "events"]; };
+  expect(await live("")).toEqual([6, 6, "events"]); expect(await live("city=SE:Stockholm:Stockholm")).toEqual([1, 1, "events"]); expect(await live("country=US")).toEqual([2, 2, "events"]);
+  for (const query of ["city=SE:Stockholm:Solna&city=SE:Stockholm:Nowhere", "city.has=spring", "region.not=SE:Stockholm", "city=(none)"]) expect((await live(query)).slice(1), query).toEqual([null, null]);
+});
+it("offers them only where places are known, with the credit that the file asks for", async () => {
+  expect(await placesShown()).toBeNull(); set({ PLACE_HEADERS: "vercel" }); expect(await placesShown()).toEqual([]);
+  const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS)); set({ PLACES: path }); expect(await placesShown()).toEqual(expect.any(Array));
 });

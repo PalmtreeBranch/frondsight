@@ -17,12 +17,22 @@ export const DIMENSIONS = {
   entry: { label: "Entry page", column: "entry_path" },
   exit: { label: "Exit page", column: "exit_path" },
   country: { label: "Country", column: "country" },
+  region: { label: "Region", column: "region" },
+  city: { label: "City", column: "city" },
   device: { label: "Device", column: "device" },
   browser: { label: "Browser", column: "browser" },
   os: { label: "System", column: "os" },
 } as const;
 
 export type Dimension = keyof typeof DIMENSIONS;
+/**
+ * What a visit called `alias` says about a dimension. The same region or city stands in many countries, so both are written
+ * with where they lie: "SE:Stockholm", and for a city with its region, which can be empty: "US:Illinois:Springfield".
+ */
+export const columnOf = (key: Dimension, alias: string): string => (key === "region" ? `(${alias}.country || ':' || ${alias}.region)`
+  : key === "city" ? `(${alias}.country || ':' || coalesce(${alias}.region, '') || ':' || ${alias}.city)` : `${alias}.${DIMENSIONS[key].column}`);
+/** The parts of such a name. No name of a region or a city holds a colon. */
+export function placeIn(key: "region" | "city", value: string): { country: string; region: string | null; city: string | null } { const [country, region = "", city = ""] = value.split(":"); return { country, region: region || null, city: key === "city" ? city : null }; }
 export type FilterKey = Dimension | "page" | "event";
 export const FILTER_KEYS = [...Object.keys(DIMENSIONS), "page", "event"] as FilterKey[];
 export const filterLabel = (key: FilterKey) => (key === "page" ? "Page" : key === "event" ? "Event" : DIMENSIONS[key].label);
@@ -95,7 +105,7 @@ export function passes(params: Params, column: string | null, { key, test, value
  * `from` is the parameter that says since when the visits began, if that is asked for too.
  */
 export const filterSql = (params: Params, filters: Filters, alias = "s", from?: string): string[] => testsOf(filters).map(({ key, test, values }) => {
-  if (key !== "page" && key !== "event") return passes(params, `${alias}.${DIMENSIONS[key].column}`, { key, test, values });
+  if (key !== "page" && key !== "event") return passes(params, columnOf(key, alias), { key, test, values });
   const without = test === "not" || test === "hasnt", part = test === "has" || test === "hasnt", found = passes(params, key === "page" ? "f.path" : "f.name", { key, test: test === "not" ? "is" : test === "hasnt" ? "has" : test, values });
   const leads = key === "event" && values.some(value => (part ? "lead".includes(value.toLowerCase()) : value === "lead"));
   return `${without ? "not " : ""}exists (select 1 from frondsight.events f where f.site_id = ${alias}.site_id and f.session_id = ${alias}.id${key === "page" ? " and f.name = '$pageview'" : ""} and ${found}${from ? ` and ${eventsSince("f", from, leads)}` : ""})`;

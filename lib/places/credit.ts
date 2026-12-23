@@ -20,6 +20,9 @@ export async function placesCredit(): Promise<Credit[]> {
   return [...new Map(types.flatMap(type => (typeof type === "string" ? creditOf(type) ?? [] : [])).map(credit => [credit.href, credit])).values()];
 }
 
+/** The same for a page that offers regions and cities, and null on an install that knows none and never did. */
+export async function placesShown(): Promise<Credit[] | null> { const credits = await placesCredit(); return credits.length || openPlaces() || placeHeaders() ? credits : null; }
+
 const NETWORKS = { vercel: "Vercel", cloudflare: "Cloudflare", cloudfront: "CloudFront", bunny: "bunny.net" }, DAY = 86_400_000;
 const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 /**

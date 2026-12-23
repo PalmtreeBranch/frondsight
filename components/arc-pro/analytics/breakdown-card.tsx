@@ -14,8 +14,8 @@ import { useAim, useQuery } from "@/components/app/controls";
 import { Download } from "@/components/app/download";
 import { useRemembered } from "@/components/app/use-remembered.ts";
 import type { Result } from "@/lib/aim.ts";
-import { count, flag, money, percent, several, short } from "@/lib/format.ts";
-import { valueLabel } from "@/lib/labels.ts";
+import { count, money, percent, several, short } from "@/lib/format.ts";
+import { flagOf, valueLabel } from "@/lib/labels.ts";
 import { UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import type { ListRow } from "@/lib/query/outcomes.ts";
@@ -91,7 +91,7 @@ function Rows({ rows, failed, by, empty, result, sorted, currency }: { rows?: Li
       const { on, does, pick: choose } = pick(row.value), label = nameOf(by, row.value), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
       const inside = <>
         <span className={styles.bar} data-tone={sorted ? "bars" : undefined} style={{ transform: `scaleX(${Math.max(0, size(row) / most).toFixed(4)})` }} aria-hidden="true" />
-        {by === "country" && flag(row.value) && <span className={styles.flag} aria-hidden="true">{flag(row.value)}</span>}
+        {flagOf(by, row.value) && <span className={styles.flag} aria-hidden="true">{flagOf(by, row.value)}</span>}
         <span className={styles.rowName} title={label}>{label}</span>
         <span className={styles.rowValue}>{count(row.visitors)}</span>
         {of !== undefined ? <span className={styles.rowValue} data-result="" title={whole || undefined}>{!of ? <i>–</i> : result!.unit === "money" ? short(Math.abs(of) < 10 ? of : Math.round(of)) : whole}</span> : <span className={styles.delta}>{row.extra !== undefined ? count(row.extra) : percent(row.share)}</span>}
@@ -139,7 +139,7 @@ function FullList({ list, by, label, empty, results, result, currency, href, onP
     {!rows.length ? <p className={styles.empty}>{wanted ? "Nothing here is called that." : empty}</p> : <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}><table className={styles.table}>
       <thead><tr><th scope="col" className={styles.colName} aria-sort={order("name")}>{head("name", label)}</th>{columns.map(column => <th key={column.key} scope="col" aria-sort={order(column.key)}>{head(column.key, column.label, column.hint)}</th>)}</tr></thead>
       <tbody>{rows.map(row => {
-        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row.value), said = <>{by === "country" && flag(row.value) && <span className={styles.flag} aria-hidden="true">{flag(row.value)}</span>}<span className={styles.rowName} title={name}>{name}</span></>, still = row.value === UNKNOWN;
+        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row.value), said = <>{flagOf(by, row.value) && <span className={styles.flag} aria-hidden="true">{flagOf(by, row.value)}</span>}<span className={styles.rowName} title={name}>{name}</span></>, still = row.value === UNKNOWN;
         return <tr key={row.value} className={still ? undefined : styles.tr} aria-current={on ? "true" : undefined} onClick={still ? undefined : choose}>
           <td className={styles.colName}>{still ? <span className={styles.cellButton} data-still="">{said}</span> : <button type="button" className={styles.cellButton} aria-label={`${name}. ${does}`} onClick={event => { event.stopPropagation(); choose(); }}>{said}</button>}</td>
           {columns.map(column => { const value = column.value(row); return <td key={column.key}>{value === null ? <span className={styles.cellMuted}>–</span> : column.write(value)}</td>; })}

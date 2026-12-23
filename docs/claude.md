@@ -43,7 +43,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 
 | Report | |
 | --- | --- |
-| `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, device and so on. |
+| `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
 | `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |

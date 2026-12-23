@@ -4,12 +4,12 @@ import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { accountName } from "../names.ts";
 import { isProvider } from "../payments/names.ts";
-import { placeName, placeOf } from "../places/show.ts";
+import { mayName, placeName, placeOf } from "../places/show.ts";
 import { setupState } from "../setup.ts";
 import type { Viewer } from "../share/view.ts";
 import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
-import { DIMENSIONS, filterSql, notExcluded, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { DIMENSIONS, filterSql, NONE, notExcluded, placeIn, testsOf, type FilterKey, type Filters } from "./filters.ts";
 import { outcomes } from "./outcomes.ts";
 import { visitorsSql } from "./people.ts";
 import { periodOf } from "./period.ts";
@@ -112,12 +112,14 @@ function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEven
 
 /** Whether visits may be looked at one by one: by whoever asks, and on this site at all. */
 export const mayFollow = (site: Site, viewer: Viewer) => viewer.visits && site.single_visits;
+/** Where few people live, whoever looks at a single visit from there could guess who it was. So a filter that leads to such a place shows sums only. */
+const namesAll = (filters: Filters = {}) => testsOf(filters).every(({ key, test, values }) => (key !== "region" && key !== "city") || (test === "is" && values.every(value => value !== NONE && mayName(placeIn(key, value)))));
 /** What an answer depends on besides the site, so that nobody gets what was worked out for somebody who may see more. */
 const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null]);
 
 /** Now. Everybody who looks at the same view within two seconds gets the same answer. */
 export const liveNow = (site: Site, viewer: Viewer, only: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, only), 2, async () => {
-  const follow = mayFollow(site, viewer), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
+  const follow = mayFollow(site, viewer) && namesAll(only.filters), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
   // Of each visitor the visit that they are in, and only then the filters. The other way round somebody who went on to another page would still be on the first one.
   const site1 = here.add(site.id), present = `select now() as at, s.* from (select distinct on (s.visitor_id) s.* from frondsight.sessions s
     where s.site_id = ${site1} and s.last_at > now() - interval '${PRESENT}' and ${notExcluded("s")} order by s.visitor_id, s.last_at desc, s.id) s where ${passed(here, only)}`;

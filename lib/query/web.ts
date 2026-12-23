@@ -1,7 +1,7 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
-import { DIMENSIONS, eventsSince, NONE, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
+import { columnOf, DIMENSIONS, eventsSince, NONE, notExcluded, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface WebTotals { visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number }
@@ -59,7 +59,7 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
       where e.name ${key === "page" ? "=" : "<>"} '$pageview' and e.site_id = ${params.add(site.id)} and ${eventsSince("e", params.add(range.from), key === "event")} group by 1, 2`
     : `select ${isOptional(key) ? "value" : `coalesce(value, '${NONE}') as value`}, visitor_id, null::int as times from base ${isOptional(key) ? "where value is not null" : ""} group by 1, 2`;
   const rows = await ask<{ value: string; visitors: number; extra: number | null; total: number }>(site.id, `
-    with base as (select s.id, s.visitor_id${deep ? "" : `, s.${DIMENSIONS[key].column} as value`} from frondsight.sessions s where ${where}),
+    with base as (select s.id, s.visitor_id${deep ? "" : `, ${columnOf(key, "s")} as value`} from frondsight.sessions s where ${where}),
     each as (${each}), sums as (select value, count(*) as visitors, sum(times) as extra from each group by 1)
     select value, visitors, extra, (select count(distinct visitor_id) from base) as total from (select *, row_number() over (order by visitors desc, extra desc, value) as place from sums) x
     where place <= ${params.add(limit)}${also.length ? ` or value = any(${params.add(also)}::text[])` : ""} order by place`, params.values);

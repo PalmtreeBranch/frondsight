@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
@@ -20,6 +21,8 @@ import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { before, chartPeriod } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { placesShown } from "@/lib/places/credit.ts";
+import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
@@ -36,7 +39,7 @@ const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
-  const [any, origin] = await Promise.all([setupState(site), requestOrigin()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
+  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
   if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, sorting = any.visit && sortingText(site);
@@ -71,11 +74,12 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <BreakdownGrid>
         <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referrer" }, { key: "utm_campaign", label: "Campaign" }]} />
         <BreakdownCard {...card} title="Pages" first={lists[1]} empty="No page views in this period." tabs={[{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }]} />
-        <BreakdownCard {...card} title="Countries" first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }]} map />
+        <BreakdownCard {...card} title={credit ? "Places" : "Countries"} first={lists[2]} empty="No visits in this period." tabs={[{ key: "country", label: "Country" }, ...(credit ? [{ key: "region" as const, label: "Region" }, { key: "city" as const, label: "City" }] : [])]} map />
         <BreakdownCard {...card} title="Devices" first={lists[3]} empty="No visits in this period." tabs={[{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }]} />
         <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events from the browser in this period." tabs={[{ key: "event", label: "Event" }]} />
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { aim: null })}>Sources</Link> can share it out in other ways.</p>}
+      {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
       {results.length > 0 && <Section title="What happened"><MetricBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}

@@ -11,6 +11,8 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
+import { placesCredit } from "../places/credit.ts";
+import { ESTIMATED } from "../places/show.ts";
 import { DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
@@ -128,13 +130,14 @@ const every: Report[] = [
   },
   {
     name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CREDIT, ...GOAL, ...RANGE, ...FILTERS }, ["by"]),
-    description: `Visitors split by page, event, channel, referrer, campaign, country, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit.`,
+    description: `Visitors split by page, event, channel, referrer, campaign, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit.`,
     async run(site, args) {
       const { by } = args;
       if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
       const range = await rangeOf(site, args), filters = filtersOf(args), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
       const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by) });
-      return { currency: site.currency, period: said(range), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
+      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {};
+      return { currency: site.currency, period: said(range), ...estimated, ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },

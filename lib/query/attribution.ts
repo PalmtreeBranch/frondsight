@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, UNKNOWN, type Model } from "./attribution-math.ts";
-import { DIMENSIONS, filterSql, NONE, notExcluded, passes, sessionWhere, testsOf, type Dimension, type FilterKey, type Filters } from "./filters.ts";
+import { columnOf, filterSql, NONE, notExcluded, passes, sessionWhere, testsOf, type Dimension, type FilterKey, type Filters } from "./filters.ts";
 import { isoDate, type Range } from "./range.ts";
 
 /**
@@ -22,7 +22,7 @@ const link = (alias: string, page: string) => `(select link.id::text from fronds
 
 /** What the visits on a path can be asked: anything they are filtered by, and the saved link they came over. */
 export type StepBy = Dimension | "link";
-const visitSql = (by: StepBy, alias: string) => (by === "link" ? link(alias, "entry_path") : `${alias}.${DIMENSIONS[by].column}`);
+const visitSql = (by: StepBy, alias: string) => (by === "link" ? link(alias, "entry_path") : columnOf(by, alias));
 /** Accounts and leads say less than a visit. What is not in here, such as the country, they cannot say at all. */
 const OWN: Partial<Record<FilterKey, string>> = { channel: "channel", referrer: "referrer_host", utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", utm_content: "utm_content", utm_term: "utm_term", entry: "landing_path" };
 
