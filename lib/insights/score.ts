@@ -77,12 +77,12 @@ export async function mainSteps(siteId: string): Promise<Step[]> {
 export async function learnFrom(site: ScoreSite, { now = new Date(), forMs = 15_000, signal, knew = false }: { now?: Date; forMs?: number; signal?: AbortSignal; knew?: boolean } = {}): Promise<Learned | null> {
   const until = performance.now() + forMs, day = isoDate(now, site.timezone), over = () => signal?.aborted || performance.now() > until;
   return patiently(async () => {
-    const [since, steps] = await Promise.all([watchedSince(site.id), mainSteps(site.id)]), looks = new Looks();
+    const [since, steps] = await Promise.all([watchedSince(site.id), mainSteps(site.id)]);
     // By a number made from the id, so that whoever is read first is not the oldest, the newest or the one with the most to tell.
     const ids = since ? await ask<{ id: string; quarter: number }>(site.id, `
       select id, (ntile(4) over (order by began, id) - 1)::int as quarter from (select a.id, ${BEGAN} as began from frondsight.accounts a
         where a.site_id = $1 and not a.excluded and ${BEGAN} >= greatest($2::timestamptz, $3::timestamptz) and ${BEGAN} < $4 order by hashtextextended(a.id, 0) limit ${MOST}) x order by hashtextextended(id, 0)`,
-      [site.id, since, new Date(now.getTime() - 400 * DAY), new Date(now.getTime() - WATCHED * DAY)]) : [];
+      [site.id, since, new Date(now.getTime() - 400 * DAY), new Date(now.getTime() - WATCHED * DAY)]) : [], looks = new Looks(ids.length);
     let at = 0;
     for (; at < ids.length && !over(); at += AT_ONCE) {
       const some = ids.slice(at, at + AT_ONCE), quarters = new Map(some.map(({ id, quarter }) => [id, quarter]));
@@ -123,12 +123,12 @@ export async function scoreSome(site: ScoreSite, weights: Weights, { after = "",
 /** For when it is switched off, or no longer better than chance: nobody keeps a figure that is not true any more. */
 export const forgetScores = async (siteId: string) => { await sql("update frondsight.accounts set score = null, score_why = null where site_id = $1 and (score is not null or score_why is not null)", [siteId]); };
 
-/** A sign from `score_why` in words, and whether it speaks for paying. "goes together with", never "because". */
 const sides: Record<Exclude<Sign["kind"], "step" | "channel">, (n: number) => [has: string, lacks: string]> = {
   days: n => [`Came on ${n} days or more`, `Came on fewer than ${n} days`], people: n => [`Has ${n} people or more`, `Has fewer than ${n} people`], events: n => [`Did ${n} things or more in the first 7 days`, `Did fewer than ${n} things in the first 7 days`],
   lately: n => (n === 1 ? ["Was here in the last 7 days", "Was not here in the last 7 days"] : [`Was here on ${n} of the last 7 days or more`, `Was here on fewer than ${n} of the last 7 days`]),
   prices: n => (n === 1 ? ["Looked at the prices", "Has not looked at the prices"] : [`Looked at the prices on ${n} days or more`, `Looked at the prices on fewer than ${n} days`]),
 };
+/** The signs from `score_why` in words, and whether each speaks for paying. They say what goes together with paying, never that it is the reason. */
 export function signsOf(weights: Pick<Weights, "signs">, ids: string[] | null): { text: string; up: boolean }[] {
   return (ids ?? []).flatMap(id => {
     const lacks = id.startsWith("-"), sign = weights.signs.find(one => one.id === (lacks ? id.slice(1) : id));

@@ -26,7 +26,7 @@ function company({ accounts, seed, daily, fades = 25, atOnce = 0.02, invites = 1
   }
   return rows;
 }
-const looksAt = (rows: Diary[]) => { const old = rows.filter(row => row.age >= 30).sort((a, b) => b.age - a.age || (a.id < b.id ? -1 : 1)), looks = new Looks(); old.forEach((row, i) => looks.add(row, Math.floor((4 * i) / old.length))); return looks; };
+const looksAt = (rows: Diary[]) => { const old = rows.filter(row => row.age >= 30).sort((a, b) => b.age - a.age || (a.id < b.id ? -1 : 1)), looks = new Looks(old.length); old.forEach((row, i) => looks.add(row, Math.floor((4 * i) / old.length))); return looks; };
 const learnt = (made: Company) => learn(looksAt(company(made)), STEPS, AT);
 const known = (learned: ReturnType<typeof learn> | null): Weights => { if (learned?.kind !== "known") throw new Error(`It learned nothing: ${learned?.kind}`); return learned; };
 
@@ -65,7 +65,7 @@ describe("learning from a company of which the truth is known", () => {
     const rows = company({ accounts: 2000, daily: 0.01, fades: 60, seed: 5 });
     for (const row of rows) if (row.age < 90 && row.days.length) row.did[0] |= 16;
     const looks = looksAt(rows), old = rows.filter(row => row.age >= 31 && row.paid !== 0).sort((a, b) => b.age - a.age || (a.id < b.id ? -1 : 1));
-    expect(looks.look.every((k, i) => LOOKS[k] + 30 <= old[looks.who[i]].age)).toBe(true); expect(looks.accounts).toBe(old.length);
+    expect(looks.where(i => LOOKS[looks.look[i]] + 30 > old[looks.who[i]].age)).toHaveLength(0); expect(looks.accounts).toBe(old.length);
     expect(learn(looks, STEPS, AT).kind).toBe("same");
   });
   it("says when there are too few, and how many paid before there was anything to see", () => {
@@ -73,11 +73,11 @@ describe("learning from a company of which the truth is known", () => {
     expect(learned).toMatchObject({ kind: "few", atOnce: old.filter(row => row.paid === 0).length }); expect(learned.customers).toBeLessThan(30); expect(learned.customers).toBeGreaterThan(3);
     // Nearly all pay: then there are too few of the others.
     expect(learnt({ accounts: 300, daily: 0.3, fades: 400, seed: 1 })).toMatchObject({ kind: "few" });
-    expect(learn(new Looks(), STEPS, AT)).toEqual({ kind: "few", customers: 0, others: 0, atOnce: 0, ...AT });
+    expect(learn(new Looks(0), STEPS, AT)).toEqual({ kind: "few", customers: 0, others: 0, atOnce: 0, ...AT });
   });
   it("needs 30 customers and 60 others, and not one less", () => {
     const row = (i: number, paid: number | null): Diary => ({ id: `${i}`, channel: null, age: 200, paid, days: [0], events: [3], did: [paid === null ? 0 : 2], people: [] });
-    const with_ = (payers: number, others: number) => { const looks = new Looks(); for (let i = 0; i < payers + others; i++) looks.add(row(i, i % (payers + others) < payers ? 5 : null), i % 4); return learn(looks, STEPS, AT).kind; };
+    const with_ = (payers: number, others: number) => { const looks = new Looks(payers + others); for (let i = 0; i < payers + others; i++) looks.add(row(i, i % (payers + others) < payers ? 5 : null), i % 4); return learn(looks, STEPS, AT).kind; };
     expect([with_(30, 60), with_(29, 60), with_(30, 59)]).toEqual(["known", "few", "few"]);
   });
   it("keeps quiet about an age that nobody has reached yet", () => {

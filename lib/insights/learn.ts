@@ -60,30 +60,44 @@ export interface Sign {
   /** Of 100 who paid later, and of 100 others of the same age. */ paid: number; others: number; /** What it adds for whoever has it, and for whoever has not. */ has: number; lacks: number;
 }
 
-/** All looks at all accounts, side by side in plain lists: a hundred thousand accounts take some fifty megabytes. */
+/** All looks at all accounts, side by side in lists of small numbers, so that 50,000 accounts take some ten megabytes. */
 export class Looks {
-  readonly look: number[] = []; readonly bits: number[] = []; readonly channel: number[] = []; readonly who: number[] = []; /** 0 to 3, from those that began first to those that began last. */ readonly quarter: number[] = [];
-  /** Paid before the next look, so that every payment counts once. */ readonly next: boolean[] = [];
-  /** Paid within the time for which everybody is watched. */ readonly soon: boolean[] = [];
-  /** The last look at this account, to count accounts and not looks. */ readonly last: boolean[] = [];
-  readonly channels: string[] = []; accounts = 0; customers = 0; others = 0; /** Paid on the day they began, when there was nothing to go by. */ atOnce = 0;
+  length = 0; accounts = 0; customers = 0; others = 0; /** Paid on the day they began, when there was nothing to go by. */ atOnce = 0;
+  readonly channels: string[] = [];
+  readonly look: Uint8Array; readonly bits: Int32Array; /** Its place in `channels`, or -1. */ readonly channel: Int32Array; readonly who: Int32Array; /** 0 to 3, from those that began first to those that began last. */ readonly quarter: Uint8Array;
+  /** Paid before the next look, so that every payment counts once. */ readonly next: Uint8Array;
+  /** Paid within the time for which everybody is watched. */ readonly soon: Uint8Array;
+  /** The last look at this account, to count accounts and not looks. */ readonly last: Uint8Array;
+  /** For so many accounts at most. */
+  constructor(accounts: number) {
+    const most = accounts * LOOKS.length, small = () => new Uint8Array(most), large = () => new Int32Array(most);
+    this.look = small(); this.quarter = small(); this.next = small(); this.soon = small(); this.last = small(); this.bits = large(); this.channel = large(); this.who = large();
+  }
   add(diary: Diary, quarter: number) {
-    const { age, paid } = diary, before = this.look.length;
+    const { age, paid } = diary, before = this.length;
     if (paid !== null && paid < LOOKS[0]) { this.atOnce++; return; }
     let channel = diary.channel === null ? -1 : this.channels.indexOf(diary.channel);
     if (channel < 0 && diary.channel !== null) channel = this.channels.push(diary.channel) - 1;
     for (let k = 0; k < LOOKS.length && LOOKS[k] + WATCHED <= age && (paid === null || paid >= LOOKS[k]); k++) {
-      this.look.push(k); this.bits.push(signsBefore(diary, LOOKS[k])); this.channel.push(channel); this.who.push(this.accounts); this.quarter.push(quarter); this.last.push(false);
-      this.next.push(paid !== null && paid < (LOOKS[k + 1] ?? LOOKS[k] + WATCHED)); this.soon.push(paid !== null && paid < LOOKS[k] + WATCHED);
+      const i = this.length++;
+      this.look[i] = k; this.bits[i] = signsBefore(diary, LOOKS[k]); this.channel[i] = channel; this.who[i] = this.accounts; this.quarter[i] = quarter;
+      if (paid !== null) { this.next[i] = Number(paid < (LOOKS[k + 1] ?? LOOKS[k] + WATCHED)); this.soon[i] = Number(paid < LOOKS[k] + WATCHED); }
     }
-    if (this.look.length === before) return;
-    this.last[this.last.length - 1] = true; this.accounts++;
-    if (paid === null) this.others++; else if (this.next[this.next.length - 1]) this.customers++;
+    if (this.length === before) return;
+    this.last[this.length - 1] = 1; this.accounts++;
+    if (paid === null) this.others++; else if (this.next[this.length - 1]) this.customers++;
+  }
+  /** The places of those looks that are meant. */
+  where(test: (i: number) => boolean): Int32Array {
+    const found = new Int32Array(this.length);
+    let n = 0;
+    for (let i = 0; i < this.length; i++) if (test(i)) found[n++] = i;
+    return found.slice(0, n);
   }
 }
 
 /** How those who paid differ from the others, among accounts of the same age that began at the same time: the test of Mantel and Haenszel, as for tables of survival. */
-function compare(looks: Looks, which: number[], has: (i: number) => boolean) {
+function compare(looks: Looks, which: Int32Array, has: (i: number) => boolean) {
   const cells = LOOKS.length * 4, payers = new Float64Array(cells), others = new Float64Array(cells), payersWith = new Float64Array(cells), othersWith = new Float64Array(cells);
   let accountsWith = 0, accountsWithout = 0;
   for (const i of which) {
@@ -103,7 +117,7 @@ function compare(looks: Looks, which: number[], has: (i: number) => boolean) {
 }
 
 /** The signs in which those who paid differ by more than chance explains, and how much each of them says. */
-function weigh(looks: Looks, which: number[], steps: Step[]): Sign[] {
+function weigh(looks: Looks, which: Int32Array, steps: Step[]): Sign[] {
   const signs: Sign[] = [], ofBit = (bit: number) => (i: number) => ((looks.bits[i] >>> bit) & 1) === 1;
   const measured = (sign: Pick<Sign, "id" | "kind" | "bit" | "step" | "least" | "channel">, has: (i: number) => boolean) => {
     const { apart, paid, paidWith, usual, rest, restWith } = compare(looks, which, has);
@@ -134,7 +148,7 @@ export function chanceOf({ usual, trust }: Chance, look: number, sum: number): n
 /** The look that says something about an account of this age. After a year nothing changes any more. */
 export const lookAt = (age: number) => LOOKS.findLastIndex(day => day <= age);
 
-function fit(looks: Looks, which: number[], sums: Float64Array): Chance {
+function fit(looks: Looks, which: Int32Array, sums: Float64Array): Chance {
   const ages = LOOKS.length, seen = new Float64Array(ages), middle = new Float64Array(ages);
   let paid = 0, trust = 0.5;
   for (const i of which) { seen[looks.look[i]]++; middle[looks.look[i]] += sums[i]; if (looks.soon[i]) paid++; }
@@ -143,7 +157,7 @@ function fit(looks: Looks, which: number[], sums: Float64Array): Chance {
     const miss = new Float64Array(ages), bend = new Float64Array(ages), both = new Float64Array(ages);
     let slope = 0, curve = 0;
     const take = (look: number, sum: number, outcome: number, weight: number) => { const p = chanceOf({ usual, trust }, look, sum)!, w = weight * Math.max(1e-9, p * (1 - p)), off = weight * (outcome - p); miss[look] += off; bend[look] += w; both[look] += w * sum; slope += off * sum; curve += w * sum * sum; };
-    for (const i of which) take(looks.look[i], sums[i], looks.soon[i] ? 1 : 0, 1);
+    for (const i of which) take(looks.look[i], sums[i], looks.soon[i], 1);
     // Ten accounts that pay as often as all do keep an age at which few were seen from saying "never".
     for (let k = 0; k < ages; k++) take(k, seen[k] ? middle[k] / seen[k] : 0, share, WEIGHT);
     for (let k = 0; k < ages; k++) { slope -= (both[k] * miss[k]) / bend[k]; curve -= both[k] ** 2 / bend[k]; }
@@ -157,7 +171,7 @@ function fit(looks: Looks, which: number[], sums: Float64Array): Chance {
 }
 
 /** Whether those who paid had higher sums than others of the same age, in standard errors: the test of Mann and Whitney, age by age. */
-function sorted(looks: Looks, which: number[], sums: Float64Array): number {
+function sorted(looks: Looks, which: Int32Array, sums: Float64Array): number {
   let more = 0, spread = 0;
   for (let k = 0; k < LOOKS.length; k++) {
     const rows = which.filter(i => looks.look[i] === k).sort((x, y) => sums[x] - sums[y]), n = rows.length;
@@ -188,20 +202,20 @@ export const stepAt = (chance: number) => 1 + STEPS_FROM.filter(from => chance >
 export function learn(looks: Looks, steps: Step[], { day, since }: Learning, knew = false): Learned {
   const counted = { day, since, customers: looks.customers, others: looks.others, atOnce: looks.atOnce };
   if (counted.customers < NEEDS.customers || counted.others < NEEDS.others) return { kind: "few", ...counted };
-  const all = looks.look.map((_, i) => i), older = all.filter(i => looks.quarter[i] < 3), newest = all.filter(i => looks.quarter[i] === 3), sums = new Float64Array(all.length);
+  const older = looks.where(i => looks.quarter[i] < 3), newest = looks.where(i => looks.quarter[i] === 3), sums = new Float64Array(looks.length);
   const signs = weigh(looks, older, steps), channel = (i: number) => looks.channels[looks.channel[i]] ?? null;
   if (!signs.length) return { kind: "same", ...counted };
   // How much of a sum to believe can only be learned from sums that were made without the accounts they are for.
-  for (let part = 0; part < 3; part++) { const without = weigh(looks, older.filter(i => looks.quarter[i] !== part), steps); for (const i of older) if (looks.quarter[i] === part) sums[i] = sumOf(without, looks.bits[i], channel(i)); }
+  for (let part = 0; part < 3; part++) { const without = weigh(looks, looks.where(i => looks.quarter[i] < 3 && looks.quarter[i] !== part), steps); for (const i of older) if (looks.quarter[i] === part) sums[i] = sumOf(without, looks.bits[i], channel(i)); }
   const chance = fit(looks, older, sums);
   for (const i of newest) sums[i] = sumOf(signs, looks.bits[i], channel(i));
   /** How many accounts got each step at one of their looks, and how many of them paid within 30 days. */
-  const called = (which: number[]) => {
+  const called = (which: Int32Array) => {
     const steps = [1, 2, 3, 4, 5].map(() => new Map<number, boolean>());
-    for (const i of which) { const likely = chanceOf(chance, looks.look[i], sums[i]), step = likely === null ? null : steps[stepAt(likely) - 1]; step?.set(looks.who[i], step.get(looks.who[i]) || looks.soon[i]); }
+    for (const i of which) { const likely = chanceOf(chance, looks.look[i], sums[i]), step = likely === null ? null : steps[stepAt(likely) - 1]; step?.set(looks.who[i], step.get(looks.who[i]) || looks.soon[i] === 1); }
     return steps.map(step => ({ said: step.size, paid: [...step.values()].filter(Boolean).length }));
   };
   // When nearly all of them get the same word, the word says nothing about any of them.
-  if (sorted(looks, newest, sums) < (knew ? STILL : SURE) || called(all).filter(step => step.said >= LEAST).length < 2) return { kind: "same", ...counted };
+  if (sorted(looks, newest, sums) < (knew ? STILL : SURE) || called(looks.where(() => true)).filter(step => step.said >= LEAST).length < 2) return { kind: "same", ...counted };
   return { kind: "known", ...counted, signs, ...chance, tried: called(newest) };
 }
