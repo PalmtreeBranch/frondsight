@@ -138,6 +138,7 @@ enough() { newer 25 "$(docker version -f '{{.Server.Version}}' 2>/dev/null || ec
 
 case "${1:-}" in "") ;; next) next; exit ;; *) fail "Write it like this: ./server.sh" ;; esac
 [ "$(id -u)" = 0 ] || fail "Only root can do this. Become root with \"sudo -i\", and run it again: $here/server.sh"
+# shellcheck source=/dev/null
 . /etc/os-release
 [[ "$ID" =~ ^(debian|ubuntu)$ ]] || fail "This is for Debian and Ubuntu, and here is ${PRETTY_NAME:-something else}. docs/service.md says what a server needs, so that you can do it by hand."
 exec 9> "$LOCK"; flock -n 9 || fail "This is at work already. To look on: tail -f $LOG"
