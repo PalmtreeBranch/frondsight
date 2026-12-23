@@ -270,7 +270,7 @@ describe("Certificates", () => {
     // The old tag is gone from the pages, so nothing goes on counting there, and the record is as it should be.
     expect(await view(site)).toMatchObject({ stage: "broken", records: [], says: "stats.acme.com has no certificate right now. The script cannot load there, so visits are missing. A new one is on its way. Until then, use the tag that Settings, Tracking shows." }); expect(await letters()).toEqual([]);
     // Only now is anything missing for longer than a few minutes.
-    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await letters()).map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+ Until then, use the tag that Settings, Tracking shows\./s); expect((await view(site))!.says).toMatch(/^stats\.acme\.com has no certificate right now\. The script cannot load there, so visits are missing\. We try again at \d\d:\d\d\. Until then, use the tag/);
+    caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await letters()).map(letter => letter.headers.subject)).toEqual(["stats.acme.com has no certificate right now"]); expect(box.letters[0].text).toMatch(/We try again on .+\sUntil then, use the tag that Settings, Tracking shows\./s); expect((await view(site))!.says).toMatch(/^stats\.acme\.com has no certificate right now\. The script cannot load there, so visits are missing\. We try again at \d\d:\d\d\. Until then, use the tag/);
     await earlier(61 * MINUTE); caddy.days = 90; await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("many at once wait for their turn, and those who pay come first", async () => {
