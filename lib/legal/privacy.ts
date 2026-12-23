@@ -32,6 +32,7 @@ export function privacy({ who, changed }: Given): Text {
       part("pages", "If you open these pages",
         kept(
           `Your browser sends us your IP address and says what kind of browser it is, as it does on every site.${counted ? " We also count the visit with FrondSight itself: the page, the site or the campaign you came from, the country, the region and the city, the kind of device, the browser and the system, and an id that is new every day." : ""}`,
+          "The same reaches us when you open a page that somebody shared with you by a link, or a website that shows one of our widgets. There we note how often the page was opened and when the widget was last seen, and not by whom.",
           `To show you the page, and to turn away floods and attacks.${counted ? " The count tells us which pages are read." : ""}`,
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
           `Your IP address is not written down. To turn away floods, the server keeps it in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),

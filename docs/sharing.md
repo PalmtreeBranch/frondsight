@@ -23,5 +23,31 @@ Paths of pages and names of events stand there as they are. If a path on your si
 - **End** takes effect at once and for good. The page then says the same as one that never existed.
 - The numbers are up to a minute old, and the same for everybody with the link.
 - The list says how often a link was opened, and when that last happened. It does not say by whom.
-- Search engines are told not to list the page, and it cannot be shown inside another website.
+- Search engines are told not to list the page, and it cannot be shown inside another website. A widget can.
 - When the trial or the plan of a hosted workspace ends, its links stop as well. They work again when it goes on.
+
+## A figure on your own website
+
+**Settings, Sharing, "On your website"** makes a widget: one line for your page that shows a figure there.
+
+| Widget | What it shows |
+|---|---|
+| Who is here now | A dot, and how many people are on your site |
+| The last 30 minutes | How many visitors came, with a bar for each minute |
+| The last 7 days | Up to three figures out of visitors, page views and what came of them |
+| The last 30 days | One figure, with a bar for each day |
+
+Choose a size, a theme, and one of eight colours or your own. Then copy the line into the HTML of your page, where the figure should stand:
+
+```html
+<iframe src="https://stats.example.com/widget/…" title="Example: who is here now" width="256" height="47" style="border:0;max-width:100%;color-scheme:normal" loading="lazy"></iframe>
+```
+
+You can change `width`. Leave `height` as it is, or something is cut off.
+
+- Everybody who opens your page can read the figure, also when it is small. Revenue and new customers are only there when you choose them.
+- A widget is plain HTML in a frame of its own. It runs no script, loads nothing else, sets no cookie, and cannot read the page around it.
+- The first two are up to two minutes old and renew themselves. The other two are up to ten minutes old.
+- A page with a content security policy has to allow your FrondSight address in `frame-src`.
+- **Remove** takes effect within a minute. An empty space is left until you take the line out of your page.
+- For your privacy page: "The figure on this page comes from FrondSight. To send it, that server needs your IP address for a moment. It does not keep it, and it sets nothing on your device."

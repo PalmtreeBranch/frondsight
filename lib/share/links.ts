@@ -4,6 +4,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { standing } from "../workspace/standing.ts";
 import { shareView, type Viewer } from "./view.ts";
+import { forgetWidget } from "./widget.ts";
 
 /**
  * Links to a page with the numbers of a site, for people without an account. Whoever has the address sees the page, so the
@@ -27,7 +28,8 @@ export async function makeShare(siteId: string, by: string, wanted: { name: stri
   });
   return id;
 }
-export const endShare = (siteId: string, id: string) => sql("delete from frondsight.shares where site_id = $1 and id = $2", [siteId, id]);
+/** Ends a link or a widget. */
+export const endShare = async (siteId: string, id: string) => { await sql("delete from frondsight.shares where site_id = $1 and id = $2", [siteId, id]); forgetWidget(id); };
 
 interface Row { id: string; site_id: string; shows: string[]; password_hash: string | null }
 /** A link that works right now, with its site. Not one that ended, and none of a site or a workspace that is closed. */

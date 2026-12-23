@@ -13,7 +13,8 @@ const config: NextConfig = {
   async headers() {
     const shared = [{ key: "access-control-allow-origin", value: "*" }, { key: "cross-origin-resource-policy", value: "cross-origin" }];
     return [
-      { source: "/:path*", headers: [
+      // Everything but a widget, which is made to stand in somebody else's page and brings rules of its own.
+      { source: "/((?!widget/).*)", headers: [
         { key: "x-frame-options", value: "DENY" }, { key: "x-content-type-options", value: "nosniff" }, { key: "referrer-policy", value: "same-origin" },
         { key: "x-robots-tag", value: "noindex" }, { key: "permissions-policy", value: "camera=(), microphone=(), geolocation=()" },
       ] },

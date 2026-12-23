@@ -21,6 +21,9 @@ import { NotificationSettings } from "@/components/settings/notifications";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
 import { OtherPayments } from "@/components/settings/payments";
 import { Sharing } from "@/components/settings/sharing";
+import { Widgets } from "@/components/settings/widgets";
+import { LOOKS } from "@/lib/share/looks.ts";
+import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
 import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
@@ -30,7 +33,7 @@ import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { plural } from "@/lib/core/sites.ts";
+import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
@@ -50,6 +53,12 @@ const OWN_INSTALL = ["team", "server"];
 /** How many visits each list left out in the last week, in words. */
 const lately = async (siteId: string) => { const hits = await leftOutLately(siteId), words = (why: Why) => (hits[why] ? `Left out ${several(hits[why], "time")} in the last seven days.` : ""); return { paths: words("page"), addresses: words("address"), countries: words("country"), hosts: words("host") }; };
 
+/** What was made for the site's own website, with what each one shows. */
+async function WidgetSettings({ site, origin, now }: { site: Site; origin: string; now: number }) {
+  const [choices, widgets] = await Promise.all([choicesOf(site), listWidgets(site.id)]), label = (key: string) => choices.find(choice => choice.key === key)?.label;
+  return <Widgets siteId={site.id} site={site.name} origin={origin} choices={choices} widgets={widgets.map(({ id, name, wish, seen }) => ({ id, name, wish, text: `${[LOOKS[wish.look].label, wish.figures.map(label).filter(Boolean).join(", ")].filter(Boolean).join(": ")}. ${seen ? `Last seen ${ago(seen, now).toLowerCase()}, give or take an hour.` : "Nobody has seen it yet."}` }))} />;
+}
+
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin(), ownAddress = clientIp(await headers());
   const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
@@ -64,7 +73,8 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
-    {tab === "sharing" && <Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />}
+    {tab === "sharing" && <><Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
+      <WidgetSettings site={site} origin={origin} now={now} /></>}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <NotificationSettings site={site} member={member} />}
     {tab === "team" && <TeamSettings site={site} member={member} />}

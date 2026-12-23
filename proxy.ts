@@ -33,4 +33,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };
+export const config = { matcher: ["/((?!api/|widget/|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };
