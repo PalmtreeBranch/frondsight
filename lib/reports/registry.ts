@@ -12,7 +12,7 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
-import { placesCredit } from "../places/credit.ts";
+import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
@@ -159,7 +159,7 @@ const every: Report[] = [
       if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
       const range = await rangeOf(site, args), filters = filtersOf(args), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
       const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by) });
-      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {};
+      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, ...await placesNamed() } : {};
       return { currency: site.currency, period: said(range), ...estimated, ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
     },
   },
@@ -169,7 +169,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), { visits, next, until, few } = await listVisits(site, FULL, range, filtersOf(args), { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
       if (!visits) throw new Error(NO_VISITS);
-      return { period: said(range), visits: visits.map(plain), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
+      return { period: said(range), visits: visits.map(plain), ...(visits.length ? await placesNamed() : {}), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
     },
   },
   {
@@ -179,7 +179,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Error(NO_VISITS);
       const visit = await visitOf(site, FULL, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
-      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain) };
+      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },

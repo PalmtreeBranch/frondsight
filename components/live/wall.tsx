@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
@@ -35,7 +35,7 @@ function useAwake() {
 }
 
 /** Now, for a screen on the wall: large, without anything about a single person, and without amounts until somebody switches them on. */
-export function LiveWall({ address, name, signup, shape, onClose }: { address: string; name: string; signup: string; shape: LiveShape; onClose: () => void }) {
+export function LiveWall({ address, name, signup, shape, credit, onClose }: { address: string; name: string; signup: string; shape: LiveShape; credit?: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), sound = useRef<AudioContext>(null), known = useRef<Set<string>>(null), [resting, setResting] = useState(false);
   const [rings, setRings] = useRemembered("wall-sound", "off", SWITCH), [amounts, setAmounts] = useRemembered("wall-amounts", "off", SWITCH);
   const { data, failed } = usePolling<LiveNow>(address, 5_000), { data: today } = usePolling<LiveToday>(`${address}?today=1`, 60_000);
@@ -72,7 +72,7 @@ export function LiveWall({ address, name, signup, shape, onClose }: { address: s
     <header className={styles.wallHead}><h2>{name}</h2>
       <div className={styles.wallTools}><Switch label="Sound" checked={rings === "on"} onCheckedChange={on => { setRings(on ? "on" : "off"); if (on) { try { const context = (sound.current ??= new AudioContext()); context.resume().then(() => ring(context, "signup"), () => {}); } catch { /* No sound on this device. */ } } }} /><Switch label="Amounts" checked={amounts === "on"} onCheckedChange={on => setAmounts(on ? "on" : "off")} /><Button variant="secondary" iconOnly aria-label="Leave full screen" onClick={() => dialog.current?.close()}><Icon icon={Cancel01Icon} /></Button></div>
     </header>
-    <div className={styles.wallWorld} data-shape={shape}>{data && <LiveMap places={data.places} at={data.at} shape={shape} tools={false} />}</div>
+    <div className={styles.wallWorld} data-shape={shape}>{data && <LiveMap places={data.places} at={data.at} shape={shape} tools={false} />}{data && credit && <small className={styles.wallCredit}>{credit}</small>}</div>
     <div className={styles.wallSide}>
       <div><span className={styles.wallNumber}>{data ? <Rolling value={data.visitors} /> : "–"}</span><p>{failed ? "Not up to date. It keeps trying." : `${data?.visitors === 1 ? "visitor" : "visitors"} on the site now`}</p></div>
       {today && <dl className={styles.wallToday}>{[{ key: "visitors", label: "Visitors today", value: count(today.visitors) }, ...results.map(result => ({ key: result.key, label: result.label, value: result.unit === "money" ? money(Math.round(result.value), today.currency) : count(result.value) }))].map(item => <div key={item.key}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}

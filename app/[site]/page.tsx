@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
@@ -29,7 +29,6 @@ import { NotedBoard } from "@/components/notes/noted-board";
 import { marks, type Mark } from "@/lib/query/marks.ts";
 import { memberView } from "@/lib/share/view.ts";
 import { placesShown } from "@/lib/places/credit.ts";
-import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
@@ -83,7 +82,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events from the browser in this period." tabs={[{ key: "event", label: "Event" }]} />
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { aim: null })}>Sources</Link> can share it out in other ways.</p>}
-      {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
+      <PlacesCredit />
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
       {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}

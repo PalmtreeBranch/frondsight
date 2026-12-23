@@ -3,6 +3,7 @@ import { one } from "../core/db.ts";
 import { Busy, Gate } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
+import { placesNamed } from "../places/credit.ts";
 import { isoDate, localMidnight } from "../query/range.ts";
 import { zip } from "../zip.ts";
 
@@ -140,9 +141,13 @@ async function* pagesOf(site: Place, table: string, wanted: Chosen): AsyncGenera
   do { page = await read(table, wanted, site, page); yield { bytes: page.bytes, last: !page.after }; } while (page.after);
 }
 async function* bytesOf(steps: AsyncIterable<Step>) { for await (const { bytes } of steps) yield bytes; }
+async function* textOf(text: string) { yield Buffer.from(text); }
 /** Every file in it is named as it would be on its own, and holds the same. */
 async function* archiveOf(site: Place, days: Days): AsyncGenerator<Step> {
   const parts = Object.keys(files).map(table => { const wanted = chosen(table, days); return { name: named(site, table, wanted, "jsonl"), pages: bytesOf(pagesOf(site, table, wanted)) }; });
+  // Whoever passes the regions and cities on has to say it too.
+  const { places_from } = await placesNamed();
+  if (places_from) parts.push({ name: "places.txt", pages: textOf(`Regions and cities are estimated from the network of a visitor.\n${places_from.join("\n")}\n`) });
   for await (const bytes of zip(parts)) yield { bytes, last: false };
   yield DONE;
 }

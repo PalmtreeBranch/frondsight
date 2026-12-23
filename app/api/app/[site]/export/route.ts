@@ -16,6 +16,7 @@ import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel
 import { DIMENSIONS, readFilters, type Filters } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
+import { placesNamed } from "@/lib/places/credit.ts";
 import { listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { periodOf } from "@/lib/query/period.ts";
 import { isoDate, type Range } from "@/lib/query/range.ts";
@@ -45,7 +46,9 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async breakdown(site, range, query, filters) {
     const by = isBreakdownKey(query.by) ? query.by : "page", goal = goalIn(query.goal, site.aim), [{ by: lists }, links, recurring] = await Promise.all([outcomes(site, range, { by: [by], filters, goal }), linkNames(site.id), hasSubscriptions(site.id)]);
     const rows = await listRows(site, range, by, { filters, limit: 50_000, brought: lists.get(by) }), own = by === "page" ? { name: "Page", extra: "Views" } : by === "event" ? { name: "Event", extra: "Times" } : { name: DIMENSIONS[by].label, extra: null };
-    return toCsv([own.name, "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`],
+    // A table has no other place for it, and the licence of the file of places ends on a table without it.
+    const { places_from = [] } = by === "region" || by === "city" ? await placesNamed() : {};
+    return toCsv([[own.name, ...places_from].join(", "), "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`],
       rows.map(({ value, visitors, extra, brought }) => [by === "event" && value !== UNKNOWN ? value : valueLabel(by, value, links), visitors, ...(own.extra ? [extra ?? 0] : []), brought!.leads, ...(goal ? [brought!.goals] : []), brought!.signups, brought!.customers, ...(recurring ? [cents(brought!.recurring)] : []), brought!.revenue]));
   },
   async leads(site, range, query, filters) {

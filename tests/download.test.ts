@@ -2,6 +2,7 @@ import { crc32, inflateRawSync } from "node:zlib";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pool } from "../lib/core/db.ts";
 import { isBusy } from "../lib/core/gate.ts";
+import { forgetKept } from "../lib/core/kept.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { closeSite } from "../lib/workspace/close.ts";
@@ -267,6 +268,11 @@ describe("everything in one archive", () => {
     }
     for (let i = 0; i < 29; i++) limits.download.allow(site.workspace_id); await whole((await download(me, site, EVERYTHING)).stream); expect(() => mayDownload(site, EVERYTHING)).toThrow("in the last hour");
     for (const days of [{ from: "2027-02-30" }, { from: "2027-03-02", to: "2027-03-01" }]) expect(() => mayDownload(site, EVERYTHING, days)).toThrow();
+  });
+  it("says who knew the regions and the cities, when somebody has to be named", async () => {
+    const { site, me } = await shop(); await sql("insert into frondsight.chores (id, state) values ('places', '{\"used\":[\"DBIP-City-Lite\"]}')"); forgetKept("");
+    const files = unpack(await whole((await download(me, site, EVERYTHING)).stream)); expect(Object.keys(files)).toHaveLength(FILES.length + 1); expect(files["places.txt"]).toBe("Regions and cities are estimated from the network of a visitor.\nIP Geolocation by DB-IP (https://db-ip.com)\n");
+    await sql("delete from frondsight.chores"); forgetKept("");
   });
   it("is there for a site that has nothing yet", async () => { const { site, me } = await shop(), files = Object.entries(unpack(await whole((await download(me, site, EVERYTHING)).stream))); expect(files).toHaveLength(FILES.length); expect(files.filter(([, file]) => file).map(([name]) => name)).toEqual([expect.stringMatching(/^acme-settings-/)]); });
   it("keeps its place from the first file to the last, reads when the browser asks, and gives the place back however it ends", async () => {
