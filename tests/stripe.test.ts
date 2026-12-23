@@ -306,6 +306,17 @@ describe("what is new", () => {
     later(20); const pays = charge(1000, real().toISOString()); shop.add("/v1/events", event("charge.succeeded", pays, real()));
     later(10); await read();
     expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(1);
+    // A few hours end just before now, where something can still turn up late. By its own clock that would be long ago.
+    later(365); await read(); const late = new Date(real().getTime() - 7 * MINUTE); shop.add("/v1/events", event("charge.succeeded", charge(2000, late.toISOString()), late));
+    later(30); await read();
+    expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(2);
+  });
+
+  it("hears of everything up to now, however much it is", async () => {
+    await begin(); shop.trouble.push({ status: 200, text: JSON.stringify({ data: [], note: "x".repeat(33e6) }) }); expect(await read()).toEqual({ more: false }); later(30);
+    for (let index = 0; index < 620; index++) { const at = ago(index * 500); shop.add("/v1/events", event("charge.succeeded", charge(1000, at.toISOString()), at)); }
+    expect(await read()).toEqual({ more: false });
+    expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(620);
   });
 
   it("finds the account by any id that is known here, and by the visit before a purchase", async () => {

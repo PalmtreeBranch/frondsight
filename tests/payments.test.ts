@@ -341,6 +341,25 @@ describe("what is new on a hosted install", () => {
     await settled(); const start = Date.now() + 5 * MINUTE; later(20 * MINUTE); for (let index = 0; index < 510; index++) paid(1_000, new Date(start + (index % 50) * 1_000));
     expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(510);
   });
+  it("gets through an hour in which everybody pays, because it asks for nothing again that is complete", async () => {
+    await settled(); const start = Date.now() + 20 * MINUTE; later(3 * 60 * MINUTE); for (let index = 0; index < 600; index++) paid(1_000, new Date(start + index * 300)); shop.asked = [];
+    // Two hundred in a minute. With the ten minutes before each stretch, and with a stretch that has to be found each time, it would be ten pages in a turn.
+    let turns = 1; while ((await read({ forMs: -1 })).more) turns++;
+    expect(await counted()).toBe(600); expect(turns).toBeGreaterThanOrEqual(600 / 25); expect(shop.asked.length / turns).toBeLessThan(6);
+  });
+  it("hears of a rush in the last minutes the next time, and then once of all of it, also of what turns up late", async () => {
+    await settled(); later(30 * MINUTE); for (let index = 0; index < 520; index++) paid(1_000, ago((index % 480) * 1_000)); shop.asked = [];
+    for (let time = 0; time < 2; time++) { expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(0); expect(await stripeState("s1")).toMatchObject({ error: null, ok_at: expect.any(Date) }); }
+    expect(shop.asked.length).toBeLessThan(40); paid(2_000, ago(9 * MINUTE)); later(30 * MINUTE); await through(); expect(await counted()).toBe(521); shop.asked = []; await through(); expect(await counted()).toBe(521); expect(shop.asked).toHaveLength(1);
+  });
+  it("tells nothing twice when a stretch gets shorter that it has begun with", async () => {
+    vi.setSystemTime(new Date("2026-12-31T23:00:00Z")); forget(); await settled(); await fill("2026-12-20");
+    for (let index = 0; index < 450; index++) paid(1_000, new Date(Date.UTC(2026, 11, 31, 23, 5, index * 6))); const at = "2026-12-31T23:58:00Z", bill = shop.add("/v1/invoices", invoice(null, [{ amount: 7_000, from: at, to: at, price: price(7_000), fee: true }], { payments: { data: [] } })); shop.add("/v1/events", event("invoice.paid", bill, at));
+    // The invoice comes first, although it is the last thing that happened, and no payment of it is told of. Then January brings more than it takes at once.
+    vi.setSystemTime(new Date("2027-01-01T00:20:00Z")); forget(); expect(await read({ forMs: -1 })).toEqual({ more: true }); expect(await refused()).toEqual({ "2026-12-31": 25 });
+    for (let index = 0; index < 100; index++) paid(1_000, new Date(Date.UTC(2027, 0, 1, 0, 21, index * 5))); vi.setSystemTime(new Date("2027-01-01T00:30:00Z")); forget(); await through();
+    expect(await refused()).toEqual({ "2026-12-31": 451 }); expect(await counted()).toBe(100);
+  });
   it("reads all plans of a customer again whose discount has changed", async () => {
     const buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" })), plan = shop.add("/v1/prices", price(10_000)); for (let index = 0; index < 3; index++) shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-06-01")); await settled(); later(30 * MINUTE);
     buyer.discount = { id: "di_1", object: "discount", end: null, source: { type: "coupon", coupon: "half" } }; shop.coupons.set("half", { id: "half", object: "coupon", duration: "forever", percent_off: 50, amount_off: null, currency: null });
@@ -566,6 +585,7 @@ describe("a Stripe that is not at its best", () => {
     const most = (bytes: number): TurnOptions => ({ client: (key, until) => stripeClient(key, async () => {}, until, bytes) }); shopWith({ sales: 210 }); await startAnew(); await connect(); await through(); const calm = await stored(); await startAnew(); await connect();
     const { turns } = await through(most(50_000)); expect(turns).toBeGreaterThan(2); expect(await stored()).toEqual(calm);
     // What is more than a turn all by itself would come again and again. That is a failure, and those take longer each time.
+    await startAnew(); await connect(); shop.trouble.push({ status: 200, text: JSON.stringify({ data: [], note: "x".repeat(33e6) }) }); expect(await read()).toEqual({ error: "Stripe sent more at once than can be read here. Write to support@example.com." });
     await startAnew(); await connect(); for (const failed of [1, 2]) { expect(await read(most(300))).toEqual({ error: "Stripe sent more at once than can be read here. Write to support@example.com." }); expect((await link()).counts).toEqual({ failed }); }
   });
   it("does not go round in circles with a list that does not go on", async () => {
