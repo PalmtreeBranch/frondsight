@@ -52,14 +52,14 @@ export const takenMail = (): Mail => ({
 export const changedMail = (next: string): Mail => ({
   subject: "The address of your FrondSight account has changed", intro: `You sign in with ${address(next)} from now on. This address no longer opens your account.`,
   lines: supportEmail() ? [{ text: `If it was not you who changed it, write to ${supportEmail()} at once.` }] : [],
-  why: "You get this because this was the address of your account until now. It gets no further mails.",
+  why: "You get this because this was the address of your account until now.",
 });
 export const invitationMail = (given: { by: string; workspace: string; role: Role; url: string }): Mail => ({
   subject: "You are invited to a workspace on FrondSight", intro: `${address(given.by)} invites you to the workspace “${plain(given.workspace)}” on FrondSight, which shows how people use a website or an app.`,
   lines: [
     { text: given.role === "admin" ? "As an admin you can read every report of the workspace, and change its sites, its people and its plan." : "As a viewer you can read every report of the workspace." },
     { text: `The link works once, for ${INVITE_DAYS} days, and only for this address.` },
-    { text: "If you did not expect this, do nothing. You are in no workspace until you accept." },
+    { text: "If you did not expect this, do nothing. You are not in the workspace until you accept." },
   ], link: { label: "Answer the invitation", url: given.url },
   why: `You get this because ${address(given.by)} gave us your address to invite you. It is deleted at once when you decline, and after ${INVITE_DAYS} days without an answer.`,
 });
