@@ -724,6 +724,13 @@ describe("changing", () => {
     expect([(await row(workspace)).plan, sub.items.data[0].price]).toEqual(["scale", priceOf("scale").id]);
     expect(await press("growth")).toBeUndefined();
     expect(invoices("paid")).toHaveLength(4);
+    // Stripe has changed it, and its answer takes longer than we wait. Nobody waits as long a second time.
+    const { shut, open } = door(), limits: AbortController[] = [], clock = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => limits[limits.push(new AbortController()) - 1].signal);
+    stripe.after = async ({ method, path }) => { if (change.test(`${method} ${path}`)) { limits.at(-1)!.abort(new DOMException("It took too long.", "TimeoutError")); await shut; } };
+    stripe.asked.length = 0;
+    expect(await press("starter")).toBeUndefined();
+    open(); clock.mockRestore();
+    expect([stripe.sentTo(change).length, (await row(workspace)).plan]).toEqual([1, "starter"]);
   });
 
   it("is not for a plan that ends, that is not paid, or that is not there", async () => {
@@ -1808,9 +1815,11 @@ describe("coming back to the page", () => {
     expect(stripe.asked.length).toBeGreaterThanOrEqual(60); expect(stripe.asked.length).toBeLessThanOrEqual(61 + (Date.now() - start) / 2_000);
     expect(await openPortal(workspace)).toContain("/portal/");
     // Admins have a limit too, and read about it.
-    const seen = await Promise.allSettled(Array.from({ length: 80 }, () => openPortal(workspace))), refused = seen.filter(one => one.status === "rejected");
-    expect(refused.length).toBeGreaterThan(15);
-    expect(refused[0].reason.message).toBe("That was asked a lot of times just now. Wait a minute, then try again.");
+    for (const press of [() => openPortal(workspace), () => previewChange(workspace, "scale", "month")]) {
+      const refused = (await Promise.allSettled(Array.from({ length: 80 }, (): Promise<unknown> => press()))).filter(one => one.status === "rejected");
+      expect(refused.length).toBeGreaterThan(15);
+      expect(refused[0].reason.message).toBe("That was asked a lot of times just now. Wait a minute, then try again.");
+    }
     // The page goes without the amounts then.
     expect((await Promise.all(Array.from({ length: 80 }, () => paymentsOf(workspace)))).filter(found => !found).length).toBeGreaterThan(15);
     // The next workspace has its own.
