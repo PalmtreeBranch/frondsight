@@ -1,19 +1,22 @@
-import { isUuid, one, sql, type Queryable } from "../core/db.ts";
+import { isUuid, one, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
-import { decrypt, encrypt, hmac } from "../core/secret.ts";
+import { encrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
 import { dropLeads } from "../ingest/leads.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { grown, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { roomFor } from "../workspace/caps.ts";
-import { readAddress, tenantOf, writeAddress, type Place } from "./address.ts";
+import { readAddress, writeAddress, type Place } from "./address.ts";
 import { userOf } from "./check.ts";
 import { compare, givenKeys } from "./compare.ts";
-import { allowed, placeIn, sourceUrl, type Placed } from "./connection.ts";
+import { allowed, type Placed } from "./connection.ts";
+import { connectedAs, formerIn, hashOf, placeNow, samePlace } from "./known.ts";
 import { lineKey, linesOf, parseMapping, type Kind, type Mapping } from "./mapping.ts";
 import { open } from "./reading.ts";
+
+export { formerMapping } from "./known.ts";
 
 /** What was chosen in the form. Without a place, a database that is connected already stays where it is. */
 export interface Chosen { name: string; mapping: Mapping; place?: Place; /** The name of a setting, as `place` can say it too. */ url_env?: string }
@@ -24,22 +27,6 @@ interface Row extends Placed { id: string; mapping: Mapping }
 const held = async (db: Queryable, siteId: string, id: string): Promise<Row | undefined> => (await db.query("select id, mapping, url_env, address_enc from frondsight.sources where site_id = $1 and id = $2 for update", [siteId, id])).rows[0] as Row | undefined;
 const GONE = "This database was disconnected in the meantime.";
 
-/* Where it is */
-
-/** The same for one database, whoever signs in to it and with whatever password. Nobody can read the address out of it. */
-function hashOf(place: Place): string | undefined {
-  try {
-    const address = readAddress("address" in place ? place.address : sourceUrl(place.env));
-    return hmac(JSON.stringify([address.host, address.port, address.database, tenantOf(address), address.options ?? ""]), "source");
-  } catch { return undefined; }
-}
-const same = (a: Place, b: Place) => ("env" in a && "env" in b ? a.env === b.env : hashOf(a) !== undefined && hashOf(a) === hashOf(b));
-/** Where a connected one is, or nothing when its address cannot be read any more. */
-function placeNow({ url_env, address_enc }: Placed): Place | undefined {
-  if (url_env) return { env: url_env };
-  const address = decrypt(address_enc);
-  return address ? { address } : undefined;
-}
 const chosen = ({ place, url_env }: Chosen): Place | undefined => (place || url_env ? allowed(place ?? url_env!) : undefined);
 const stored = (place: Place) => ("env" in place ? [place.env, null] : [null, encrypt(writeAddress(readAddress(place.address)))]);
 
@@ -51,24 +38,8 @@ async function onlyReads(place: Place, site: Site) {
 }
 /** The same database twice would count everything twice. */
 async function onlyOnce(db: Queryable, siteId: string, place: Place, id: string | null) {
-  if (!hosted()) return;
-  for (const row of (await db.query("select name, url_env, address_enc from frondsight.sources where site_id = $1 and id is distinct from $2", [siteId, id])).rows as (Placed & { name: string })[]) {
-    const other = placeNow(row);
-    if (other && same(other, place)) throw new Error(`This database is connected to this site already, as "${row.name}". Add to what is read there instead.`);
-  }
-}
-
-interface Former { id: string; mapping: unknown; url_env: string | null; place_hash: string | null }
-const FORMER = "select id, mapping, url_env, place_hash from frondsight.former_sources where site_id = $1 order by left_at desc";
-/** The one that was connected in this place before. */
-function formerIn(rows: Former[], place: Place): Former | undefined {
-  const hash = hashOf(place);
-  return rows.find(row => (row.url_env === null ? row.place_hash === hash : same({ env: row.url_env }, place)));
-}
-/** The choices of a database that was connected before in this place, and left what it brought. */
-export async function formerMapping(siteId: string, place: string | Place): Promise<Mapping | undefined> {
-  const row = formerIn(await sql<Former>(FORMER, [siteId]), placeIn(place));
-  try { return row && parseMapping(row.mapping); } catch { return undefined; }
+  const name = hosted() ? await connectedAs(siteId, place, id, db) : undefined;
+  if (name !== undefined) throw new Error(`This database is connected to this site already, as "${name}". Add to what is read there instead.`);
 }
 
 /* What it brought */
@@ -155,7 +126,7 @@ export async function addSource(siteId: string, next: Chosen, forget = false): P
   return storing(site, async db => {
     await roomFor("databases", siteId, db);
     await onlyOnce(db, siteId, place, null);
-    const found = formerIn((await db.query(FORMER, [siteId])).rows, place);
+    const found = await formerIn(siteId, place, db);
     // Two at once can both find it, and only one of them gets it.
     const former = found && (await db.query("delete from frondsight.former_sources where id = $1", [found.id])).rowCount ? found : undefined;
     const [{ id }] = (await db.query(`insert into frondsight.sources (id, site_id, name, mapping, url_env, address_enc, wanted_at) values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, ${WANTED()}) returning id`,
@@ -178,7 +149,7 @@ async function change(db: Queryable, siteId: string, id: string, next: Chosen, p
   const removed = await takeOut(db, siteId, { subscriptions: of("subscriptions", true), leads: of("leads"), events: of("events") });
   await dropPlaces(db, id, [...gone, ...other]);
   // Another address is another database, or a copy of the same one. Either way every row is looked at once more.
-  await db.query("update frondsight.source_cursors set cursor_ts = null, cursor_id = '' where source_id = $1 and ($2::boolean or stream = any($3))", [id, !!place && !(was && same(was, place)), again]);
+  await db.query("update frondsight.source_cursors set cursor_ts = null, cursor_id = '' where source_id = $1 and ($2::boolean or stream = any($3))", [id, !!place && !(was && samePlace(was, place)), again]);
   await open(db, id);
   // A line that is gone leaves what it said the way it was, unless that is taken back as well.
   const changed = { accounts: before.accounts?.filter(stream => forget || !gone.includes(stream.name)) };

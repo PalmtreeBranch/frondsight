@@ -1,12 +1,16 @@
-import { quoteIdent as q } from "../core/db.ts";
+import { one, quoteIdent as q } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { cleanName, namesPerson } from "../ingest/privacy.ts";
+import { usageOf } from "../usage/meter.ts";
+import { standing } from "../workspace/standing.ts";
 import type { Place } from "./address.ts";
 import { readCatalog, readKinds, type Column, type Table } from "./catalog.ts";
 import { allowed, explain, onRequest, openSource, type Read, type Reader } from "./connection.ts";
-import { columnsOf, cursorColumns, fullName, linesOf, lookupsOf, planColumn, priceColumn, READER, type EventStream, type Line, type Mapping, type SubscriptionStream } from "./mapping.ts";
+import { connectedAs, formerIn } from "./known.ts";
+import { columnsOf, cursorColumns, fullName, linesOf, lookupsOf, planColumn, priceColumn, READER, startOf, type EventStream, type Line, type Mapping, type SubscriptionStream } from "./mapping.ts";
 import { readerOf, UNKNOWN, type Example } from "./readers.ts";
+import { dayOf, keptSince } from "./reading.ts";
 import { AHEAD, columnOf, condition, countLost, countRows, FUTURE, idOf, lostRows, MOST_COUNTED, NOT_PLAIN, plain, relationOf, short, timeOf } from "./rows.ts";
 import { intervalIn, statusIn } from "./worth.ts";
 
@@ -27,10 +31,16 @@ export interface SourceCheck {
   user?: string; mighty?: boolean;
   /** The user from the setup SQL is already there. */
   reader?: boolean;
+  /**
+   * Only for a hosted install, and a database it does not know yet: it holds more events and leads from before the workspace
+   * was made than there is `room` for. The oldest come first, so the newest of them would be missing. Reading from the day
+   * `since` on, with `startFrom`, leaves out more of the old ones. It is not there when a later start would not help.
+   */
+  past?: { room: number; since?: string };
 }
 
-/** How long somebody waits in front of a screen, for one question and for all of them. */
-const ONE = 20_000, TO_LOOK = 60_000, TO_CHECK = 120_000;
+/** How long somebody waits in front of a screen, for one question and for all of them. Counting what is old is not worth more than a few seconds. */
+const ONE = 20_000, TO_LOOK = 60_000, TO_CHECK = 120_000, TO_COUNT = 8_000;
 
 /** The tables and columns of a database, so that somebody can point at them instead of writing them down. An address that a customer gave needs the site it is for. */
 export async function exploreSource(place: string | Place, site?: Site): Promise<{ tables: Table[]; cut: boolean }> {
@@ -87,10 +97,33 @@ async function check(at: Place, mapping: Mapping, site: Site | undefined, until:
     try { rows = await source.look(async read => { const all: Checked[] = []; for (const pair of readable) all.push(await one(read, pair)); return all; }); }
     catch { rows = []; for (const pair of readable) try { rows.push(await source.look(read => one(read, pair))); } catch (error) { problems.push(`${pair[0].stream.name}: ${explain(error, at)}`); } }
     for (const { count, example, problem, words } of rows) { result.counts.push(count); result.words.push(...words); if (example) result.examples.push({ stream: count.stream, row: example }); if (problem) { problems.push(problem); result.denied = true; } }
+    if (site && !problems.length) result.past = await pastOf(source, at, mapping, result.counts, site);
   } catch (error) { problems.push(explain(error, at)); }
   finally { await source?.end(); }
   result.ok = problems.length === 0; result.warnings = [...warnings];
   return result;
+}
+
+/** Whether what is from before the workspace was made has room there. Nothing is said about a database that is known already: some of its rows are stored, and nobody can tell which. */
+async function pastOf(source: Reader, place: Place, mapping: Mapping, counts: SourceCheck["counts"], site: Site): Promise<SourceCheck["past"]> {
+  const { past } = await standing(site.workspace_id), lines = linesOf(mapping).filter(line => line.kind === "events" || line.kind === "leads"), all = counts.filter(count => lines.some(line => line.stream.name === count.stream));
+  if (past === null) return undefined;
+  const room = Math.max(0, past - (await usageOf(site.workspace_id)).past);
+  if (all.every(count => count.rows < MOST_COUNTED) && all.reduce((sum, count) => sum + count.rows, 0) <= room) return undefined;
+  if (await connectedAs(site.id, place) !== undefined || await formerIn(site.id, place)) return undefined;
+  const made = dayOf((await one<{ created_at: Date }>("select created_at from frondsight.workspaces where id = $1", [site.workspace_id]))!.created_at), kept = keptSince(site, new Date()), params: unknown[] = [];
+  const from = lines.map(({ kind, stream }) => {
+    const time = q(stream.time), where = (stream.where ?? []).map(item => condition(item, params)), add = (value: string) => { params.push(value); return `$${params.length}::timestamptz`; };
+    // Money is kept for as long as the site is there, and so are leads.
+    return `select 1 from ${relationOf(stream.table).sql} where ${[...where, `isfinite(${time})`, `${time} < ${add(made)}`, ...(kept && kind === "events" && !stream.revenue ? [`${time} >= ${add(kept.toISOString())}`] : [])].join(" and ")}`;
+  });
+  const old = await source.look(async read => {
+    await read(`set local statement_timeout = ${TO_COUNT}`);
+    return Number((await read<{ n: string }>(`select count(*)::text as n from (select 1 from (${from.join(" union all ")}) a limit ${room + 1}) t`, params))[0].n);
+  }).catch(() => 0);
+  if (old <= room) return undefined;
+  const start = startOf(mapping) ?? "", since = [...(room ? [90, 30, 7] : []), 0].map(days => dayOf(new Date(Date.parse(made) - days * 86_400_000))).find(day => day > start);
+  return { room, ...(since ? { since } : {}) };
 }
 
 /** Lines that are fine on their own and get in each other's way. */

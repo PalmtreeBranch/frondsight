@@ -6,14 +6,16 @@ import { at, front, leave, network } from "./strangers.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
-import { exploreSource } from "../lib/sync/check.ts";
+import { removeSource } from "../lib/sync/change.ts";
+import { checkSource, exploreSource } from "../lib/sync/check.ts";
 import { inTurn } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
-import { parseMapping } from "../lib/sync/mapping.ts";
+import { parseMapping, startFrom, startOf } from "../lib/sync/mapping.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
 import { askForRead, listSources } from "../lib/sync/status.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { written } from "../lib/usage/meter.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
@@ -202,6 +204,26 @@ describe("the database of a customer", () => {
     await larger(1_000); expect(await read(id)).toMatchObject({ events: 2_001 });
     expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at, (await listed()).warnings]).toEqual([5_001, {}, { days: {} }, null, []]);
     expect(await read(id)).toMatchObject({ events: 0 });
+  });
+
+  it("is told before the first read when not all of it fits, and from when on it would", async () => {
+    await begin(100); await notesOn([-500, -300, -100, -45, -41].map(inDays), 1_000); await notesOn([inDays(-1)], 4_000); await fill({ orgs: 10 });
+    const test = async (mapping = only("orgs", "notes")) => { const { ok, problems, past } = await checkSource({ address: ADDRESS }, mapping, site); expect([ok, problems]).toEqual([true, []]); return past; };
+    vi.spyOn(limits.connect, "allow").mockReturnValue(true);
+    // The workspace is 40 days old. There is room for 2,400 of the 5,000 from before that. What came later is counted in its own month.
+    const made = day(inDays(-40)); expect(await test()).toEqual({ room: 2_400, since: day(inDays(-130)) });
+    const later = startFrom(only("orgs", "notes"), day(inDays(-130))); expect(later.events![0].where).toEqual([{ column: "created_at", op: "gt", value: day(inDays(-130)) }]);
+    // Three thousand are left from then on, so that is not enough yet. A month is, and then nothing is said any more.
+    expect(await test(later)).toEqual({ room: 2_400, since: day(inDays(-70)) }); expect(await test(startFrom(later, day(inDays(-70))))).toBeUndefined();
+    // Another site of the workspace has used it all up, so only a start at the workspace's own day helps.
+    await insert("usage", { workspace_id: site.workspace_id, day: inDays(-900), events: 2_400 }); expect(await test()).toEqual({ room: 0, since: made }); expect(await test(startFrom(later, made))).toBeUndefined();
+    await sql("delete from frondsight.usage");
+    // It is about events and leads. Accounts always come along, and what the site does not keep needs no room.
+    expect(await test(only("orgs"))).toBeUndefined(); expect(await checkSource({ address: ADDRESS }, only("notes"), { ...site, retention_months: 2 })).toMatchObject({ ok: true, past: undefined });
+    // Once it is connected some of the rows are there, also after it was disconnected, and nobody can tell which.
+    const id = await give(only("notes")); expect(await test()).toBeUndefined(); await removeSource("s1", id); expect(await test()).toBeUndefined();
+    await sql("delete from frondsight.former_sources"); expect(await test()).toBeDefined();
+    await larger(1_000_000); expect(await test()).toBeUndefined();
   });
 
   it("does not start over for a plan that is no larger, and does for one that came in the middle", async () => {
@@ -440,5 +462,21 @@ describe("the background work of a hosted install", () => {
     // Somebody who asks for it does not wait, and it begins to count anew from there.
     const asked = new Date(begin + 86_400_000 * 100); await sql("update frondsight.sources set wanted_at = $2 where id = $1", [id, asked]); expect(await at(id)).toMatchObject({ doing: "waiting", due_at: asked });
     await sql("update frondsight.sources set last_started_at = $2 where id = $1", [id, new Date(asked.getTime() + 1)]); expect((await at(id)).due_at).toEqual(new Date(asked.getTime() + 300_001));
+  });
+});
+
+describe("a day to start from", () => {
+  const mapping = only("orgs", "subs", "notes", "asks"), start = (...where: unknown[]) => parseMapping({ events: [{ ...LINES.events[0], where }], leads: [LINES.leads[0]] });
+  it("is a condition on everything that happened at one moment, and can be taken out again", () => {
+    const from = startFrom(mapping, "2026-01-31");
+    expect(from.events![0].where).toEqual([{ column: "created_at", op: "gt", value: "2026-01-31" }]); expect(from.leads![0].where).toEqual([{ column: "asked_at", op: "gt", value: "2026-01-31" }]);
+    expect([from.accounts, from.subscriptions]).toEqual([mapping.accounts, mapping.subscriptions]); expect(parseMapping(from)).toEqual(parseMapping(JSON.parse(JSON.stringify(from))));
+    expect([startOf(mapping), startOf(from), startOf(only("orgs"))]).toEqual([null, "2026-01-31", null]);
+    expect(startFrom(startFrom(from, "2026-05-01"), null)).toEqual(mapping); expect(startOf(startFrom(from, "2026-05-01"))).toBe("2026-05-01"); expect(startFrom({}, "2026-01-31")).toEqual({});
+  });
+  it("leaves the other conditions alone, and says nothing when a line has none", () => {
+    const others = [{ column: "state", op: "eq", value: "done" }, { column: "id", op: "gt", value: 7 }, { column: "created_at", op: "lt", value: "2026-12-31" }], with_ = start(...others);
+    expect(startFrom(with_, "2026-01-31").events![0].where).toEqual([...others, { column: "created_at", op: "gt", value: "2026-01-31" }]); expect(startFrom(startFrom(with_, "2026-01-31"), null)).toEqual(with_);
+    expect(startOf(start({ column: "created_at", op: "gt", value: "2026-01-31" }))).toBeNull();
   });
 });

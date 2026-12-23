@@ -13,7 +13,7 @@ import type { Place } from "./address.ts";
 import { awaited, explain, locate, openSource, type Reader } from "./connection.ts";
 import { cursorColumns, lineKey, linesOf, parseMapping, type Line, type Mapping } from "./mapping.ts";
 import { accountReader, eventReader, leadReader, type Copied, type LeadRow } from "./readers.ts";
-import { Changed, dayOf, Enough, fullDays, Growth, hold, linkPayers, markOf, NoRoom, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
+import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, NoRoom, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
 import { columnTypes, countLost, lostRows } from "./rows.ts";
 import { ASKED, askForRead, UNFINISHED } from "./status.ts";
 import { syncSubscriptions } from "./subscriptions.ts";
@@ -136,13 +136,6 @@ async function syncAccounts(reading: Reading, line: Line<"accounts">) {
 
 type Keyed = Copied & { id: string; key: string };
 
-/** Before this day, a hosted site keeps nothing of what `dropOldData` would take away again. */
-function keptSince(site: Site, now: Date): Date | null {
-  if (!hosted() || !site.retention_months) return null;
-  const since = new Date(now);
-  since.setUTCMonth(since.getUTCMonth() - site.retention_months);
-  return since;
-}
 const LASTING = new Set<string>([LEAD, ...LIFECYCLE]);
 
 async function syncEvents(reading: Reading, line: Line<"events">) {

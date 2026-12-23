@@ -60,6 +60,13 @@ export async function room(site: Site, kind: Kind) {
   if (no) throw new NoRoom(no);
 }
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
+/** Before this day, a hosted site keeps nothing of what `dropOldData` would take away again. */
+export function keptSince(site: Site, now: Date): Date | null {
+  if (!hosted() || !site.retention_months) return null;
+  const since = new Date(now);
+  since.setUTCMonth(since.getUTCMonth() - site.retention_months);
+  return since;
+}
 /** The days among these for which there is no room any more, though there is some for today. */
 export async function fullDays(site: Site, dates: Date[]): Promise<Set<string>> {
   const full = new Set<string>();
