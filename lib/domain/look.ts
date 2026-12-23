@@ -78,8 +78,8 @@ const NOTHING = new Set(["ENODATA", "ENOTFOUND", "EBADNAME"]);
 class Round {
   private readonly made: Resolver[] = [];
   private over = false;
-  /** At most 1.5 and then 3 seconds for a question. */
-  server(servers = tried().dns ? [tried().dns!] : undefined): Resolver { const one = new Resolver({ timeout: 1_500, tries: 2 }); if (servers) one.setServers(servers); this.made.push(one); return one; }
+  /** A question is asked twice, and the second time there is about twice as long for an answer. */
+  server(servers = tried().dns ? [tried().dns!] : undefined, timeout = 1_500): Resolver { const one = new Resolver({ timeout, tries: 2 }); if (servers) one.setServers(servers); this.made.push(one); return one; }
   /** Nothing there is an answer too. Everything else means that nobody answered. */
   async ask<T>(question: () => Promise<T[]>): Promise<T[]> {
     if (this.over) throw new Error("late");
@@ -126,12 +126,13 @@ async function ask(name: string, from: Resolver, usual: Resolver, round: Round):
   return { cname, a, aaaa };
 }
 async function lookUp(name: string, round: Round): Promise<Found> {
-  const usual = round.server(), { zone, at, ips, nobodys } = await homeOf(name, usual, round).catch((): Awaited<ReturnType<typeof homeOf>> => ({ ips: [] })), theirs = ips.map(ip => round.server([serverAt(ip)]));
+  const usual = round.server(), { zone, at, ips, nobodys } = await homeOf(name, usual, round).catch((): Awaited<ReturnType<typeof homeOf>> => ({ ips: [] })), theirs = ips.map(ip => round.server([serverAt(ip)], 800));
   const view = (from: Resolver) => ask(name, from, usual, round);
   // Some forms keep the quotes that somebody pasted along.
   const text = async (from: Resolver) => (await round.ask(() => from.resolveTxt(proofName(name)))).map(parts => parts.join("").replace(/^[\s"]+|[\s"]+$/g, "").toLowerCase());
   const told = (await Promise.all(theirs.map(from => Promise.all([view(from), text(from)]).catch(() => null)))).filter(one => one !== null);
-  // Name servers that cannot be reached from here, or that do not know a domain further down: then the usual way counts.
+  // Name servers that cannot be reached from here, as behind a firewall that lets no such question out, or that do not know a
+  // domain further down: then the usual way counts. There has to be time left for it.
   if (!told.length) told.push(await Promise.all([view(usual), text(usual)]));
   return { views: told.map(([answers]) => answers), caa: await rulesFor(name, usual, round).catch(() => null), text: [...new Set(told.flatMap(([, found]) => found))], ...(zone ? { zone } : {}), ...(at ? { at } : {}), ...(nobodys ? { nobodys } : {}) };
 }

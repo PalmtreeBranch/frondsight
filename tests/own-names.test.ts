@@ -134,6 +134,14 @@ describe("Where a name leads", () => {
       dns.set("ns1.acme.com", { a: ["203.0.113.53", "203.0.113.54"] }); expect((await lookAt("x.acme.com", GOAL)).state).toBe("uneven"); await slow.close();
     } finally { await theirs.close(); world.__frondsightNames = { ...world.__frondsightNames, server: undefined }; }
   });
+  it("comes in time as well where a firewall lets nobody ask the customer's own name servers", async () => {
+    const deaf = await NameServer.open({ "acme.com": { silent: true }, "x.acme.com": { silent: true }, [proofName("x.acme.com")]: { silent: true } });
+    try {
+      world.__frondsightNames = { ...world.__frondsightNames, server: (ip: string) => (ip === "203.0.113.53" ? deaf.address : undefined) }; dns.set("acme.com", { ns: ["ns1.acme.com"] }); dns.set("ns1.acme.com", { a: ["203.0.113.53"] }); dns.set("x.acme.com", { cname: GOAL });
+      // As long as somebody waits who has just entered the name.
+      expect((await lookAt("x.acme.com", GOAL, 5_000)).state).toBe("good"); expect(deaf.asked).toContain("cname x.acme.com");
+    } finally { await deaf.close(); world.__frondsightNames = { ...world.__frondsightNames, server: undefined }; }
+  }, 30_000);
   it("is asked of nobody inside our own network, whatever a domain calls its name servers", async () => {
     dns.set("x.acme.com", { cname: GOAL }); dns.set("acme.com", { ns: ["ns1.acme.com"] }); dns.set("ns1.acme.com", { a: ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1"] });
     const told = vi.spyOn(Resolver.prototype, "setServers"); expect((await lookAt("x.acme.com", GOAL)).state).toBe("good"); expect(new Set(told.mock.calls.flatMap(([servers]) => servers))).toEqual(new Set([dns.address]));
