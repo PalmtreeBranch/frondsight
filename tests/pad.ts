@@ -61,7 +61,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
     says(name, text) { if (text === undefined) rmSync(join(base, "server", name)); else writeFileSync(join(base, "server", name), `${text}\n`); },
     programs: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
     run: (words, talk = [], columns) => new Promise((done, failed) => {
-      const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, SHELL: "/bin/bash", LC_ALL: "C.UTF-8", PAD_PROGRAMS: log, PAD_ROOT: join(import.meta.dirname, ".."), PAD_DOCKER: String((engine.address() as AddressInfo).port), PAD_NAMED: named } as unknown as NodeJS.ProcessEnv, at = join(folder, "service.sh");
+      const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, SHELL: "/bin/bash", LC_ALL: "C.UTF-8", PAD_PROGRAMS: log, PAD_ROOT: join(import.meta.dirname, ".."), PAD_DOCKER: String((engine.address() as AddressInfo).port), PAD_NAMED: named, ...rig.shell } as unknown as NodeJS.ProcessEnv, at = join(folder, "service.sh");
       const child = columns ? spawn("script", ["-qfec", `trap : INT; stty cols ${columns}; bash '${at}' ${words.join(" ")}; echo "ended with $?"; stty -a`, "/dev/null"], { cwd: base, env }) : spawn("bash", [at, ...words], { cwd: base, env }), open = [...talk];
       let said = "", from = 0;
       const give = (why: string) => { child.kill("SIGKILL"); failed(new Error(`${why}\n${said}`)); }, late = setTimeout(give, 90_000, "It did not come to an end:");

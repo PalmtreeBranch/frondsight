@@ -6,7 +6,7 @@ import { join } from "node:path";
 export interface Rig {
   images: Record<string, string>; /** What stood behind each "build". */ built: string[]; containers: { id: string; part: string; hash: string; image: string; env: Record<string, string> }[]; count: number;
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
-  /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
+  /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What else stands in the environment of whoever types. */ shell?: Record<string, string>; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
   /** What happens while "views" sends page views. */ meanwhile?: () => void;
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
 }

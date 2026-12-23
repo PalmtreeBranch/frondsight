@@ -20,15 +20,23 @@ stamp() {
   local line; line="# The sign of this copy is $(sign). \"./service.sh copy\" asks for it."
   [ "$(tail -n 1 .env)" = "$line" ] || store "$(grep -v '^# The sign of this copy is ' .env)"$'\n'"$line"
 }
-# What to type on one's own computer to get it. Nothing leaves the server by itself.
+# How somebody gets onto this server from their own computer, in who, at and gate of the caller, which is the port: just as whoever types
+# this has come. The name of the service can still lead to another server, and .env can hold the address of that one.
+way_in() {
+  local from
+  who=${SUDO_USER:-$(id -un)}; read -r from _ at gate <<<"${SSH_CONNECTION:-}"; gate=${gate:-22}
+  # Somebody from outside has called this one, so its company translates the address on the way, and here nobody can see which it was.
+  if [ -n "$at" ] && private "$at" && ! private "$from"; then at=''; fi
+  if [ -z "$at" ]; then at=${OWN[0]:-$(calls_from)}; at=${at:-$(value OUTGOING_IP)}; fi
+  [ -n "$at" ] && [ "${at,,}" != none ] || at="<the address of this server>"
+}
+# What to type there to get it. Nothing leaves the server by itself.
 fetch() {
-  local at port who=${SUDO_USER:-$(id -un)} file; file=$(readlink -f .env)
-  read -r _ _ at port <<<"${SSH_CONNECTION:-}"; at=${at:-${OWN[0]:-$(value OUTGOING_IP)}} port=${port:-22}
-  [ -n "$at" ] && [ "$at" != none ] || at="<the address of this server>"
+  local who at gate file; way_in; file=$(readlink -f .env)
   if [ "$who" = "$(id -un)" ]; then
     if [[ "$at" == *:* ]]; then at="[$at]"; fi
-    printf '  scp %s%s@%s:%s frondsight-settings.txt\n' "$([ "$port" = 22 ] || echo "-P $port ")" "$who" "$at" "$file"
-  else printf '  ssh %s%s@%s sudo cat %s > frondsight-settings.txt\n' "$([ "$port" = 22 ] || echo "-p $port ")" "$who" "$at" "$file"; fi
+    printf '  scp %s%s@%s:%s frondsight-settings.txt\n' "$([ "$gate" = 22 ] || echo "-P $gate ")" "$who" "$at" "$file"
+  else printf '  ssh %s%s@%s sudo cat %s > frondsight-settings.txt\n' "$([ "$gate" = 22 ] || echo "-p $gate ")" "$who" "$at" "$file"; fi
 }
 remind() {
   local day

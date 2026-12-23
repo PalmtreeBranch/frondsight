@@ -205,14 +205,15 @@ address_questions() {
   [[ "$ANSWER" == *.*.* ]] || tell "This is the whole domain and not a name below it. If there is a website at $ANSWER, nobody finds it any more."
 }
 address_look() { own && try_it address "${OWN[@]}"; }
+# The address from which this server calls others, unless its company translates it on the way. Nobody is asked for this. The system only
+# says which of its addresses it would take.
+calls_from() { local ip; ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' | head -1) || ip=''; private "$ip" || printf '%s\n' "$ip"; }
 # The addresses of this server as others see them, in OWN, the one for IPv4 first.
 own() {
   local ip said
   [ ${#OWN[@]} = 0 ] || return 0
-  # Nobody is asked for this. The system only says which of its addresses it would take.
-  ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' | head -1) || ip=''
-  said=$(value OUTGOING_IP); [ "${said,,}" != none ] || said=''
-  if private "$ip"; then
+  ip=$(calls_from) said=$(value OUTGOING_IP); [ "${said,,}" != none ] || said=''
+  if [ -z "$ip" ]; then
     ip=$said
     if [ -n "$CHECKING" ]; then
       [ -n "$ip" ] || { try_it ip && ip=${OFFER[ip]:-}; }

@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { hostedOn, reset, sql } from "./helpers.ts";
@@ -127,6 +128,15 @@ describe("views", () => {
 describe("the copy of .env", () => {
   /** What was confirmed, without what is remembered about building. */
   const said = () => readFileSync(join(pad.folder, "confirmed"), "utf8").replace(/^built-.*\n/gm, "");
+  it("is fetched the way that whoever types this has come, also when the name of the service and .env still belong to another server", async () => {
+    const way = async (words: string[], shell: Record<string, string>, from = pad) => { from.rig.shell = shell; return /^ {2}((?:ssh|scp) .*?)(?: sudo cat.*|:\S+ frondsight-settings\.txt)?$/m.exec((await from.run(words)).said)?.[1]; }, who = userInfo().username;
+    write({ OUTGOING_IP: "198.51.100.1" }); expect(await way(["copy"], {})).toBe(`scp ${who}@203.0.113.7`);
+    expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 22" })).toBe(`scp ${who}@203.0.113.8`); expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 2222", SUDO_USER: "debian" })).toBe("ssh -p 2222 debian@203.0.113.8");
+    pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; expect(await way(["rehearse"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 2222", SUDO_USER: "debian" })).toBe("ssh -p 2222 -L 3100:localhost:3100 debian@203.0.113.8");
+    // The address that such a server sees on itself is of use only to whoever is in the same network.
+    const inner = await openPad({}, "10.0.0.5"); inner.env = pad.env;
+    try { expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 10.0.0.5 22" }, inner)).toBe(`scp ${who}@198.51.100.1`); expect(await way(["copy"], { SSH_CONNECTION: "10.0.0.9 50000 10.0.0.5 22" }, inner)).toBe(`scp ${who}@10.0.0.5`); } finally { await inner.close(); }
+  }, 120_000);
   it("is asked for at every start until it is there, and again when a setting has changed", async () => {
     const first = await pad.run(["start"]);
     expect(first.said).toMatch(/Without \.env nobody can read the backups, and it lies only on this server\. Get a copy of it, on your own computer:\n {2}scp \S+@203\.0\.113\.7:\/\S+\/\.env frondsight-settings\.txt\nPut it where your passwords are, and then say so here: \.\/service\.sh copy\n$/);

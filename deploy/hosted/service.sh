@@ -378,7 +378,8 @@ rehearse() {
   say "" "The copy was ready after $((SECONDS - began)) seconds. $(ask "select format('Workspaces: %s, sites: %s, events: %s%s.', (select count(*) from frondsight.workspaces), (select count(*) from frondsight.sites), count(*),
     ', the last one from ' || to_char(max(received_at) at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC') from frondsight.events")"
   mark rehearse "$(of ${SETTINGS[storage]} BACKUP_S3_FOLDER BACKUP_KEY)"
-  say "To look at it, run this on your own computer: ssh -L $port:localhost:$port you@$(value DOMAIN)" "Then open http://localhost:$port and sign in as always. When you have seen enough: ./service.sh rehearse stop"
+  local who at gate; way_in
+  tell "" "To look at it, run this on your own computer:" "  ssh $([ "$gate" = 22 ] || echo "-p $gate ")-L $port:localhost:$port $who@$at" "Then open http://localhost:$port and sign in as always. When you have seen enough: ./service.sh rehearse stop"
 }
 
 # The commands of the app. A file lies on this server and not in the container, so its text is handed in.
