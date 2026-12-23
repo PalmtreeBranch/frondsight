@@ -7,6 +7,7 @@ import { explainDatabaseError } from "../core/pg-errors.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
+import { printable } from "../operator-notes.ts";
 import { refusal } from "../usage/meter.ts";
 import { readAddress, tenantOf, type Address, type Place } from "./address.ts";
 import { explainFault, faultOf, isFault } from "./faults.ts";
@@ -59,12 +60,13 @@ export async function placeOf(siteId: string, id: string): Promise<Place> {
   return locate(row);
 }
 
-/** What went wrong with a database, for whoever connected it. What went wrong here is for the log, and none of their business. */
+/** What went wrong with a database, for whoever connected it. */
 export function explain(error: unknown, place: Place): string {
   if ("env" in place) return explainDatabaseError(error, place.env);
   if (isFault(error)) return explainFault(error, readAddress(place.address));
-  console.error("[frondsight] a database of a customer could not be read:", error);
-  return "Something went wrong here, and not in your database. This is tried again.";
+  // Whatever comes from there is a fault by now, so this is a mistake of ours.
+  console.error("[frondsight] a database of a customer could not be read:", printable(error instanceof Error ? error.stack ?? error.message : String(error)).slice(0, 1_000));
+  return "Something went wrong here, and not in your database. It is worth trying again in a minute.";
 }
 
 // Pages, routes and the reads in the background each have a copy of this file, and all of them go through one gate.
@@ -73,7 +75,7 @@ const shared = (holder.__frondsightSources ??= { gate: new Gate({ each: 1, all: 
 /** Somebody sits in front of a screen and waits for the read of this workspace to make room. */
 export const awaited = (site: Site) => shared.waiting.has(limitKey(site));
 /** A read in the background, in its turn among everybody who has a database open. */
-export const inTurn = <T>(site: Site, work: () => Promise<T>): Promise<T> => shared.gate.run(limitKey(site), work);
+export const inTurn = <T>(site: Pick<Site, "id" | "workspace_id">, work: () => Promise<T>): Promise<T> => shared.gate.run(limitKey(site), work);
 
 /** Does something with a database because somebody asked for it. `work` learns by when it has to be done. */
 export async function onRequest<T>(place: Place, site: Site | undefined, forMs: number, work: (until?: number) => Promise<T>): Promise<T> {
@@ -99,8 +101,8 @@ export interface Reader {
   end(): Promise<void>;
   /** The rows cross the internet unencrypted, because the database does not offer anything else. */
   open: boolean;
-  /** How many bytes came from the database of a customer so far. */
-  received(): number;
+  /** So much has come already that it is time to stop. Only the database of a customer has such a limit. */
+  low(): boolean;
 }
 
 interface Way { client: pg.Client; guard?: Guard; open: boolean }
@@ -150,5 +152,5 @@ export async function openSource(place: string | Place, limit = 55_000, until = 
       throw failed;
     }
   };
-  return { look, read: (text, values) => look(read => read(text, values)) as any, open, received: () => guard?.received ?? 0, end: () => close(client) };
+  return { look, read: (text, values) => look(read => read(text, values)) as any, open, low: () => !!guard?.low, end: () => close(client) };
 }

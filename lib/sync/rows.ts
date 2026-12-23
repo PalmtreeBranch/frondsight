@@ -3,9 +3,10 @@ import { quoteIdent as q } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
 import type { Read, Reader } from "./connection.ts";
+import { Fault } from "./faults.ts";
 import { cursorColumns, idColumns, planColumn, splitTable, type Hop, type Line, type SubscriptionStream, type Where } from "./mapping.ts";
 
-const PAGE = 1000;
+export const PAGE = 1000;
 /** Rows committed late can carry an earlier timestamp, so each run reads the last few minutes again. Doubles are ignored. */
 const LOOKBACK = "5 minutes";
 type Stream = Line["stream"];
@@ -58,6 +59,11 @@ export function lostRows({ stream }: Line, lost: number): string {
   return `${stream.name}: ${lost >= MOST_LOST ? "at least " : ""}${lost.toLocaleString("en-US")} ${lost === 1 ? "row is" : "rows are"} never read, because ${cursors.join(" and ")} ${two ? "are" : "is"} empty there. ${two ? "Fill in one of the two." : "Open Change what is read and save it once to add them. In a mapping of your own, name a second date under cursor."}`;
 }
 
+/** As much of a text as is looked at, and one character more, so that a text that is too long still shows. Whole documents can stand in a column. */
+export const short = (column: string) => `left(${column}::text, 521)`;
+/** The same for the address of a page. */
+export const shortAddress = (column: string) => `left(${column}::text, 4001)`;
+
 /** What names a row, as one text. */
 export const idOf = (stream: { id: string | string[] }) => { const parts = idColumns(stream).map(column => `${q(column)}::text`); return parts.length > 1 ? `concat_ws(' ', ${parts.join(", ")})` : parts[0]; };
 /** Who a row is about, looked up from table to table when the row does not say it itself. */
@@ -71,8 +77,9 @@ export const iso = (column: string) => `to_char(${column}::timestamptz at time z
 /** Whole documents and binary data are never copied: nobody can say what is inside them. */
 export const NOT_PLAIN = /^(json|jsonb|xml|bytea|hstore|tsvector)$|\[\]$/;
 
-export async function* pages(reader: Reader, stream: Stream, types: Map<string, string>, select: string[], extra: unknown[], since: string | null): AsyncGenerator<Record<string, any>[]> {
-  let ts = since, id: string | null = null, first = true;
+/** One page after the other. After `since` alone, it starts a few minutes earlier. With `behind`, it goes on right behind that row. */
+export async function* pages(reader: Reader, stream: Stream, types: Map<string, string>, select: string[], extra: unknown[], since: string | null, behind: string | null = null): AsyncGenerator<Record<string, any>[]> {
+  let ts = since, id = behind, first = behind === null;
   const key = idOf(stream), cursors = cursorColumns(stream);
   for (;;) {
     const params = [...extra], only = (stream.where ?? []).map(item => condition(item, params)), place = (value: unknown) => { params.push(value); return `$${params.length}`; };
@@ -92,6 +99,7 @@ export async function* pages(reader: Reader, stream: Stream, types: Map<string, 
       return `select ${[`${key} as __id`, `${column ? iso(column) : "null"} as __cursor`, ...select].join(", ")} from ${relationOf(stream.table).sql} ${where.length ? `where ${where.join(" and ")}` : ""} order by ${column ? `${column}, ` : ""}${key} limit ${PAGE}`;
     };
     const rows: Record<string, any>[] = await reader.read(cursors.length > 1 ? `select * from (${cursors.map((name, i) => `(${page(name, cursors.slice(0, i))})`).join(" union all ")}) merged order by __cursor collate "C", __id limit ${PAGE}` : page(cursors[0], []), params);
+    if (rows.length > PAGE) throw new Fault("strange");
     if (rows.length) yield rows;
     if (rows.length < PAGE) return;
     ts = rows[rows.length - 1].__cursor; id = rows[rows.length - 1].__id; first = false;
@@ -115,7 +123,7 @@ export async function columnTypes(reader: Reader, table: string): Promise<Map<st
 export function propsOf(site: Site, stream: Stream, types: Map<string, string>, warnings: Set<string>) {
   const wanted = Object.entries(stream.props ?? {}).filter(([key, column]) => { const plain = !NOT_PLAIN.test(types.get(column) ?? ""); if (!plain) warnings.add(`${stream.name}: "${key}" points at ${types.get(column)}, which can hold anything, so it was left out.`); return plain; });
   return {
-    select: wanted.map(([, column], i) => `${q(column)}::text as p${i}`),
+    select: wanted.map(([, column], i) => `${short(q(column))} as p${i}`),
     read(row: Record<string, any>): Props {
       const { props, dropped } = cleanProps(Object.fromEntries(wanted.map(([key, column], i) => [key, typed(row[`p${i}`], types.get(column) ?? "text")])), site.privacy_guard);
       dropped.forEach(key => warnings.add(`${stream.name}: "${key}" held personal data in at least one row and was left out there.`));

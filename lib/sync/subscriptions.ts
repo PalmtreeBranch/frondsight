@@ -1,13 +1,14 @@
 /** Rows of your own table of subscriptions, as recurring revenue. */
-import { sql, tx, type Queryable } from "../core/db.ts";
+import { quoteIdent as q, sql, type Queryable } from "../core/db.ts";
 import { goneAmong } from "../ingest/erase.ts";
-import { dedupeId } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { saveSubscription, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import { storing } from "../usage/meter.ts";
+import type { Read } from "./connection.ts";
 import { lineKey, type Line } from "./mapping.ts";
-import { stripeIn, stripeSelect, subscriptionReader, type SubscriptionRow } from "./readers.ts";
-import { cursorOf, hold, linkPayers, markOf, saveCount, SAVE_CURSOR, type Reading, type Source } from "./reading.ts";
-import { columnTypes, pages } from "./rows.ts";
+import { subscriptionReader, type SubscriptionRow } from "./readers.ts";
+import { hold, linkPayers, markOf, turn, type Reading, type Source } from "./reading.ts";
+import { columnTypes, condition, idOf, relationOf, short } from "./rows.ts";
 
 /** One that is in Stripe too goes by its name there, so that it can never count twice. */
 const keyOf = (line: string, row: { id: string; stripe: string | null }) => (row.stripe ? `st:${row.stripe}` : line + row.id);
@@ -25,24 +26,19 @@ const newer = (a: SubscriptionRow, b: SubscriptionRow) => (runs(a) !== runs(b) ?
 const tellOf = (row: SubscriptionRow) => `${markOf(row.id).slice(0, 12)}|${row.touched?.toISOString() ?? ""}|${markOf([row.account, row.customer, row.sub])}`;
 const partsOf = (told: string | null) => { const [row = null, touched = null] = told?.split("|") ?? []; return { row, touched }; };
 
-/** Reads a line, and says how many subscriptions are new or have changed. */
-export async function syncSubscriptions(reading: Reading, line: Line<"subscriptions">): Promise<number> {
-  const { reader, site, source, warnings, growth } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = subscriptionReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
-  const running = new Set((await sql<{ id: string }>("select id from frondsight.subscriptions where site_id = $1 and line = $2 and status <> 'ended'", [site.id, prefix])).map(row => row.id)), present = stream.cursor ? null : new Set<string>();
-  let seen = 0, changed = 0;
-  for await (const rows of pages(reader, stream, types, select, [], await cursorOf(source, stream.name))) {
+export async function syncSubscriptions(reading: Reading, line: Line<"subscriptions">) {
+  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = subscriptionReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  for await (const page of turn(reading, line, types, select)) {
     const now = new Date(), unique = new Map<string, SubscriptionRow>();
     let several = false;
-    for (const raw of rows) {
-      present?.add(keyOf(prefix, { id: dedupeId(String(raw.__id)), stripe: stripeIn(stream, raw) }));
+    for (const raw of page.rows) {
       const row = read(raw, now);
       if (!row) continue;
       const key = keyOf(prefix, row), other = unique.get(key);
       if (other) several = true;
       if (!other || newer(row, other)) unique.set(key, row);
     }
-    const saved = await tx(async db => {
-      await hold(db, source);
+    reading.news.subscriptions += await page.store(async db => {
       const ids = [...unique.keys()].sort(), found = [...unique.values()], gone = await goneAmong(db, site.id, { account: found.map(row => row.account), customer: found.map(row => row.customer) }), stored = await storedAmong(db, site.id, ids), pairs: [string, string][] = [];
       let saved = 0;
       for (const id of ids) {
@@ -58,14 +54,11 @@ export async function syncSubscriptions(reading: Reading, line: Line<"subscripti
         else if (row.sub) warnings.add(`${stream.name}: some subscriptions are over, and nothing says since when. They are left out.`);
       }
       await linkPayers(db, reading, line, pairs);
-      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, 0]);
       return saved;
     });
     if (several) warnings.add(`${stream.name}: several rows name the same subscription in Stripe. The one that runs counts, or else the newest.`);
-    seen += rows.length; changed += saved; await growth.add(saved);
   }
-  if (seen) await saveCount(reading, line);
-  return changed + await endGone(reading, line, types, running, present);
+  await endGone(reading, line);
 }
 
 const beats = (row: SubscriptionRow, old: Stored) => (runs(row) !== (old.status !== "ended") ? runs(row) : !!row.sub && row.sub.startedAt > old.started);
@@ -100,29 +93,41 @@ async function end(db: Queryable, siteId: string, id: string, at: Date, now: Dat
   return true;
 }
 
+/** What JavaScript takes off both ends of a text, around the name of a subscription in Stripe. Said like this, Postgres and `stripeIn` find the same ones. */
+const BLANK = "[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*", IN_STRIPE = `^${BLANK}(sub_[A-Za-z0-9]{1,100})${BLANK}$`;
+/** The ones among these that no row speaks of. The database is asked for exactly them, so it goes through the table once, and next to nothing has to be sent. */
+async function missingAmong(read: Read, { stream }: Line<"subscriptions">, prefix: string, ids: string[]): Promise<string[]> {
+  const nameOf = (id: string) => (id.startsWith("st:") ? id : `id:${id.slice(prefix.length)}`), own = idOf(stream);
+  const without = async (names: string[], id: string): Promise<string[]> => {
+    const params: unknown[] = [names, IN_STRIPE], where = (stream.where ?? []).map(item => condition(item, params));
+    const known = [...(stream.stripe_subscription ? [short(q(stream.stripe_subscription))] : []), own].map(text => `'st:' || substring(${text} from $2::text)`);
+    return (await read<{ name: string }>(`with asked as (select unnest($1::text[]) as name) select name from asked except select r.name from (select coalesce(${known.join(", ")}, 'id:' || ${id}) as name from ${relationOf(stream.table).sql} ${where.length ? `where ${where.join(" and ")}` : ""}) r join asked a on a.name = r.name`, params)).map(row => row.name);
+  };
+  let missing = await without(ids.map(nameOf), own);
+  // An id that is long or looks personal is only kept as a hash.
+  const hashed = missing.filter(name => /^id:[0-9a-f]{64}$/.test(name));
+  if (hashed.length) { const still = new Set(await without(hashed, `encode(sha256(convert_to(${own}, 'UTF8')), 'hex')`)); missing = missing.filter(name => !hashed.includes(name) || still.has(name)); }
+  const names = new Set(missing);
+  return ids.filter(id => names.has(nameOf(id)));
+}
+
 const MANY = 2_000, SOME = 5;
 /** Nobody tells when a row was deleted, or no longer fits the conditions. So those that ran are looked for, and the missing ones have ended. */
-async function endGone(reading: Reading, line: Line<"subscriptions">, types: Map<string, string>, running: Set<string>, present: Set<string> | null): Promise<number> {
+async function endGone(reading: Reading, line: Line<"subscriptions">) {
   const { reader, site, source, warnings } = reading, { stream } = line, prefix = lineKey(source.id, stream.name);
-  if (!running.size) return 0;
-  if (!present) {
-    // Whoever has thousands of them can wait some hours, because every row has to be looked at for this.
-    if (running.size > MANY && !(await checkedLongAgo(source, stream.name))) return 0;
-    present = new Set();
-    for await (const rows of pages(reader, { ...stream, cursor: undefined }, types, stripeSelect(stream), [], null)) for (const row of rows) present.add(keyOf(prefix, { id: dedupeId(String(row.__id)), stripe: stripeIn(stream, row) }));
-    await sql("update frondsight.source_cursors set checked_at = now() where source_id = $1 and stream = $2", [source.id, stream.name]);
-  }
-  const missing = [...running].filter(id => !present.has(id));
-  if (missing.length === running.size && running.size > SOME) { warnings.add(`${stream.name}: none of its ${running.size} subscriptions is there any more. They are kept as they were, because more often than not a right to read or a policy was changed.`); return 0; }
-  let ended = 0;
-  for (let i = 0; i < missing.length; i += 500) ended += await tx(async db => {
+  const running = (await sql<{ id: string }>("select id from frondsight.subscriptions where site_id = $1 and line = $2 and status <> 'ended' order by id", [site.id, prefix])).map(row => row.id);
+  // Whoever has thousands of them can wait some hours, because every row has to be looked at for this. A table without a cursor is read whole anyway.
+  if (!running.length || (stream.cursor && running.length > MANY && !(await checkedLongAgo(source, stream.name)))) return;
+  const missing = await missingAmong(reader.read, line, prefix, running);
+  await sql("update frondsight.source_cursors set checked_at = now() where source_id = $1 and stream = $2", [source.id, stream.name]);
+  if (missing.length === running.length && running.length > SOME) { warnings.add(`${stream.name}: none of its ${running.length} subscriptions is there any more. They are kept as they were, because more often than not a right to read or a policy was changed.`); return; }
+  for (let i = 0; i < missing.length; i += 500) reading.news.subscriptions += await storing(site, async db => {
     await hold(db, source);
     const now = new Date();
     let over = 0;
     // Without what the row said, so that it counts again if it comes back.
     for (const id of missing.slice(i, i + 500)) if (await end(db, site.id, id, now, now)) { await db.query("update frondsight.subscriptions set told = null where site_id = $1 and id = $2", [site.id, id]); over++; }
     return over;
-  });
-  return ended;
+  }, { together: true });
 }
 const checkedLongAgo = async (source: Source, stream: string) => !(await sql("select 1 from frondsight.source_cursors where source_id = $1 and stream = $2 and checked_at > now() - interval '6 hours'", [source.id, stream])).length;

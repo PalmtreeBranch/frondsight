@@ -76,8 +76,8 @@ export async function reach(address: Address): Promise<Guard> {
   throw failed.code === "silent" && ips.every(ip => isIP(plainAddress(ip) ?? "") === 6) ? new Fault("ipv6") : failed;
 }
 
-/** What may come before the other side has let us in, and as the answer to one question. A row counts for more than its bytes, because an empty one takes up room as well. */
-const SIGN_IN = 2_000_000, ANSWER = 32_000_000, ROW = 60, CELL = 16, OTHER = 1_000;
+/** What may come before the other side has let us in, as the answer to one question, and altogether. A row counts for more than its bytes, because an empty one takes up room as well. */
+const SIGN_IN = 2_000_000, ANSWER = 32_000_000, ALTOGETHER = 200_000_000, ROW = 60, CELL = 16, OTHER = 1_000;
 /** Texts are asked for in short, and an id or a list of columns never gets near this. */
 const LONGEST = 65_536, MOST_COLUMNS = 1_664;
 const strange = () => new Fault("strange");
@@ -111,8 +111,10 @@ export class Guard extends Duplex {
 
   /** Every byte that came, with what it was wrapped in. */
   get received() { return this.socket.bytesRead; }
+  /** Whether one more long answer could be too much. */
+  get low() { return this.received > ALTOGETHER - ANSWER; }
   /** Has to be said before every question. */
-  ask() { this.left = ANSWER; this.columns = -1; this.before = this.received; }
+  ask() { this.before = this.received; this.left = Math.min(ANSWER, ALTOGETHER - this.before); this.columns = -1; }
 
   /** The driver believes that it opens this itself, and listens from now on. */
   connect() {

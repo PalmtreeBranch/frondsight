@@ -2,17 +2,23 @@ import { randomBytes } from "node:crypto";
 import { Duplex } from "node:stream";
 import type { TLSSocket } from "node:tls";
 import tls from "node:tls";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { admin, hostedOn, inDays, makeSite, own, reset, stop, workspaceIn } from "./helpers.ts";
 import { isPublicAddress, plainAddress } from "../lib/core/public-address.ts";
+import type { Site } from "../lib/core/sites.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { asReader, describeAddress, pooled, readAddress, writeAddress } from "../lib/sync/address.ts";
-import { explain, openSource, type Reader } from "../lib/sync/connection.ts";
+import { checkSource, exploreSource, userOf } from "../lib/sync/check.ts";
+import { explain, openSource, readerLogin, sourceNames, type Reader } from "../lib/sync/connection.ts";
 import { isFault } from "../lib/sync/faults.ts";
 import { Guard } from "../lib/sync/guard.ts";
+import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 import { at, certificate, columns, done, encrypted, failure, front, int16, int32, leave, liar, listen, network, questions, READY, row, say, SELF_SIGNED, signIn, WELCOME } from "./strangers.ts";
 
 const ADDRESS = "postgres://reader:the-password@db.example.com:5432/app", SECRET = "secret-from-a-strange-server";
 beforeEach(() => { vi.stubEnv("HOSTED", "true"); vi.stubEnv("SUPPORT_EMAIL", "help@example.com"); });
-afterEach(async () => { vi.useRealTimers(); await leave(); vi.unstubAllEnvs(); });
+afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await leave(); vi.unstubAllEnvs(); });
+afterAll(stop);
 
 const failed = (work: Promise<unknown>) => work.then(() => { throw new Error("This should not have worked."); }, error => error as Error & { code?: string });
 /** What a customer reads when this address does not work. */
@@ -308,7 +314,7 @@ describe("a server that lies", () => {
   test("that never answers a question is left at the end of its time, and not asked again", async () => {
     let heard = Promise.withResolvers<void>();
     const lines: TLSSocket[] = [];
-    at(await liar((line, question) => { if (question !== "S") return; lines.push(line); heard.resolve(); }));
+    at(await liar((line, question) => { if (!question.includes("$1::text")) return; lines.push(line); heard.resolve(); }));
     const reader = await openSource({ address: ADDRESS }, 20_000);
     quick();
     const waiting = failed(reader.read("select $1::text", ["x"]));
@@ -376,7 +382,7 @@ describe("a real database behind it", () => {
     expect(await reader.look(async read => [await read("select 1 as a"), await read("select 2 as a where false"), await read("select 3 as a")])).toEqual([[{ a: "1" }], [], [{ a: "3" }]]);
     expect((await failed(reader.read("create table frondsight_never (a int)"))).code).toBe("25006");
     expect((await failed(reader.read("select pg_sleep(0.01), * from nothing_there"))).code).toBe("42P01");
-    expect(reader.received()).toBeGreaterThan(100_000);
+    expect(reader.low()).toBe(false);
     await reader.end();
   });
   test("stops a question that takes too long, and goes on with the next", async () => {
@@ -385,5 +391,102 @@ describe("a real database behind it", () => {
     expect((await failed(reader.read("select pg_sleep(20)"))).code).toBe("57014");
     expect(await reader.read("select 1 as a")).toEqual([{ a: "1" }]);
     await reader.end();
+  });
+});
+
+describe("looking at the database of a customer, and testing it", () => {
+  const ROLE = own("test_looks"), SHOP = "shop_of_a_customer", PASSWORD = "a-password-of-the-test";
+  const mapping = parseMapping({ accounts: [{ name: "orgs", table: `${SHOP}.orgs`, id: "id", cursor: "created_at", account: "id", created_at: "created_at", props: { plan: "plan" } }], events: [{ name: "orders", table: `${SHOP}.orders`, id: "id", cursor: "created_at", event: "order_placed", time: "created_at", account: "org_id", props: { note: "note" } }] });
+  const as = (user: string, password: string) => `postgres://${user}:${password}@db.example.com:5432${new URL(process.env.TEST_DATABASE_URL!).pathname}`;
+  const { username, password } = new URL(process.env.TEST_DATABASE_URL!), OWNER = as(username, password), READER = as(ROLE, PASSWORD);
+  let site: Site, port: number, back: () => void;
+
+  beforeAll(async () => {
+    await admin(`drop schema if exists ${SHOP} cascade; create schema ${SHOP};
+      create table ${SHOP}.orgs (id text primary key, plan text, created_at timestamptz);
+      create table ${SHOP}.orders (id int primary key, org_id text, note text, created_at timestamptz);
+      create table ${SHOP}.wide_open (id int); grant insert, update on ${SHOP}.wide_open to public;
+      insert into ${SHOP}.orgs values ('o1', 'pro', now() - interval '2 days');
+      insert into ${SHOP}.orders values (1, 'o1', repeat('long ', 200000), now() - interval '1 day');
+      do $$ begin if exists (select 1 from pg_roles where rolname = '${ROLE}') then execute 'drop owned by ${ROLE}'; else create role ${ROLE} login; end if; end $$; alter role ${ROLE} password '${PASSWORD}';`);
+  });
+  afterAll(() => admin(`drop schema ${SHOP} cascade; drop owned by ${ROLE}; drop role ${ROLE}`));
+  beforeEach(async () => {
+    vi.unstubAllEnvs(); back = hostedOn({ OUTGOING_IP: "203.0.113.7" });
+    await reset(); site = await makeSite(); port = await front(); at(port);
+    await admin(`drop owned by ${ROLE}; grant usage on schema ${SHOP} to ${ROLE}; grant select on ${SHOP}.orgs, ${SHOP}.orders to ${ROLE}`);
+  });
+  afterEach(() => back());
+
+  test("shows its tables, and what the newest row becomes, without the rest of a long text", async () => {
+    const { tables } = await exploreSource({ address: OWNER }, site);
+    expect(tables.find(table => table.name === `${SHOP}.orders`)).toMatchObject({ key: ["id"], columns: [{ name: "id", type: "integer", allowed: true }, { name: "org_id" }, { name: "note" }, { name: "created_at" }] });
+    const check = await checkSource({ address: READER }, mapping, site);
+    expect(check).toMatchObject({ ok: true, problems: [], user: ROLE, mighty: false, counts: [{ stream: "orgs", rows: 1 }, { stream: "orders", rows: 1 }], examples: [{ stream: "orgs" }, { stream: "orders", row: { name: "order_placed", account: "o1" } }] });
+    expect(JSON.stringify(check).length).toBeLessThan(3_000);
+  });
+  test("says who could change something, and leaves out what is not theirs to say", async () => {
+    const who = async () => { const { mighty, warnings } = await checkSource({ address: READER }, mapping, site); return { mighty, open: warnings.some(text => text.includes("wide_open")) }; };
+    expect(await userOf({ address: OWNER }, site)).toMatchObject({ user: username, mighty: true });
+    // Everybody may write there, so it says nothing about this user. It is worth a word all the same.
+    expect(await who()).toEqual({ mighty: false, open: true });
+    for (const [give, take] of [
+      [`grant update (plan) on ${SHOP}.orgs to ${ROLE}`, `revoke update (plan) on ${SHOP}.orgs from ${ROLE}`],
+      [`grant truncate on ${SHOP}.orders to ${ROLE}`, `revoke truncate on ${SHOP}.orders from ${ROLE}`],
+      [`alter table ${SHOP}.orders owner to ${ROLE}`, `alter table ${SHOP}.orders owner to ${username}; grant select on ${SHOP}.orders to ${ROLE}`],
+      [`alter role ${ROLE} createrole`, `alter role ${ROLE} nocreaterole`],
+    ]) { await admin(give); const said = await who(); await admin(take); expect([give, said.mighty]).toEqual([give, true]); }
+    expect((await who()).mighty).toBe(false);
+    // An extension brings this along, or the user cannot even enter the schema.
+    await admin(`create table ${SHOP}.brought (id int); grant delete on ${SHOP}.brought to ${ROLE}; alter extension plpgsql add table ${SHOP}.brought; create schema if not exists ${SHOP}_shut; create table ${SHOP}_shut.away (id int); grant insert on ${SHOP}_shut.away to ${ROLE}`);
+    const said = await who();
+    await admin(`alter extension plpgsql drop table ${SHOP}.brought; drop table ${SHOP}.brought; drop schema ${SHOP}_shut cascade`);
+    expect(said.mighty).toBe(false);
+  });
+  test("tells what is missing, and the SQL for it names nobody but the user it makes", async () => {
+    await admin(`revoke select on ${SHOP}.orders from ${ROLE}`);
+    const check = await checkSource({ address: READER }, mapping, site);
+    expect(check).toMatchObject({ ok: false, denied: true, user: ROLE }); expect(check.problems[0]).toMatch(/no right to read/);
+    expect(grantSql(mapping)).not.toContain(ROLE);
+    expect(readerLogin({ address: READER })).toBe("frondsight_reader");
+    expect(readerLogin({ address: "postgres://postgres.abcd:x@aws-0-eu.pooler.example.com:6543/postgres" })).toBe("frondsight_reader.abcd");
+    expect((await checkSource({ address: as(ROLE, "wrong") }, mapping, site)).problems).toEqual(["The user name or the password is wrong."]);
+  });
+  test("takes an address only where addresses are kept, and a setting only where those belong to the reader", async () => {
+    vi.stubEnv("SOURCE_OTHER_URL", process.env.TEST_DATABASE_URL);
+    for (const ask of [() => exploreSource("SOURCE_OTHER_URL", site), () => checkSource({ env: "SOURCE_OTHER_URL" }, mapping, site), () => userOf({ env: "SOURCE_OTHER_URL" }, site)]) expect((await failed(ask())).message).toBe("Paste the address of your database.");
+    expect(sourceNames()).toEqual([]);
+    back();
+    expect(sourceNames()).toContain("SOURCE_OTHER_URL");
+    for (const ask of [() => exploreSource({ address: OWNER }, site), () => checkSource({ address: OWNER }, mapping, site)]) expect((await failed(ask())).message).toMatch(/^Put the address of the database into .env/);
+    expect((await exploreSource("SOURCE_OTHER_URL")).tables.length).toBeGreaterThan(1);
+  });
+  test("knocks nowhere for a workspace that takes nothing in, without a site, or for an address that cannot be right", async () => {
+    const seen = at(port), look = (site?: Site, address = OWNER) => failed(exploreSource({ address }, site));
+    expect((await look()).message).toMatch(/only opened for one of their sites/);
+    expect((await look(site, "mysql://a:b@db.example.com/x")).message).toMatch(/postgres/);
+    const over = await makeSite("s2", { workspace_id: await workspaceIn("ended", { ended_at: inDays(-20) }) }), banned = await makeSite("s3", { workspace_id: await workspaceIn("suspended") });
+    expect((await look(over)).message).toBe("The trial of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.");
+    expect((await look(banned)).message).toBe("This workspace is suspended, so nothing is taken in.");
+    expect(seen).toEqual({ asked: [], opened: [] });
+  });
+  test("lets one workspace look so many times a minute, whichever of its sites it is for, and others all the same", async () => {
+    const seen = at(port), second = await makeSite("s2", { workspace_id: site.workspace_id }), other = await makeSite("s3");
+    for (let i = 0; i < 20; i++) expect(limits.connect.allow(site.workspace_id)).toBe(true);
+    expect((await failed(exploreSource({ address: READER }, second))).message).toBe("Too many tries. Wait a minute and try again.");
+    expect(seen.opened).toEqual([]);
+    expect((await exploreSource({ address: READER }, other)).tables.map(table => table.name)).toContain(`${SHOP}.orgs`);
+  });
+  test("believes nothing that a catalog says about itself", async () => {
+    for (const list of ["{", "7", "[1]", '[["a"]]', '{"length":1}']) {
+      at(await liar((line, question) => {
+        const answer = (names: string[], ...rows: (string | null)[][]) => line.write(Buffer.concat([columns(...names), ...rows.map(values => row(...values)), done(), READY]));
+        if (question.includes("pg_index")) answer(["oid", "main", "single", "columns"], ["1", "true", "true", list]);
+        else if (question.includes("row_security_active")) answer(["oid", "name", "view", "rows", "guarded", "policy"], ["1", "public.t", "false", "1", "false", "true"]);
+        else if (question.includes("has_column_privilege")) answer(["oid", "name", "type", "allowed", "empty", "labels"], ["1", "id", "text", "true", "false", null]);
+        else answer(["a"]);
+      }));
+      expect([list, (await failed(exploreSource({ address: OWNER }, site))).message]).toEqual([list, expect.stringMatching(/does not speak like Postgres/)]);
+    }
   });
 });

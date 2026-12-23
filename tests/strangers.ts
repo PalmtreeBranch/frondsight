@@ -88,10 +88,14 @@ export function questions(line: { on(event: "data", use: (chunk: Buffer) => void
     }
   });
 }
-/** A server that lets everybody in, and answers every question with the same. */
-export const liar = (answer: Buffer | ((line: TLSSocket, question: string) => void), { welcome = WELCOME, certificate }: { welcome?: Buffer; certificate?: Certificate } = {}) => encrypted(line => questions(line, question => {
-  if (question === "startup") line.write(welcome);
-  // A question with values comes in several messages, and the last one asks for the answer.
-  else if (/^Q(begin|commit|rollback)/.test(question)) line.write(Buffer.concat([...(question.includes(";") ? [done("BEGIN"), done("SET")] : [done("COMMIT")]), READY]));
-  else if (/^[QS]/.test(question)) { if (typeof answer === "function") answer(line, question); else line.write(answer); }
-}), certificate);
+/** A server that lets everybody in, and answers every question with the same, or by what was asked. */
+export const liar = (answer: Buffer | ((line: TLSSocket, question: string) => void), { welcome = WELCOME, certificate }: { welcome?: Buffer; certificate?: Certificate } = {}) => encrypted(line => {
+  let asked = "";
+  questions(line, question => {
+    if (question === "startup") line.write(welcome);
+    else if (/^Q(begin|commit|rollback)/.test(question)) line.write(Buffer.concat([...(question.includes(";") ? [done("BEGIN"), done("SET")] : [done("COMMIT")]), READY]));
+    // A question with values comes in several messages. The first one has its text, and the last one asks for the answer.
+    else if (question.startsWith("P")) asked = question;
+    else if (/^[QS]/.test(question)) { if (typeof answer === "function") answer(line, question === "S" ? asked : question); else line.write(answer); }
+  });
+}, certificate);

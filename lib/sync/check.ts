@@ -1,13 +1,13 @@
-import { explainDatabaseError } from "../core/pg-errors.ts";
 import { quoteIdent as q } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { cleanName, namesPerson } from "../ingest/privacy.ts";
+import type { Place } from "./address.ts";
 import { readCatalog, readKinds, type Column, type Table } from "./catalog.ts";
-import { openSource, type Read, type Reader } from "./connection.ts";
+import { allowed, explain, onRequest, openSource, type Read, type Reader } from "./connection.ts";
 import { columnsOf, cursorColumns, fullName, linesOf, lookupsOf, planColumn, priceColumn, READER, type EventStream, type Line, type Mapping, type SubscriptionStream } from "./mapping.ts";
 import { readerOf, UNKNOWN, type Example } from "./readers.ts";
-import { AHEAD, columnOf, condition, countLost, countRows, FUTURE, idOf, lostRows, MOST_COUNTED, NOT_PLAIN, plain, relationOf, timeOf } from "./rows.ts";
+import { AHEAD, columnOf, condition, countLost, countRows, FUTURE, idOf, lostRows, MOST_COUNTED, NOT_PLAIN, plain, relationOf, short, timeOf } from "./rows.ts";
 import { intervalIn, statusIn } from "./worth.ts";
 
 /** A word that a column holds, in how many rows, and what it is taken for. Nothing when nobody can tell. */
@@ -29,26 +29,48 @@ export interface SourceCheck {
   reader?: boolean;
 }
 
-/** The tables and columns of a database, so that somebody can point at them instead of writing them down. */
-export async function exploreSource(urlEnv: string): Promise<{ tables: Table[]; cut: boolean }> {
-  let reader: Reader | undefined;
-  try {
-    reader = await openSource(urlEnv, 20_000);
-    const found = await readCatalog(reader);
-    await readKinds(reader, found.tables);
-    return found;
-  } catch (error) { throw new Error(explainDatabaseError(error, urlEnv)); }
-  finally { await reader?.end(); }
+/** How long somebody waits in front of a screen, for one question and for all of them. */
+const ONE = 20_000, TO_LOOK = 60_000, TO_CHECK = 120_000;
+
+/** The tables and columns of a database, so that somebody can point at them instead of writing them down. An address that a customer gave needs the site it is for. */
+export async function exploreSource(place: string | Place, site?: Site): Promise<{ tables: Table[]; cut: boolean }> {
+  const at = allowed(place);
+  return onRequest(at, site, TO_LOOK, async until => {
+    let reader: Reader | undefined;
+    try {
+      reader = await openSource(at, ONE, until);
+      const found = await readCatalog(reader);
+      await readKinds(reader, found.tables);
+      return found;
+    } catch (error) { throw new Error(explain(error, at)); }
+    finally { await reader?.end(); }
+  });
+}
+
+/** Who the address signs in as, when nothing but that is asked. An address is only kept for a user who cannot change anything. */
+export async function userOf(place: Place, site: Site): Promise<{ user: string; mighty: boolean }> {
+  return onRequest(allowed(place), site, TO_LOOK, async until => {
+    let reader: Reader | undefined;
+    try { reader = await openSource(place, ONE, until); return await whoami(reader); }
+    catch (error) { throw new Error(explain(error, place)); }
+    finally { await reader?.end(); }
+  });
 }
 
 /** Looks before it reads: missing tables, missing rights, and row level security that would silently return nothing. */
-export async function checkSource(urlEnv: string, mapping: Mapping, site?: Site): Promise<SourceCheck> {
+export async function checkSource(place: string | Place, mapping: Mapping, site?: Site): Promise<SourceCheck> {
+  const at = allowed(place);
+  return onRequest(at, site, TO_CHECK, until => check(at, mapping, site, until));
+}
+async function check(at: Place, mapping: Mapping, site: Site | undefined, until: number | undefined): Promise<SourceCheck> {
   const result: SourceCheck = { ok: false, problems: [], warnings: [], counts: [], examples: [], words: [], rls: false, denied: false }, { problems } = result, warnings = new Set<string>();
   let source: Reader | undefined;
   try {
-    source = await openSource(urlEnv, 20_000);
+    source = await openSource(at, ONE, until);
     if (source.open) warnings.add("The connection to this database is not encrypted, and the database does not offer it. Turn on SSL there, or put both on a private network.");
-    Object.assign(result, await whoami(source));
+    const { everybody, ...who } = await whoami(source);
+    Object.assign(result, who);
+    if (everybody) warnings.add(everybody);
     const lines = linesOf(mapping), needed = [...new Set(lines.flatMap(line => [line.stream.table, ...lookupsOf(line).map(item => item.table)]).map(fullName))];
     const known = new Map((await readCatalog(source, needed)).tables.map(table => [table.name, table])), readable: [Line, Table][] = [];
     for (const line of lines) {
@@ -63,9 +85,9 @@ export async function checkSource(urlEnv: string, mapping: Mapping, site?: Site)
     const sold = lines.some(line => line.kind === "subscriptions"), one = async (read: Read, [line, table]: [Line, Table]) => checkRows(read, line, table, sold, warnings, site);
     let rows: Checked[];
     try { rows = await source.look(async read => { const all: Checked[] = []; for (const pair of readable) all.push(await one(read, pair)); return all; }); }
-    catch { rows = []; for (const pair of readable) try { rows.push(await source.look(read => one(read, pair))); } catch (error) { problems.push(`${pair[0].stream.name}: ${explainDatabaseError(error, urlEnv)}`); } }
+    catch { rows = []; for (const pair of readable) try { rows.push(await source.look(read => one(read, pair))); } catch (error) { problems.push(`${pair[0].stream.name}: ${explain(error, at)}`); } }
     for (const { count, example, problem, words } of rows) { result.counts.push(count); result.words.push(...words); if (example) result.examples.push({ stream: count.stream, row: example }); if (problem) { problems.push(problem); result.denied = true; } }
-  } catch (error) { problems.push(explainDatabaseError(error, urlEnv)); }
+  } catch (error) { problems.push(explain(error, at)); }
   finally { await source?.end(); }
   result.ok = problems.length === 0; result.warnings = [...warnings];
   return result;
@@ -80,11 +102,25 @@ function checkTogether(lines: Line[], warnings: Set<string>) {
   if (twice.length) warnings.add(`${twice.join(" and ")} ${twice.length > 1 ? "are" : "is"} also told by the subscriptions, so ${twice.length > 1 ? "they count" : "it counts"} twice. Untick ${twice.length > 1 ? "those events" : "that event"}.`);
 }
 
-/** A user that owns tables or may write to them can do more than this needs. */
-async function whoami(source: Reader): Promise<{ user: string; mighty: boolean; reader: boolean }> {
-  const [row] = await source.read<{ name: string; mighty: string; reader: string }>(`select current_user as name, exists (select 1 from pg_roles where rolname = '${READER}')::text as reader, (r.rolsuper or exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'p') and n.nspname !~ '^(pg_|information_schema)'
-    and (pg_has_role(c.relowner, 'usage') or has_table_privilege(c.oid, 'insert, update, delete, truncate'))))::text as mighty from pg_roles r where r.rolname = current_user`);
-  return { user: row?.name ?? "", mighty: row?.mighty === "true", reader: row?.reader === "true" };
+/**
+ * A user that owns tables or may write to them can do more than this needs. What everybody may who can sign in does not
+ * count, because another user could do it too: some extensions open tables of their own like this, and those are left out.
+ * So is what lies in a schema that the user cannot enter.
+ */
+async function whoami(source: Reader): Promise<{ user: string; mighty: boolean; reader: boolean; everybody?: string }> {
+  const [row] = await source.read<{ name: string; mighty: string; reader: string; open: string; more: string }>(`with rights as (
+      select n.nspname || '.' || c.relname as name, pg_has_role(c.relowner, 'usage') as owned, has_table_privilege(c.oid, p) or (p in ('INSERT', 'UPDATE') and has_any_column_privilege(c.oid, p)) as may,
+        exists (select 1 from aclexplode(c.relacl) a where a.grantee = 0 and a.privilege_type = p) or exists (select 1 from pg_attribute a, aclexplode(a.attacl) x where a.attrelid = c.oid and x.grantee = 0 and x.privilege_type = p) as everybody
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace cross join unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
+      where c.relkind in ('r', 'p', 'v', 'f') and n.nspname !~ '^(pg_|information_schema)' and has_schema_privilege(n.oid, 'usage') and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')),
+    open as (select distinct name from rights where may and everybody)
+    select current_user as name, exists (select 1 from pg_roles where rolname = '${READER}')::text as reader, (r.rolsuper or r.rolcreaterole or exists (select 1 from rights where owned or (may and not everybody)))::text as mighty,
+      (select string_agg(name, ', ' order by name) from (select name from open order by name limit 3) o) as open, (select count(*) from open)::text as more from pg_roles r where r.rolname = current_user`);
+  const mighty = row?.mighty === "true", more = Number(row?.more) - 3;
+  return {
+    user: (row?.name ?? "").slice(0, 63), mighty, reader: row?.reader === "true",
+    ...(row?.open && !mighty ? { everybody: `Everybody who can sign in to this database may change rows in ${row.open.slice(0, 400)}${more > 0 ? ` and ${more} more` : ""}. FrondSight never does. In psql, \\dp shows who has which right, and a revoke ... from public takes it away.` } : {}),
+  };
 }
 
 const isTime = (type = "") => /^(timestamp|date)/.test(type), isNumber = (type = "") => /^(smallint|integer|bigint|numeric|real|double precision|money)/.test(type);
@@ -188,7 +224,7 @@ async function wordsIn(read: Read, stream: SubscriptionStream): Promise<SourceCh
   const found: SourceCheck["words"] = [];
   for (const { about, column, means } of asked) {
     const params: unknown[] = [], where = (stream.where ?? []).map(item => condition(item, params));
-    const rows = await read<{ word: string; n: string }>(`select word, count(*)::text as n from (select ${columnOf(stream, column)}::text as word from ${relationOf(stream.table).sql} ${where.length ? `where ${where.join(" and ")}` : ""}) t where word is not null and word <> '' group by 1 order by count(*) desc, 1 limit ${MOST_WORDS}`, params);
+    const rows = await read<{ word: string; n: string }>(`select word, count(*)::text as n from (select ${short(columnOf(stream, column))} as word from ${relationOf(stream.table).sql} ${where.length ? `where ${where.join(" and ")}` : ""}) t where word is not null and word <> '' group by 1 order by count(*) desc, 1 limit ${MOST_WORDS}`, params);
     // A column with a name or an address in it is not a status, and none of that is shown.
     found.push({ stream: stream.name, about, column, list: rows.flatMap(({ word, n }) => { const taken = means(word); return cleanName(word) ? [{ word, rows: Number(n), ...(taken === undefined ? {} : { means: taken }) }] : []; }) });
   }
