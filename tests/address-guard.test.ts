@@ -9,7 +9,7 @@ import type { Site } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { asReader, describeAddress, pooled, readAddress, writeAddress } from "../lib/sync/address.ts";
 import { checkSource, exploreSource, userOf } from "../lib/sync/check.ts";
-import { explain, openSource, readerLogin, sourceNames, type Reader } from "../lib/sync/connection.ts";
+import { awaited, explain, openSource, readerLogin, sourceNames, type Reader } from "../lib/sync/connection.ts";
 import { isFault } from "../lib/sync/faults.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
@@ -486,6 +486,13 @@ describe("looking at the database of a customer, and testing it", () => {
     expect((await failed(exploreSource({ address: READER }, second))).message).toBe("Too many tries. Wait a minute and try again.");
     expect(seen.opened).toEqual([]);
     expect((await exploreSource({ address: READER }, other)).tables.map(table => table.name)).toContain(`${SHOP}.orgs`);
+  });
+  test("lets nobody wait behind a long line, and holds nothing up once it is gone", async () => {
+    const answers = Promise.allSettled(Array.from({ length: 6 }, () => exploreSource({ address: READER }, site)));
+    await vi.waitFor(() => expect(awaited(site)).toBe(true));
+    // One looks, three wait, and the rest hears it at once.
+    expect((await answers).map(answer => (answer.status === "rejected" ? (answer.reason as Error).message : "looked"))).toEqual([...Array(4).fill("looked"), ...Array(2).fill("There is a lot going on right now. Try again in a few seconds.")]);
+    expect(awaited(site)).toBe(false);
   });
   test("believes nothing that a catalog says about itself", async () => {
     for (const list of ["{", "7", "[1]", '[["a"]]', '{"length":1}']) {

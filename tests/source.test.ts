@@ -12,7 +12,7 @@ import { setupState } from "../lib/setup.ts";
 import type { Place } from "../lib/sync/address.ts";
 import { addSource, changeSource, formerMapping, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
-import { openSource } from "../lib/sync/connection.ts";
+import { openSource, placeOf } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping, type Mapping } from "../lib/sync/mapping.ts";
 import { readSource, syncSoon, syncSource } from "../lib/sync/run.ts";
 import { listSources } from "../lib/sync/status.ts";
@@ -321,8 +321,8 @@ describe("a database that a customer gave the address of", () => {
   });
 
   it("belongs to one site, and an id from elsewhere finds nothing", async () => {
-    const id = await add(); await makeSite("s2");
-    for (const work of [() => changeSource("s2", id, { name: "Mine", mapping }), () => changeSource("s2", id, { name: "Mine", mapping, place: place() }), () => changeSource("s1", "nonsense", { name: "Mine", mapping })]) expect(await refusedBy(work())).toBe("This database was disconnected in the meantime.");
+    const id = await add(); await makeSite("s2"); expect(await placeOf("s1", id)).toEqual({ address: expect.stringContaining(address()) });
+    for (const work of [() => changeSource("s2", id, { name: "Mine", mapping }), () => changeSource("s2", id, { name: "Mine", mapping, place: place() }), () => changeSource("s1", "nonsense", { name: "Mine", mapping }), () => placeOf("s2", id), () => placeOf("s1", "nonsense")]) expect(await refusedBy(work())).toBe("This database was disconnected in the meantime.");
     expect(await row(id)).toMatchObject({ name: "CRM", site_id: "s1" });
   });
 

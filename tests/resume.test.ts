@@ -9,7 +9,7 @@ import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
 import { changeSource, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
-import { inTurn } from "../lib/sync/connection.ts";
+import { awaited, inTurn } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
@@ -269,6 +269,13 @@ describe("the database of a customer", () => {
     expect(await sourceOf(id)).toMatchObject({ full_at: null });
   });
 
+  it("counts all rows of one moment, also when a read stops among them", async () => {
+    await begin(100); await notesOn([inDays(-400)], 3_000); const id = await give(only("notes")); await read(id); expect([await events(), await refused()]).toEqual([3_000, {}]);
+    const moment = inDays(-350); await sql("insert into turns.notes select 10000 + i, 'o1', 'new', $1::timestamptz, null from generate_series(1, 1500) i", [moment]);
+    // The first page begins with the last minutes from before that.
+    await page(id); expect((await refused())[day(moment)]).toBeLessThan(1_000); await read(id); expect(await refused()).toEqual({ [day(moment)]: 1_500 });
+  });
+
   it("counts a table that is read whole every hour as it is now", async () => {
     await begin(100); const [old] = LAST_YEAR;
     await sql("insert into turns.logs select i, 'o1', 'u1', $1::timestamptz from generate_series(1, 4200) i", [old]);
@@ -297,6 +304,8 @@ describe("the database of a customer", () => {
     // Accounts go on beyond that, so the database is still asked for those, from the top every time.
     await admin("update turns.orgs set owner = null where id = 1; insert into turns.orgs values (99, 'late', 'pro', now())"); await read(id); expect(await sql("select 1 from frondsight.accounts where id = 'late'")).toHaveLength(1);
     const place = (await placesOf(id)).notes; expect(place.cursor_id).toEqual(expect.any(String)); expect(await events()).toBe(1_000); expect(await listed()).toMatchObject({ doing: "stopped", warnings: [why] });
+    // Another database can be set up all the same. The month ends by itself.
+    expect((await exploreSource({ address: ADDRESS }, site)).tables.length).toBeGreaterThan(5);
     // It says so as soon as there is room, and not only after the next read.
     await larger(1_000_000); expect(await listed()).toMatchObject({ doing: "reading", warnings: [] });
     expect(await read(id)).toMatchObject({ events: 1_501 }); expect(await events()).toBe(2_501); expect(await listed()).toMatchObject({ doing: "read", warnings: [] });
@@ -373,7 +382,7 @@ describe("the database of a customer", () => {
     expect(await reading).not.toHaveProperty("error");
     // It did not get to its end, and nothing is wrong with it.
     expect(await listed()).toMatchObject({ doing: "reading", last_error: null }); expect(await events()).toBeLessThan(6_500);
-    await inTurns(id); expect(await events()).toBe(6_500); await expectCounted(site.workspace_id);
+    expect(awaited(site)).toBe(false); await inTurns(id); expect(await events()).toBe(6_500); await expectCounted(site.workspace_id);
   });
 
   it("goes on in another connection before one has brought too much", async () => {
