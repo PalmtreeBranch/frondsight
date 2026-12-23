@@ -1,6 +1,7 @@
 "use server";
 import { can } from "@/lib/auth/roles.ts";
 import { forgetKept } from "@/lib/core/kept.ts";
+import { ICON } from "@/lib/chores/icons.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
@@ -64,6 +65,7 @@ export async function createSite(_: unknown, form: FormData) {
       await roomFor("sites", workspace.id, db);
       await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
     });
+    await runSoon(ICON, id);
   });
   if (result.ok) redirect(`/${id}`);
   return result;
@@ -105,6 +107,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
     await moneyChanged(db, site.id, was.currency, unit); return true;
   });
   forgetSite(site.id);
+  if ((values[2] as string[])[0] !== site.hostnames[0]) await runSoon(ICON, site.id);
   // A small site is right at once. The rest of a large one follows in the background.
   if (counts) { if (convert) await runSoon("rates", null); await countAgain(site.id, { forMs: 3_000 }); await runSoon("money", site.id); forgetKept(site.id); }
   refresh();
