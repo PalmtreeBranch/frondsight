@@ -5,6 +5,7 @@ import { tellWhatHappened } from "../lib/alerts/happen.ts";
 import { awaitsOf, type Only } from "../lib/alerts/kinds.ts";
 import { MAILS, put } from "../lib/alerts/put.ts";
 import { evaluateAlerts, parseRule } from "../lib/alerts/rules.ts";
+import { listSent, sendAgain } from "../lib/alerts/sent.ts";
 import { placesFor, waysOf } from "../lib/alerts/where.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -103,6 +104,9 @@ describe("a message that comes late", () => {
     const { slack } = await shop(); await rule("event", EVERY); slack.answer = (response, nth) => { if (nth === 1) response.writeHead(503).end(); };
     await happen({ event: "signup", accountId: "a" }); await go(); expect(slack.seen).toEqual([]); await sql("update frondsight.sent set at = at - interval '1 hour', try_at = now()"); await go();
     expect(slack.seen.map(message => message.text)).toEqual([expect.stringMatching(/^Signup: a\nIt happened on \d+ \w+( \d{4})?, \d\d:\d\d, and could not be sent before\.\nOpen it in FrondSight$/)]);
+    // Whoever has it already and wants it once more learns when it happened as well, and not that it never came.
+    const site = (await siteById("s1", true))!, [{ id }] = await sql("select id from frondsight.sent"); expect(await sendAgain(site, id)).toEqual({ ok: true }); expect(slack.seen.pop()!.text).toMatch(/^Signup: a\nIt happened on \d+ \w+( \d{4})?, \d\d:\d\d\.\nOpen it in FrondSight$/);
+    expect(JSON.stringify((await listSent(site)).rows[0].words)).not.toContain("could not be sent");
     await happen({ event: "signup", accountId: "b" }); await tellWhatHappened(); await sql("update frondsight.sent set at = at - interval '49 hours' where delivered_at is null"); await go(); expect(slack.seen).toHaveLength(1); expect((await rows()).at(-1)).toMatchObject({ sent: false, wait: null, last_error: "It could not be sent within two days, so it was left out." });
   });
   it("is told by its event, however long the server slept", async () => {

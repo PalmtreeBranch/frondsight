@@ -19,7 +19,7 @@ import { addressBehind, type Way } from "./where.ts";
 import { asStored, forPhone, LATE, type Said, type Went, type Words } from "./words.ts";
 
 /** One message to one place. `subject` and `body` are the customer's own words, as they stand in the rule now. */
-interface Row { id: string; rule_id: string | null; rule: string | null; kind: string; key: string; place: string; at: Date; attempts: number; events: number; about: Said | null; subject: string | null; body: string | null }
+interface Row { id: string; rule_id: string | null; rule: string | null; kind: string; key: string; place: string; at: Date; /** It was there before, and somebody wants it once more. */ arrived: boolean; attempts: number; events: number; about: Said | null; subject: string | null; body: string | null }
 type Tell = (site: Site, off: NonNullable<Delivered["off"]>) => Promise<unknown>;
 
 /** Messages that come by themselves can wait a little when something has just happened somewhere. */
@@ -46,7 +46,7 @@ const drop = (siteId: string) => sql("update frondsight.sent set try_at = null, 
 /** Nothing more goes out for a rule that was switched off or taken away. */
 export const dropRule = (siteId: string, ruleId: string, why: string, db: Queryable): Promise<unknown> => db.query("update frondsight.sent set try_at = null, last_error = $3 where site_id = $1 and rule_id = $2 and try_at is not null", [siteId, ruleId, why]);
 
-const TURN = 12, HELD = "10 minutes", COLUMNS = "s.id, s.rule_id, s.rule, s.kind, s.key, s.place, s.at, s.attempts, s.events, s.about";
+const TURN = 12, HELD = "10 minutes", COLUMNS = "s.id, s.rule_id, s.rule, s.kind, s.key, s.place, s.at, s.delivered_at is not null as arrived, s.attempts, s.events, s.about";
 /** Whoever takes a row holds it for ten minutes, so no second process sends it as well. A row that was tried, has no error and is due later is one that somebody holds. Twelve at twenty seconds each take four. Says whether there can be more. */
 async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
   const rows = await sql<Row>(`update frondsight.sent s set attempts = s.attempts + 1, try_at = now() + interval '${HELD}', last_error = null from
@@ -76,7 +76,7 @@ export async function sendNow(site: Site, id: number): Promise<Delivered | undef
 
 /** A message for every place but a phone, one for a phone, and the words in it that somebody can read later. */
 interface Laid { note: Note; phone: Words; went?: Went }
-interface How { /** Names where a region or a city is from. */ credit?: string; /** It goes out long after it happened. */ late?: boolean; /** The workspace has several sites, so the message says which one it is about. */ named?: boolean; /** Somebody wants to see what it looks like. */ test?: boolean }
+interface How { /** Names where a region or a city is from. */ credit?: string; /** It goes out long after it happened, for the first time or once more. */ late?: "first" | "again"; /** The workspace has several sites, so the message says which one it is about. */ named?: boolean; /** Somebody wants to see what it looks like. */ test?: boolean }
 /** Whoever has several sites gets the messages of all of them in one mailbox. */
 export const hasOthers = async (site: Pick<Site, "workspace_id">): Promise<boolean> => (await one<{ others: boolean }>("select count(*) > 1 as others from frondsight.sites where workspace_id = $1 and closed_at is null", [site.workspace_id]))!.others;
 
@@ -96,7 +96,7 @@ export function lay(site: Site, row: Pick<Row, "rule" | "kind" | "events" | "abo
   const subject = went?.subject ?? begin + (row.subject ? fillLine(row.subject, values) : ours.ready ? ours.subject : fillLine(ours.subject, values)) + rest;
   const body = went ? went.body : row.body ? fill(row.body, values) : ours.ready ? [{ text: ours.body, filled: true as const }] : fill(ours.body, values), quiet = forPhone(ours);
   const lines = [...(about.lines ?? []), ...(more > 0 ? [{ text: `${more.toLocaleString("en-US")} more came within the minute`, ...(about.all && base ? { url: base + about.all } : {}) }] : [])];
-  const footer = [about.footer, late && about.time ? `It happened on ${about.time}, and could not be sent before.` : "", whose, credit].filter(Boolean).join("\n"), onPhone = row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true);
+  const footer = [about.footer, late && about.time ? `It happened on ${about.time}${late === "first" ? ", and could not be sent before" : ""}.` : "", whose, credit].filter(Boolean).join("\n"), onPhone = row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true);
   return {
     note: { subject, intro: "", body, lines, ...(footer ? { footer } : {}), ...link() }, went: { subject, body },
     // A phone lies on the table: without the account, and without what your own properties say.
@@ -108,7 +108,7 @@ const PLACE = /\{\{\s*(?:region|city)\s*\}\}/;
 export const creditFor = async (subject: string | null, body: string | null, about: Said | null): Promise<string | undefined> => ((about?.region || about?.city) && PLACE.test(`${subject ?? ""} ${body ?? ""}`) ? (await placesCredit()).map(({ text }) => text).join(" ") || undefined : undefined);
 
 async function sendOne(site: Site, row: Row, how: How): Promise<{ sent: Delivered; went?: Went }> {
-  const [place, whom] = row.place.split(":"), { note, phone, went } = lay(site, row, { ...how, credit: await creditFor(row.subject, row.body, row.about), late: Date.now() - row.at.getTime() > LATE }), path = row.about?.path ?? `/${site.id}`;
+  const [place, whom] = row.place.split(":"), { note, phone, went } = lay(site, row, { ...how, credit: await creditFor(row.subject, row.body, row.about), late: Date.now() - row.at.getTime() > LATE ? (row.arrived ? "again" : "first") : undefined }), path = row.about?.path ?? `/${site.id}`;
   // The same message tried twice stands there once, because it has the same tag.
   if (place === "phone") { const said = row.about?.went ?? { subject: phone.subject, body: [{ text: phone.body }] }; return { sent: await tellPhones(site, whom, { title: said.subject, body: asJson(said.body), path, tag: `${site.id} ${row.key}` }, { urgency: "high" }), went: went && said }; }
   if (place === "hook") { const { facts, type = `alert.${row.kind}` } = row.about ?? {}; return { sent: await sendToHook(site.id, whom, note, { id: `msg_${row.id}`, type, at: row.at, about: { ...(facts ?? (row.about?.message ? {} : row.about)), ...(row.events > 1 ? { count: row.events } : {}) } }, row.attempts - 1), went }; }
@@ -119,7 +119,7 @@ export interface Tried { name: string; ok: boolean; /** Why it did not arrive. *
 export async function sendOnce(site: Site, places: Way[], row: Pick<Row, "rule" | "kind" | "about" | "subject" | "body">, { real }: { real?: boolean } = {}): Promise<Tried[]> {
   const id = `test_${randomBytes(12).toString("hex")}`, named = await hasOthers(site), about = row.about && { ...row.about, facts: { ...row.about.facts, test: true } };
   return Promise.all(places.map(async ({ place, name }) => {
-    const { sent } = await sendOne(site, { ...row, about, id, rule_id: null, key: id, place, at: new Date(), attempts: 1, events: 1 }, { named, test: !real });
+    const { sent } = await sendOne(site, { ...row, about, id, rule_id: null, key: id, place, at: new Date(), arrived: false, attempts: 1, events: 1 }, { named, test: !real });
     if (sent.off) await raiseOff(site, sent.off);
     return sent.state === "sent" ? { name, ok: true } : { name, ok: false, why: sent.why };
   }));

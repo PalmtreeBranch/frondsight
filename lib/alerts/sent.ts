@@ -6,7 +6,7 @@ import type { Part } from "./fill.ts";
 import { holdAlerts } from "./put.ts";
 import { raiseOff } from "./raise.ts";
 import { placesFor, waysOf, type Way } from "./where.ts";
-import { LATE, type Said } from "./words.ts";
+import type { Said } from "./words.ts";
 
 /**
  * What the alerts and the summaries of a site sent, and what became of it at each place. The words stay for thirty days, and
@@ -53,7 +53,7 @@ export async function listSent(site: Site, { rule = null, summaries = false, res
   return { rows: messages, total: found[0].total };
 }
 async function wordsOf(site: Site, row: Row, named: boolean): Promise<Message["words"]> {
-  const about = row.about!, tried = row.delivered_at ?? row.at, { note } = lay(site, { ...row, about }, { named, credit: await creditFor(row.subject, row.body, about), late: tried.getTime() - row.at.getTime() > LATE });
+  const about = row.about!, { note } = lay(site, { ...row, about }, { named, credit: await creditFor(row.subject, row.body, about) });
   return { subject: note.subject, body: note.body ?? (note.intro ? [{ text: note.intro, filled: true }] : []), lines: note.lines.map(line => line.text), ...(note.footer ? { footer: note.footer } : {}), path: about.path ?? `/${encodeURIComponent(site.id)}` };
 }
 export const lastOf = (rows: Message[]) => rows.at(-1)?.places[0]?.id;
