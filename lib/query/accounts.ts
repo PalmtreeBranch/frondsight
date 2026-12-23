@@ -77,7 +77,7 @@ export async function accountDetail(site: Site, accountId: string): Promise<Acco
     sql(`select to_char(d, 'YYYY-MM-DD') as date, coalesce(e.n, 0) as events
          from generate_series((now() at time zone $3)::date - 89, (now() at time zone $3)::date, interval '1 day') d
          left join (select (ts at time zone $3)::date as day, count(*) as n from frondsight.events x where site_id = $1 and account_id = $2 and ts > now() - interval '91 days' and ${isActivity("x")} group by 1) e on e.day = d::date order by d`, [site.id, accountId, site.timezone]),
-    sql("select name, count(*) as count, max(ts) as last from frondsight.events where site_id = $1 and account_id = $2 and name <> '$pageview' group by 1 order by 2 desc limit 12", [site.id, accountId]),
+    sql("select name, count(*) as count, max(ts) as last from frondsight.events where site_id = $1 and account_id = $2 and name <> '$pageview' group by 1 order by 2 desc, 1 limit 12", [site.id, accountId]),
     sql("select u.id, u.last_seen_at, (select count(*) from frondsight.events e where e.site_id = u.site_id and e.user_id = u.id) as events from frondsight.users u where site_id = $1 and account_id = $2 order by last_seen_at desc nulls last limit 50", [site.id, accountId]),
     accountFunnels(site, accountId),
   ]);
