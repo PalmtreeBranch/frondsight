@@ -637,7 +637,7 @@ describe("changing", () => {
     stripe.pass(20);
     const seen = await previewChange(workspace, "starter", "month"), old = "The amounts have changed since you looked at them", start = sub.items.data[0].current_period_start;
     // Whoever sends the first day of the period would get the whole month back that they have used.
-    for (const change of [{ prorationDate: start }, { prorationDate: start - 1 }, { prorationDate: seconds() - 3_700 }, { prorationDate: seconds() + 3_700 }, { prorationDate: NaN }, { prorationDate: undefined }, { prorationDate: `${seen.prorationDate}` }, { price: priceOf("growth").id }, { price: undefined }, { due: seen.due - 1 }, { due: "0" }])
+    for (const change of [{ prorationDate: start }, { prorationDate: start - 1 }, { prorationDate: seconds() - 3_700 }, { prorationDate: seconds() + 3_700 }, { prorationDate: NaN }, { prorationDate: undefined }, { prorationDate: `${seen.prorationDate}` }, { prorationDate: seconds() - 3_700, due: undefined }, { prorationDate: start, due: undefined }, { price: priceOf("growth").id }, { price: undefined }, { due: seen.due - 1 }, { due: "0" }])
       await expect(changePlan(workspace, "starter", "month", { ...seen, ...change } as any)).rejects.toThrow(old);
     for (const nothing of [undefined, null, {}]) await expect(changePlan(workspace, "starter", "month", nothing as any)).rejects.toThrow(old);
     // Nor a day after the period, when it is nearly over.
@@ -1045,6 +1045,11 @@ describe("what Stripe tells us", () => {
     for (const event of [{ type: "customer.created", data: { object: { id: "cus_theirs" } } }, { type: "invoice.paid", data: { object: { customer: "cus_theirs" } } }, { type: "customer.subscription.updated" }, {}, [], "text", null, 7]) expect((await deliver(event, stripe.sent(JSON.stringify(event)))).status).toBe(200);
     expect(asked()).toBe(0);
     expect((await deliver({ id: "evt_x", object: "v2.core.event", type: "v1.customer.subscription.updated", related_object: { id: "sub_x" } })).status).toBe(400);
+    // Nor about anything else of ours, when somebody has switched on every event in the Dashboard.
+    const { customer } = await buy(await workspaceIn("ended"));
+    stripe.asked.length = 0;
+    for (const type of ["invoice.created", "charge.succeeded", "customer.tax_id.created", undefined]) expect((await deliver({ type, data: { object: { customer, metadata: { workspace: "x" } } } })).status).toBe(200);
+    expect(stripe.asked).toEqual([]);
     expect(await notes()).toEqual([]);
   });
 

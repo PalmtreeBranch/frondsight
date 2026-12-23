@@ -82,7 +82,7 @@ export function viewOf(row: WorkspaceRow | undefined, used: Usage, busiest: numb
     : owes(paid) ? `A payment for ${thePlan(row.plan)} is still open.${locked ? "" : " When it is paid, the plan goes on."}`
     : ends ? `${it} was cancelled and ends on ${day(ends)}${waits ? ", before anything is charged" : ""}.${hidden ? "" : ` Until then everything stays as it is.${then(ends, true)}`}`
     : `${it} is paid ${row.interval ? `by the ${row.interval}` : "at Stripe"}. ${waits ? `The first payment is on ${day(end)}, and nothing is charged before` : `It renews on ${day(end)}`}.`;
-  const begun = !paid && row.checkout_id && !locked ? "A purchase was begun, and no payment has arrived yet. If somebody has paid, look again in a minute. Choosing a plan again starts over." : null;
+  const begun = !paid && row.checkout_id ? "A purchase was begun, and no payment has arrived yet. If somebody has paid, look again in a minute. Choosing a plan again starts over." : null;
   const kept = keptText(now, at);
   const words: Record<Exclude<State, "closed">, () => [title: string, ...facts: (string | null)[]]> = {
     open: () => [OPEN.title, ...(bill ? ["Everything is open here.", bill] : OPEN.facts)],
