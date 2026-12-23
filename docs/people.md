@@ -31,6 +31,15 @@ Whoever is in for some sites finds no trace of the rest: not in a list or a tota
 
 A site that is deleted leaves every list. Somebody who was in for that one alone sees nothing any more, until an admin gives them another.
 
+## What a connection may show
+
+What you connect to a site can often read more than that site. Whoever looks after one site does not get to the rest by it:
+
+- **Search Console** gives the terms of the domains that the site had when it was connected. One that is added later is left out until whoever connected it takes it in. The other websites of their account are shown to nobody else.
+- **Ad accounts at Meta** are chosen by whoever connected Meta, or by an editor or an admin who is in for all sites. Others see those that are read.
+- **Databases of an install of your own** are connected by an editor or an admin who is in for all sites. Whoever is in for some works with those that are connected to these, and can pick any table in them.
+- **Addresses in your own network**, for a feed, a shop or messages, are entered by an admin on an install of your own, and by nobody on a service.
+
 ## The owner
 
 One of the admins is the owner: whoever made the workspace, or the first account of an install. They may do what every admin may. The difference is that nobody can remove them or change their role.
