@@ -18,6 +18,8 @@ import { reportByName } from "../lib/reports/registry.ts";
 import { demo } from "./demo.ts";
 
 const DEMO = "demo";
+/** A visit of somebody whose account counts. Some are left out of every report, and their visits with them. */
+const COUNTED = "exists (select 1 from frondsight.accounts a where a.site_id = s.site_id and a.id = s.account_id and not a.excluded)";
 const ask = async (name: string, args: Record<string, unknown> = {}): Promise<any> => reportByName(name)!.run((await siteById(DEMO, true))!, args);
 
 /** The made-up site with what it does not have by itself: somebody on it at this moment, a score for its accounts, and a connected database. */
@@ -25,7 +27,7 @@ export async function prepared(): Promise<void> {
   await demo();
   // The latest visits happen now. Whoever has an account among them comes first, and visits of one page say little.
   const moved = `with moved as (select id, now() - row_number() over (order by account_id is null, started_at desc) * interval '40 seconds' - last_at as ahead from (
-    (select * from frondsight.sessions where site_id = $1 and account_id is not null and pageviews > 1 order by started_at desc limit 1) union all (select * from frondsight.sessions where site_id = $1 and account_id is null and pageviews > 1 order by started_at desc limit 2)) latest)`;
+    (select * from frondsight.sessions s where s.site_id = $1 and s.pageviews > 1 and ${COUNTED} order by s.started_at desc limit 1) union all (select * from frondsight.sessions where site_id = $1 and account_id is null and pageviews > 1 order by started_at desc limit 2)) latest)`;
   await sql(`${moved} update frondsight.events e set ts = e.ts + moved.ahead from moved where e.site_id = $1 and e.session_id = moved.id`, [DEMO]);
   await sql(`${moved} update frondsight.sessions s set started_at = s.started_at + moved.ahead, last_at = s.last_at + moved.ahead from moved where s.site_id = $1 and s.id = moved.id`, [DEMO]);
   await sql("update frondsight.sites set score = true where id = $1", [DEMO]);
@@ -40,7 +42,7 @@ export const tidied = () => sql("delete from frondsight.sources where site_id = 
 export async function ids(): Promise<Record<string, string>> {
   const [found] = await sql<Record<string, string>>(`select (select id from frondsight.funnels where site_id = $1 order by position limit 1) as funnel,
     (select a.id from frondsight.accounts a where a.site_id = $1 and not a.excluded and exists (select 1 from frondsight.leads l where l.site_id = $1 and l.account_id = a.id) and exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.revenue > 0) order by a.last_seen_at desc limit 1) as account,
-    (select s.id::text from frondsight.sessions s where s.site_id = $1 and s.account_id is not null and s.last_at < now() - interval '1 hour' and s.pageviews > 2 and s.referrer_host is not null order by s.started_at desc limit 1) as visit`, [DEMO]);
+    (select s.id::text from frondsight.sessions s where s.site_id = $1 and ${COUNTED} and s.last_at < now() - interval '1 hour' and s.pageviews > 2 and s.referrer_host is not null order by s.started_at desc limit 1) as visit`, [DEMO]);
   return found;
 }
 /** The answers to what the examples ask, whole. */

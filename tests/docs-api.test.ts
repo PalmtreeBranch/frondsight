@@ -25,10 +25,12 @@ const MORE: Record<string, Record<string, unknown>[]> = {
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
   get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }],
 };
+/** Every report that can be narrowed is asked so too: for a channel, for two things at once, for a town where few people live, and for something that nobody has. */
+const NARROWED = [{ channel: "Email" }, { country: "SE", device: "Mobile" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters }));
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
-  "get_visits.lookedBackTo": "after looking through very many visits", "get_visits.note": "for a small town", "get_alerts.waits": "while something is missing", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
+  "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
@@ -84,7 +86,8 @@ it("says what every setting means, and what a report takes when it is left out",
 describe("the answer of", () => {
   it.each(reports.map(report => report.name))("%s holds what the reference says", async name => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));
-    for (const settings of [ANSWERS[name].ask, ...(MORE[name] ?? [])]) {
+    const { ask } = ANSWERS[name], narrowed = "filters" in reportByName(name)!.input.properties ? NARROWED.map(more => ({ ...ask, ...more })) : [];
+    for (const settings of [ask, ...(MORE[name] ?? []), ...narrowed]) {
       const answer = JSON.parse(JSON.stringify(await reportByName(name)!.run(site, filled(settings))));
       expect(every(answer, name, seen), JSON.stringify(settings)).toEqual([]);
       expect(every(shortened(answer), name, new Set())).toEqual([]);
