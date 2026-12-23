@@ -26,11 +26,11 @@ const EYES = [
   both(side => <g key={side}><circle className={styles.ink} cx={x(side, 3.8)} cy="17.4" r="1.9" /><circle className={styles.light} cx={x(side, 3.8) + .6} cy="16.8" r=".6" /></g>),
 ];
 const MOUTHS = [
-  <path key="0" className={styles.line} d="M13.8 21.6Q16 23.8 18.2 21.6" />,
-  <path key="1" className={styles.ink} d="M14 20.4H18L16 23.8Z" />,
-  <g key="2"><ellipse className={styles.ink} cx="16" cy="20.3" rx="1.5" ry="1.1" /><path className={styles.line} d="M16 21.2V22.4M14 23.2Q15.2 23.6 16 22.4Q16.8 23.6 18 23.2" /></g>,
-  <path key="3" className={styles.line} d="M14.4 22.3H17.6" />,
-  <g key="4"><ellipse className={styles.light} cx="16" cy="22" rx="3.8" ry="2.6" /><circle className={styles.ink} cx="14.8" cy="21.8" r=".7" /><circle className={styles.ink} cx="17.2" cy="21.8" r=".7" /></g>,
+  <path key="mouth 0" className={styles.line} d="M13.8 21.6Q16 23.8 18.2 21.6" />,
+  <path key="mouth 1" className={styles.ink} d="M14 20.4H18L16 23.8Z" />,
+  <g key="mouth 2"><ellipse className={styles.ink} cx="16" cy="20.3" rx="1.5" ry="1.1" /><path className={styles.line} d="M16 21.2V22.4M14 23.2Q15.2 23.6 16 22.4Q16.8 23.6 18 23.2" /></g>,
+  <path key="mouth 3" className={styles.line} d="M14.4 22.3H17.6" />,
+  <g key="mouth 4"><ellipse className={styles.light} cx="16" cy="22" rx="3.8" ry="2.6" /><circle className={styles.ink} cx="14.8" cy="21.8" r=".7" /><circle className={styles.ink} cx="17.2" cy="21.8" r=".7" /></g>,
 ];
 const CHEEKS = [
   null,
