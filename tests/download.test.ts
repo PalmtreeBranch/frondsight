@@ -149,12 +149,14 @@ describe("a long file", () => {
     let taken = 0; const pages: number[] = []; for (let part = await reader.read(); !part.done; part = await reader.read()) { expect(part.value.length).toBeLessThanOrEqual(65_536); taken += part.value.length; pages.push(asked.length); await new Promise(resolve => setImmediate(resolve)); expect(asked.length).toBe(pages.at(-1)); }
     expect(taken).toBeGreaterThan(3_000_000); expect(pages.filter(page => page === 1).length).toBeGreaterThan(10); expect(asked.map(question => question.values.at(-1))).toEqual([5_000, 5_000, 5_000]);
   });
-  it("never holds much, however large its rows are", async () => {
+  it("never holds much, however large its rows are and however many download, and turns nobody away for that", async () => {
     const { site, me } = await shop(); await events(site, 900, undefined, "(select jsonb_object_agg('key' || k, repeat('x', 1000)) from generate_series(1, 30) k)");
     const sizes: number[] = [], real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<{ rows: { lines?: string }[] }>; vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { const answer = await real(...args), lines = answer.rows[0]?.lines; if (lines !== undefined) sizes.push(lines.length, args[1] ? Number((args[1] as unknown[]).at(-1)) : 0); return answer; }) as never);
     expect(await get(me, site, "events")).toHaveLength(900); for (let i = 0; i < sizes.length; i += 2) expect(sizes[i]).toBeLessThan(4_050_000);
     // After the first page it no longer has Postgres write thousands of lines that nobody gets.
     expect(sizes.filter((_, i) => i % 2).slice(1).every(most => most <= 300)).toBe(true);
+    const { running } = (globalThis as unknown as { __frondsightDownloads: { running: Set<string> } }).__frondsightDownloads; for (let i = 1; i < 125; i++) running.add(`x${i}`); sizes.length = 0;
+    try { expect(await get(me, site, "events")).toHaveLength(900); } finally { running.clear(); } for (let i = 0; i < sizes.length; i += 2) expect(sizes[i]).toBeLessThan(850_000);
   });
 });
 
@@ -221,10 +223,8 @@ describe("who may, and how many at a time", () => {
     vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (!String(args[0]).includes("string_agg(line")) return real(...args); most = Math.max(most, ++now); try { return await real(...args); } finally { now--; } }) as never);
     expect((await Promise.all(shops.map(({ site, me }) => get(me, site, "events")))).map(file => file.length)).toEqual(Array(6).fill(5_500)); expect(most).toBe(2);
   });
-  it("ends at a number that fits into memory, and at thirty files in a row", async () => {
-    const { site, me } = await shop(), { running } = (globalThis as unknown as { __frondsightDownloads: { running: Set<string> } }).__frondsightDownloads; for (let i = 0; i < 50; i++) running.add(`x${i}`);
-    try { expect(() => mayDownload(site, "events")).toThrow("A lot of files are being downloaded right now. Try again in a few minutes."); } finally { running.clear(); }
-    vi.spyOn(Date, "now").mockReturnValue(Date.now()); for (let i = 0; i < 100; i++) mayDownload(site, "links"); for (let i = 0; i < 30; i++) await get(me, site, "links");
+  it("ends at thirty files in a row", async () => {
+    const { site, me } = await shop(); vi.spyOn(Date, "now").mockReturnValue(Date.now()); for (let i = 0; i < 100; i++) mayDownload(site, "links"); for (let i = 0; i < 30; i++) await get(me, site, "links");
     const error = await download(me, site, "links").catch(error => error); expect(error.message).toBe("This workspace has downloaded a lot of files in the last hour. Try again in a few minutes."); expect(isBusy(error)).toBe(true); expect(() => mayDownload(site, "links")).toThrow("in the last hour"); expect(limits.download.allow("somebody else")).toBe(true);
   });
 });

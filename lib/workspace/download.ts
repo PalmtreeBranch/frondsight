@@ -59,8 +59,11 @@ type Place = Pick<Site, "id" | "workspace_id" | "name" | "timezone">;
 export interface Download { name: string; type: string; /** In bytes, when that is known before the end. */ size?: number; stream: ReadableStream<Uint8Array> }
 
 const ROWS = 5_000, FEW = 100, PAGE = 4_000_000, PIECE = 65_536;
-/** Each holds up to one page in memory while its browser takes it. */
-const MOST = 50;
+/**
+ * Each holds one page in memory while its browser takes it. When there are more of them than this, their pages get smaller, so
+ * a lot of slow browsers neither fill the memory nor keep anybody else from a file.
+ */
+const MANY = 25;
 /** In milliseconds. What is between us and a browser holds megabytes, so one that takes 5 kB a second seems to take nothing for four minutes. */
 const PATIENCE = 5 * 60_000;
 // Pages and routes each have a copy of this file. In two copies, two files of one workspace would run beside each other.
@@ -87,7 +90,6 @@ function chosen(table: string, { from, to }: Days): Chosen {
 export function mayDownload(site: Pick<Site, "workspace_id">, table: string, days: Days = {}): void {
   chosen(table, days);
   if (running.has(site.workspace_id)) throw new Busy("Another file of this workspace is being downloaded right now. Try again in a few minutes.");
-  if (running.size >= MOST) throw new Busy("A lot of files are being downloaded right now. Try again in a few minutes.");
   // Asking is free, so what was taken is given back at once.
   if (!limits.download.allow(site.workspace_id)) throw new Busy("This workspace has downloaded a lot of files in the last hour. Try again in a few minutes.");
   limits.download.allow(site.workspace_id, -1);
@@ -107,11 +109,11 @@ async function read(table: string, { file, from, to }: Chosen, site: Place, befo
   if (from) where.push(`t.${last} >= ${given(moment ? midnight(from, site.timezone) : from)}`);
   if (to) where.push(`t.${first} ${moment ? "<" : "<="} ${given(moment ? midnight(to, site.timezone, 1) : to)}`);
   // Where rows are large, most of a full page would be written for nothing.
-  const most = Math.min(ROWS, Math.max(FEW, before.rows * 2));
+  const most = Math.min(ROWS, Math.max(FEW, before.rows * 2)), room = Math.ceil(PAGE * Math.min(1, MANY / running.size));
   const { lines, rows, found } = (await one<{ lines: string; rows: number; found: number }>(`select coalesce(string_agg(line, '' order by n), '') as lines, count(*) as rows, coalesce(max(found), 0) as found from (
     select n, line, count(*) over () as found, sum(octet_length(line)) over (order by n) - octet_length(line) as size from (
       select row_number() over (order by ${order}) as n, (select row_to_json(r)::text || e'\\n' from (select ${file.columns.split(" ").map(column).join(", ")}) r) as line
-      from (select * from frondsight.${file.from ?? table} t where ${where.join(" and ")} order by ${order} limit ${given(most)}) t) x) y where size < ${PAGE}`, values))!;
+      from (select * from frondsight.${file.from ?? table} t where ${where.join(" and ")} order by ${order} limit ${given(most)}) t) x) y where size < ${room}`, values))!;
   const end = rows === most || rows < found ? JSON.parse(lines.slice(lines.lastIndexOf("\n", lines.length - 2) + 1)) : undefined;
   return { bytes: Buffer.from(lines), rows, after: end && file.by.map(name => end[name]) };
 }
