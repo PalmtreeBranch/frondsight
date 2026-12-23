@@ -55,7 +55,7 @@ async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
   // The places at the same time, and what goes to one of them one after the other.
   await Promise.all([...places.values()].map(async all => { for (const row of all) {
     const sent = await attempt(site, row, named);
-    if (sent.off) await tellAdmins(site, sent.off.key, { subject: sent.off.subject, lines: sent.off.lines, go: `/${site.id}/settings` });
+    if (sent.off) await tellAdmins(site, sent.off.key, { subject: sent.off.subject, lines: sent.off.lines, go: `/${encodeURIComponent(site.id)}/settings?tab=notifications` });
   } }));
   return rows.length === TURN;
 }

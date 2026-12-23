@@ -78,7 +78,7 @@ describe("where messages go besides Slack and mail", () => {
   it("tells the others when an address is switched off because it is gone for good", async () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });
-    expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Went quiet: 1 account", 'Messages to "Robot" are switched off']); vi.restoreAllMocks();
+    expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Went quiet: 1 account", 'Messages to "Robot" are switched off']); expect(box.letters[1].text).toContain("https://stats.example.com/s1/settings?tab=notifications"); vi.restoreAllMocks();
   });
   it("says once that something stopped working, and nothing about what nobody asked for", async () => {
     const { site, discord } = await shop(), told = { key: "name:stats.example.com:1", subject: "stats.example.com does not lead here any more", lines: ["Visits are missing.", "Put the record back."], path: "/s1/settings?tab=install" };

@@ -66,7 +66,7 @@ describe("many more visitors than usual", () => {
 describe("nobody at all", () => {
   it("is told once for each silence, with when the last one came", async () => {
     const { site, slack } = await shop(); await weekly(15); await come(before(2.5), 3); let seen = await look(site);
-    expect(slack.seen.map(message => message.text)).toEqual(["Nobody has come since 09:30\nAt this time there are usually 15 visitors in two hours. See whether the script is still on your pages.\nOpen it in FrondSight"]); expect(slack.seen[0].links).toEqual(["https://stats.example.com/s1/settings"]);
+    expect(slack.seen.map(message => message.text)).toEqual(["Nobody has come since 09:30\nAt this time there are usually 15 visitors in two hours. See whether the script is still on your pages.\nOpen it in FrondSight"]); expect(slack.seen[0].links).toEqual(["https://stats.example.com/s1/settings?tab=install"]);
     seen = await look(site, seen, new Date(NOON.getTime() + 600_000)); expect(slack.seen).toHaveLength(1);
     // Somebody came, so the next silence is a new one.
     const next = new Date(NOON.getTime() + 7 * DAY); await come(before(1, next), 2); seen = await look(site, { ...seen, looked: undefined, up: undefined }, next); expect(seen.silent).toBeUndefined(); expect(slack.seen).toHaveLength(1);

@@ -25,7 +25,7 @@ const quoted = (names: string[]) => new Intl.ListFormat("en-GB").format([...name
 
 /** How it stands with an address, in one or two sentences. */
 function state({ enabled, works, failing, error, last, before }: HookRow): string {
-  if (!enabled) return failing ? `Switched off, because nothing arrived since ${failing}. ${error ?? ""}` : "Switched off. Nothing goes there.";
+  if (!enabled) return failing ? `Switched off. Nothing has arrived since ${failing}. ${error ?? ""}` : "Switched off. Nothing goes there.";
   if (!works) return error ?? "Nothing goes there until a test has arrived.";
   if (failing || (before && error)) return `${failing ? `Nothing has arrived since ${failing}. ` : ""}${error ?? ""}`;
   return `Last message: ${last}.`;

@@ -63,7 +63,7 @@ export function sayJump(site: At, rule: Named, { hour, usual }: Pick<Traffic, "h
   return said(site, rule, "/live", now, `${several(hour, "visitor")} in the last hour, usually ${usual ? count(usual) : "none"}`, `${source ? part(source) : ""}${first}`.trim(), { event: "jump", visitors: hour, usual: Math.round(usual ?? 0), ...(source ? { source: source[0], from_source: source[1] } : {}), ...(first ? { page: page![0] } : {}) });
 }
 export const saySilence = (site: At, rule: Named, { usually }: Pick<Traffic, "usually">, last: Date, now: Date): Said =>
-  said(site, rule, "/settings", now, `Nobody has come since ${clock(last, site.timezone, now)}`, `At this time there are usually ${several(Math.round(usually ?? 0), "visitor")} in two hours. See whether the script is still on your pages.`, { event: "silence", since: last.toISOString(), usual: Math.round(usually ?? 0) });
+  said(site, rule, "/settings?tab=install", now, `Nobody has come since ${clock(last, site.timezone, now)}`, `At this time there are usually ${several(Math.round(usually ?? 0), "visitor")} in two hours. See whether the script is still on your pages.`, { event: "silence", since: last.toISOString(), usual: Math.round(usually ?? 0) });
 
 /** What one look leaves for the next. */
 export interface Seen { looked?: string; /** Since when this install has been awake without a break. */ up?: string; jumped?: string; /** The last visitor before a silence that was told. */ silent?: string }
