@@ -17,7 +17,7 @@ It takes one server, one person and about an hour. One script does the work, `de
 
 ## What you need
 
-- **A server** with Linux, Docker 25 and Docker Compose 2.24.4 or newer, 8 GB of memory, 4 cores and a fast disk. An event takes about 730 bytes, so 100 million of them take 73 GB. Give it 4 GB of swap, because every update builds the app there.
+- **A server** with Linux, Docker 25 and Docker Compose 2.24.4 or newer, 8 GB of memory, 4 cores and a fast disk. An event takes about 700 bytes, so 100 million of them take 70 GB. Give it 4 GB of swap, because every update builds the app there.
 - **A domain** that points at the IPv4 address of the server, such as `stats.example.com`. Ports 80 and 443 are open.
 - **A storage for the backups** that speaks S3, best with another company than the server. Make one bucket, and a key that opens this bucket and nothing else.
 - **A mail server**, from any company that sends mail for others.
@@ -38,7 +38,7 @@ The first time, this makes a file called `.env`, puts three secrets into it, and
 
 **Now put a copy of `.env` where you keep your passwords**, and do it again after every change. `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more.
 
-After each change in `.env`, run `./service.sh start` again. Nobody notices it, unless the change is about the domain or the database. Then requests wait for some seconds, or do not get through.
+After each change in `.env`, run `./service.sh start` again. Nobody notices it, unless the change is about the domain, the database or the backups. Then requests wait for some seconds, or do not get through.
 
 A few of the settings go straight into the terms and the data processing agreement, so they have to be true:
 
@@ -205,7 +205,7 @@ When a new version turns out to be wrong later:
 
 This puts in the one before again, in about a minute, and keeps all data. `start` and `update` put in what lies in the folder, so get a version that is in order before you run one of them again. Only when the new version has damaged data is that not enough. Then go [back to the moment](#back-to-an-earlier-moment) before the update as well. `update` names that moment when it is done.
 
-Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for some seconds then, and the address itself is away for one or two, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
+Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for up to half a minute then, and the address itself is away for a few seconds, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
 
 ## Watching it
 
@@ -250,12 +250,7 @@ When it is full to the last byte, the database stops. Make room and run `./servi
 | 32 GB | `4g` | `3g` | `22g` | `8GB` | `18GB` |
 | 64 GB | `4g` | `4g` | `52g` | `16GB` | `44GB` |
 
-What to expect, measured on four cores:
-
-| Events in all | Disk | Whole backup | Restore |
-| --- | --- | --- | --- |
-| 10 million | 7 GB | | |
-| 100 million | 73 GB | | |
+How long a whole backup and a restore take depends on the disk and on the way to the storage. `rehearse` says how long the restore took, and `docker compose logs backup` how long each backup did. Look at both again when the data has doubled.
 
 When a whole backup takes longer than two hours, a message says once a week that the last one is older than 26 hours. It stops when the backup is through.
 
@@ -314,7 +309,7 @@ Keep the id and the day on a list for as long as `BACKUP_DAYS` says. After a res
 
 Somebody read, changed or took data that was not theirs, or may have. In this order:
 
-1. **Stop it.** `suspend <id>` closes one workspace, `docker compose stop caddy` everything. If a secret has leaked, change it where it was made: the key of the storage, of Stripe, of the mail server. Then `./service.sh start`. A new `APP_SECRET` signs everybody out, and customers have to enter the addresses of their databases again.
+1. **Stop it.** `suspend <id>` closes one workspace, `docker compose stop caddy` everything. If a secret has leaked, change it where it was made: the key of the storage, of Stripe, of the mail server. Then `./service.sh start`. A new `APP_SECRET` signs everybody out, and customers have to connect their databases, Stripe and Slack again. A new `BACKUP_KEY` cannot open what is in the storage, so set `BACKUP_S3_FOLDER` to a new folder with it, and delete the old folder once you no longer need it.
 2. **Keep what shows it.** Save `docker compose logs` before anything is made anew, and make a copy of the disk if your server company offers one.
 3. **Find out how far it went.** Which workspaces, which kind of data, from when to when. `rehearse` with a moment from before shows what has been changed.
 4. **Tell the customers** it concerns, without undue delay, with what you know: what happened, which data, what you have done, what they should do. You promise this in the data processing agreement. They have 72 hours to tell their own authority, and these begin when they hear of it. `./service.sh announce <file>` writes to everybody, `./service.sh workspace <id>` names the admins of one.

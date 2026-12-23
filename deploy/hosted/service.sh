@@ -75,9 +75,10 @@ begin() {
   for name in DOMAIN BACKUP_S3_ENDPOINT; do case "$(value $name)" in */*) fail "$name in .env is only a name, without https:// and without a slash." ;; esac; done
   COMPOSE_PROJECT_NAME=$(compose config | sed -n 's/^name: //p'); export COMPOSE_PROJECT_NAME
 }
-# For what changes something: one at a time, and not in the middle of a restore.
+# For what changes something: one at a time, and not in the middle of a restore. The lock lies on the folder, because git pull puts
+# another file in the place of this one.
 alone() {
-  exec 9<service.sh
+  exec 9<.
   flock -n 9 || fail "Another command is at work on the service. Wait for its end."
   [ "${1:-}" = restore ] || [ ! -f $BEGUN ] || fail "A restore was begun and has not come to its end, so the service stays closed. This goes on with it: ./service.sh restore"
 }
