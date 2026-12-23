@@ -209,6 +209,16 @@ describe("Whose a name is", () => {
     expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await tagOrigin(a.id, OURS)).toBe(OURS);
     expect((await view(a))!).toMatchObject({ stage: "removed", says: expect.stringContaining("it belongs to another site now"), records: [] });
     expect((await letters()).map(letter => [letter.to, letter.headers.subject])).toEqual([[["a@example.com"], "stats.acme.com is set up for another site now"]]); expect(box.letters[0].text).toContain("look who can change the records of your domain"); expect(box.letters[0].text).not.toMatch(/\bb\b|b@example/);
+    // Entered once more it begins anew, and goes back only the way it came.
+    await addName(a, jo, "stats.acme.com"); expect((await nameOf(a.id, "stats.acme.com"))!).toMatchObject({ state: "waiting", error: null, absent_at: null, certificate_until: null }); await tend(a.id, "stats.acme.com", 8_000);
+    expect((await view(a))!).toMatchObject({ stage: "waiting", records: [{ type: "TXT", value: proofOf("a", "stats.acme.com") }] }); expect((await view(b))!.stage).toBe("ready");
+    prove(a); await tend(a.id, "stats.acme.com", 8_000); expect([(await view(a))!.stage, (await view(b))!.stage]).toEqual(["ready", "removed"]); expect(caddy.ordered).toEqual(["stats.acme.com"]);
+  });
+  it("where nobody could see it lead before, because of the proxy of Cloudflare, one that leads here now shows nothing", async () => {
+    const a = await customer("a"); dns.set("stats.acme.com", { a: ["104.20.23.154"] }); await addName(a, jo, "stats.acme.com"); await look(a.id, "stats.acme.com"); expect((await view(a))!.says).toContain("goes through Cloudflare's proxy");
+    lead("stats.acme.com"); await tend(a.id, "stats.acme.com", 8_000); expect((await view(a))!).toMatchObject({ stage: "waiting", records: [{ type: "TXT" }] });
+    // Once a look has seen that there was none, the way over the proxy costs nothing.
+    const b = await customer("b"); await addName(b, jo, "stats.b.com"); await look(b.id, "stats.b.com"); dns.set("stats.b.com", { a: ["104.20.23.154"] }); await look(b.id, "stats.b.com"); lead("stats.b.com"); await tend(b.id, "stats.b.com", 8_000); expect((await view(b, "stats.b.com"))!.stage).toBe("ready");
   });
   it("of two who wait for the same record, the one who shows it", async () => {
     const [a, b] = [await customer("a"), await customer("b")];
@@ -251,6 +261,11 @@ describe("Certificates", () => {
     await earlier(61 * MINUTE); await go(); expect(caddy.ordered).toHaveLength(2); caddy.giveUp(); await earlier(5 * MINUTE); await go(); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 2, waits: "rest" });
     await earlier(61 * MINUTE); caddy.days = 90; await go(); expect((await view(site))!.stage).toBe("certificate");
     await earlier(60 * MINUTE); await tend(site.id, name, 5_000); expect((await view(site))!.stage).toBe("ready"); expect((await nameOf(site.id, name))!).toMatchObject({ misses: 0, waits: null }); expect(await letters()).toEqual([]);
+  });
+  it("one that did not come rests as well when the name goes to another site", async () => {
+    const a = await customer("a"), b = await customer("b", { workspace_id: a.workspace_id }), c = await customer("c"), name = "stats.acme.com"; caddy.days = null; await addName(a, jo, name); await look(a.id, name); lead(name); await tend(a.id, name, 200); caddy.giveUp(); await earlier(5 * MINUTE); await certify(a.id, name, 200); expect((await nameOf(a.id, name))!).toMatchObject({ misses: 1, waits: "rest" });
+    await removeName(a.id, name); await addName(b, jo, name); await tend(b.id, name, 200); expect((await nameOf(b.id, name))!).toMatchObject({ state: "good", misses: 1, waits: "rest" });
+    await addName(c, jo, name); dns.set(proofName(name), { txt: [proofOf(c.id, name)] }); await tend(c.id, name, 200); expect((await nameOf(c.id, name))!).toMatchObject({ state: "good", misses: 1, waits: "rest" }); expect(caddy.ordered).toEqual([name]);
   });
   it("one that takes its time is waited for", async () => {
     const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); caddy.slow = 1_500; await tend(site.id, "stats.acme.com", 100); expect((await view(site))!.stage).toBe("ready");

@@ -57,9 +57,8 @@ export async function addName(site: Site, by: string, text: string): Promise<str
     if (mine && !mine.gone_at) throw new Error(`${name} is on the list already.`);
     if (others.some(row => row.workspace_id === site.workspace_id && !row.gone_at && !row.closed)) throw new Error(`Another site ${hosted() ? "of your workspace" : "here"} has ${name} already. Remove it there first, or take another name.`);
     if (!mine) { await roomFor("names", site.id, db); return void await db.query("insert into frondsight.site_names (site_id, name, created_by) values ($1, $2, $3)", [site.id, name, by]); }
-    // When it was taken away by mistake, all is as it was. Unless somebody else has shown in the meantime that it is theirs.
-    const anew = mine.state === "waiting" || others.some(row => row.state !== "waiting");
-    await put(mine, { gone_at: null, created_at: now, created_by: by, try_at: now, ...(anew ? { state: "waiting", absent_at: null, error: null } : {}) }, db);
+    // When it was taken away by mistake, all is as it was. Whoever never had it, or lost it to somebody who showed that it is theirs, begins anew.
+    await put(mine, { gone_at: null, created_at: now, created_by: by, try_at: now, ...(mine.state === "waiting" ? { absent_at: null, error: null } : {}) }, db);
   });
   forgetAllowed();
   return name;
