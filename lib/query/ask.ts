@@ -11,7 +11,7 @@ import { BUSY } from "./busy.ts";
  *
  * Pages and the API each have a copy of this file. Two gates would let twice as many through, so they stand outside.
  */
-const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightSteps?: Gate; __frondsightPatient?: AsyncLocalStorage<boolean> };
+const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightSteps?: Gate; __frondsightPatient?: AsyncLocalStorage<number> };
 const questions = () => (holder.__frondsightAsk ??= new Gate({ each: 3, all: Math.max(1, Math.floor(poolSize() * .7)), line: 1_000, patience: 30_000 }));
 /** The page with all funnels of a site works them out one after the other, so the last one has to wait for longer. */
 const funnels = () => (holder.__frondsightFunnel ??= new Gate({ each: 1, all: 2, line: 1_000, patience: 120_000 }));
@@ -19,12 +19,17 @@ const funnels = () => (holder.__frondsightFunnel ??= new Gate({ each: 1, all: 2,
 const steps = () => (holder.__frondsightSteps ??= new Gate({ each: 1, all: 2 }));
 const patient = () => (holder.__frondsightPatient ??= new AsyncLocalStorage());
 
-/** For work that nobody sits and waits for, such as alerts. It never hears that the reports are busy, and it waits in a line of its own, so whoever fills the line of their workspace with reports cannot stop its alerts. */
-export const patiently = <T>(work: () => Promise<T>): Promise<T> => patient().run(true, work);
+/**
+ * For work that nobody sits and waits for, such as alerts. It never hears that the reports are busy, and it waits in a line of
+ * its own, so whoever fills the line of their workspace with reports cannot stop its alerts. After `forMs` it gets no more
+ * answers, so one customer with a lot to look through does not hold up the next.
+ */
+export const patiently = <T>(work: () => Promise<T>, forMs = Infinity): Promise<T> => patient().run(performance.now() + forMs, work);
 
 async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>): Promise<T> {
-  const workspace = (await siteById(siteId))?.workspace_id ?? siteId, waits = patient().getStore() ?? false;
+  const workspace = (await siteById(siteId))?.workspace_id ?? siteId, until = patient().getStore(), waits = until !== undefined;
   for (;;) {
+    if (waits && performance.now() > until) throw new Error("There was too much to look through for one round. The rest has to wait for the next one.");
     try { return await gate.run(waits ? `patient:${workspace}` : workspace, work); }
     catch (error) { if (!isBusy(error) || !waits) throw isBusy(error) ? new Busy(BUSY) : error; }
     await new Promise(resolve => setTimeout(resolve, 1_000));
