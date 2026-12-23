@@ -69,6 +69,11 @@ describe("a mail about a site", () => {
     try { service({ SMTP_URL: `smtp://127.0.0.1:${(dead.address() as AddressInfo).port}` }); expect(await send(site)).toEqual([{ name: "Slack", ok: true }, { name: "jo@example.com", ok: false, why: "The mail could not be sent." }]); expect(slack.seen).toHaveLength(1); }
     finally { dead.close(); }
   });
+  it("goes to nobody who stopped it, or lost the site, while it waited", async () => {
+    const { people: [jo, kim, lea], site } = await shop(["jo", "kim", "lea"]); await tellSite(pool(), site, await waysOf(site), { kind: "import", key: "import:1", about: { type: "message", path: "/s1", message } });
+    await setStop(stopOf("s1", "alerts", "jo@example.com"), true); await sql("update frondsight.workspace_members set only_sites = '{s9}' where member_id = $1", [kim.id]); await sendDue(async () => {});
+    expect(box.letters.map(letter => letter.to)).toEqual([["lea@example.com"]]); expect((await sent()).map(row => [row.place, row.last_error, row.waits]).sort()).toEqual([[`mail:${jo.id}`, "jo@example.com stopped alerts.", false], [`mail:${kim.id}`, "This person may not see the site any more.", false], [`mail:${lea.id}`, null, false]].sort());
+  });
   it("waits for a mail server that says nothing once, and not again for every site", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     let asked = 0; const dumb = createServer(socket => { asked++; socket.on("error", () => {}); }), slack = chats.slack(); await new Promise<void>(resolve => dumb.listen(0, "127.0.0.1", resolve));
