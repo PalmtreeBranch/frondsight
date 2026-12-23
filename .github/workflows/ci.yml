@@ -10,7 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        # The oldest one that the guides promise. The other two jobs run the one that comes with FrondSight.
+        image: postgres:14-alpine
         env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: frondsight_test }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 20
@@ -30,9 +31,58 @@ jobs:
           npm start &
           for i in $(seq 30); do curl -fs http://localhost:3000/api/health && break; sleep 1; done
           npm run smoke
+      - name: Check it as a service with many customers
+        env: { HOSTED: "on", PORT: 3001, PUBLIC_URL: "http://localhost:3001", DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/hosted" }
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres hosted
+          npm start &
+          for i in $(seq 30); do curl -fs http://localhost:3001/api/health && break; sleep 1; done
+          npm run smoke -- http://localhost:3001
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: docker compose up -d --build --wait
       - run: docker compose exec -T app node scripts/frondsight.ts demo
+  # What docs/service.md tells whoever runs such a service, with a storage for the backups on the same machine.
+  service:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: deploy/hosted } }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start a storage
+        run: |
+          mkdir -p storage/tls storage/data/backups
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=storage -addext subjectAltName=DNS:storage -keyout storage/tls/key.pem -out storage/tls/cert.pem
+          docker network create storage
+          docker run -d --name storage --network storage -v "$PWD/storage/tls:/tls:ro" -v "$PWD/storage/data:/data" -e ROOT_ACCESS_KEY=only-in-ci -e ROOT_SECRET_KEY=only-in-ci-only-in-ci \
+            versity/versitygw:v1.12.0 --port :443 --cert /tls/cert.pem --key /tls/key.pem --region ci posix /data
+          cat > compose.override.yml <<'EOF'
+          x-storage: &storage
+            environment: { PGBACKREST_REPO1_STORAGE_CA_FILE: /tls/cert.pem }
+            volumes: ["./storage/tls:/tls:ro"]
+            networks: [default, storage]
+          services: { db: *storage, backup: *storage }
+          networks: { storage: { external: true } }
+          EOF
+      - name: Start it for the first time
+        run: |
+          if ./service.sh start; then exit 1; fi
+          sed -i -e 's/^DOMAIN=$/DOMAIN=localhost/' -e 's/^BACKUP_S3_ENDPOINT=$/BACKUP_S3_ENDPOINT=storage/' -e 's/^BACKUP_S3_REGION=$/BACKUP_S3_REGION=ci/' -e 's/^BACKUP_S3_BUCKET=$/BACKUP_S3_BUCKET=backups/' \
+            -e 's/^BACKUP_S3_KEY=$/BACKUP_S3_KEY=only-in-ci/' -e 's/^BACKUP_S3_SECRET=$/BACKUP_S3_SECRET=only-in-ci-only-in-ci/' .env
+          ./service.sh start
+          ./service.sh status
+      - name: Back it up, look at the copy, update it, and go back to a moment
+        run: |
+          note() { docker compose exec -T -u postgres db psql -XqAt -d frondsight -c "$1"; }
+          ./service.sh backup
+          note "insert into frondsight.operator_notes (key, text) values ('before', 'before')"
+          moment=$(date -u -d '1 second' '+%F %T'); sleep 2
+          ./service.sh rehearse
+          ./service.sh rehearse stop
+          ./service.sh update
+          note "insert into frondsight.operator_notes (key, text) values ('after', 'after')"
+          printf 'yes\nyes\n' | ./service.sh restore "$moment"
+          [ "$(note "select string_agg(key, ' ') from frondsight.operator_notes where key in ('before', 'after')")" = before ]
+          curl -fsk https://localhost/api/health
+          ./service.sh workspaces
