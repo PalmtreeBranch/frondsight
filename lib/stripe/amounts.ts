@@ -12,14 +12,19 @@ const units = (currency: string) => (ZERO_DECIMAL.has(currency) ? 1 : THREE_DECI
 export const fromMinor = (amount: number, currency: string) => amount / units(currency);
 export const toMinor = (amount: number, currency: string) => Math.round(amount * units(currency));
 
+/** Stripe counts in seconds. */
+export const timeOf = (seconds: unknown): Date | null => (typeof seconds === "number" && seconds > 946_684_800 && seconds < 1e11 ? new Date(seconds * 1000) : null);
+/** A list as Stripe writes it, or an empty one where something else stands. */
+export const listOf = (value: unknown): any[] => (Array.isArray(value) ? value.filter(Boolean) : []);
+
 /** Days in an average month. */
 const MONTH = 30.4375, DAY = 86_400;
-const LENGTH: Record<string, number> = { day: 1 / MONTH, week: 7 / MONTH, month: 1, year: 12 };
+const LENGTH = new Map<unknown, number>([["day", 1 / MONTH], ["week", 7 / MONTH], ["month", 1], ["year", 12]]);
 
 /** How many months one period of a price lasts. */
-export const monthsOf = (recurring: any): number => (LENGTH[recurring?.interval] ?? 1) * (recurring?.interval_count > 0 ? recurring.interval_count : 1);
+export const monthsOf = (recurring: any): number => (LENGTH.get(recurring?.interval) ?? 1) * (recurring?.interval_count > 0 ? recurring.interval_count : 1);
 /** The same in words, such as "month" or "3 months", and back. */
-export const intervalOf = (recurring: any): string => (recurring?.interval_count > 1 ? `${recurring.interval_count} ${recurring.interval}s` : recurring?.interval ?? "month");
+export const intervalOf = (recurring: any): string => { const name = recurring?.interval ?? "month"; return recurring?.interval_count > 1 ? `${recurring.interval_count} ${name}s` : name; };
 export const monthsIn = (interval: unknown): number => { const [, count, name] = /^(?:(\d+) )?([a-z]+?)s?$/.exec(String(interval)) ?? []; return monthsOf({ interval: name, interval_count: Number(count ?? 1) }); };
 
 /** How many months lie between two moments. February and a month of 31 days are both one, and `expected` settles a close call. */
@@ -41,7 +46,7 @@ export function priced(price: any, quantity: number): number {
     const { divide_by: size, round } = price?.transform_quantity ?? {};
     return unit(price) * (size > 0 ? (round === "down" ? Math.floor : Math.ceil)(quantity / size) : quantity);
   }
-  const tiers: any[] = price.tiers ?? [];
+  const tiers = listOf(price.tiers);
   if (price.tiers_mode === "volume") {
     const tier = tiers.find(item => item.up_to === null || quantity <= item.up_to);
     return tier ? flat(tier) + unit(tier) * quantity : 0;
@@ -62,7 +67,7 @@ function lastingCoupon(discount: any): any {
   const coupon = discount?.source?.coupon ?? discount?.coupon;
   return coupon && typeof coupon === "object" && coupon.duration === "forever" && !discount.end ? coupon : null;
 }
-export const lastingDiscounts = (discounts: any): any[] => (Array.isArray(discounts) ? discounts : []).filter(lastingCoupon);
+export const lastingDiscounts = (discounts: any): any[] => listOf(discounts).filter(lastingCoupon);
 
 /** `months` is how long a period lasts, because a fixed sum is taken off once per period. */
 function discounted(monthly: number, discounts: any, currency: string, months: number): number {
@@ -78,11 +83,11 @@ function discounted(monthly: number, discounts: any, currency: string, months: n
 /** The part of a bill that is left when the tax inside its prices is taken out. 1 when tax comes on top, or there is none. */
 export function withoutTax(invoice: any): number {
   let sum = 0, tax = 0;
-  for (const line of invoice?.lines?.data ?? []) {
+  for (const line of listOf(invoice?.lines?.data)) {
     if (number(line.amount) <= 0) continue;
     sum += number(line.amount);
     // Before March 2025 the same numbers stood in "tax_amounts".
-    for (const item of line.taxes ?? line.tax_amounts ?? []) if (item.tax_behavior === "inclusive" || item.inclusive === true) tax += number(item.amount);
+    for (const item of listOf(line.taxes ?? line.tax_amounts)) if (item.tax_behavior === "inclusive" || item.inclusive === true) tax += number(item.amount);
   }
   return sum > 0 && tax > 0 && tax < sum ? 1 - tax / sum : 1;
 }
@@ -90,17 +95,17 @@ export function withoutTax(invoice: any): number {
 export interface Worth { monthly: number; /** The product that costs most. */ product: string | null; interval: string | null; quantity: number | null }
 
 /** Discounts of its own go before the one its customer has. An older subscription has one in "discount". */
-export const discountsOf = (subscription: any): any[] => [subscription.discounts, [subscription.discount], [subscription.customer?.discount]].map(list => (list ?? []).filter(Boolean)).find(list => list.length) ?? [];
+export const discountsOf = (subscription: any): any[] => [subscription.discounts, [subscription.discount], [subscription.customer?.discount]].map(listOf).find(list => list.length) ?? [];
 
 /** Each item holds its price in the currency of the subscription, with its tiers when it has any. */
 export function worthOf(subscription: any, now = Date.now()): Worth {
   const currency = String(subscription.currency ?? "").toUpperCase();
   let sum = 0, shortest = Infinity, best = -1;
   const worth: Worth = { monthly: 0, product: null, interval: null, quantity: null };
-  for (const item of subscription.items?.data ?? []) {
+  for (const item of listOf(subscription.items?.data)) {
     const price = item.price;
     if (!price?.recurring) continue;
-    const months = monthsOf(price.recurring), quantity = item.quantity ?? 1, onTrial = number(item.current_trial?.end_date) * 1000 > now;
+    const months = monthsOf(price.recurring), quantity = typeof item.quantity === "number" ? item.quantity : 1, onTrial = number(item.current_trial?.end_date) * 1000 > now;
     const monthly = isMetered(price) || onTrial ? 0 : discounted(priced(price, quantity) / months, item.discounts, currency, months);
     sum += monthly;
     if (monthly > 0) shortest = Math.min(shortest, months);
@@ -115,10 +120,10 @@ export function worthOf(subscription: any, now = Date.now()): Worth {
 }
 
 /** Stripe calls a subscription incomplete until its first payment works, and forgets it after a day. Nobody was a customer then. */
-export const STATUS: Record<string, Status | undefined> = { trialing: "trial", active: "active", past_due: "late", unpaid: "paused", paused: "paused", canceled: "ended" };
+export const STATUS = new Map<unknown, Status>([["trialing", "trial"], ["active", "active"], ["past_due", "late"], ["unpaid", "paused"], ["paused", "paused"], ["canceled", "ended"]]);
 
 /** What is being sold, to tell a new plan or another number of seats from a plain renewal. */
-export const soldIn = (subscription: any): string => JSON.stringify((subscription?.items?.data ?? []).map((item: any) => [item.price?.id ?? item.plan?.id ?? "", item.quantity ?? 1]).sort());
+export const soldIn = (subscription: any): string => JSON.stringify(listOf(subscription?.items?.data).map((item: any) => [item.price?.id ?? item.plan?.id ?? "", item.quantity ?? 1]).sort());
 
 export interface Billed { subscription: string; at: Date; /** Empty when the bill only says that something changed that day. */ monthly: number | null; product: string | null }
 
@@ -128,21 +133,23 @@ export interface Billed { subscription: string; at: Date; /** Empty when the bil
  */
 export function billedBy(invoice: any, lines: any[], priceOf: (id: string) => any, lasting: (subscription: string) => string[]): Billed[] {
   const currency = String(invoice.currency ?? "").toUpperCase(), found = new Map<string, Billed & { best: number }>();
-  for (const line of lines) {
-    const details = line.parent?.subscription_item_details ?? line.parent?.invoice_item_details, subscription = details?.subscription;
-    if (typeof subscription !== "string" || typeof line.period?.start !== "number" || number(line.amount) < 0) continue;
+  for (const line of listOf(lines)) {
+    const details = line.parent?.subscription_item_details ?? line.parent?.invoice_item_details, subscription = details?.subscription, at = timeOf(line.period?.start);
+    if (typeof subscription !== "string" || !at || number(line.amount) < 0) continue;
     if (!details.proration && !line.parent.subscription_item_details) continue;
     const id = line.pricing?.price_details?.price, price = typeof id === "object" ? id : priceOf(id), product = line.pricing?.price_details?.product ?? null;
     if (isMetered(price)) continue;
     const key = `${subscription} ${line.period.start}`, known = found.get(key);
-    if (details.proration) { if (!known) found.set(key, { subscription, at: new Date(line.period.start * 1000), monthly: null, product, best: -1 }); continue; }
-    const keep = lasting(subscription), cuts: any[] = line.discount_amounts ?? [], idOf = (cut: any) => (typeof cut.discount === "string" ? cut.discount : cut.discount?.id);
+    if (details.proration) { if (!known) found.set(key, { subscription, at, monthly: null, product, best: -1 }); continue; }
+    // For no time at all, no amount is one for a month.
+    if (!(line.period.end > line.period.start)) continue;
+    const keep = lasting(subscription), cuts = listOf(line.discount_amounts), idOf = (cut: any) => (typeof cut.discount === "string" ? cut.discount : cut.discount?.id);
     // Stripe may give the discount on a bill an id of its own. A subscription with a lasting discount then lost all of it here.
     const matching = cuts.filter(cut => keep.includes(idOf(cut))), off = keep.length ? (matching.length ? matching : cuts) : [];
-    const inside = (line.taxes ?? line.tax_amounts ?? []).filter((tax: any) => tax.tax_behavior === "inclusive" || tax.inclusive === true);
+    const inside = listOf(line.taxes ?? line.tax_amounts).filter((tax: any) => tax.tax_behavior === "inclusive" || tax.inclusive === true);
     const total = (list: any[]) => list.reduce((sum, item) => sum + number(item.amount), 0);
     const monthly = fromMinor(Math.max(0, number(line.amount) - total(off) - total(inside)), currency) / monthsBetween(line.period.start, line.period.end, price?.recurring ? monthsOf(price.recurring) : undefined);
-    if (!known) found.set(key, { subscription, at: new Date(line.period.start * 1000), monthly, product, best: monthly });
+    if (!known) found.set(key, { subscription, at, monthly, product, best: monthly });
     else { if (monthly > known.best) { known.best = monthly; known.product = product; } known.monthly = (known.monthly ?? 0) + monthly; }
   }
   return [...found.values()].map(({ best, ...bill }) => bill);
