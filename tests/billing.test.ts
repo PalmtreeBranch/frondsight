@@ -353,9 +353,11 @@ describe("asking Stripe", () => {
     expect(await row(workspace)).toMatchObject({ status: "canceled", customer_id: sub.customer });
     const other = await bought();
     await refreshSubscription(other.workspace);
+    const before = await row(other.workspace);
     stripe.subscriptions.delete(other.sub.id);
     await refreshSubscription(other.workspace);
-    expect(await row(other.workspace)).toMatchObject({ status: "canceled", subscription_id: other.sub.id, plan: "growth", events: 500_000 });
+    // What was bought stays as it was, only that it runs is over.
+    expect(await row(other.workspace)).toEqual({ ...before, status: "canceled", checked_at: expect.any(Date) });
     expect(await notes()).toEqual([]);
   });
 
