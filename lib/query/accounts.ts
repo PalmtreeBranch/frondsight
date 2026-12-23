@@ -110,9 +110,12 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
 
 export interface ProductTotals { active: number; created: number; revenue: number; paying: number; leads: number }
 
+/** Whether an account did anything in a period. One of its events says so, which is a tenth of the work of telling the accounts of all events apart. */
+const activeIn = (account: string, from: string, to: string) => `exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = ${account} and e.ts >= ${from} and e.ts < ${to} and ${isActivity("e")})`;
+
 export async function productTotals(site: Site, from: Date, to: Date): Promise<ProductTotals> {
   return (await askOne<ProductTotals>(site.id, `
-    select (select count(distinct e.account_id) from frondsight.events e join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id and not a.excluded where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and ${isActivity("e")}) as active,
+    select (select count(*) from frondsight.accounts a where a.site_id = $1 and not a.excluded and ${activeIn("a.id", "$2", "$3")}) as active,
       (select count(*) from frondsight.accounts a where a.site_id = $1 and not a.excluded and a.created_at >= $2 and a.created_at < $3) as created,
       (select count(*) from frondsight.leads l left join frondsight.accounts a on a.site_id = l.site_id and a.id = l.account_id where l.site_id = $1 and l.at >= $2 and l.at < $3 and not coalesce(a.excluded, false)) as leads,
       r.revenue, r.paying
@@ -122,10 +125,10 @@ export async function productTotals(site: Site, from: Date, to: Date): Promise<P
 
 /** The accounts that pass the filters: how many did something in a period, signed up in it and paid in it. What hangs on a visit, such as leads and revenue, is in `outcomes`. */
 export async function accountTotals(site: Site, from: Date, to: Date, filters: Filters): Promise<Pick<ProductTotals, "active" | "created" | "paying">> {
-  const params = new Params(), who = accountsWhere(params, site.id, filters), start = params.add(from), end = params.add(to), did = `from frondsight.events e join who on who.id = e.account_id where e.site_id = $1 and e.ts >= ${start} and e.ts < ${end}`;
+  const params = new Params(), who = accountsWhere(params, site.id, filters), start = params.add(from), end = params.add(to);
   return (await askOne<ProductTotals>(site.id, `with who as materialized (select a.id, a.created_at from frondsight.accounts a where ${who})
-    select (select count(distinct e.account_id) ${did} and ${isActivity("e")}) as active, (select count(*) from who where who.created_at >= ${start} and who.created_at < ${end}) as created,
-      (select count(distinct e.account_id) ${did} and e.revenue > 0 and e.currency = ${params.add(site.currency)}) as paying`, params.values))!;
+    select (select count(*) from who where ${activeIn("who.id", start, end)}) as active, (select count(*) from who where who.created_at >= ${start} and who.created_at < ${end}) as created,
+      (select count(distinct e.account_id) from frondsight.events e join who on who.id = e.account_id where e.site_id = $1 and e.ts >= ${start} and e.ts < ${end} and e.revenue > 0 and e.currency = ${params.add(site.currency)}) as paying`, params.values))!;
 }
 
 /** Those of whom nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and what goes by accounts says so. */

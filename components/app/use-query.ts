@@ -5,25 +5,65 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, useTrans
 /**
  * Where the last press leads, until that page is there. Whatever shows or changes the address goes by this, so a press is seen
  * at once and the next one goes on from there: ten quick ones are all kept.
+ *
+ * The server hears of fewer. An arrow that is pressed again and again is asked for when the presses are over. And while one
+ * page is on its way only the last press is kept: it is asked for when that page is there, or when it has taken too long, and
+ * then the server is told that nobody waits for that one any more.
  */
 interface Ahead { path: string; query: string }
 let ahead: Ahead | null = null;
-const listeners = new Set<() => void>(), LONGEST = 20_000;
-let timer: ReturnType<typeof setTimeout> | undefined;
-function goTo(next: Ahead | null) {
-  if (next === ahead) return;
-  ahead = next; clearTimeout(timer);
+/** The page that is on its way, and since when. */
+interface Asked extends Ahead { at: number }
+let asked: Asked | null = null;
+/** What is to be asked for next, and not before `ready`. */
+let next: { ready: number; replace: boolean; ask: () => void } | null = null;
+/** When a page was asked for the last time. Presses that follow each other quickly are one series, whatever was pressed. */
+let last = -Infinity;
+const listeners = new Set<() => void>(), PAUSE = 300, PATIENCE = 2_000, LONGEST = 60_000;
+let timer: ReturnType<typeof setTimeout> | undefined, later: ReturnType<typeof setTimeout> | undefined;
+
+const addressOf = ({ path, query }: Ahead) => (query ? `${path}?${query}` : path);
+const same = (a: Ahead | null, b: Ahead | null) => a?.path === b?.path && a?.query === b?.query;
+function goTo(to: Ahead | null) {
+  if (to === ahead) return;
+  ahead = to; clearTimeout(timer);
   // A page that never comes must not leave an address on the screen that its numbers do not follow.
-  if (next) timer = setTimeout(() => goTo(null), LONGEST);
+  if (to) timer = setTimeout(() => { asked = null; goTo(null); }, LONGEST);
   listeners.forEach(tell => tell());
 }
-function subscribe(tell: () => void) {
-  if (!listeners.size) window.addEventListener("popstate", dropped);
-  listeners.add(tell);
-  return () => { listeners.delete(tell); if (!listeners.size) window.removeEventListener("popstate", dropped); };
+/** Next goes on receiving a page that another press has replaced, so the server would work it out to its end. A shared page belongs to nobody in particular. */
+function left(page: Ahead) {
+  if (!page.path.startsWith("/share/")) fetch(`/api/app/${page.path.split("/")[1]}/leave`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ address: addressOf(page) }) }).catch(() => {});
+}
+function plan() {
+  clearTimeout(later);
+  if (!next) return;
+  // Somebody has come back to what is on its way already.
+  if (asked && same(asked, ahead)) { next = null; return; }
+  const wait = Math.max(next.ready, asked ? asked.at + PATIENCE : 0) - Date.now();
+  if (wait > 0) { later = setTimeout(plan, wait); return; }
+  const { ask } = next;
+  next = null;
+  if (asked) left(asked);
+  ask();
+}
+const came = () => { asked = null; plan(); };
+/** Somebody goes on to another page. Neither the one that is on its way nor the one after it is wanted any more. */
+export function goesOn() {
+  clearTimeout(later); next = null;
+  if (asked) { left(asked); asked = null; }
+}
+function followed(event: MouseEvent) {
+  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (link && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.getAttribute("target") && !link.hasAttribute("download") && !link.getAttribute("href")!.startsWith("#")) goesOn();
 }
 /** Whoever goes back does not want what was asked for before that. */
-const dropped = () => goTo(null);
+const back = () => { goesOn(); goTo(null); };
+function subscribe(tell: () => void) {
+  if (!listeners.size) { window.addEventListener("popstate", back); document.addEventListener("click", followed, true); }
+  listeners.add(tell);
+  return () => { listeners.delete(tell); if (!listeners.size) { window.removeEventListener("popstate", back); document.removeEventListener("click", followed, true); } };
+}
 const now = () => ahead, none = () => null;
 /** Whether another address of this page is on its way. */
 export const waitsFor = (path: string) => ahead?.path === path;
@@ -31,21 +71,38 @@ export const waitsFor = (path: string) => ahead?.path === path;
 export type Changes = Record<string, string | string[] | null | undefined>;
 /** The parameters with some of them changed. Null takes one away, and a list gives it several times. */
 export function changed(search: URLSearchParams | string, changes: Changes): URLSearchParams {
-  const next = new URLSearchParams(search);
-  for (const [key, value] of Object.entries(changes)) { next.delete(key); for (const item of Array.isArray(value) ? value : [value]) if (item) next.append(key, item); }
-  return next;
+  const result = new URLSearchParams(search);
+  for (const [key, value] of Object.entries(changes)) { result.delete(key); for (const item of Array.isArray(value) ? value : [value]) if (item) result.append(key, item); }
+  return result;
 }
 
+export interface SetOptions { /** The way back leads to where one was before. */ replace?: boolean; /** One of several presses that follow each other, such as an arrow. */ series?: boolean }
 /** The address bar holds the state of every report, so a view can be shared, saved and gone back to. */
 export function useQuery() {
-  const router = useRouter(), pathname = usePathname(), there = useSearchParams(), [busy, start] = useTransition(), next = useSyncExternalStore(subscribe, now, none), mine = useRef<Ahead | null>(null);
-  const waiting = next?.path === pathname ? next : null, search = useMemo(() => new URLSearchParams(waiting ? waiting.query : there.toString()), [waiting, there]);
-  useEffect(() => { if (ahead && (ahead.path !== pathname || ahead.query === there.toString())) goTo(null); }, [pathname, there]);
-  useEffect(() => { if (!busy && mine.current && ahead === mine.current) goTo(null); }, [busy]);
-  const set = useCallback((changes: Changes, options: { replace?: boolean } = {}) => {
-    const query = changed(ahead?.path === pathname ? ahead.query : window.location.search, changes).toString(), url = query ? `${pathname}?${query}` : pathname;
-    goTo(mine.current = { path: pathname, query });
-    start(() => { if (options.replace) router.replace(url, { scroll: false }); else router.push(url, { scroll: false }); });
+  const router = useRouter(), pathname = usePathname(), there = useSearchParams(), [busy, start] = useTransition(), shown = useSyncExternalStore(subscribe, now, none), mine = useRef<Asked | null>(null);
+  const waiting = shown?.path === pathname ? shown : null, search = useMemo(() => new URLSearchParams(waiting ? waiting.query : there.toString()), [waiting, there]);
+  useEffect(() => {
+    const here = { path: pathname, query: there.toString() };
+    if (asked && (asked.path !== pathname || same(asked, here))) came();
+    // With nothing on its way, the page went by a link, and the address is what it says.
+    if (ahead && (ahead.path !== pathname || same(ahead, here) || (!asked && !next))) goTo(null);
+  }, [pathname, there]);
+  useEffect(() => {
+    if (busy || !mine.current || asked !== mine.current) return;
+    // The address was the same already, or the page did not come.
+    came();
+    if (!asked && !next) goTo(null);
+  }, [busy]);
+  const set = useCallback((changes: Changes, { replace = false, series = false }: SetOptions = {}) => {
+    const query = changed(ahead?.path === pathname ? ahead.query : window.location.search, changes).toString(), to = { path: pathname, query }, at = Date.now();
+    // The arrow keys choose as they move along a row of tabs.
+    const quick = series || at - last < PATIENCE || window.event?.type === "keydown", over = replace && next?.replace !== false;
+    goTo(to);
+    next = { ready: at + (quick ? PAUSE : 0), replace: over, ask: () => {
+      asked = mine.current = { ...to, at: Date.now() }; last = asked.at;
+      start(() => { if (over) router.replace(addressOf(to), { scroll: false }); else router.push(addressOf(to), { scroll: false }); });
+    } };
+    plan();
   }, [router, pathname]);
   return { search, set, pending: busy || waiting !== null };
 }

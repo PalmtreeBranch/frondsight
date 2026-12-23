@@ -8,6 +8,7 @@ import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Icon } from "@/components/arc/lib/icons";
 import { Switch } from "@/components/arc/switch/switch";
 import { useAim, useQuery } from "@/components/app/controls";
+import type { Changes } from "@/components/app/use-query.ts";
 import { useKeep, useView } from "@/components/app/use-view";
 import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
@@ -76,7 +77,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
   /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void;
 }) {
   const uid = useId(), { search, set } = useQuery(), keep = useKeep(), [result, choose] = useAim(results, aim);
-  const [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, chosen = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
+  const [outside, setOutside] = useState<Changes | null>(null), [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, chosen = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
   // The share of visitors that did it, or what each of them was worth, belongs to the result that is chosen.
   const rate = useMemo<BoardMetric | null>(() => (!result ? null : result.unit === "money" ? { key: "rate", label: "Per visitor", unit: "money", hint: `${result.label}, divided by visitors` } : { key: "rate", label: "Conversion", unit: "percent", hint: `${result.label}, for every hundred visitors` }), [result]);
   const lines = useMemo(() => (rate ? [...metrics, rate] : metrics), [metrics, rate]), base = lines.find(item => item.key === chosen) ?? lines[0];
@@ -95,7 +96,10 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
   const zoom = period.first !== period.last && points.length > 3;
   const onZoom = (a: number, b: number) => {
     const { bucket, first, last } = period, from = points[a].day < first ? first : points[a].day, next = points[b + 1]?.day, to = bucket === "hour" || bucket === "day" ? points[b].day : next ? dayBefore(next) : last;
-    if (zoom && (from > first || to < last)) set({ range: "custom", from, to, per: null });
+    if (!zoom || (from <= first && to >= last)) return;
+    // Closer still, and then back to where one began.
+    if (search.get("range") !== "custom" || !outside) setOutside({ range: search.get("range"), from: search.get("from"), to: search.get("to"), per: search.get("per") });
+    set({ range: "custom", from, to, per: null }, { series: true });
   };
   const strip = { columns: Math.max(lines.length, results.length), totals: withRate(totals), previous: !held ? null : earlier ? withRate(previousTotals) : nothing, currency, tab: { id: (key: string) => `${uid}-${key}`, controls: `${uid}-chart` } }, picked = lines.length > 1 || results.length > 0;
   return <div className={styles.screen}><section className={styles.chartCard} aria-label={label}>
@@ -111,7 +115,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
           {earlier && <span className={styles.prevNote}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
         </div>
         <div className={styles.chartTools}>
-          {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
+          {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => { setOutside(null); set(outside ?? { range: null, from: null, to: null }); }}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {tools}
           {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => { const other = bucket === period.usual ? null : bucket; set({ per: other }); keep({ per: other }); } }))} />}
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={on => setCompare(on || null)} />}

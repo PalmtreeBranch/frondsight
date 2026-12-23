@@ -16,14 +16,13 @@ import { useRemembered } from "@/components/app/use-remembered.ts";
 import { useViewOf } from "@/components/app/use-view";
 import type { Result } from "@/lib/aim.ts";
 import { count, money, percent, several, short } from "@/lib/format.ts";
-import { named as completed } from "@/lib/href.ts";
+import { named as completed, type Added } from "@/lib/href.ts";
 import { flagOf, valueLabel } from "@/lib/labels.ts";
 import { UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { isDimension, MOST_VALUES } from "@/lib/query/filters.ts";
 import type { ListRow } from "@/lib/query/outcomes.ts";
 import type { BreakdownKey } from "@/lib/query/web.ts";
-import type { Added } from "@/lib/remember.ts";
 import { rateOf } from "./metric-board";
 import styles from "./analytics.module.css";
 

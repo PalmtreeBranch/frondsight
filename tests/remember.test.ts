@@ -9,8 +9,8 @@ import Revenue from "../app/[site]/revenue/page.tsx";
 import Sources from "../app/[site]/sources/page.tsx";
 import { POST } from "../app/api/app/[site]/view/route.ts";
 import { keepPref, prefsOf } from "../lib/auth/prefs.ts";
-import { named } from "../lib/href.ts";
-import { keepView, merged, viewOf, withTime, type View } from "../lib/remember.ts";
+import { named, withTime } from "../lib/href.ts";
+import { keepView, merged, viewOf, type View } from "../lib/remember.ts";
 
 let ann: Awaited<ReturnType<typeof makeMember>>, me: Browser;
 beforeEach(async () => { await reset(); await threeVisitors(); ann = await makeMember("ann@example.com"); me = await signedIn(ann); });

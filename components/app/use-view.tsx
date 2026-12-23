@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
-import { named } from "@/lib/href.ts";
-import type { Added, View, ViewChange } from "@/lib/remember.ts";
+import { named, type Added } from "@/lib/href.ts";
+import type { View, ViewChange } from "@/lib/remember.ts";
+import { waitsFor } from "./use-query.ts";
 
 /** What somebody chose is kept for them and this site, on every device: see lib/remember.ts. For how something looks on one device there is `useRemembered`. */
 const Site = createContext<{ siteId: string; view: View } | null>(null);
@@ -63,7 +64,8 @@ export function useNamed(added: Added): void {
   useEffect(() => {
     if (!inside) return;
     // While a page wakes up, the router does not listen yet and would write the old address again.
-    const timer = setTimeout(() => { const { pathname, search, hash } = window.location, next = named(search, JSON.parse(said)); if (next.size !== new URLSearchParams(search).size) window.history.replaceState(null, "", `${pathname}?${next}${hash}`); });
+    // And while another page is on its way, Next would forget that one for the sake of what is only written into the address.
+    const timer = setTimeout(() => { const { pathname, search, hash } = window.location, next = named(search, JSON.parse(said)); if (next.size !== new URLSearchParams(search).size && !waitsFor(pathname)) window.history.replaceState(null, "", `${pathname}?${next}${hash}`); });
     return () => clearTimeout(timer);
   }, [inside, said]);
 }

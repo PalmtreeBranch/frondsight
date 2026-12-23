@@ -1,6 +1,7 @@
 import { keepWithin } from "./auth/prefs.ts";
 import { tx } from "./core/db.ts";
-import { BUCKETS, namesPeriod, RANGE_OPTIONS, type Bucket, type RangeKey } from "./query/range.ts";
+import { said, type Added } from "./href.ts";
+import { BUCKETS, RANGE_OPTIONS, type Bucket, type RangeKey } from "./query/range.ts";
 
 /**
  * How somebody left a site: the period, how charts are cut, which tab of a card is open, how each table is sorted. It is kept
@@ -71,25 +72,6 @@ export const keepView = (memberId: string, siteId: string, change: unknown): Pro
 });
 
 type Query = Record<string, string | string[] | undefined>;
-/** What a page filled in, by the names in its address. */
-export type Added = Record<string, string>;
-const said = (value: string | string[] | undefined) => typeof value === "string" && value !== "";
-
-/**
- * Fills in what an address does not say about time. One that names a period says all there is to say about it, so a link looks
- * the same to everybody.
- */
-export function withTime(query: Query, view: View): Added {
-  const added: Added = {};
-  if (namesPeriod(query)) return added;
-  const { range = "30d", per, versus, renewals } = view;
-  // A period that nobody knows, or only one of two dates, says nothing.
-  delete query.from; delete query.to;
-  query.range = added.range = range;
-  for (const [name, value] of Object.entries({ per, versus, renewals })) if (value && !said(query[name])) query[name] = added[name] = value;
-  return added;
-}
-
 /** Fills in one more, as far as the address does not say it. */
 export function fill({ query, range: { added } }: { query: Query; range: { added?: Added } }, name: string, value: string | undefined): void {
   if (!value || said(query[name])) return;

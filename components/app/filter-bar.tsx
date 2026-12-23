@@ -76,7 +76,7 @@ export function FilterBar({ address, more = [], besides = [], never, ...bar }: B
   const clear = () => { next.current = {}; set(Object.fromEntries([...taken, "change", "p", "after"].map(name => [name, null]))); };
   const go = (changes: Changes, chip: string) => { next.current = { chip }; set(changes); }, change = (chosen: Segment) => go(toChange(chosen, tests), testsOf(chosen.filters)[0]?.name ?? ""), open = segment && together(segment.filters, filtersIn(tests), nameOf).filters;
   const reasons = [...new Set(left.map(item => item.why))].map(reason => ({ reason, names: [...new Set(left.filter(item => item.why === reason).map(item => `“${nameOf(item.key)}”${item.segment ? " of the segment" : ""}`))] }));
-  return <div ref={root} className={cx(styles.bar, pending && ui.pending)} role="group" aria-label="Filters">
+  return <div ref={root} className={cx(styles.bar, pending && ui.pending)} role="group" aria-label="Filters" data-ahead="">
     {lost && <p className={ui.hint} role="status">This segment was deleted. {taken.length ? "Your other filters still count." : "You see everything."}</p>}
     {changing && <ChangeSegment bar={bar} tests={tests} segment={changing} onDone={() => { const back = aside.get(changing.id) ?? {}; aside.delete(changing.id); go({ ...without(tests), ...back, change: null, segment: changing.id }, "segment"); }} />}
     <div className={ui.row}>

@@ -34,8 +34,25 @@ export function carry(path: string, query: Asked, own: Change = {}, what: "all" 
 }
 
 /** An address together with what its page filled in (remember.ts), as if it said it itself. One that names a period says all there is to say about time. */
-export function named(search: URLSearchParams | string, added: Record<string, string>): URLSearchParams {
+export function named(search: URLSearchParams | string, added: Added): URLSearchParams {
   const next = new URLSearchParams(search), time = namesPeriod(Object.fromEntries(next));
   for (const [key, value] of Object.entries(added)) if (!(time && TIME.has(key)) && !next.get(key)) next.set(key, value);
   return next;
+}
+
+/** What a page filled in, by the names in its address. */
+export type Added = Record<string, string>;
+export const said = (value: string | string[] | undefined) => typeof value === "string" && value !== "";
+/**
+ * Fills in what an address does not say about time, from how somebody left the site (remember.ts). One that names a period says
+ * all there is to say about it, so a link looks the same to everybody. The browser needs it too, for a page that is on its way.
+ */
+export function withTime(query: Record<string, string | string[] | undefined>, { range = "30d", per, versus, renewals }: { range?: string; per?: string; versus?: string; renewals?: string }): Added {
+  const added: Added = {};
+  if (namesPeriod(query)) return added;
+  // A period that nobody knows, or only one of two dates, says nothing.
+  delete query.from; delete query.to;
+  query.range = added.range = range;
+  for (const [name, value] of Object.entries({ per, versus, renewals })) if (value && !said(query[name])) query[name] = added[name] = value;
+  return added;
 }

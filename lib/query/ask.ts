@@ -3,7 +3,8 @@ import { poolSize, sql, tx, type Queryable, type Row } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import { siteById } from "../core/sites.ts";
-import { BUSY } from "./busy.ts";
+import { waiting, whileWaited } from "../core/waits.ts";
+import { BUSY, TooMuch } from "./busy.ts";
 
 /**
  * With many customers in one place, the reports of one must not take the connection that a page view of another needs. So all
@@ -24,20 +25,22 @@ const patient = () => (holder.__frondsightPatient ??= new AsyncLocalStorage());
  * its own, so whoever fills the line of their workspace with reports cannot stop its alerts. After `forMs` it gets no more
  * answers, so one customer with a lot to look through does not hold up the next.
  */
-export const patiently = <T>(work: () => Promise<T>, forMs = Infinity): Promise<T> => patient().run(performance.now() + forMs, work);
+export const patiently = <T>(work: () => Promise<T>, forMs = Infinity): Promise<T> => whileWaited(null, () => patient().run(performance.now() + forMs, work));
 
-async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until = patient().getStore()): Promise<T> {
+async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until = patient().getStore(), signal = waiting()): Promise<T> {
   const workspace = (await siteById(siteId))?.workspace_id ?? siteId, waits = until !== undefined;
   for (;;) {
     if (waits && performance.now() > until) throw new Error("There was too much to look through for one round. The rest has to wait for the next one.");
-    try { return await gate.run(waits ? `patient:${workspace}` : workspace, work); }
+    try { return await gate.run(waits ? `patient:${workspace}` : workspace, work, signal); }
     catch (error) { if (!isBusy(error) || !waits) throw isBusy(error) ? new Busy(BUSY) : error; }
     await new Promise(resolve => setTimeout(resolve, 1_000));
   }
 }
 
-/** A question of a report about one site: three at once for a workspace, and seven tenths of the pool in all. */
-export const ask = <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> => (hosted() ? turn(questions(), siteId, () => sql<T>(text, values)) : sql<T>(text, values));
+/** What takes too long is given up, by the database or, behind a pooler, by us. Nothing is broken then, and whoever asked can do something about it. */
+const read = <T>(text: string, values: unknown[]) => sql<T>(text, values, waiting()).catch(error => { throw error?.code === "57014" || error?.message === "Query read timeout" ? new TooMuch(error) : error; });
+/** A question of a report about one site: three at once for a workspace, and seven tenths of the pool in all. When nobody waits for the answer any more, it ends. */
+export const ask = <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> => (hosted() ? turn(questions(), siteId, () => read<T>(text, values)) : read<T>(text, values));
 export const askOne = async <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T | undefined> => (await ask<T>(siteId, text, values))[0];
 
 /** A funnel holds up to a million rows in memory, so one at a time is worked out for a workspace, and two in all. Its questions still go through `ask`. */
@@ -45,9 +48,10 @@ export const workOut = <T>(siteId: string, work: () => Promise<T>): Promise<T> =
 
 /**
  * For what has to be done and can keep a connection for a while, such as bringing in a list of costs. One at a time for a
- * workspace, and each takes the place of a question, so page views keep their connections. Never one inside of another.
+ * workspace, and each takes the place of a question, so page views keep their connections. Never one inside of another. It is
+ * done to its end, also when whoever began it has gone.
  */
-export const alone = <T>(siteId: string, work: () => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => turn(questions(), siteId, work, Infinity)) : work());
+export const alone = <T>(siteId: string, work: () => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => turn(questions(), siteId, work, Infinity, null), undefined, null) : work());
 /**
  * Work on everything a site has, such as sorting its history by new rules, goes in steps that are committed one by one. So a
  * page view that meets the same rows waits for a moment and not for minutes.

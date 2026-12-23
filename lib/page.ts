@@ -1,5 +1,6 @@
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { cache } from "react";
+import { cache, cacheSignal } from "react";
 import { prefsOf } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
 import { can } from "./auth/roles.ts";
@@ -7,13 +8,15 @@ import { currentMember, requireMember } from "./auth/session.ts";
 import { hosted } from "./core/env.ts";
 import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
+import { making, pagesWait } from "./core/waits.ts";
+import { withTime, type Added } from "./href.ts";
 import { limits } from "./ingest/ratelimit.ts";
 import { placesTold, type PlacesTold } from "./places/told.ts";
 import { filtersFor, testsOf, type Asked, type Subject } from "./query/filters.ts";
 import { periodOf } from "./query/period.ts";
-import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
+import { headingOf, type Range } from "./query/range.ts";
 import { whom } from "./query/whom.ts";
-import { viewOf, withTime, type Added, type View } from "./remember.ts";
+import { viewOf, type View } from "./remember.ts";
 import { segmentsOf, type Segment } from "./segments.ts";
 import { memberView, type Viewer } from "./share/view.ts";
 import { standing } from "./workspace/standing.ts";
@@ -34,6 +37,10 @@ export async function itemTitle(siteId: string, read: () => Promise<string | und
   return { title: (found && (await standing(found.site.workspace_id)).reports && (await read())) || otherwise };
 }
 
+/** Ends when nobody waits for this page any more: its connection was closed, or the browser said that somebody has gone on (`leave` in core/waits.ts). */
+const reader = cache(() => { const page = new AbortController(), render = cacheSignal(); render?.addEventListener("abort", () => page.abort(render.reason), { once: true }); return page; });
+pagesWait(() => (cacheSignal() ? reader().signal : null));
+
 /** How somebody left a site. Asked once for the frame and the page in it. */
 export const viewFor = cache(async (memberId: string, siteId: string): Promise<View> => viewOf(await prefsOf(memberId), siteId));
 
@@ -44,7 +51,8 @@ export interface Opened { member: Insider; site: Site; query: Query; range: Rang
  * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine.
  */
 export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<Opened> {
-  const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]);
+  const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]), render = cacheSignal(), address = (await headers()).get("x-path");
+  if (render && address) making(member.id, address, reader(), render);
   const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role } = found ?? notFound();
   if (options.role === "admin" && role !== "admin") notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
@@ -54,9 +62,10 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   return { member: { ...member, role }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
 }
 
+/** For <RangePicker>. It goes by the clock of the server, so both say the same. */
 export function rangeProps(range: Range & { added?: Added }, timezone: string) {
-  const { first, last, versus } = chartPeriod(range, timezone);
-  return { value: range.key, label: range.label, from: first, to: last, today: isoDate(new Date(), timezone), versus, earlier: beside(range, -1, timezone), later: beside(range, 1, timezone), added: range.added ?? {} };
+  const now = new Date();
+  return { page: headingOf(range, timezone, now), timezone, now: now.toISOString(), added: range.added ?? {} };
 }
 
 /** What <FilterButton> and <FilterBar> need to know about a page. */

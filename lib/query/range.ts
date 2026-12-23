@@ -121,6 +121,13 @@ export function beside(range: Pick<Range, "key" | "from" | "to" | "months">, dir
 export interface ChartPeriod { bucket: Bucket; buckets: Bucket[]; usual: Bucket; versus: Versus; first: string; last: string; running: boolean }
 export const chartPeriod = (range: Range, timeZone: string): ChartPeriod => ({ bucket: range.bucket, buckets: range.buckets, usual: range.usual, versus: range.versus, first: isoDate(range.from, timeZone), last: isoDate(new Date(range.to.getTime() - 1), timeZone), running: isRunning(range) });
 
+/** What the heading of a page says about its period, and where its arrows lead. The browser works it out as well, for a page that is still on its way. */
+export interface Heading { value: RangeKey; label: string; from: string; to: string; versus: Versus; earlier: RangeAddress | null; later: RangeAddress | null }
+export function headingOf(range: Range, timeZone: string, now = new Date()): Heading {
+  const { first, last, versus } = chartPeriod(range, timeZone);
+  return { value: range.key, label: range.label, from: first, to: last, versus, earlier: beside(range, -1, timeZone, now), later: beside(range, 1, timeZone, now) };
+}
+
 /** The period before, as a range of its own. */
 export const before = (range: Range): Range => ({ ...range, from: range.previousFrom, to: range.previousTo });
 

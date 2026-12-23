@@ -1,5 +1,5 @@
 "use client";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { carry } from "@/lib/href.ts";
@@ -8,17 +8,18 @@ import { SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { ui } from "./ui";
 import { usePolling } from "./use-polling";
+import { useQuery } from "./use-query.ts";
 
 export interface ShellSite { id: string; name: string; detail?: string }
 
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
 export function AppShell({ sites, siteId, email, role, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: "admin" | "viewer"; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
-  const go = useGo(), search = useSearchParams(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
+  const go = useGo(), { search, pending } = useQuery(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   const menu = [
     ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, onSelect: () => go("/sites") }] : []),
     ...(role === "admin" && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go(place ? `/new?workspace=${place.id}` : "/new") }] : []),
   ];
-  return <MemberShell skip="Skip to the report" activeId={active}
+  return <MemberShell skip="Skip to the report" activeId={active} busy={pending}
     workspace={{
       name: site?.name ?? "FrondSight", mark: <SiteTile name={site?.name ?? "U"} />, options: sites.map(item => ({ ...item, mark: <SiteTile name={item.name} /> })), activeId: siteId, onSelect: id => go(carry(`/${id}`, search, {}, id === siteId ? "all" : "time")),
       actions: menu.length ? menu : undefined,

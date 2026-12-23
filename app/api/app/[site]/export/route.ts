@@ -10,6 +10,7 @@ import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
 import { whereToTurn } from "@/lib/operator.ts";
 import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
+import { busyText } from "@/lib/query/busy.ts";
 import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
@@ -154,9 +155,9 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   try {
     return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) {
-    if (isBusy(error)) throw error;
+    if (busyText(error)) throw error;
     if (error instanceof Missing) return json({ error: error.message }, error.status);
     if (error !== request.signal.reason) console.error("[frondsight] export failed:", error);
     return json({ error: `The table could not be made. ${whereToTurn()}` }, 500);
   }
-});
+}, { reader: request });
