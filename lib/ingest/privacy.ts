@@ -16,7 +16,7 @@ export function cleanText(value: string, max: number): string {
   return (last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut).replace(CONTROL, "").toWellFormed();
 }
 
-const EMAIL = /[^\s@/?&=]{1,64}(?:@|%40)[^\s@/?&=]{1,255}\.[a-z]{2,}/i;
+const EMAIL = /[^\s@/?&=](?:@|%40)[^\s@/?&=]{1,255}\.[a-z]{2,}/i;
 const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const DAY = String.raw`(?:(?:19|20)\d\d[-. ](?:0?[1-9]|1[0-2])[-. ](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-. ](?:0?[1-9]|[12]\d|3[01])[-. ](?:19|20)\d\d)`;

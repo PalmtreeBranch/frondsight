@@ -1,5 +1,6 @@
 import type { Queryable } from "../core/db.ts";
-import { insertEvent } from "./event.ts";
+import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
+import { dropEvents, insertEvent } from "./event.ts";
 import type { LIFECYCLE } from "./lifecycle.ts";
 import type { Props } from "./privacy.ts";
 
@@ -126,8 +127,9 @@ export async function saveSubscription(db: Queryable, siteId: string, sub: Subsc
     `insert into frondsight.subscriptions as s (site_id, ${COLUMNS}) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
      on conflict (site_id, id) do update set account_id = coalesce(excluded.account_id, s.account_id), customer_id = excluded.customer_id, plan = excluded.plan, status = excluded.status, currency = excluded.currency, monthly = excluded.monthly,
        started_at = excluded.started_at, trial_ends_at = excluded.trial_ends_at, canceled_at = excluded.canceled_at, ends_at = excluded.ends_at, ended_at = excluded.ended_at, props = excluded.props, lasting = excluded.lasting
-     returning account_id`,
+     returning account_id, ${grown("subscriptions", "s", "before.id = s.id")}`,
     [siteId, sub.id, sub.source, sub.accountId, sub.customerId ?? null, sub.plan, sub.status, sub.currency, sub.monthly, sub.startedAt, sub.trialEndsAt ?? null, sub.canceledAt ?? null, sub.endsAt ?? null, sub.endedAt ?? null, sub.props ?? {}, sub.lasting ?? []]);
+  tallyRoom(db, stored.grown);
   const known = await factsOf(db, siteId, sub.id);
   await saveFacts(db, siteId, { ...sub, accountId: stored.account_id }, known, timeline(known, sub, at), now);
 }
@@ -136,14 +138,15 @@ export async function saveSubscription(db: Queryable, siteId: string, sub: Subsc
 export async function saveFacts(db: Queryable, siteId: string, sub: Subscription, known: Fact[], wanted: Fact[], now = new Date()) {
   const has = new Map(known.map(fact => [fact.at.getTime(), fact])), wants = new Set(wanted.map(fact => fact.at.getTime()));
   const gone = known.filter(fact => !wants.has(fact.at.getTime())), changed = wanted.filter(fact => { const old = has.get(fact.at.getTime()); return !old || old.monthly !== fact.monthly || old.plan !== fact.plan || old.how !== fact.how; });
-  if (gone.length) await db.query("delete from frondsight.subscription_changes where site_id = $1 and subscription_id = $2 and at = any($3)", [siteId, sub.id, gone.map(fact => fact.at)]);
-  for (const fact of changed) await db.query("insert into frondsight.subscription_changes (site_id, subscription_id, at, monthly, plan, how) values ($1, $2, $3, $4, $5, $6) on conflict (site_id, subscription_id, at) do update set monthly = excluded.monthly, plan = excluded.plan, how = excluded.how",
-    [siteId, sub.id, fact.at, fact.monthly, fact.plan, fact.how]);
+  if (gone.length) await dropFacts(db, "site_id = $1 and subscription_id = $2 and at = any($3)", [siteId, sub.id, gone.map(fact => fact.at)]);
+  for (const fact of changed) tallyRoom(db, (await db.query(`insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how) values ($1, $2, $3, $4, $5, $6)
+     on conflict (site_id, subscription_id, at) do update set monthly = excluded.monthly, plan = excluded.plan, how = excluded.how returning ${grown("subscription_changes", "c", "before.subscription_id = c.subscription_id and before.at = c.at")}`,
+    [siteId, sub.id, fact.at, fact.monthly, fact.plan, fact.how])).rows[0].grown);
   const told = toldBy(sub, wanted, now), keys = [...new Set([`${sub.id}@trial`, `${sub.id}@no`, ...[...known, ...wanted].map(fact => `${sub.id}@${fact.at.getTime()}`)])];
   const written = new Map((await db.query("select dedupe_key, name, ts, props, account_id from frondsight.events where site_id = $1 and dedupe_key = any($2)", [siteId, keys])).rows.map(row => [row.dedupe_key as string, row]));
   const right = (event: Told) => { const row = written.get(event.key); return row && row.name === event.name && row.ts.getTime() === event.at.getTime() && row.account_id === sub.accountId && JSON.stringify(Object.entries(row.props).sort()) === JSON.stringify(Object.entries(event.props).sort()); };
   const fresh = told.filter(event => !right(event)), kept = new Set(told.filter(right).map(event => event.key)), old = [...written.keys()].filter(key => !kept.has(key));
-  if (old.length) await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = any($2)", [siteId, old]);
+  if (old.length) await dropEvents(db, "site_id = $1 and dedupe_key = any($2)", [siteId, old]);
   for (const event of fresh) await insertEvent(db, { siteId, ts: event.at, name: event.name, source: sub.source, accountId: sub.accountId, props: event.props, dedupe: event.key });
 }
 
@@ -161,9 +164,16 @@ export async function settlePlanned(db: Queryable, siteId: string, now = new Dat
   return due.length;
 }
 
+async function dropFacts(db: Queryable, where: string, values: unknown[]): Promise<{ id: string; at: number }[]> {
+  const { rows } = await db.query(`delete from frondsight.subscription_changes where ${where} returning subscription_id as id, round(extract(epoch from at) * 1000)::bigint as at, ${sizeOf("subscription_changes")} as bytes`, values);
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
+  return rows;
+}
+
 export async function dropSubscriptions(db: Queryable, siteId: string, ids: string[]) {
   if (!ids.length) return;
-  const facts = (await db.query("delete from frondsight.subscription_changes where site_id = $1 and subscription_id = any($2) returning subscription_id as id, round(extract(epoch from at) * 1000)::bigint as at", [siteId, ids])).rows;
-  await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = any($2)", [siteId, [...ids.flatMap(id => [`${id}@trial`, `${id}@no`]), ...facts.map(fact => `${fact.id}@${fact.at}`)]]);
-  await db.query("delete from frondsight.subscriptions where site_id = $1 and id = any($2)", [siteId, ids]);
+  const facts = await dropFacts(db, "site_id = $1 and subscription_id = any($2)", [siteId, ids]);
+  await dropEvents(db, "site_id = $1 and dedupe_key = any($2)", [siteId, [...ids.flatMap(id => [`${id}@trial`, `${id}@no`]), ...facts.map(fact => `${fact.id}@${fact.at}`)]]);
+  const { rows } = await db.query(`delete from frondsight.subscriptions where site_id = $1 and id = any($2) returning ${sizeOf("subscriptions")} as bytes`, [siteId, ids]);
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
 }

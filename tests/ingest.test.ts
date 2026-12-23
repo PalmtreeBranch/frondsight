@@ -55,13 +55,29 @@ it("turns away bots, other hostnames and repeats", async () => {
   expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 1 }]);
 });
 
+it("counts a beacon once, however often it arrives", async () => {
+  const site = await makeSite(), first = page("https://x.se/a", { k: "abcdefgh-1", us: "google" }), time = at("2026-12-01T10:00:00Z"), visits = async () => (await sql("select utm_source, exit_path, pageviews, custom_events from frondsight.sessions order by started_at")).map(row => Object.values(row));
+  await Promise.all(Array.from({ length: 4 }, () => recordBrowserHit(site, first, from(), time)));
+  expect(await visits()).toEqual([["google", "/a", 1, 0]]);
+  // It comes again after the visitor has gone on, clicked an ad and changed networks. Nothing moves back, and no visit is opened for it.
+  await recordBrowserHit(site, { n: "opened", u: "https://x.se/b", k: "abcdefgh-2" }, from(), at("2026-12-01T10:00:10Z"));
+  await recordBrowserHit(site, page("https://x.se/c", { k: "abcdefgh-3", us: "newsletter" }), from(), at("2026-12-01T10:00:20Z"));
+  for (const headers of [from(), from("5.6.7.8")]) await recordBrowserHit(site, first, headers, at("2026-12-01T10:00:30Z"));
+  await recordBrowserHit(site, { n: "opened", u: "https://x.se/b", k: "abcdefgh-2" }, from(), at("2026-12-01T10:00:40Z"));
+  expect(await visits()).toEqual([["google", "/b", 1, 1], ["newsletter", "/c", 1, 0]]);
+  expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 3 }]);
+  // And over three networks in the same moment.
+  await Promise.all(["1.1.1.1", "5.6.7.8", "9.10.11.12"].map(ip => recordBrowserHit(site, page("https://x.se/d", { k: "abcdefgh-4" }), from(ip), at("2026-12-02T10:00:00Z"))));
+  expect((await visits()).slice(2)).toEqual([[null, "/d", 1, 0]]);
+});
+
 it("links a visit to the account that signs up in it, and gives the account its channel", async () => {
   const site = await makeSite();
   const now = new Date(), t = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
   await recordBrowserHit(site, page("https://x.se/", { us: "facebook", um: "cpc", uc: "winter" }), from(), t(-20));
   await recordBrowserHit(site, page("https://x.se/signup"), from(), t(-10));
   await recordBrowserHit(site, { n: "signup_completed", u: "https://x.se/signup", uid: "u1", aid: "org1" }, from(), t(-5));
-  expect(await sql("select distinct account_id, user_id from frondsight.events")).toEqual([{ account_id: "org1", user_id: "u1" }]);
+  expect(await sql("select distinct account_id, user_id, channel from frondsight.events")).toEqual([{ account_id: "org1", user_id: "u1", channel: "Paid social" }]);
   const [account] = await sql("select * from frondsight.accounts");
   expect(account).toMatchObject({ channel: "Paid social", utm_campaign: "winter", landing_path: "/", attributed_by: "visit" });
   expect(account.created_at).not.toBe(null);

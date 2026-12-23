@@ -102,6 +102,8 @@ export async function one<T = Row>(text: string, values: unknown[] = []): Promis
   return (await sql<T>(text, values))[0];
 }
 
+/** A connection that breaks between two statements says so by itself. The next statement fails too, but with nobody listening the whole process would end. */
+const heard = () => {};
 const RETRY = new Set(["40P01", "40001"]);
 /** When two transactions wait for each other, Postgres stops one of them. That one is simply run again. */
 async function again<T>(run: () => Promise<T>): Promise<T> {
@@ -118,6 +120,7 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
   return again(async () => {
     const client = await pool().connect();
     let broken: Error | undefined;
+    client.on("error", heard);
     try {
       await client.query(begin(options.slow));
       const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig).catch(withoutRow) });
@@ -127,6 +130,7 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
       await client.query("rollback").catch((failed: Error) => { broken = failed; });
       throw error;
     } finally {
+      client.off("error", heard);
       // A connection that could not roll back is closed instead of being handed to the next request.
       client.release(broken);
     }
@@ -136,6 +140,7 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
 /** During an update the version from before still takes in visits, and a migration can wait for one that waits for the migration. So this too is run again. */
 export const migrate = (): Promise<void> => again(async () => {
   const client = await pool().connect();
+  client.on("error", heard);
   try {
     await client.query(begin(true));
     // Two containers starting together must not both create the schema.
@@ -155,6 +160,7 @@ export const migrate = (): Promise<void> => again(async () => {
     await client.query("rollback").catch(() => {});
     throw error;
   } finally {
+    client.off("error", heard);
     client.release();
   }
 });

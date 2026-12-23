@@ -8,6 +8,8 @@ beforeEach(reset);
 afterAll(stop);
 const NOW = at("2026-12-22T10:00:00Z");
 const page = (u: string, extra = {}) => ({ n: "$pageview", u, ...extra });
+/** Milliseconds of work for the processor since then. The clock on the wall would also measure what else the computer is doing. */
+const since = (before: NodeJS.CpuUsage) => { const { user, system } = process.cpuUsage(before); return (user + system) / 1_000; };
 
 describe("text that was made to hurt", () => {
   it("answers in no time, however long it is", () => {
@@ -15,15 +17,24 @@ describe("text that was made to hurt", () => {
       // From the security review: these two kept the first version busy for minutes.
       "%40".repeat(3_600), `/${"%2540".repeat(1_000)}`, "%40".repeat(300_000)];
     for (const text of texts) {
-      const started = performance.now();
+      const started = process.cpuUsage();
       looksPersonal(text); scrubPath(text); cleanProps({ a: text, [text]: 1 });
-      expect(performance.now() - started, text.slice(0, 8)).toBeLessThan(150);
+      expect(since(started), text.slice(0, 8)).toBeLessThan(150);
     }
   });
+  it("costs hardly more than plain text of the same length", () => {
+    const best = (text: string) => {
+      const props = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${String.fromCharCode(97 + i)}${text.slice(0, 190)}`, text.slice(0, 199)]));
+      return Math.min(...Array.from({ length: 5 }, () => { const started = process.cpuUsage(); for (let i = 0; i < 5; i++) cleanProps(props); return since(started); }));
+    };
+    // It was 300 times as much, so a request with 100 such events kept the server busy for two seconds.
+    const plain = best("ab ".repeat(70));
+    for (const text of ["%40", "a%40", "a.b%40"]) expect(best(text.repeat(70)) / plain, text).toBeLessThan(40);
+  });
   it("does not hold up the server when it arrives in a page view", async () => {
-    const site = await makeSite(), started = performance.now();
+    const site = await makeSite(), started = process.cpuUsage();
     expect(await recordBrowserHit(site, page(`https://x.se/${"%2540".repeat(700)}`, { p: { note: "%40".repeat(5_000) }, uid: "%40".repeat(5_000), uc: "%40".repeat(5_000) }), from(), NOW)).toBe("ok");
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(since(started)).toBeLessThan(500);
   });
   it("stores what is left when a value holds characters that Postgres refuses", async () => {
     const site = await makeSite();
