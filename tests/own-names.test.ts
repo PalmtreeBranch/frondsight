@@ -173,7 +173,7 @@ describe("A new name", () => {
   it("says what is in the way, and nothing is asked of the authority until it is gone", async () => {
     const site = await customer("a"); await addName(site, jo, "stats.acme.com");
     const says = async (records?: Records) => { dns.set("stats.acme.com", records); await tend(site.id, "stats.acme.com", 8_000); return (await view(site))!.says; };
-    expect(await says({ a: ["198.51.100.20"] })).toBe(`stats.acme.com leads to 198.51.100.20, and it has to lead to ${GOAL}. Change the record. If something of yours runs there, remove this name here and take another one.`);
+    expect(await says({ a: ["198.51.100.20"] })).toBe(`stats.acme.com leads to 198.51.100.20, and it has to lead to ${GOAL}. If something of yours runs there, remove this name here and take another one. If not, change the record.`);
     expect(await says({ a: ["104.20.23.154"] })).toContain('Set the proxy status of the record to "DNS only".');
     expect(await says({ cname: `${GOAL}.acme.com` })).toContain(`Put a full stop behind ${GOAL}.`);
     dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await says()).toContain("Write only stats into the field for the name."); dns.set("stats.acme.com.acme.com");
