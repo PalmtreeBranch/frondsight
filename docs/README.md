@@ -1,0 +1,47 @@
+# Documentation
+
+How to put FrondSight into a product, what its figures mean, and how to run it.
+
+Every install has these pages at `/docs`, with a search and its own address in the examples.
+
+## Begin
+
+- [Put the script on your site](install.md): Where the two lines go in WordPress, Shopify, Next.js and many others.
+- [Track a website](tracking.md): What is counted by itself, who is signed in, events of your own, and what to do when nothing arrives.
+- [Send events from your server](server.md): Signups, payments and leads that no ad blocker can stop.
+- [Read from your own Postgres](database.md): Customers, subscriptions and events that your database already has, with their past.
+- [Privacy](privacy.md): What is stored, what never is, and how to delete somebody.
+
+## Coming from another tool
+
+- [Bring your history](history.md): Past figures from DataFast, Plausible, Google Analytics, Umami or a file.
+
+## What you see
+
+- [Single visits](visits.md): Who came, one visit at a time, under a made-up name.
+- [Live](live.md): Who is there right now, on a map or a globe.
+- [Funnels and alerts](funnels.md): How many get from one step to the next, and who stopped.
+- [Who is likely to pay](score.md): What earlier customers did before they paid, as a sign for the accounts of today.
+- [Notes](notes.md): What happened on which day, on the chart.
+- [Messages](messages.md): Alerts and summaries in Slack, Discord, Teams, by mail, on a phone or in a program of yours.
+- [Visits of bots](bots.md): Which assistants and search engines read your pages.
+- [Share the numbers](sharing.md): A page for people without an account, and figures for your own website.
+
+## Customers and money
+
+- [How do you sell?](selling.md): The lines that tie a payment to its visit, for a payment link, a checkout of your own, a shop or a site builder.
+- [Where customers come from](attribution.md): Channels, campaigns, leads and revenue, and which visit gets the credit.
+- [Payments from other providers](payments.md): Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify beside Stripe.
+- [What ads cost](ads.md): Costs from Google, Microsoft, Meta, a file or a program, next to what they brought.
+- [What people type at Google](search-console.md): Search terms from Google Search Console, with what each one earned.
+
+## Programs
+
+- [Ask from Claude](claude.md): The same reports for assistants that speak MCP, and over HTTP.
+
+## Run it yourself
+
+Only for an install of your own.
+
+- [Hosting](hosting.md): On a server, behind a proxy, without Docker, with updates and backups.
+- [Running it as a service](service.md): One install for many customers, who sign up and pay.

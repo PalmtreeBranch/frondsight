@@ -8,7 +8,7 @@ export const EXTRAS: { key: keyof Extras; label: string; description: string }[]
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
   { key: "forms", label: "Sent forms", description: "That a form was sent, never what was written in it." },
-  { key: "payments", label: "Stripe payment links", description: "Ties a payment to the visit it came from." },
+  { key: "payments", label: "Payment links of Stripe and Polar", description: "Ties a payment to the visit it came from." },
   { key: "hash", label: "Addresses with #/", description: "For apps that put the page after a # sign." },
   { key: "local", label: "Visits on localhost", description: "Only while you try it out." },
 ];
@@ -23,6 +23,20 @@ const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, valu
 export interface Guide { key: string; label: string; file: string; language: string; where: string; note?: string; code: (origin: string, siteId: string, extras: Extras) => string }
 const html = (origin: string, siteId: string, extras: Extras) => snippet(origin, siteId, written(attributes(extras)));
 const indent = (text: string, by: string) => text.split("\n").map(line => by + line).join("\n");
+
+/**
+ * What ties a payment to the visit behind it, for whoever writes the code: the assistant of a developer, or the one that builds
+ * the site. Each way to sell needs something else, and only the code says which one it is. `docs/selling.md` has the same text.
+ */
+export const selling = (indent = "") => `find out how, tell me what you found, and tie each payment to the visit that led to it. The script keeps the name of the visit in window.frondsight?.visit. Do only what fits:
+- Links to buy.stripe.com or buy.polar.sh: add data-payments="true" to the script tag of FrondSight, and nothing else. Such a link on an address of our own also needs the attribute data-frondsight-pay.
+- Stripe's pricing table or buy button: give the element the attribute client-reference-id with the visit as its value, before it is added to the page.
+- A checkout that the server makes: send the visit along when the checkout starts. A plain form takes it in <input type="hidden" name="frondsight_visit">, which the script fills. Pass it on as client_reference_id at Stripe, as frondsight_visit in the metadata at Polar, Dodo Payments and Creem, and in custom_data at Paddle.
+- A window of Paddle over the page: customData: { frondsight_visit: window.frondsight?.visit ?? null }.
+- Whoever is signed in when they pay: put the id of their account into the same metadata as account_id. With Stripe Elements and a PaymentIntent, that is what ties the payment to them.
+Leave the field out when there is no visit, and pass on only what matches /^fs_visit_[\\w-]{8,40}$/. A purchase must never fail or wait because of FrondSight. Leave what other tools write into a checkout, such as datafast_visitor_id. Never print a key, and never put a name or an email address into the metadata. At the end make a purchase in the sandbox of the payment provider, and show me that the checkout carries the visit.`.replaceAll("\n", `\n${indent}`);
+/** The same for a project where the script is already. */
+export const sellingPrompt = () => `FrondSight, our analytics, counts the visits of this project already. If this project sells something, ${selling()}`;
 
 export const GUIDES: Guide[] = [
   { key: "html", label: "HTML, or anything else", file: "index.html", language: "html", where: "In the head of every page.", code: html },
@@ -119,7 +133,13 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
   { key: "carrd", label: "Carrd", file: "Embed", language: "html", where: "Add an element of the type Embed. Choose Code as its type and Hidden, Head as its style. Then publish the site.", note: "It needs a plan of Carrd with embeds.", code: html },
   { key: "hubspot", label: "HubSpot", file: "Site header HTML", language: "html", where: "In the settings under Content, Pages, Site header HTML.", code: html },
   { key: "bigcommerce", label: "BigCommerce", file: "Script Manager", language: "html", where: "In the admin under Storefront, Script Manager. Place it in the header of all pages, with the category Analytics.", code: html },
-  { key: "builder", label: "Lovable, Bolt, v0 or Replit", file: "Paste this into the chat", language: "text", where: "Tell the assistant that builds your site. Afterwards publish the site again.", code: (origin, siteId, extras) => `Put these two lines in the head of every page, exactly as they are. Do not bundle, rename or shorten them.\n\n${html(origin, siteId, extras)}` },
+  { key: "builder", label: "Lovable, Bolt, v0 or Replit", file: "Paste this into the chat", language: "text", where: "Tell the assistant that builds your site. Afterwards publish the site again.", code: (origin, siteId, extras) => `Put these two lines in the head of every page, exactly as they are. Do not bundle, rename or shorten them.
+
+${html(origin, siteId, extras)}
+
+If people can sign in, call frondsight("identify", { accountId: "<id of the account>", userId: "<id of the user>" }) in the browser after sign-in and on every page load while somebody is signed in, and frondsight("reset") on sign-out. Use the ids from the database, never names or email addresses.
+
+If this site sells something, ${selling()}` },
   {
     key: "gtm", label: "Google Tag Manager", file: "Custom HTML tag", language: "html", where: "In a new Custom HTML tag that fires on Initialization, all pages.",
     note: "Tag Manager removes data attributes from script tags, so this version sets them with code. Ad blockers often stop Tag Manager itself, so the script in the page counts more.",
@@ -158,10 +178,13 @@ export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key
 
 4. Where a new ${noun} is created on the server, send analytics.track("${signup}", { accountId, userId }).
 
-5. Find the five to ten moments in this product that show that ${an(noun)} gets value from it, such as finishing setup, the first real use, inviting someone or paying. Send one event for each from the server, after the work has been saved. Use names in snake_case and in the past tense, such as report_exported. Before a serverless function returns, call await analytics.flush().
+5. Find the five to ten moments in this product that show that ${an(noun)} gets value from it, such as finishing setup, the first real use or inviting someone. Send one event for each from the server, after the work has been saved. Use names in snake_case and in the past tense, such as report_exported. Before a serverless function returns, call await analytics.flush().
 
 6. Find where people can ask for something, such as a contact form, a demo request, a booking calendar or a phone number. Put data-frondsight-lead="Demo request" on each form, link or button, or around an embedded calendar, with a name that says what was asked for. If the form checks its answers in code, call frondsight("lead", "Demo request") in the browser once they are saved, instead of the attribute.
    Put <input type="hidden" name="frondsight_visit"> in each form. On the server, once the request has been saved, call analytics.lead({ id: request.id, kind: "Demo request", visit: body.frondsight_visit }), with the same name as on the page. When it becomes ${an(noun)}, send the same id again with accountId and a status such as "won".
+
+7. If this project sells something, ${selling("   ")}
+   I connect the payment provider in FrondSight under Settings, Payments, so send no event for a payment that it reports. A payment that no connected provider knows is an event from the server: analytics.track("invoice_paid", { accountId, revenue: 49, currency: "EUR", id: "invoice:" + invoice.id }).
 
 Rules: never send names, email addresses, phone numbers or anything a person has written, not in event names, properties or ids. A failed call must never break the product. Do not add other tracking.
 

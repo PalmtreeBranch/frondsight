@@ -1,0 +1,82 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { ui } from "@/components/app/ui";
+import { plain, type Block } from "@/lib/docs/markdown.ts";
+import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
+import { supportEmail } from "@/lib/operator.ts";
+import { REPOSITORY } from "@/lib/repository.ts";
+import { publicMetadata } from "../metadata.ts";
+import { Blocks, Say, type Around } from "./blocks";
+import styles from "./docs.module.css";
+import { noteOf } from "./frame";
+import { reading, type Reading } from "./reading.ts";
+import { Search } from "./search";
+
+export const sheetMetadata = (path: string): Metadata => { const one = library().all.get(path) ?? notFound(); return publicMetadata(`/docs/${path}`, one.title, one.description); };
+
+/** What a chapter needs to know about whoever reads it. In the chapters for a server of one's own the address stays the made-up one. */
+export const around = ({ filling, way, place }: Reading, one: Pick<Sheet, "path" | "group">): Around => ({ from: one.path, way, place, filling: one.group === OWN ? {} : filling });
+
+/** One page of the documentation. What is made from the code and belongs to a chapter is listed below its text, and `children` after that. */
+export async function DocsPage({ path, children }: { path: string; children?: ReactNode }) {
+  const now = await reading(), one = library().all.get(path) ?? notFound(), { before, after } = beside(one), chapter = one.above ? library().all.get(one.above) : undefined, note = noteOf(one.group);
+  const parts = one.blocks.flatMap(block => (block.kind === "heading" && block.level < 4 ? [block] : [])), contents = parts.length > 1 && <Contents parts={parts} />, own = around(now, one);
+  return <>
+    <article className={styles.text}>
+      <header>
+        {chapter && <p className={styles.back}><a href={now.way(`/docs/${chapter.path}`)}>← {chapter.name}</a></p>}
+        <h1>{one.title}</h1>
+        {note && <p className={styles.note}>{note}</p>}
+        <Choice now={now} text={one.text} />
+      </header>
+      {contents && <details className={styles.fold}><summary>On this page</summary>{contents}</details>}
+      <Blocks blocks={one.blocks} around={own} about={one.title} />
+      {one.below.length > 0 && <ul className={styles.below}>{one.below.map(inner => <li key={inner.path}><a className={ui.link} href={now.way(`/docs/${inner.path}`)}>{inner.name}</a>{inner.about && <p>{inner.about}</p>}</li>)}</ul>}
+      {children}
+      <footer className={styles.foot}>
+        {(before || after) && <nav aria-label="Before and after">
+          {before ? <a href={now.way(`/docs/${before.path}`)}><span>Before</span> {before.name}</a> : <i />}
+          {after && <a href={now.way(`/docs/${after.path}`)}><span>Next</span> {after.name}</a>}
+        </nav>}
+        <Ends path={one.path} source={one.source} />
+      </footer>
+    </article>
+    {contents && <nav className={styles.aside} aria-label="On this page"><p>On this page</p>{contents}</nav>}
+  </>;
+}
+
+const Contents = ({ parts }: { parts: Extract<Block, { kind: "heading" }>[] }) => <ul>{parts.map(({ id, level, words }) => <li key={id} data-level={level}><a href={`#${id}`}>{plain(words)}</a></li>)}</ul>;
+
+/** The way out of a page that did not help. */
+export function Ends({ path, source }: { path?: string; source?: string }) {
+  const support = supportEmail(), about = path ? `Docs: ${path}` : "Docs";
+  return <ul className={styles.ends}>
+    {path && <li><a href={`/docs/${path}.md`}>This page as Markdown</a></li>}
+    <li><a href={`${REPOSITORY}/edit/main/${source ?? `docs/${path ?? "README"}.md`}`}>Change this page</a></li>
+    <li>Something wrong or missing here? {support ? <a href={`mailto:${support}?subject=${encodeURIComponent(about)}`}>Write to us.</a> : <a href={`${REPOSITORY}/issues/new?title=${encodeURIComponent(about)}`}>Open an issue.</a>}</li>
+  </ul>;
+}
+
+/** Whose site the examples are for, on a page that has any. A form like this one works without scripts too. */
+function Choice({ now: { sites, site, here }, text }: { now: Reading; text: string }) {
+  if (!sites.length || !/your-site-id|\*\*(Settings|Sources|Leads|Revenue)\b/.test(text)) return null;
+  if (sites.length === 1) return <p className={styles.choice}>The lines on this page are for {site!.name}.</p>;
+  return <form className={styles.choice} action={here}><label htmlFor="site">Lines on this page are for</label>
+    <select id="site" name="site" defaultValue={site?.id ?? ""}><option value="">no site yet</option>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+    <button type="submit">Fill in</button></form>;
+}
+
+/** The first page: every chapter with a line that says what is in it. */
+export async function DocsHome() {
+  const now = await reading(), { intro, groups } = library();
+  return <article className={styles.home} data-arc-density="comfortable">
+    <header><h1>Documentation</h1>{intro.slice(0, 1).map((words, i) => <p key={i}><Say words={words} around={around(now, { path: "README", group: "" })} /></p>)}<Search /></header>
+    {groups.map(group => <section key={group.title} aria-labelledby={idOf(group.title)}>
+      <div><h2 id={idOf(group.title)}>{group.title}</h2>{noteOf(group.title) && <p>{group.note}</p>}</div>
+      <ul>{group.sheets.map(one => <li key={one.path}><a className={ui.link} href={now.way(leads(`${one.path}.md`, "README"))}>{one.name}</a><p>{one.about}</p></li>)}</ul>
+    </section>)}
+    <footer className={styles.foot}><Ends /></footer>
+  </article>;
+}
+const idOf = (title: string) => title.toLowerCase().replace(/\W+/g, "-");

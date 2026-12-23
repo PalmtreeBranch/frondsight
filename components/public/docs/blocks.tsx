@@ -1,0 +1,48 @@
+import type { ReactNode } from "react";
+import { ui } from "@/components/app/ui";
+import { plain, type Block, type Words } from "@/lib/docs/markdown.ts";
+import { fill, leads, type Filling } from "@/lib/docs/read.ts";
+import { Copy } from "./copy";
+import styles from "./docs.module.css";
+import { paint } from "./paint";
+
+/** Where a text stands, and for whom. */
+export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
+
+export function Say({ words, around }: { words: Words; around: Around }): ReactNode {
+  return words.map((word, i) => {
+    if (typeof word === "string") return fill(word, around.filling);
+    if ("code" in word) return <code key={i}>{fill(word.code, around.filling)}</code>;
+    if ("em" in word) return <em key={i}><Say words={word.em} around={around} /></em>;
+    if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={ui.link} href={place}>{strong}</a> : strong; }
+    // Only a picture that this install has itself, because nothing on these pages may ask another server for something.
+    if ("picture" in word) return word.picture.startsWith("/") ? <img key={i} src={word.picture} alt={word.alt} loading="lazy" /> : word.alt;
+    return <a key={i} className={ui.link} href={around.way(leads(fill(word.to, around.filling), around.from))}><Say words={word.words} around={around} /></a>;
+  });
+}
+
+/** Lines to copy. The box scrolls by itself, by keyboard too, and the page stays as wide as the screen. */
+export function Code({ code, language, about }: { code: string; language: string; about: string }) {
+  return <figure className={styles.code}><pre tabIndex={0} role="group" aria-label={about}><code>{paint(code, language)}</code></pre><Copy value={code} /></figure>;
+}
+
+/** Guides give a file its name in bold right above its lines. The two belong together, as do a sentence and the list or table it leads to. */
+export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Around; /** What the last heading said, for whoever hears the page. */ about: string }): ReactNode {
+  let said = about;
+  return blocks.map((block, i) => {
+    if (block.kind === "heading") {
+      const Heading = `h${Math.min(6, block.level)}` as "h2"; said = plain(block.words);
+      return <Heading key={i} id={block.id}><a href={`#${block.id}`}><Say words={block.words} around={{ ...around, place: undefined }} /></a></Heading>;
+    }
+    if (block.kind === "text") return <p key={i}><Say words={block.words} around={around} /></p>;
+    if (block.kind === "code") return <Code key={i} code={fill(block.code, around.filling)} language={block.language} about={`${said}, lines to copy`} />;
+    if (block.kind === "list") {
+      const List = block.first === undefined ? "ul" : "ol";
+      return <List key={i} start={block.first === 1 ? undefined : block.first} className={block.boxes ? styles.boxes : undefined}>{block.items.map((item, i) => <li key={i}>{item.length === 1 && item[0].kind === "text" ? <Say words={item[0].words} around={around} /> : <Blocks blocks={item} around={around} about={said} />}</li>)}</List>;
+    }
+    return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, a table`}><table>
+      <thead><tr>{block.head.map((cell, i) => <th key={i} scope="col"><Say words={cell} around={around} /></th>)}</tr></thead>
+      <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i}><Say words={cell} around={around} /></td> : <th key={i} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
+    </table></div>;
+  });
+}

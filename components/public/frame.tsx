@@ -2,37 +2,40 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { Mark } from "@/components/app/mark";
 import { cx, ui } from "@/components/app/ui";
+import { hosted } from "@/lib/core/env.ts";
 import { operator, ownSite, supportEmail } from "@/lib/operator.ts";
+import { REPOSITORY } from "@/lib/repository.ts";
 import styles from "./frame.module.css";
-import { REPOSITORY } from "./offer";
 import { signedIn } from "./signed-in.ts";
 
 /**
- * What stands around every page that visitors of a hosted install can read. Its links are plain ones: each page is loaded as
- * a whole, so the script of `OWN_SITE` counts these pages and never goes along into the app, where addresses name customers.
- * Whoever is signed in already finds the way back into the app in place of the one to sign in.
+ * What stands around every page that visitors of a hosted install can read, and around the documentation on every install.
+ * Its links are plain ones: each page is loaded as a whole, so the script of `OWN_SITE` counts these pages and never goes along
+ * into the app, where addresses name customers. Whoever is signed in already finds the way back into the app in place of the
+ * one to sign in. An install of one's own has no prices and no terms, so there it is only a way back.
  */
 export async function PublicFrame({ children }: { children: ReactNode }) {
-  const [head, inside] = await Promise.all([headers(), signedIn()]), here = head.get("x-path")?.split("?")[0], site = ownSite();
-  const link = (href: string, label: string) => <a href={href} aria-current={here === href ? "page" : undefined}>{label}</a>, door = inside ? link("/", "Open FrondSight") : link("/login", "Sign in");
+  const [head, inside] = await Promise.all([headers(), signedIn()]), here = head.get("x-path")?.split("?")[0], service = hosted(), site = service && ownSite();
+  const link = (href: string, label: string) => <a href={href} aria-current={here === href ? "page" : here?.startsWith(`${href}/`) ? "true" : undefined}>{label}</a>;
+  const docs = link("/docs", "Docs"), news = link("/news", "What is new"), door = !service ? <a href="/">Back to FrondSight</a> : inside ? <a href="/">Open FrondSight</a> : link("/login", "Sign in");
   return <div className={styles.page}>
     <a className={cx(ui.skip, styles.skip)} href="#content">Skip to the content</a>
     <header className={styles.top} data-arc-density="comfortable">
       <div className={styles.bar}>
         <a href="/" className={styles.brand}><Mark field size={28} />FrondSight</a>
-        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{link("/pricing", "Pricing")}<a href={REPOSITORY} className={styles.spare}>Source code</a>{door}</nav>
+        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{docs}{service ? <>{link("/pricing", "Pricing")}<a href={REPOSITORY} className={styles.spare}>Source code</a></> : news}{door}</nav>
       </div>
     </header>
     <main id="content" tabIndex={-1} className={styles.main}>{children}</main>
-    <footer className={styles.foot} data-arc-density="comfortable">
+    {service && <footer className={styles.foot} data-arc-density="comfortable">
       <div className={styles.bottom}>
         <Imprint />
         <nav aria-label="All pages"><ul className={styles.links}>
-          <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{door}</li>
-          <li>{link("/privacy", "Privacy")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{link("/dpa", "Data processing")}</li>
+          <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{docs}</li><li>{link("/privacy", "Privacy")}</li>
+          <li>{news}</li><li>{link("/dpa", "Data processing")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{door}</li>
         </ul></nav>
       </div>
-    </footer>
+    </footer>}
     {site && <script defer src="/f.js" data-site={site} nonce={head.get("x-nonce") ?? undefined} suppressHydrationWarning />}
   </div>;
 }

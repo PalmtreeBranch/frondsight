@@ -1,0 +1,141 @@
+/* The documentation: all chapters on the left, one of them in the middle, and what is on this page on the right. */
+.docs, .home, .news { width: min(100% - 2 * var(--gutter, clamp(16px, 4vw, 32px)), 1200px); margin-inline: auto; padding-block: clamp(24px, 4vw, 48px) clamp(56px, 8vw, 112px); font-size: var(--text-base); line-height: 1.6; overflow-wrap: anywhere; }
+.docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px 48px; }
+.docs :is(h1, h2, h3, h4), .home :is(h1, h2), .news :is(h1, h2, h3) { font-weight: 500; text-wrap: balance; }
+.docs h1, .home h1, .news h1 { font-family: var(--font-display); font-size: clamp(2rem, 1.4rem + 2vw, 2.75rem); letter-spacing: -.04em; line-height: 1.08; }
+
+/* The search, and all chapters. */
+.side { min-width: 0; }
+.search { position: relative; }
+.search input { width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--field-border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; }
+.search input::placeholder { color: var(--text-secondary); opacity: 1; }
+.search input:hover { border-color: var(--field-hover); }
+.fold { border-block: 1px solid var(--border); font-size: var(--text-base); }
+.side .fold { margin-top: 16px; }
+.fold summary { padding-block: 10px; cursor: pointer; }
+.fold[open] { padding-bottom: 16px; }
+.tree { display: none; }
+.side section + section { margin-top: 20px; }
+.side section > p, .aside > p { margin-bottom: 4px; font-weight: 500; }
+.side ul, .aside ul, .fold ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.side ul ul { margin: 2px 0 6px; padding-left: 12px; border-left: 1px solid var(--border); }
+.side ul a, .aside a, .fold a { display: block; padding-block: 5px; color: var(--text-secondary); line-height: 1.4; text-decoration: none; }
+.side ul a:hover, .aside a:hover, .fold a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.side ul a[aria-current] { color: var(--foreground); font-weight: 500; }
+.fold a { padding-block: 9px; }
+
+/* What is on this page. */
+.aside { display: none; font-size: var(--text-sm); }
+:is(.aside, .fold) [data-level="3"] { padding-left: 14px; }
+
+.text { min-width: 0; max-width: 72ch; }
+.text > header { display: grid; justify-items: start; gap: 12px; margin-bottom: 28px; }
+.text > .fold { margin-bottom: 28px; }
+.back a { color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; }
+.back a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.note { padding: 8px 14px; border-radius: var(--radius-control); background: var(--surface-muted); }
+:is(.text, .news section) > :is(p, ul, ol, div, figure) { margin: 0 0 16px; }
+.text p { text-wrap: pretty; }
+/* A sentence stays close to the list, the lines or the table it leads to. */
+.text > p:has(+ :is(ul, ol, figure, div)) { margin-bottom: 12px; }
+.text > :is(ul, ol, div, figure):has(+ p) { margin-bottom: 20px; }
+.text > :is(h2, h3, h4) { scroll-margin-top: 24px; }
+.text > h2 { margin: 44px 0 12px; font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.2; }
+.text > h3 { margin: 32px 0 10px; font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.text > h4 { margin: 24px 0 8px; font-size: var(--text-base); line-height: 1.45; }
+.text > :is(h2, h3, h4) > a { text-decoration: none; }
+.text > :is(h2, h3, h4) > a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.text strong { font-weight: 500; }
+.text :is(ul, ol) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-left: 1.5em; }
+.text li > :is(p, ul, ol, div, figure) + :is(p, ul, ol, div, figure) { margin-top: 10px; }
+.text .boxes { padding: 0; list-style: none; }
+.boxes > li { position: relative; padding-left: 28px; }
+.boxes > li::before { content: ""; position: absolute; top: .3em; left: 0; width: 1em; height: 1em; border: 1px solid var(--field-border); border-radius: 4px; }
+.text img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 14px; }
+
+.text code { font-family: var(--font-code); font-size: .875em; letter-spacing: 0; }
+.text :not(pre) > code { padding: .12em .35em; border-radius: 6px; background: var(--surface-muted); }
+.text a > code { color: inherit; }
+.text :is(h2, h3, h4) code { padding: 0; background: none; font-size: .9em; }
+/* The button has a column of its own, so it never stands in front of a line. */
+.code { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-muted); }
+.code pre { margin: 0; padding: 12px 4px 12px 16px; border-radius: inherit; overflow-x: auto; overscroll-behavior-x: contain; font-size: var(--text-sm); line-height: 1.6; overflow-wrap: normal; tab-size: 2; }
+.code pre code { font-size: inherit; }
+.comment { color: var(--text-secondary); }
+.quote { color: var(--success); }
+.copy { padding: 5px 5px 0 0; color: var(--text-secondary); }
+@media (scripting: none) { .copy { display: none; } }
+
+.text .table { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.text table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: normal; }
+.text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
+.text thead th { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
+.text tbody tr:last-child :is(th, td) { border-bottom: 0; }
+
+/* The pages that belong to a chapter. */
+.text > .below { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 10px 24px; padding: 0; list-style: none; }
+.below:has(p) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 18px 32px; }
+.below p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+
+/* Whose site the lines are for. */
+.choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--text-sm); }
+.choice select { max-width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--field-border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; }
+.choice button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; cursor: pointer; }
+.choice button:hover { background: var(--surface-muted); }
+
+.foot { margin-top: 56px; }
+.foot nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; margin-bottom: 28px; }
+.foot nav a { display: grid; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); text-decoration: none; }
+.foot nav a:hover { border-color: var(--border-strong); }
+.foot nav a:last-child:not(:first-child) { text-align: right; }
+.foot nav span { color: var(--text-secondary); font-size: var(--text-sm); }
+.foot nav i { display: none; }
+.text .ends, .home .ends { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 20px 0 0; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); list-style: none; }
+.ends a { color: var(--foreground); text-underline-offset: 3px; }
+
+/* The first page: every chapter with its line. */
+.home > header { display: grid; gap: 16px; max-width: 58ch; margin-bottom: clamp(32px, 5vw, 56px); }
+.home > header p { color: var(--text-secondary); text-wrap: pretty; }
+.home section { display: grid; gap: 16px clamp(32px, 5vw, 72px); padding-block: 28px; border-top: 1px solid var(--border); }
+.home h2 { font-family: var(--font-display); font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }
+.home section > div p { margin-top: 4px; color: var(--text-secondary); font-size: var(--text-sm); }
+.home section ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 20px 32px; margin: 0; padding: 0; list-style: none; }
+.home section li p { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
+
+/* What is new: a version and its day, beside what came with it. */
+.news > header { display: grid; gap: 14px; max-width: 58ch; margin-bottom: clamp(28px, 4vw, 44px); }
+.news > header p, .news time { color: var(--text-secondary); }
+.news > header a, .release h2 a { color: var(--foreground); text-underline-offset: 3px; }
+.release { display: grid; gap: 16px 48px; padding-block: 32px; border-top: 1px solid var(--border); }
+.release h2 { font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.2; }
+.release h2 a { text-decoration: none; }
+.release h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
+.release time { font-size: var(--text-sm); }
+.news .text h3 { margin-bottom: 10px; font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.news .text > section > h2 { margin-bottom: 12px; font-family: var(--font-display); font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }
+.news .text > section + section { margin-top: 32px; }
+
+@media (pointer: coarse) { .side ul a, .aside a, .fold a { padding-block: 10px; } .choice :is(select, button) { min-height: 44px; } .ends a { display: inline-block; padding-block: 8px; } }
+@media (min-width: 800px) { .home section { grid-template-columns: 13rem minmax(0, 1fr); } .release { grid-template-columns: 13rem minmax(0, 1fr); } }
+@media (min-width: 960px) {
+  .docs { grid-template-columns: 232px minmax(0, 1fr); }
+  .side .fold { display: none; }
+  .tree { display: block; margin-top: 20px; font-size: var(--text-sm); }
+  .side { position: sticky; top: 24px; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior-y: contain; }
+}
+@media (min-width: 1160px) {
+  .docs { grid-template-columns: 232px minmax(0, 1fr) 208px; }
+  .text > .fold { display: none; }
+  .aside { position: sticky; top: 24px; display: block; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; }
+}
+
+/* On paper: the text alone. */
+@media print {
+  :root[data-accent][data-theme]:has(:is(.docs, .home, .news)) { --background: white; --surface: white; --surface-muted: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; --success: black; color-scheme: light; }
+  .docs, .home, .news { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
+  .side, .aside, .text > .fold, .foot, .copy, .choice { display: none; }
+  .text { max-width: none; }
+  .code pre { white-space: pre-wrap; }
+  .text > :is(h2, h3, h4), .text > p:has(+ :is(ul, ol, figure, div)) { break-after: avoid; }
+  .text :is(tr, figure) { break-inside: avoid; }
+}

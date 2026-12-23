@@ -1,0 +1,204 @@
+import { signedIn, type Browser } from "./signed-in.ts";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { hostedOn, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import PublicLayout from "../app/(public)/layout.tsx";
+import DocsLayout from "../app/(public)/docs/layout.tsx";
+import DocsHome from "../app/(public)/docs/page.tsx";
+import Chapter, { generateMetadata } from "../app/(public)/docs/[...path]/page.tsx";
+import News from "../app/(public)/news/page.tsx";
+import Version from "../app/(public)/news/[version]/page.tsx";
+import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
+import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
+import { newer, releases, releasesIn } from "../lib/docs/news.ts";
+import { placeOf } from "../lib/docs/places.ts";
+import { chapters, fill, leads, library, markdown, OWN } from "../lib/docs/read.ts";
+import { sellingPrompt } from "../lib/install.ts";
+import { VERSION } from "../lib/version.ts";
+import config from "../next.config.ts";
+
+/** The documentation in the browser: the same files as at GitHub, and nothing of them may look odd, lead nowhere or say something about another reader. */
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), there = (path: string) => existsSync(new URL(`../${path}`, import.meta.url));
+let off = () => {};
+beforeAll(reset);
+beforeEach(() => { off = () => {}; });
+afterEach(() => off());
+afterAll(stop);
+
+/** A page as it leaves the server, with everything around it, or where it leads to. */
+async function open(path: string, browser: Browser): Promise<any> {
+  browser.headers.set("x-path", path);
+  const [, kind, ...parts] = path.split(/[?#]/)[0].split("/"), news = kind === "news";
+  const page = parts.length ? createElement((news ? Version : Chapter) as any, { params: Promise.resolve(news ? { version: parts.join("/") } : { path: parts }) }) : createElement((news ? News : DocsHome) as any);
+  const html = await browser.show(() => createElement(PublicLayout, null, news ? page : createElement(DocsLayout as any, null, page)));
+  return typeof html === "string" ? html.replaceAll("<!-- -->", "") : html;
+}
+const attributes = (html: string, name: string) => [...html.matchAll(new RegExp(` ${name}="([^"]*)"`, "g"))].map(match => match[1].replaceAll("&amp;", "&"));
+const words = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replace(/\s+/g, " ");
+const every = () => ["/docs", ...[...library().all.keys()].map(path => `/docs/${path}`), "/news", ...releases().map(({ version }) => `/news/${version}`)];
+
+describe("the files", () => {
+  it("are read whole, and nothing in them is unknown to the reader", () => expect(library().strange).toEqual([]));
+  it("stand in the contents, each once, with a line that says what is in it", () => {
+    const listed = chapters().map(one => one.path);
+    expect([...listed].sort()).toEqual(readdirSync(new URL("../docs", import.meta.url)).filter(name => name.endsWith(".md") && name !== "README.md").map(name => name.slice(0, -3)).sort());
+    expect(new Set(listed).size).toBe(listed.length);
+    for (const one of chapters()) { expect(one.name, one.path).toMatch(/^\p{Lu}/u); expect(one.about, one.path).toMatch(/^[\p{Lu}`].{10,110}\.$/u); }
+  });
+  it("have titles and descriptions that search engines can tell apart", () => {
+    const all = [...library().all.values()];
+    for (const { path, title, description } of all) { expect(title.length, path).toBeGreaterThan(2); expect(description.length, `${path}: ${description}`).toBeGreaterThanOrEqual(50); expect(description.length, `${path}: ${description}`).toBeLessThanOrEqual(160); expect(description, path).toMatch(/[.?]$/); }
+    expect(new Set(all.map(one => one.title)).size).toBe(all.length); expect(new Set(all.map(one => one.description)).size).toBe(all.length);
+  });
+  it("come along into a build and an image", async () => {
+    expect(Object.values(config.outputFileTracingIncludes!).flat()).toEqual(expect.arrayContaining(["./docs/*.md", "./CHANGELOG.md"]));
+    expect(read(".dockerignore").split("\n").filter(line => /^docs|^\*|CHANGELOG/.test(line))).toEqual(["docs/*.png", "*.tsbuildinfo"]);
+  });
+});
+
+describe("the reader of Markdown", () => {
+  const kinds = (text: string) => parse(text).blocks.map(block => block.kind);
+  it("knows what our guides use", () => {
+    expect(kinds("# One\n\nText over\ntwo lines.\n\n- a\n- b\n\n1. c\n\n| x | y |\n| --- | --- |\n| 1 | `a \\| b` |\n\n```js\nx\n```")).toEqual(["heading", "text", "list", "list", "table", "code"]);
+    const [table] = parse("| x | y |\n| --- | --- |\n| 1 | `a \\| b` |").blocks as Extract<Block, { kind: "table" }>[]; expect(table.rows[0][1]).toEqual([{ code: "a | b" }]);
+    expect(parse("A **bold `**` word**, *soft*, [a `link`](x.md#y) and https://example.com/a.").blocks[0]).toEqual({ kind: "text", words: ["A ", { strong: ["bold ", { code: "**" }, " word"] }, ", ", { em: ["soft"] }, ", ", { to: "x.md#y", words: ["a ", { code: "link" }] }, " and ", { to: "https://example.com/a", words: ["https://example.com/a"] }, "."] });
+    // Items with lines of their own, and a step that has code and a sentence in it.
+    const [list] = parse("1. First\n\n   ```bash\n   ls\n   ```\n\n   Then.\n2. Second").blocks as Extract<Block, { kind: "list" }>[]; expect(list.items.map(item => item.map(block => block.kind))).toEqual([["text", "code", "text"], ["text"]]);
+    expect(parse("- [ ] Do it").blocks[0]).toMatchObject({ boxes: true, items: [[{ kind: "text", words: ["Do it"] }]] });
+  });
+  it("gives headings the addresses that GitHub gives them", () => {
+    expect(anchor("What's new, in 0.2.0?")).toBe("whats-new-in-020"); expect(anchor("`data-hosts` and `a_b`")).toBe("data-hosts-and-a_b");
+    expect(parse("# Same\n\n## Same\n\n## Same").blocks.map(block => (block as { id: string }).id)).toEqual(["same", "same-1", "same-2"]);
+  });
+  it("leaves everything else as text, and says so", () => {
+    for (const odd of ["<img src=x onerror=alert(1)>", "> quoted", "Text with <b>tags</b>.", "* star", "---", "A [link] to nothing", "**never closed", "line  \nbreak", "[a]: https://example.com", "| a | b |\n| --- | --- |\n| only one |", "```\nno end"]) expect(parse(odd).strange, odd).not.toEqual([]);
+    expect(parse("<script>alert(1)</script>").blocks).toEqual([{ kind: "text", words: ["<script>alert(1)</script>"] }]);
+  });
+});
+
+describe("a place that a guide names", () => {
+  it("is where the app has it", () => {
+    const tabs = [...read("app/[site]/settings/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)].map(match => [match[2], match[1]]);
+    expect(tabs.length).toBeGreaterThan(8);
+    for (const [label, tab] of tabs) expect(placeOf(`Settings → ${label}`, { hosted: false, editor: true })).toBe(`settings?tab=${tab}`);
+    for (const page of ["sources", "leads", "revenue"]) for (const [, value, label] of read(`app/[site]/${page}/page.tsx`).match(/const VIEWS = .*?;/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)) expect([undefined, `${page}?view=${value}`]).toContain(placeOf(`${page[0].toUpperCase()}${page.slice(1)} → ${label}`, { hosted: false, editor: true }));
+    expect(placeOf("Settings, Sharing, \"Make the link\"", { hosted: true, editor: true })).toBe("settings?tab=sharing"); expect(placeOf("Settings > Notifications", { hosted: true, editor: true })).toBe("settings?tab=notifications");
+  });
+  it("is left as words for somebody who does not have it", () => {
+    for (const said of ["Settings → Team", "Settings → Server"]) expect(placeOf(said, { hosted: true, editor: true }), said).toBeUndefined();
+    expect(placeOf("Settings → Sharing", { hosted: false, editor: false })).toBeUndefined(); expect(placeOf("Settings → Tracking", { hosted: false, editor: false })).toBe("settings?tab=install");
+    for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, editor: true }), said).toBeUndefined();
+  });
+});
+
+describe("the pages", () => {
+  it.each([["a service", true], ["an install of one's own", false]])("have links and headings that work on %s", async (_, service) => {
+    if (service) off = hostedOn();
+    await reset(); const member = await makeMember(), browser = await signedIn(member); await makeSite("s1", { workspace_id: member.workspace });
+    const pages = new Map<string, string>(); for (const path of every()) pages.set(path, await open(path, browser));
+    const wrong: string[] = [], ids = new Map([...pages].map(([path, html]) => [path, attributes(html, "id")]));
+    for (const [path, html] of pages) {
+      const levels = [...html.matchAll(/<h([1-6])\b/g)].map(match => Number(match[1])); expect(levels.filter(level => level === 1), path).toHaveLength(1);
+      expect(levels.every((level, i) => level <= (levels[i - 1] ?? 0) + 1), `${path}: ${levels}`).toBe(true);
+      expect(new Set(ids.get(path)).size, path).toBe(ids.get(path)!.length);
+      expect(/undefined|\[object|NaN/.exec(words(html.replace(/<pre[\s\S]*?<\/pre>/g, ""))), path).toBeNull();
+      for (const href of new Set(attributes(html, "href"))) {
+        const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
+        const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3))
+          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml"] : ["/"]).includes(to);
+        if (!fine) wrong.push(`${path}: ${href}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
+  it("are for everybody on a service, and on an install of one's own for whoever is signed in", async () => {
+    await reset(); await makeMember(); const stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
+    for (const path of ["/docs", "/docs/attribution", "/docs/install/next", "/docs/there-is-none"]) { expect(await open(path, stranger), path).toBe(`/login?next=${encodeURIComponent(path)}`); expect(await open(path, member), path)[path.endsWith("none") ? "toBe" : "toContain"](path.endsWith("none") ? 404 : "Back to FrondSight"); }
+    off = hostedOn();
+    for (const path of ["/docs", "/docs/attribution", "/docs/install/next"]) expect(await open(path, stranger), path).toContain('href="/pricing"');
+    for (const path of ["/docs/there-is-none", "/docs/README", "/docs/install/nothing", "/docs/../package", "/docs/attribution/x"]) expect(await open(path, stranger), path).toBe(404);
+  });
+  it("show nothing of a service on an install of one's own", async () => {
+    await reset(); const browser = await signedIn(await makeMember());
+    for (const path of ["/docs", "/docs/tracking"]) { const html = await open(path, browser); expect(html).not.toMatch(/href="\/(pricing|terms|privacy|dpa|signup|login)"/); expect(words(html)).not.toMatch(/Only for an install of your own|Sign in/); }
+  });
+  it("say on a service which chapters are not for its customers", async () => {
+    off = hostedOn(); const stranger = await signedIn();
+    for (const one of chapters()) expect(words(await open(`/docs/${one.path}`, stranger)).includes("Only for an install of your own."), one.path).toBe(one.group === OWN);
+    expect(words(await open("/docs", stranger)).match(/Only for an install of your own\./g)).toHaveLength(1);
+  });
+  it("may be listed once strangers can sign up", async () => {
+    const robots = async () => (await generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })).robots;
+    off = hostedOn(); expect(await robots()).toEqual({ index: true, follow: true }); off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); expect(await robots()).toBeUndefined(); off(); off = () => {}; expect(await robots()).toBeUndefined();
+  });
+});
+
+describe("the examples", () => {
+  it("have the address of this install, and only what is safe to fill in", () => {
+    const address = "https://stats.acme.example";
+    expect(fill("curl https://analytics.example.com/x -d your-site-id", { address, site: "ab12" })).toBe("curl https://stats.acme.example/x -d ab12");
+    // The first one is what `sed` looks for in the file it changes.
+    expect(fill("sed 's|https://analytics.example.com|https://analytics.example.com|'", { address })).toBe("sed 's|https://analytics.example.com|https://stats.acme.example|'");
+    for (const one of library().all.values()) if (one.group !== OWN) expect(markdown(one, { address }).replace(/s\|https:\/\/analytics\.example\.com/g, ""), one.path).not.toContain("https://analytics.example.com");
+    // Whoever sets up a server of their own does not want the address of this one.
+    expect(markdown(library().all.get("hosting")!, { address })).toContain("PUBLIC_URL=https://analytics.example.com");
+  });
+  it("are for the site somebody chose, and for none that is not theirs", async () => {
+    off = hostedOn(); await reset(); const member = await makeMember(), other = await makeMember("ann@example.com"), browser = await signedIn(member), stranger = await signedIn();
+    await makeSite("one1", { workspace_id: member.workspace, name: "One <b>" }); await makeSite("theirs1", { workspace_id: other.workspace, name: "Theirs" });
+    const tag = (html: string) => /data-site=&quot;([\w-]+)&quot;|data-site=<span class="[^"]*">&quot;([\w-]+)/.exec(html)?.slice(1).find(Boolean);
+    let html = await open("/docs/tracking", browser); expect(tag(html)).toBe("one1"); expect(html).toContain("One &lt;b&gt;"); expect(html).toContain('href="/one1/settings?tab=install"');
+    await makeSite("two2", { workspace_id: member.workspace, name: "Two" });
+    html = await open("/docs/tracking", browser); expect(tag(html)).toBe("your-site-id"); expect(html).not.toContain("settings?tab="); expect(html).toContain('<option value="two2">Two</option>');
+    html = await open("/docs/tracking?site=two2", browser); expect(tag(html)).toBe("two2"); expect(html).toContain('href="/two2/settings?tab=install"'); expect(html).toContain('href="/docs/server?site=two2"'); expect(html).not.toMatch(/href="\/docs\/server"/);
+    for (const asked of ["theirs1", "no-such-1", "<script>"]) { html = await open(`/docs/tracking?site=${encodeURIComponent(asked)}`, browser); expect(tag(html), asked).toBe("your-site-id"); expect(html).not.toContain("Theirs"); expect(html).not.toContain(asked); }
+    html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).not.toMatch(/one1|One </);
+  });
+  it("lead to other files of the repository at GitHub, and to what the install hands out itself here", () => {
+    expect(leads("server.md#answers", "tracking")).toBe("/docs/server#answers"); expect(leads("../tracking.md#events", "install/next")).toBe("/docs/tracking#events"); expect(leads("../sdk/frondsight.mjs", "server")).toBe("/sdk/frondsight.mjs");
+    expect(leads("../.env.example", "hosting")).toBe("https://github.com/PalmtreeBranch/frondsight/blob/main/.env.example"); expect(leads("../CHANGELOG.md", "hosting")).toBe("/news"); expect(leads("#here", "hosting")).toBe("#here"); expect(leads("https://example.com/a.md", "hosting")).toBe("https://example.com/a.md");
+  });
+  it("have headings without links in them, because every heading is one", () => {
+    const linked = (words: Words): boolean => words.some(word => typeof word === "object" && ("to" in word || ("strong" in word && linked(word.strong)) || ("em" in word && linked(word.em))));
+    for (const one of library().all.values()) for (const block of one.blocks) if (block.kind === "heading") expect(linked(block.words), `${one.path}: ${plain(block.words)}`).toBe(false);
+  });
+});
+
+it("tells an assistant about ways to sell what the prompts of the app tell it", () => expect(library().all.get("selling")!.text).toContain(`\`\`\`text\n${sellingPrompt()}\n\`\`\``));
+
+describe("what is new", () => {
+  it("is every version that is out, with its day", () => {
+    const all = releases();
+    expect(all[0].version).toBe(VERSION); expect(all.length).toBeGreaterThan(1);
+    for (const [i, one] of all.entries()) {
+      expect(one.when, `${one.version} has no day in CHANGELOG.md`).toMatch(/^\d{1,2} [A-Z][a-z]+ \d{4}$/); expect(new Date(one.day).toISOString().slice(0, 10)).toBe(one.day); expect(one.parts.flatMap(part => part.blocks).length).toBeGreaterThan(0);
+      if (i) { expect(newer(all[i - 1].version, one.version)).toBe(true); expect(all[i - 1].day >= one.day).toBe(true); }
+      expect(one.about.length).toBeGreaterThanOrEqual(50); expect(one.about.length).toBeLessThanOrEqual(160);
+    }
+    expect(newer("0.10.0", "0.9.1")).toBe(true); expect(newer("0.2.0", "0.2.0")).toBe(false); expect(newer("0.2.0", "0.10.0")).toBe(false);
+  });
+  it("leaves out what is still to come, and begins with holes that were closed", () => {
+    const [one, two, ...more] = releasesIn("# Changes\n\nBefore.\n\n## Next\n\n- Secret plans\n\n## 0.3.0, 14 January 2027\n\n- Loose\n\n**Reports**\n\n- A\n- B\n\n**Security**\n\n- C\n\n## 0.2.0\n\n- D");
+    expect(more).toEqual([]); expect(one).toMatchObject({ version: "0.3.0", day: "2027-01-14", when: "14 January 2027" }); expect(one.parts.map(part => part.title)).toEqual(["Security", undefined, "Reports"]); expect(two).toMatchObject({ version: "0.2.0", day: "", when: "" });
+    expect(JSON.stringify([one, two])).not.toMatch(/Secret|Before/);
+  });
+  it("is for everybody on a service, and on an install of one's own for whoever is signed in", async () => {
+    await reset(); const stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer")), latest = `/news/${VERSION}`;
+    for (const path of ["/news", latest]) { expect(await open(path, stranger)).toBe(`/login?next=${encodeURIComponent(path)}`); expect(await open(path, member)).toContain("Back to FrondSight"); }
+    expect(words(await open("/news", member))).toContain(`This is version ${VERSION}.`); expect((await feed()).status).toBe(404); expect(await open("/news", member)).not.toContain("feed.xml");
+    off = hostedOn(); expect(await open("/news", stranger)).toContain('href="/news/feed.xml"'); expect(await open(latest, stranger)).toContain("<time");
+    for (const path of ["/news/9.9.9", "/news/Next", "/news/0.2"]) expect(await open(path, stranger), path).toBe(404);
+  });
+  it("can be followed with a feed reader, whatever signs stand in it", async () => {
+    off = hostedOn(); const answer = await feed(), xml = await answer.text();
+    expect(answer.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+    // Read the way a feed reader does it: as XML that has to be whole, with HTML inside a text.
+    const text = (sign: string) => sign.replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|amp);/g, (_, name: string) => ({ lt: "<", gt: ">", quot: '"', amp: "&" })[name]!);
+    expect(xml.replace(/&(?:amp|lt|gt|quot);/g, "")).not.toContain("&"); const open = [...xml.matchAll(/<(\/?)([a-z]+)\b[^>]*?(\/?)>/g)].reduce<string[]>((all, [, end, name, alone]) => (end ? (expect(all.at(-1)).toBe(name), all.slice(0, -1)) : alone ? all : [...all, name]), []); expect(open).toEqual([]);
+    const entries = [...xml.matchAll(/<entry>[\s\S]*?<\/entry>/g)].map(([entry]) => entry); expect(entries).toHaveLength(Math.min(20, releases().length));
+    for (const entry of entries) { expect(entry).toMatch(/<updated>\d{4}-\d\d-\d\dT00:00:00Z<\/updated>/); const html = text(/<content type="html">([\s\S]*?)<\/content>/.exec(entry)![1]); expect(html).toMatch(/^<(h2|ul|p)>/); for (const [, href] of html.matchAll(/href="([^"]*)"/g)) expect(href).toMatch(/^https:\/\//); }
+    expect(xml).toContain('<link rel="self" type="application/atom+xml" href="https://stats.example.com/news/feed.xml"/>');
+  });
+});

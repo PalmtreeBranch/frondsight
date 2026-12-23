@@ -35,7 +35,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Reports of a site with a long history are faster when they are filtered by page or event.
 - An alert no longer comes twice for the same account when old events were deleted in between.
 
-## 0.2.0
+## 0.2.0, 22 December 2026
 
 **Where customers come from**
 
@@ -110,6 +110,6 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 If you ran 0.1.0 on a public address, update.
 
-## 0.1.0
+## 0.1.0, 22 December 2026
 
 The first version: website and product analytics, funnels, retention, journeys, accounts, revenue from Stripe, reading from your own Postgres, alerts, a weekly summary and reports for Claude.
