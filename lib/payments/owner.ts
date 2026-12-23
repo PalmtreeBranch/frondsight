@@ -38,6 +38,9 @@ export interface Owner { account: string | null; user: string | null; visit: Vis
 /** An account that only stands in for the real one, as long as nobody knows that: the number of the customer at the provider, or the beginning of a visit. */
 export const standsIn = (account: string | null, customer: string | null): boolean => account === null || account === customer || /^buyer_[0-9a-f]{12}$/.test(account);
 
+/** SQL, for payments as `e` with their accounts as `a`: nobody knows what led to it. There is no account, or one that only stands in, and no visit is known of it. */
+export const LONE = `(a.channel is null and (e.account_id is null or e.account_id = e.props ->> 'customer' or e.account_id ~ '^buyer_[0-9a-f]{12}$'))`;
+
 /** The visits with these keys, as far as they are here. */
 export async function visitsBy(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
   if (!keys.length) return new Map();
@@ -137,10 +140,10 @@ export class Owners {
     return owners;
   }
 
-  /** The account that one of the shop's own ids stands for, as far as that is certain. */
+  /** The account that one of the shop's own ids stands for, as far as that is certain. Many write the id of their user under the name of an account. That one stands for the account the user is in. */
   private named({ account, user, external, hints }: Whose): string | null {
     const inside = (id: string | null | undefined) => (id ? this.users.get(id) ?? null : null), known = (id: string) => inside(id) ?? (this.accounts.has(id) || (this.users.has(id) && !this.own) ? id : null);
-    const sure = account ?? inside(user) ?? (user && !this.own ? user : null) ?? (external ? known(external) : null);
+    const sure = (account && !this.accounts.has(account) ? inside(account) : null) ?? account ?? inside(user) ?? (user && !this.own ? user : null) ?? (external ? known(external) : null);
     if (sure) return sure;
     // An id under a name of the shop's own counts when exactly one account can be meant.
     const found = new Set(hints.flatMap(hint => known(hint) ?? []));

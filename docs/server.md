@@ -137,10 +137,19 @@ These are the permissions: Charges and refunds, Checkout Sessions, Customers, Ev
 
 ### How a payment finds its account
 
-- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`. If the customer already carries an id that FrondSight knows, under any name, that works too. An id you add later also counts for the payments before it.
-- **The visit.** With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Somebody who buys without an account in your product then becomes one, under their Stripe customer id.
+A checkout can say two things about itself in its metadata, one of them or both:
 
-Payments of which nobody knows whose they are still count as revenue. The settings page says how many there are.
+- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and so does `user_id`. If the customer already carries an id that FrondSight knows, under any name, that works too.
+- **`frondsight_visit`**, the visit that led to it: where they came from. It stands in `frondsight.visit` in the browser, and counts on the checkout, the subscription and the payment.
+
+```js
+// On your server. `visit` is what your page sent along with the request. Without one, leave the line out.
+await stripe.checkout.sessions.create({ mode: "subscription", line_items, success_url, metadata: { account_id: org.id, frondsight_visit: visit } });
+```
+
+For a payment form of your own, the same two lines go into the metadata of the PaymentIntent. With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves.
+
+Whoever pays without any of this is a customer all the same, under the number they have at Stripe. Nobody counts that as a signup. Once their account is known, also much later, their earlier payments go over to it. The settings say how many payments have no known visit.
 
 ### What counts
 

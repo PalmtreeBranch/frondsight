@@ -12,6 +12,7 @@ import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
 import { customerOf } from "./common.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
+import { LONE } from "./owner.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
@@ -111,14 +112,14 @@ export async function saveHookSecret(siteId: string, id: unknown, given: string)
 
 export interface ProviderState {
   provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; reading: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
-  asked: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows whose they are. */ alone: number; subscriptions: number; ended: number;
+  asked: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; subscriptions: number; ended: number;
   /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
 }
 export async function providerStates(site: Site): Promise<ProviderState[]> {
   const rows = await connections(site.id);
   if (!rows.length) return [];
   const [sums, subs, no] = await Promise.all([
-    sql<{ source: Other; payments: number; refunds: number; alone: number }>(`select e.source, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and e.account_id is null)::int as alone from frondsight.events e where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
+    sql<{ source: Other; payments: number; refunds: number; alone: number }>(`select e.source, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
     sql<{ source: Other; running: number; ended: number }>("select source, count(*) filter (where status <> 'ended')::int as running, count(*) filter (where status = 'ended')::int as ended from frondsight.subscriptions where site_id = $1 group by source", [site.id]),
     hosted() ? refusal(site, "payments") : undefined,
   ]);

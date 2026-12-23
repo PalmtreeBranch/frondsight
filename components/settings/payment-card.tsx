@@ -75,7 +75,7 @@ export function ProviderCard({ siteId, row, locked }: { siteId: string; row: Pro
     {row.error && <Alert tone={row.stopped ? "warning" : "danger"} title={row.stopped ? `Nothing is read from ${name} right now` : `${name} could not be read`}>{row.error}</Alert>}
     {row.until && !row.error && <Alert tone="warning" title={`The key ends on ${row.until}`}>Make a new one, and paste it under Manage, Use another key.</Alert>}
     {row.without.map(text => <Alert key={text} tone="info" title={text} />)}
-    {row.alone && <Alert tone="info" title={row.alone}>They count as revenue, but nobody can tell which visit led to them. {row.place}</Alert>}
+    {row.alone && <Alert tone="info" title={row.alone}>They count as revenue, but nobody can tell what led to them. {row.place}</Alert>}
     {changing && <KeyForm siteId={siteId} guide={row} again onDone={() => setChanging(false)} />}
     {!locked && <Hook siteId={siteId} row={row} />}
     <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${name}?`} confirm="Disconnect" done={`${name} disconnected`} action={() => unlinkProvider(siteId, row.id)}

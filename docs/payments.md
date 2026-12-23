@@ -55,7 +55,7 @@ await fetch("/api/checkout", { method: "POST", body: JSON.stringify({ plan, visi
 await polar.checkouts.create({ products: [plan], metadata: { account_id: org.id, frondsight_visit: visit } });
 ```
 
-The settings say how many payments have not found their customer.
+The settings say how many payments have no known visit.
 
 ## What counts
 

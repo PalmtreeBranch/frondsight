@@ -32,7 +32,7 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     return {
       ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
       until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? date(state.until, site.timezone) : null,
-      alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has found its customer yet" : `${count(state.alone)} of ${count(state.payments)} payments have not found their customer`) : null, place: PLACE[provider.id],
+      alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id],
       hook: { state: state.hook, said: heard, steps: hook.words(hookAddress(origin, site.id, provider.id), state.test), events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin) },
     };
   };
