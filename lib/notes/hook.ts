@@ -47,9 +47,9 @@ function isSigned(row: SourceRow, headers: Headers, body: string, key: string | 
 }
 
 /** What a message says, and the name of the project behind it. */
-function read(row: SourceRow, headers: Headers, raw: string, sent: Date | null): Told {
+function read(row: SourceRow, zone: string, headers: Headers, raw: string, sent: Date | null): Told {
   const body = bodyOf(raw, headers.get("content-type")), now = new Date(), wanted = row.settings as Wanted;
-  if (row.kind === "posts") return { name: "", found: fromMessage(body) };
+  if (row.kind === "posts") return { name: "", found: fromMessage(body, zone) };
   if (row.kind === "gitlab") return fromGitLab(body, wanted, sent, now);
   const event = headers.get("x-github-event") ?? headers.get("x-forgejo-event") ?? headers.get("x-gitea-event") ?? "";
   return event === "ping" ? { name: line(text(body, "repository", "full_name") || text(body, "organization", "login"), 200), found: [] } : fromGitHub(event, body, wanted, now);
@@ -93,7 +93,7 @@ export async function answerHook(kind: "github" | "gitlab" | "posts", id: string
     // How full the month is counts events, and a note is none.
     const no = await refusal(site, "key");
     if (no && no.reason !== "full") return json({ notes: 0, skipped: no.text });
-    return few(site) ? read(row, request.headers, raw, signed.sent) : json({ notes: 0, skipped: "More messages came in than one site can send." });
+    return few(site) ? read(row, site.timezone, request.headers, raw, signed.sent) : json({ notes: 0, skipped: "More messages came in than one site can send." });
   };
   // Whoever does not say how long a message is could send any length.
   const isLarge = SIZE[kind] > LARGE && Number(request.headers.get("content-length") ?? Infinity) > LARGE;

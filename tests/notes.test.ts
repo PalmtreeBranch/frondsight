@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Outside } from "../lib/core/outside.ts";
 import type { Site } from "../lib/core/sites.ts";
 import type { By } from "../lib/reports/types.ts";
@@ -123,7 +123,20 @@ describe("texts from outside", () => {
     const same = "2026-12-20T09:59:58.000Z";
     for (const way of [1797760798, "1797760798", 1797760798000, "2026-12-20T09:59:58Z", "2026-12-20T10:59:58+01:00", "2026-12-20 09:59:58", "2026-12-20 09:59:58 UTC", "Sun, 20 Dec 2026 09:59:58 +0000"]) expect(instant(way)!.toISOString(), String(way)).toBe(same);
     expect(instant("19 Jan 24 05:52 UTC")!.toISOString()).toBe("2024-01-19T05:52:00.000Z");
-    for (const wrong of ["yesterday", "", null, undefined, {}, NaN, Infinity, 1e300, "2".repeat(100)]) expect(instant(wrong), String(wrong)).toBeNull();
+    expect(instant(String(new Date(same)))!.toISOString()).toBe(same);
+    for (const wrong of ["yesterday", "", null, undefined, {}, NaN, Infinity, 1e300, "2".repeat(100), "Version 2", "May 2", "12/11/2026 09:30", "05-06-2026"]) expect(instant(wrong), String(wrong)).toBeNull();
+  });
+  it("say a time without a zone, which is the one of the site and never that of the server", () => {
+    // Winter, summer, the hour that a night has twice, and the one that it leaves out.
+    const ways = [["2026-12-24 09:30", "2026-12-24T08:30:00.000Z"], ["December 24, 2026 at 09:30AM", "2026-12-24T08:30:00.000Z"], ["May 6, 2026 at 01:00PM", "2026-05-06T11:00:00.000Z"], ["Thu, 24 Dec 2026 09:30:00", "2026-12-24T08:30:00.000Z"], ["2026-12-24", "2026-12-23T23:00:00.000Z"], ["2026-10-25 02:30", "2026-10-25T01:30:00.000Z"], ["2026-03-29 02:30", "2026-03-29T01:30:00.000Z"],
+      ["2026-12-24T09:30:00Z", "2026-12-24T09:30:00.000Z"], ["Thu Dec 24 09:30:00 +0000 2026", "2026-12-24T09:30:00.000Z"]];
+    for (const home of ["UTC", "America/New_York", "Asia/Kolkata"]) {
+      vi.stubEnv("TZ", home);
+      expect(new Date(2026, 0, 1).getTimezoneOffset(), home).toBe({ UTC: 0, "America/New_York": 300, "Asia/Kolkata": -330 }[home]);
+      for (const [text, at] of ways) expect(instant(text, "Europe/Stockholm")?.toISOString(), `${text} on a server in ${home}`).toBe(at);
+      expect(instant("24 Dec 2026 09:30")?.toISOString()).toBe("2026-12-24T09:30:00.000Z");
+    }
+    vi.unstubAllEnvs();
   });
 });
 
@@ -140,6 +153,7 @@ describe("a note by hand", () => {
     const { note: late } = await addNote(site, { text: "New year", at: "2026-12-31T23:30:00Z" }, key);
     expect(late).toMatchObject({ day: "2027-01-01", at: "2026-12-31T23:30:00.000Z", by: "key", author: null });
     expect((await addNote(site, { text: "Without a zone", at: "2026-06-24T09:30" }, key)).note!.at).toBe("2026-06-24T07:30:00.000Z");
+    expect((await addNote(site, { text: "As IFTTT says it", at: "June 24, 2026 at 09:30AM" }, key)).note!.at).toBe("2026-06-24T07:30:00.000Z");
     expect((await addNote(site, { text: "A date only", at: "2026-06-24" }, key)).note).toMatchObject({ day: "2026-06-24", at: null });
     expect((await addNote(site, { text: "Today" }, person)).note).toMatchObject({ at: null, day: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()) });
     expect(Date.now() - Date.parse((await addNote(site, { text: "Now" }, app)).note!.at!)).toBeLessThan(5_000);

@@ -104,7 +104,7 @@ describe("messages of everybody else", () => {
   });
   it("of X are nothing but the link, whoever hands them in", async () => {
     const link = (n: number) => `https://x.com/someuser/status/46344042414145945${n}`, feed = readFeed(`<rss><item><title>Words</title><link>${link(5)}</link><pubDate>Sun, 20 Dec 2026 09:00:00 GMT</pubDate></item></rss>`, "https://example.org/")!;
-    await saveFound(site, null, [...[{ platform: "twitter", link: link(1), content: "Words", datetime: "2026-12-20 09:00:00" }, { action: "mention_created", data: { title: "Words", url: link(2) } }, { text: "Words", link: link(3) }, { kind: "note", text: "Words", link: link(4) }].flatMap(fromMessage), ...foundIn(feed.entries, "mention")]);
+    await saveFound(site, null, [...[{ platform: "twitter", link: link(1), content: "Words", datetime: "2026-12-20 09:00:00" }, { action: "mention_created", data: { title: "Words", url: link(2) } }, { text: "Words", link: link(3) }, { kind: "note", text: "Words", link: link(4) }].flatMap(one => fromMessage(one)), ...foundIn(feed.entries, "mention")]);
     expect((await written()).map(([, text, there]) => [text, there]).sort()).toEqual([1, 2, 3, 4, 5].map(n => ["", `https://x.com/i/status/46344042414145945${n}`]));
   });
   it("can be our own form, a form of a tool, many at once, or a link alone", () => {
@@ -448,6 +448,11 @@ describe("the addresses that others send to", () => {
     expect(await tell(await answerHook("posts", "", post(body, { authorization: `Bearer ${secret}` })))).toEqual([200, { notes: 0 }]);
     for (const wrong of ["", id, `${secret}x`, secret!.slice(0, -1), secret!.replace("fsn_", "fsn-"), "fsn_", "../x"]) expect((await answerHook("posts", wrong, post(body))).status, wrong).toBe(401);
     expect(await written()).toEqual([["mention", "", "https://x.com/i/status/463440424141459456"]]);
+  });
+  it("for tools take a time without a zone for one of the site, as the API does", async () => {
+    const { id } = await addSource(site, "posts", {}, person), { secret } = await connectionOf(site, id), notes = [{ text: "From a script", time: "2026-12-01 09:30" }, { text: "From IFTTT", time: "December 1, 2026 at 09:31AM" }, { text: "With a zone", time: "2026-12-01T09:32:00Z" }];
+    expect(await tell(await answerHook("posts", secret!, post(JSON.stringify(notes))))).toEqual([200, { notes: 3 }]);
+    expect((await listNotes(site, {}, member)).notes.map(({ text, at }) => [text, at])).toEqual([["With a zone", "2026-12-01T09:32:00.000Z"], ["From IFTTT", "2026-12-01T08:31:00.000Z"], ["From a script", "2026-12-01T08:30:00.000Z"]]);
   });
   it("read no more than a message can be, and no message before that is clear", async () => {
     const { id, secret } = await github();

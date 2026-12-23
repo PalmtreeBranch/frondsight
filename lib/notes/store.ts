@@ -55,11 +55,11 @@ function dateIn(value: unknown): string {
 }
 const reachable = (at: Date) => { if (at.getUTCFullYear() < 2000 || at.getTime() > Date.now() + YEAR) throw new Error("A note can be about a day from the year 2000 on, and at most a year ahead."); };
 /** Day and time, or a moment. A moment without a time zone is one in the time zone of the site. Null when nothing was said. */
-function whenIn({ day, time, at }: NoteInput): When | null {
+function whenIn({ day, time, at }: NoteInput, zone: string): When | null {
   if (at !== undefined && at !== null && at !== "") {
     const [, date, clock] = (typeof at === "string" && /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(at.trim())) || [];
-    if (date) return whenIn({ day: date, time: clock });
-    const moment = instant(at);
+    if (date) return whenIn({ day: date, time: clock }, zone);
+    const moment = instant(at, zone);
     if (!moment) throw new Error("Write the time as 2026-12-24T09:30:00Z, or as seconds since 1970.");
     reachable(moment);
     return { day: null, time: null, at: moment };
@@ -117,7 +117,7 @@ const viewerOf = (by: By): Pick<Viewer, "kind"> => ({ kind: by.kind === "member"
 export async function addNote(site: Site, input: NoteInput, by: By): Promise<{ note: Note | null; added: boolean }> {
   const person = by.kind === "member", text = textIn(input.text, person ? TEXT.person : TEXT.other, site.privacy_guard), linked = await linkIn(input.link, site.privacy_guard);
   if (!text && !linked) throw new Error("Say what happened, or paste a link.");
-  const kind = kindIn(input.kind, linked), said = whenIn(input) ?? (linked?.at ? { day: null, time: null, at: linked.at } : null), own = ownKey(input.key), linkId = await linkIdIn(site, input.linkId);
+  const kind = kindIn(input.kind, linked), said = whenIn(input, site.timezone) ?? (linked?.at ? { day: null, time: null, at: linked.at } : null), own = ownKey(input.key), linkId = await linkIdIn(site, input.linkId);
   const when = said ?? (person ? { day: null, time: null, at: null } : { day: null, time: null, at: new Date() }), key = keyOf({ kind, own, linked, text, at: said?.at });
   const { id, added } = await tx(async db => {
     await inTurn(db, site.id);
@@ -164,7 +164,7 @@ export async function changeNote(site: Site, id: number, input: Omit<NoteInput, 
   if (!text && !link) throw new Error("Say what happened, or paste a link.");
   const kind = input.kind === undefined ? there.kind : kindIn(input.kind, linked), linkId = input.linkId === undefined ? there.linkId : await linkIdIn(site, input.linkId);
   // A time alone moves the note within its day.
-  const said = whenIn({ ...input, day: input.day ?? (input.time !== undefined ? there.day : undefined) });
+  const said = whenIn({ ...input, day: input.day ?? (input.time !== undefined ? there.day : undefined) }, site.timezone);
   const before = keyOf({ kind: there.kind, linked: there.link ? linkOf(there.link) : null, text: "" }), after = keyOf({ kind, linked, text: "" });
   await tx(async db => {
     await inTurn(db, site.id);

@@ -54,11 +54,25 @@ export function holdsWord(text: string, word: string): boolean {
   return false;
 }
 
-/** A time from outside: seconds or milliseconds since 1970, or a text. Without a time zone it is taken for UTC. */
-export function instant(value: unknown): Date | null {
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+/** A year, and the month by its name or behind the year. Nobody can tell what 05/06 is, and `Date` makes a day of "Version 2". */
+const DATE = new RegExp(`^\\d{4}([-/])\\d{2}\\1\\d{2}(?!\\d)|\\b\\d{1,2}[ -]${MONTH}[.,]?[ -]\\d{2}(?:\\d{2})?\\b|\\b${MONTH}\\.? \\d{1,2}\\b.* \\d{4}\\b`, "i");
+const ZONE = /\d\s*(?:[ap]m\s*)?(?:Z|UTC?|GMT|[ECMP][SD]T)\b|:\d{2}(?:\.\d+)?\s*[+-]\d{2}(?::?\d{2})?\b/i;
+/**
+ * A time from outside: seconds or milliseconds since 1970, or a text. One that names no time zone is of the zone that is given,
+ * and never of the one that this server happens to stand in.
+ */
+export function instant(value: unknown, zone = "UTC"): Date | null {
   if (typeof value === "string" && /^\d{9,13}$/.test(value)) return instant(Number(value));
-  if (typeof value === "string" ? value.length > 60 : typeof value !== "number") return null;
-  const bare = typeof value === "string" && /^\s*\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?\s*$/.test(value);
-  const at = new Date(typeof value === "number" ? (value > 1e11 ? value : value * 1_000) : bare ? `${(value as string).trim().replace(" ", "T")}Z` : value as string);
-  return Number.isFinite(at.getTime()) ? at : null;
+  const sure = (at: number) => (Number.isFinite(new Date(at).getTime()) ? new Date(at) : null);
+  if (typeof value === "number") return sure(value > 1e11 ? value : value * 1_000);
+  if (typeof value !== "string" || value.length > 100) return null;
+  // IFTTT writes "December 24, 2026 at 09:30AM".
+  const text = value.trim().replace(/ at (?=\d)/i, " ").replace(/(\d)([ap]m)\b/i, "$1 $2");
+  if (!DATE.test(text)) return null;
+  if (ZONE.test(text)) return sure(Date.parse(text));
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/.exec(text), clock = Date.parse(iso ? `${iso[1]}T${iso[2] ?? "00:00"}Z` : `${text} UTC`);
+  if (zone === "UTC" || !sure(clock)) return sure(clock);
+  const ahead = (at: number) => Date.parse(`${new Date(at).toLocaleString("sv-SE", { timeZone: zone }).replace(" ", "T")}Z`) - Math.floor(at / 1_000) * 1_000;
+  return sure(clock - ahead(clock - ahead(clock)));
 }

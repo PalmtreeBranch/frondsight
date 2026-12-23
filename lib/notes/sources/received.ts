@@ -26,16 +26,16 @@ function alert(body: unknown): Found[] | null {
 
 const KEY = 128;
 /** Our own form: kind, time, text, link and key, each of them only if there is something to say. */
-function own(body: unknown): Found[] {
-  const said = dig(body, "time") ?? dig(body, "at"), at = instant(said), linked = linkOf(dig(body, "link") ?? dig(body, "url")), kind = dig(body, "kind"), key = text(body, "key").slice(0, KEY);
+function own(body: unknown, zone: string): Found[] {
+  const said = dig(body, "time") ?? dig(body, "at"), at = instant(said, zone), linked = linkOf(dig(body, "link") ?? dig(body, "url")), kind = dig(body, "kind"), key = text(body, "key").slice(0, KEY);
   const words = line(text(body, "text").slice(0, READ));
   // A time that nobody can read is no reason to write down another one.
   if (!words && !linked || said !== undefined && said !== null && said !== "" && !at) return [];
   return [{ kind: isKind(kind) && kind !== "source" ? kind : linked ? "mention" : "note", at: at ?? linked?.at ?? null, text: words, link: linked?.link ?? null, ...(key ? { key } : {}) }];
 }
 
-/** The notes in a message, at most a hundred of them. One that cannot be read gives none, and nothing is wrong with that. */
-export const fromMessage = (body: unknown): Found[] => (Array.isArray(body) ? list(body).slice(0, 100) : [body]).flatMap(one => alert(one) ?? own(one));
+/** The notes in a message, at most a hundred of them. One that cannot be read gives none, and nothing is wrong with that. `zone` is the one of the site. */
+export const fromMessage = (body: unknown, zone = "UTC"): Found[] => (Array.isArray(body) ? list(body).slice(0, 100) : [body]).flatMap(one => alert(one) ?? own(one, zone));
 
 /** A message as it came: JSON, a form as many tools send it, or nothing but an address. */
 export function bodyOf(raw: string, type: string | null): unknown {
