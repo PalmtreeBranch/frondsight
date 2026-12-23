@@ -23,7 +23,7 @@ it("makes what is missing, replaces what was cut off, and then has nothing to do
   await sql("create index events_stripe_customer on frondsight.events (site_id, (props ->> 'customer')) where source = 'stripe'");
   await sql("create index events_paid_customer on frondsight.events (site_id)");
   await admin("update pg_index set indisvalid = false where indexrelid = 'frondsight.events_paid_customer'::regclass");
-  expect(await there()).toEqual({ events_paid_customer: false, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true });
+  expect(await there()).toEqual({ events_paid_customer: false, events_paid_invoice: true, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true });
   expect(await makeIndexes()).toBe(true);
   expect(await there()).toEqual(all);
   expect((await sql("select indexdef as text from pg_indexes where indexname = 'events_paid_customer'"))[0].text).toContain("customer");
@@ -50,6 +50,7 @@ it("is used for whatever a provider sent", async () => {
   const plan = async (text: string) => { const client = await pool().connect(); try { await client.query("set enable_seqscan = off; set enable_bitmapscan = off"); return (await client.query(`explain ${text}`)).rows.map(row => row["QUERY PLAN"]).join("\n"); } finally { await client.query("reset all"); client.release(); } };
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and props ->> 'payment' = 'x' and source = 'stripe'`)).toContain("events_paid_payment");
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and props ->> 'customer' = 'x' and ${fromProvider("e")}`)).toContain("events_paid_customer");
+  expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and source = 'stripe' and revenue is not null and props ->> 'invoice' = 'x' and name = 'payment_received'`)).toContain("events_paid_invoice");
   expect(await plan(`select sum(revenue) from frondsight.events e where site_id = 'a' and account_id = 'x' and revenue is not null`)).toContain("events_paid_account");
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and ${OWN_PAID} order by e.ts desc, e.id desc limit 9`)).toMatch(/^Limit.*\n.*Backward using events_paid_own/);
 });

@@ -16,7 +16,7 @@
  */
 import { sql, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { goneAmong, type Gone } from "../ingest/erase.ts";
+import { forget, goneAmong, type Gone } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
 import { ORIGIN } from "../ingest/origin.ts";
 import { claimVisits, type Visit } from "../ingest/visit.ts";
@@ -44,6 +44,9 @@ export const standsIn = (account: string | null, customer: string | null): boole
 
 /** SQL, for payments as `e` with their accounts as `a`: nobody knows what led to it. There is no account, or one that only stands in, and no visit is known of it. */
 export const LONE = `(a.channel is null and (e.account_id is null or e.account_id = e.props ->> 'customer' or e.account_id ~ '^buyer_[0-9a-f]{12}$'))`;
+
+/** Payments that never come back, under every key by which somebody can tell of them. Only a hash of each is kept. */
+export const leaveOut = (db: Queryable, siteId: string, keys: string[]) => forget(db, siteId, "payment" as Parameters<typeof forget>[2], keys);
 
 /** The visits with these keys, as far as they are here. Somebody can be signing in in one of them just now, and either sees what the other has done. */
 export async function visitsBy(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
