@@ -47,8 +47,14 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
   if (row.gone_at) return view("removed", error === "moved" ? against : `Removed. Its place is free again on ${day(new Date(row.gone_at.getTime() + 7 * DAY))}.`);
   if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);
-  if (until) return view("ready", !row.seen_at ? `${name} is ready. Replace the tag on your site, and visits arrive through it.` : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`,
-    error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < 14 * DAY ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "");
+  if (until) {
+    const warning = error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < 14 * DAY ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "";
+    // Before anybody has to hear of a bad look, there is a second one.
+    const says = error && error !== "caa" ? `${name} worked until now, and our last look went wrong. That can be chance, so we look again in ten minutes.`
+      : !row.seen_at ? warning ? `${name} works. Leave the old tag on your site until this is solved.` : `${name} is ready. Replace the tag on your site, and visits arrive through it.`
+      : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`;
+    return view("ready", says, warning);
+  }
   // Nothing can be asked for as long as the record is not right.
   if (error) return view(error === "silent" || error === "uneven" ? "certificate" : "waiting", against);
   if (row.waits === "room") return view("certificate", `${name} leads to FrondSight. There were many new certificates just now, so this one waits for its turn. It comes by itself, in three hours at the latest.`);

@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
-import { addOwnName, checkOwnName, removeOwnName } from "../app/actions/names.ts";
+import { createServer } from "node:http";
+import { addOwnName, checkOwnName, removeOwnName, testPath } from "../app/actions/names.ts";
 import { GET as asks } from "../app/api/app/[site]/names/route.ts";
 import Settings from "../app/[site]/settings/page.tsx";
+import { DomainSettings } from "../components/settings/domain.tsx";
+import { siteById } from "../lib/core/sites.ts";
 import { settledNames } from "../lib/domain/names.ts";
 import { leftOf } from "../lib/domain/say.ts";
 import { assistantPrompt, GUIDES } from "../lib/install.ts";
@@ -25,6 +28,8 @@ beforeEach(async () => {
 });
 afterAll(async () => { back(); delete world.__frondsightNames; await Promise.all([dns.close(), caddy.close(), stop()]); });
 
+/** Every word in a part of a page, drawn or not. */
+const all = (node: unknown): string => (typeof node === "string" ? node : node && typeof node === "object" ? Object.entries(node).filter(([key]) => !key.startsWith("_")).map(([, value]) => all(value)).join(" ") : "");
 /** What somebody reads on a tab, without its tags. The colours of code are spans, and stand between no words. */
 const read = async (who: Browser, tab: string) => String(await who.show(Settings, { site: "shop" }, { tab })).replace(/<!--.*?-->|<\/?span[^>]*>/g, "").replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replace(/\s+/g, " ");
 const watch = async (who: Browser) => (await who.ask(asks, "/api/app/shop/names", { site: "shop" })).json();
@@ -48,7 +53,8 @@ describe("The tab for a domain of one's own", () => {
     // Whoever cannot change anything does not send anybody anywhere either.
     expect((await watch(vic)).names).toMatchObject([{ name: "stats.acme.com", stage: "waiting" }]); expect(dns.asked).toHaveLength(asked);
     const raw = String(await vic.show(Settings, { site: "shop" }, { tab: "domain" })), shown = await read(vic, "domain"); expect(shown).toContain("There is no record for stats.acme.com yet."); expect(shown).toContain("Ask ann@example.com"); expect(shown).not.toMatch(/ (Add|Check|Remove|Put it back|Add another name) /); expect(shown).not.toContain("Through your own site"); expect(raw).not.toContain(pathKey("shop")); expect(raw).not.toContain("/p/");
-    expect(String(await ann.show(Settings, { site: "shop" }, { tab: "domain" }))).toContain(pathKey("shop"));
+    // The answer of the server holds more than what is drawn: whatever is handed to the browser counts.
+    const handed = async (role: string) => all(await DomainSettings({ site: (await siteById("shop"))!, member: { role } as never, origin: "https://stats.example.com" })); expect(await handed("admin")).toContain(pathKey("shop")); expect(await handed("viewer")).not.toContain(pathKey("shop"));
     for (const act of [() => addOwnName("shop", "two.acme.com"), () => checkOwnName("shop", "stats.acme.com"), () => removeOwnName("shop", "stats.acme.com")]) expect(await vic.run(act)).toMatchObject({ ok: false, error: expect.stringContaining("Only an editor or an admin can do this.") });
   });
   it("says what is wrong with a name, and how many there can be", async () => {
@@ -60,6 +66,23 @@ describe("The tab for a domain of one's own", () => {
   it("lets go of a name while the workspace is locked, and takes no new one", async () => {
     await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(9), certificate_until: inDays(80), try_at: inDays(1) }); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [workspace]); forgetStanding(workspace);
     expect(await ann.run(() => addOwnName("shop", "two.acme.com"))).toMatchObject({ ok: false, error: expect.stringContaining("suspended") }); expect((await watch(ann)).names).toHaveLength(1); expect(await ann.run(() => removeOwnName("shop", "stats.acme.com"))).toEqual({ ok: true });
+  });
+});
+
+describe("The way through the site itself", () => {
+  const holder = globalThis as unknown as { __frondsightOutside?: { instead(url: URL): string } };
+  it("is tested at a domain of the site, by those who may see its key, and not all the time", async () => {
+    const asked: string[] = [], server = createServer((request, response) => { asked.push(`${request.method} ${request.headers.host} ${request.url}`); request.resume(); response.writeHead(request.method === "GET" ? 200 : 410, { "content-type": "text/javascript" }).end("console.info('[frondsight] here')"); });
+    await new Promise<void>(done => server.listen(0, "127.0.0.1", done)); const { port } = server.address() as { port: number }; holder.__frondsightOutside = { instead: () => `http://127.0.0.1:${port}` };
+    try {
+      expect(await ann.run(() => testPath("shop", "nginx", "www.acme.com"))).toMatchObject({ ok: true, tried: { tone: "danger", title: "Your site sends an old key" } }); expect(asked).toHaveLength(2);
+      for (const [key, address, error] of [["nginx", "https://evil.org", "evil.org is not a domain of this site. Add it under Site first."], ["nginx", "", "Write the address of your site, such as www.example.com."], ["../x", "www.acme.com", "Choose what answers at your domain first."]] as const) expect(await ann.run(() => testPath("shop", key, address))).toEqual({ ok: false, error });
+      expect(await vic.run(() => testPath("shop", "nginx", "www.acme.com"))).toMatchObject({ ok: false, error: expect.stringContaining("Only an editor or an admin can do this.") }); expect(asked).toHaveLength(2);
+      let last: unknown; for (let i = 0; i < 40; i++) last = await ann.run(() => testPath("shop", "nginx", "")); expect(last).toEqual({ ok: false, error: "That was often enough for now. Try again in a minute." });
+    } finally { delete holder.__frondsightOutside; server.close(); delete (globalThis as any).__frondsightLimits; }
+  });
+  it("can be chosen by whoever may see the key, and offers a report where somebody reads it", async () => {
+    const shown = String(await ann.show(Settings, { site: "shop" }, { tab: "domain" })); expect(shown).toContain("What answers at your domain?"); expect(shown).toContain("Choose one"); expect(String(await vic.show(Settings, { site: "shop" }, { tab: "domain" }))).not.toContain("What answers at your domain?");
   });
 });
 

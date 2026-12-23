@@ -5,6 +5,8 @@ import type { Site } from "@/lib/core/sites.ts";
 import { tend } from "@/lib/domain/certificate.ts";
 import { addName, nameOf, removeName, wake } from "@/lib/domain/names.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
+import { PATH_GUIDES } from "@/lib/through/guides.ts";
+import { tryPath } from "@/lib/through/try.ts";
 import { run, word } from "./run";
 
 /** Each of these asks servers of somebody else. */
@@ -31,4 +33,13 @@ export async function checkOwnName(siteId: string, name: string) {
 /** Also while the workspace is locked, because somebody may need the name elsewhere. */
 export async function removeOwnName(siteId: string, name: string) {
   return run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await removeName(site.id, word(name, 253)); refresh(); });
+}
+
+/** Goes the way of a visit through the site itself: asks it for the script, and sends a visit there that is counted nowhere. */
+export async function testPath(siteId: string, key: string, address: string) {
+  return run(async () => {
+    const { site } = await openSite(siteId, "share"), guide = PATH_GUIDES.find(item => item.key === key); notTooOften(site);
+    if (!guide) throw new Error("Choose what answers at your domain first.");
+    return { tried: await tryPath(site, guide, word(address, 2_000)) };
+  });
 }

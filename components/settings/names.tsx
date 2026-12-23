@@ -47,7 +47,7 @@ function NewTag({ siteId, name, used }: { siteId: string; name: string; used: bo
 }
 
 function OneName({ siteId, shown, editable }: { siteId: string; shown: NameShown; editable: boolean }) {
-  const { name, stage, says, warning, records, wrong, at, used, facts, asleep } = shown, { busy, error, act } = useAct(), toast = useToast(), badge = BADGES[stage];
+  const { name, stage, says, warning, records, wrong, at, used, facts, asleep } = shown, { busy, error, act } = useAct(), toast = useToast(), badge = stage === "ready" && warning ? { tone: "warning" as const, label: "Needs attention" } : BADGES[stage];
   return <li className={`${ui.card} ${styles.name}`}>
     <div className={styles.head}>
       <div className={styles.title}><h3 id={idOf(name)} tabIndex={-1}>{name}</h3><Badge tone={badge.tone}>{badge.label}</Badge></div>
@@ -63,8 +63,8 @@ function OneName({ siteId, shown, editable }: { siteId: string; shown: NameShown
     {error && <Alert tone="danger" title={error} />}
     {(stage === "waiting" || stage === "broken") && records.length > 0 && <Records records={records} wrong={wrong} at={at} stage={stage} />}
     {stage === "waiting" && !asleep && <p className={ui.hint}>This page looks again every ten seconds. You can close it as well: we go on looking for a week.</p>}
-    {stage === "ready" && !used && <NewTag siteId={siteId} name={name} used={used} />}
-    {stage === "ready" && used && <details><summary className={ui.link}>Show its tag and its record</summary><div className={ui.stack}><NewTag siteId={siteId} name={name} used={used} /><Records records={records} wrong={wrong} at={at} stage={stage} /></div></details>}
+    {stage === "ready" && !used && !warning && <NewTag siteId={siteId} name={name} used={used} />}
+    {stage === "ready" && (used || warning) && <details><summary className={ui.link}>Show its tag and its record</summary><div className={ui.stack}><NewTag siteId={siteId} name={name} used={used} /><Records records={records} wrong={wrong} at={at} stage={stage} /></div></details>}
   </li>;
 }
 

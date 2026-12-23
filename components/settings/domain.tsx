@@ -1,5 +1,7 @@
+import { domainToUnicode } from "node:url";
 import { AskAdmin } from "@/components/app/ask-admin";
 import { Section, ui } from "@/components/app/ui";
+import { REPOSITORY } from "@/components/public/offer";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { isPublic } from "@/lib/checks.ts";
@@ -7,6 +9,7 @@ import { hosted } from "@/lib/core/env.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { isNear, proposal, target } from "@/lib/domain/name.ts";
 import { namesShown } from "@/lib/domain/shown.ts";
+import { supportEmail } from "@/lib/operator.ts";
 import { passed, pathKey } from "@/lib/through/path.ts";
 import { PER_SITE } from "@/lib/workspace/caps.ts";
 import { OwnNames } from "./names";
@@ -32,7 +35,7 @@ export async function DomainSettings({ site, member, origin }: { site: Site; mem
     <p className={ui.lead}>Some browsers and blockers stop whatever comes from another domain. Let the script come from your own, and more of the visits that are missing today are counted.</p>
     {target() ? <OwnNames siteId={site.id} first={await namesShown(site)} proposal={proposal(site.hostnames)} most={hosted() ? PER_SITE.names : null} editable={editable} ask={editable ? undefined : <>Only an editor or an admin can change this. <AskAdmin workspace={site.workspace_id} /></>} /> : <Nearby site={site} origin={origin} />}
     {editable && <Section title="Through your own site" hint="When you cannot make a DNS record, your own server can pass the script and the visits on.">
-      <details><summary className={ui.link}>Show how</summary><ThroughSite siteId={site.id} target={`${origin}/p/${pathKey(site.id)}`} last={passed(site.id)} now={Date.now()} /></details></Section>}
+      <ThroughSite siteId={site.id} target={`${origin}/p/${pathKey(site.id)}`} address={site.hostnames[0] ? `https://${domainToUnicode(site.hostnames[0])}` : ""} report={supportEmail() ? `mailto:${supportEmail()}` : `${REPOSITORY}/issues`} last={passed(site.id)} now={Date.now()} /></Section>}
     <Section title="What this changes, and what it does not"><ul className={ui.bullets} style={{ paddingTop: 0 }}>
       <li>What a blocker takes is the visit, and with it the source of a sale. What your server and your payment provider tell us cannot be blocked, with or without this.</li>
       <li>It is no way around a no. Whoever left a browser out with <span className={ui.code}>?frondsight=ignore</span> stays out, and a browser with Global Privacy Control still gets no id that stays.</li>
