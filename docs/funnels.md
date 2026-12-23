@@ -1,4 +1,4 @@
-# Funnels and alerts
+# Funnels
 
 A funnel is a list of things that should happen in order, such as visit, signup, first project, first payment. It shows how many get from each one to the next, and who does not.
 
@@ -23,13 +23,6 @@ You can also follow the funnel over time, and split it by channel or by anything
 
 ## Alerts
 
-There are two kinds:
+**Tell me when this happens** beside a step makes an alert about the accounts that stop there: they did the step before, and not this one within the time you give them. "No first project within 3 days of signing up." You see the message before you switch it on.
 
-- **Stuck:** something happened, and the next thing did not follow in time. "No first project within 3 days of signing up."
-- **Quiet:** an account that was active has done nothing for some days.
-
-**Tell me when this happens** on a funnel's step makes the first kind for you. Choose Slack or email under **Settings → Notifications**. A stuck account is reported once, and a quiet one each time it goes quiet again. Accounts that matched before you made the alert are listed on its page and not sent.
-
-If a message does not get through, FrondSight tries again for a day. When a [connected database](database.md) has not been read for two hours, alerts wait, because the missing step may have happened without FrondSight knowing.
-
-The weekly summary goes out on Mondays from 08:00 in your site's time zone: new and active accounts, visitors, leads and revenue with where most of them came from, what subscriptions bring in, your first funnels, and who is stuck right now.
+An alert can also tell you that somebody signed up or paid, that an account went quiet, or that the traffic jumps. [Alerts and summaries](alerts.md) has all of it.

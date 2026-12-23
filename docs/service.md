@@ -149,7 +149,7 @@ What to do afterwards:
 - Write to everybody whom the script named. They signed up in the lost hours, or came to a workspace, and have to do it again. If one of them pays already, cancel that subscription in the Dashboard and [pay it back](#paying-somebody-back), because nothing here belongs to it any more.
 - `./service.sh billing check` asks Stripe about every plan that is here.
 - Addresses of databases and Stripe keys that customers changed in these hours are the old ones again. Their sources page says so when one does not work.
-- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A weekly summary can go out a second time.
+- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A summary can go out a second time.
 - If you have [erased a visitor](#erasing-a-visitor) by hand since that moment, do it again.
 
 A restore that was interrupted, by a lost connection or because the server went down, goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service, also not a restart of the server.
