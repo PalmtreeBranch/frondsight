@@ -19,8 +19,9 @@ const { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
  */
 const text = createHash("sha256").update(JSON.stringify(migrations)).digest("hex").slice(0, 16);
 const [there] = (await pool().query("select obj_description(oid) as text from pg_namespace where nspname = 'frondsight'")).rows;
-if (there && there.text !== text) await pool().query("drop schema frondsight cascade");
-if (there?.text !== text) { await ready(); await pool().query(`comment on schema frondsight is '${text}'`); }
+const old = there?.text === "an old install";
+if (there && !old && there.text !== text) await pool().query("drop schema frondsight cascade");
+if (!old && there?.text !== text) { await ready(); await pool().query(`comment on schema frondsight is '${text}'`); }
 
 /** The name of a role for a test. Roles belong to the whole server, and other databases are tested on it at the same time. At most 17 letters. */
 export const own = (name: string) => `${name}_${database}`;

@@ -671,12 +671,16 @@ create index sessions_live on frondsight.sessions (site_id, last_at);
     sql: /* sql */ `
 -- What the overview holds visitors against: a figure such as revenue, or an event of the site's own as event:its_name. Empty means the one closest to money.
 -- left_out: { paths, addresses, countries, hosts }, compared while a visit arrives. shield: what to do when made-up visits rush in.
--- bots: { off: [ids], hidden }. keep_totals: the sums of days whose visits became too old stay. convert: count payments in other currencies as well.
+-- bots: { off: [ids], hidden }. keep_totals: the sums of days whose visits became too old stay, but not where somebody chose a shorter time.
+-- convert: count payments in other currencies as well. single_visits: visits may be looked at one by one. joined: other domains with the same visitors.
+-- own_accounts: a user is not an account of their own here. score: whether accounts are rated, and null is what fits the site.
 alter table frondsight.sites add column aim text, add column color text,
+  add column single_visits boolean not null default true, add column own_accounts boolean not null default false, add column score boolean, add column joined text[] not null default '{}',
   add column left_out jsonb not null default '{}',
   add column shield text not null default 'auto' check (shield in ('auto', 'on', 'off')), add column shield_since timestamptz, add column shield_until timestamptz,
   add column bots jsonb not null default '{}', add column keep_totals boolean not null default true, add column convert boolean not null default false,
   add column keep_click_ids boolean not null default false;
+update frondsight.sites s set keep_totals = s.retention_months is null, own_accounts = exists (select 1 from frondsight.accounts a where a.site_id = s.id);
 -- How many visits were left out on a day, and why. Nothing else about them is kept.
 create table frondsight.skipped (
   site_id text not null references frondsight.sites(id) on delete cascade,
@@ -720,13 +724,14 @@ create table frondsight.notes (
 create index notes_time on frondsight.notes (site_id, at);
 create unique index notes_key on frondsight.notes (site_id, key) where key is not null;
 
--- Pages that bots fetched, by the hour. status is 0 when nobody said it. Neither an address nor a user agent is kept.
+-- Pages that bots fetched, by the hour. After ninety days what stays is a row a month ('month'), with the pages that a bot fetched most and the rest
+-- together under an empty path. status is 0 when nobody said it. Neither an address nor a user agent is kept.
 create table frondsight.crawls (
   site_id text not null references frondsight.sites(id) on delete cascade,
-  hour timestamptz not null, bot text not null,
+  span text not null default 'hour' check (span in ('hour', 'month')), hour timestamptz not null, bot text not null,
   proof text not null check (proof in ('list', 'name', 'signature', 'none', 'failed')),
   path text not null, status smallint not null default 0, hits bigint not null default 0,
-  primary key (site_id, hour, bot, proof, path, status)
+  primary key (site_id, span, hour, bot, proof, path, status)
 );
 -- What was reported in the last two days, so that a server that sends something again does not count twice.
 create table frondsight.crawl_ids (
@@ -763,6 +768,7 @@ create table frondsight.imports (
 create index imports_site on frondsight.imports (site_id);
 create unique index imports_own on frondsight.imports (site_id) where source = 'own';
 create table frondsight.imported (
+  id bigint generated always as identity primary key,
   import_id bigint not null references frondsight.imports(id) on delete cascade,
   site_id text not null, day date not null,
   kind text not null check (kind in ('all', 'source', 'page', 'entry', 'exit', 'country', 'region', 'city', 'device', 'browser', 'os', 'host', 'event')),
@@ -795,8 +801,8 @@ alter table frondsight.subscriptions drop constraint subscriptions_source_check,
 drop index frondsight.events_stripe_customer, frondsight.events_stripe_payment;
 create index events_paid_customer on frondsight.events (site_id, (props ->> 'customer')) where source in ('stripe', 'polar', 'paddle', 'dodo', 'creem', 'woocommerce', 'shopify');
 create index events_paid_payment on frondsight.events (site_id, (props ->> 'payment')) where source in ('stripe', 'polar', 'paddle', 'dodo', 'creem', 'woocommerce', 'shopify');
--- A single payment can be left out for good.
-alter table frondsight.erased drop constraint erased_kind_check, add constraint erased_kind_check check (kind in ('account', 'user', 'customer', 'lead', 'payment'));
+-- A single payment can be left out for good, and a visitor who agreed to be recognised can be erased.
+alter table frondsight.erased drop constraint erased_kind_check, add constraint erased_kind_check check (kind in ('account', 'user', 'customer', 'lead', 'visitor', 'payment'));
 
 -- An amount in another currency is counted in the currency of the site, and what it was stays beside it.
 alter table frondsight.events add column was numeric(16, 3), add column was_currency text;
@@ -820,6 +826,7 @@ create table frondsight.outside_answers (
   primary key (site_id, service, question),
   foreign key (site_id, service) references frondsight.outside (site_id, service) on delete cascade
 );
+create index outside_answers_at on frondsight.outside_answers (at);
 
 -- What people call an event, and whether it stays out of the lists. The event itself does not change.
 create table frondsight.event_names (
@@ -849,10 +856,18 @@ create table frondsight.shares (
 create index shares_site on frondsight.shares (site_id);
 
 -- Alerts for what happens, with words and places of their own. to_whom: { slack, emails, hooks, people }, empty for where all alerts of the site go.
-alter table frondsight.alert_rules drop constraint alert_rules_kind_check, add constraint alert_rules_kind_check check (kind in ('stuck', 'quiet', 'event', 'payment', 'trial', 'traffic', 'likely')),
+alter table frondsight.alert_rules drop constraint alert_rules_kind_check, add constraint alert_rules_kind_check check (kind in ('stuck', 'quiet', 'event', 'payment', 'trial', 'traffic', 'likely', 'shield', 'broken')),
   add column subject text, add column body text, add column to_whom jsonb not null default '{}';
--- account_id is empty text for what belongs to no account. about: what the message says, and sent: where it went.
+-- account_id is empty text for what belongs to no account. about: what the message says, and sent: where it went. Both are emptied after thirty days.
 alter table frondsight.alert_firings add column event_id bigint, add column about jsonb, add column sent jsonb;
+create index firings_event on frondsight.alert_firings (event_id) where event_id is not null;
+-- Events that a rule waits for. Whoever stores one puts it here in the same transaction, so none is missed, also when a slow one ends after a quick one.
+create table frondsight.alert_queue (
+  id bigint generated always as identity primary key,
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  event_id bigint not null, at timestamptz not null default now()
+);
+create index alert_queue_site on frondsight.alert_queue (site_id, id);
 create table frondsight.hooks (
   id uuid primary key default gen_random_uuid(),
   site_id text not null references frondsight.sites(id) on delete cascade,
@@ -862,41 +877,44 @@ create table frondsight.hooks (
   created_at timestamptz not null default now()
 );
 create index hooks_site on frondsight.hooks (site_id);
--- Who does not want a kind of mail about a site any more. The address is kept as a hash.
+-- Who does not want a kind of mail about a site any more. The address is kept as a hash with a key of the install, so nobody can guess it from here.
 create table frondsight.mail_stops (
   site_id text not null references frondsight.sites(id) on delete cascade,
   kind text not null, address_hash text not null, at timestamptz not null default now(),
   primary key (site_id, kind, address_hash)
 );
--- Phones and browsers that somebody wants messages on.
+-- Phones and browsers that somebody wants messages on. Whoever knows their address and keys could write to them, so these are encrypted, and a hash finds the row.
 create table frondsight.push_devices (
   id uuid primary key default gen_random_uuid(),
   member_id uuid not null references frondsight.members(id) on delete cascade,
-  endpoint text not null unique, p256dh text not null, auth text not null, name text not null,
-  created_at timestamptz not null default now(), ok_at timestamptz, failed integer not null default 0
+  endpoint_hash text not null unique, address_enc text not null, name text not null,
+  created_at timestamptz not null default now(), ok_at timestamptz, failed_since timestamptz
 );
 create index push_devices_member on frondsight.push_devices (member_id);
 
 -- A key belongs to one site, as before: read or write. Or it is a token of a workspace, which opens all of its sites or some, and names what it may do.
 alter table frondsight.api_keys alter column site_id drop not null, add column workspace_id uuid references frondsight.workspaces(id) on delete cascade,
-  add column sites text[], add column rights text[], add column uses bigint not null default 0, add column expires_at timestamptz,
+  add column sites text[] check (cardinality(sites) > 0), add column rights text[], add column uses bigint not null default 0, add column expires_at timestamptz,
+  -- A key that was made with another one ends with it.
+  add column made_with uuid references frondsight.api_keys(id) on delete cascade,
   -- After a renewal the secret from before goes on working until then.
   add column old_hash text, add column old_until timestamptz,
   drop constraint api_keys_kind_check, add constraint api_keys_kind_check check (kind in ('write', 'read', 'token')),
   add constraint api_keys_place check (case kind when 'token' then workspace_id is not null and site_id is null else site_id is not null and workspace_id is null end);
 create index api_keys_workspace on frondsight.api_keys (workspace_id) where workspace_id is not null;
 create unique index api_keys_old on frondsight.api_keys (old_hash) where old_hash is not null;
+create index api_keys_made_with on frondsight.api_keys (made_with) where made_with is not null;
 -- sites: some of the workspace's. Without it a connection reads its one site, or all of them.
-alter table frondsight.oauth_grants add column sites text[], add column rights text[];
+alter table frondsight.oauth_grants add column sites text[] check (cardinality(sites) > 0), add column rights text[];
 alter table frondsight.oauth_clients add column secret_hash text, add column checked_at timestamptz;
--- Signing in on a machine without a browser: it shows a code, and somebody types that code where they are signed in.
+-- Signing in on a machine without a browser: it shows a code, and somebody types that code where they are signed in. Both codes are kept as hashes.
 create table frondsight.oauth_devices (
-  device_hash text primary key, user_code text not null unique,
+  device_hash text primary key, user_hash text not null unique, rights text[], refused_at timestamptz,
   client_id text not null references frondsight.oauth_clients(id) on delete cascade,
   grant_id uuid references frondsight.oauth_grants(id) on delete cascade,
   asked_at timestamptz, expires_at timestamptz not null
 );
--- What keys and connected apps changed. Kept for ninety days.
+-- What keys and connected apps changed. Kept for ninety days. about has names of fields and numbers, never the id of an account, a user or a visitor.
 create table frondsight.changes (
   id bigint generated always as identity primary key,
   workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
@@ -905,11 +923,14 @@ create table frondsight.changes (
 );
 create index changes_workspace on frondsight.changes (workspace_id, at desc);
 
--- only_sites: somebody who is in for these sites alone. Null for every site, also for those to come. The owner cannot be removed by the others.
+-- only_sites: somebody who is in for these sites alone. Null for every site, also for those to come. An admin is always in for all of them.
+-- The owner cannot be removed by the others.
 alter table frondsight.workspaces add column owner_id uuid references frondsight.members(id) on delete set null, add column self_lifted_at timestamptz;
 update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1);
-alter table frondsight.workspace_members drop constraint workspace_members_role_check, add constraint workspace_members_role_check check (role in ('admin', 'editor', 'viewer')), add column only_sites text[];
-alter table frondsight.invitations drop constraint invitations_role_check, add constraint invitations_role_check check (role in ('admin', 'editor', 'viewer')), add column only_sites text[];
+alter table frondsight.workspace_members drop constraint workspace_members_role_check, add constraint workspace_members_role_check check (role in ('admin', 'editor', 'viewer')), add column only_sites text[] check (cardinality(only_sites) > 0),
+  add constraint workspace_members_only_sites check (role <> 'admin' or only_sites is null);
+alter table frondsight.invitations drop constraint invitations_role_check, add constraint invitations_role_check check (role in ('admin', 'editor', 'viewer')), add column only_sites text[] check (cardinality(only_sites) > 0),
+  add constraint invitations_only_sites check (role <> 'admin' or only_sites is null);
 -- Whoever signs in with a link or with Google needs no password. prefs: the order of their sites, their periods, what they have read.
 alter table frondsight.members alter column password_hash drop not null, add column prefs jsonb not null default '{}';
 create table frondsight.member_logins (
@@ -919,18 +940,19 @@ create table frondsight.member_logins (
   primary key (provider, subject)
 );
 create index member_logins_member on frondsight.member_logins (member_id);
--- browser_hash: the browser that asked for the link.
-alter table frondsight.mail_links drop constraint mail_links_kind_check, add constraint mail_links_kind_check check (kind in ('signup', 'reset', 'email', 'signin')), add column browser_hash text;
+-- browser_hash: the browser that asked for the link. confirm: a large step of somebody without a password, and about says which.
+alter table frondsight.mail_links drop constraint mail_links_kind_check, add constraint mail_links_kind_check check (kind in ('signup', 'reset', 'email', 'signin', 'confirm')), add column browser_hash text, add column about jsonb;
 
 -- How likely an account is to pay, from 1 to 5, and the signs that say so.
 alter table frondsight.accounts add column score smallint, add column score_why jsonb;
 
--- Small work in the background for one site, or for the whole install when site_id is empty text.
+-- Small work in the background for one site, or for the whole install when there is no site.
 create table frondsight.chores (
-  id text not null, site_id text not null default '',
-  last_at timestamptz, ok_at timestamptz, next_at timestamptz not null default now(), failed integer not null default 0, error text, state jsonb not null default '{}',
-  primary key (id, site_id)
+  id text not null, site_id text references frondsight.sites(id) on delete cascade,
+  last_at timestamptz, ok_at timestamptz, next_at timestamptz not null default now(), failed integer not null default 0, error text, state jsonb not null default '{}'
 );
+create unique index chores_once on frondsight.chores (id, coalesce(site_id, ''));
+create index chores_site on frondsight.chores (site_id) where site_id is not null;
 create index chores_next on frondsight.chores (next_at);
 -- What the install made for itself, such as the keys that sign messages to phones.
 create table frondsight.install (key text primary key, value text not null, at timestamptz not null default now());

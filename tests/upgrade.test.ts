@@ -10,9 +10,11 @@ const run = async (address: string, ...texts: string[]) => { const client = new 
 
 beforeAll(async () => {
   await run(main, `drop database if exists "${name}" with (force)`, `create database "${name}"`);
-  await run(old.href, "create schema frondsight; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
+  // What stands here is old on purpose, so the helpers must not make it new.
+  await run(old.href, "create schema frondsight; comment on schema frondsight is 'an old install'; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
     ...migrations.slice(0, since).flatMap(({ id, sql }) => [sql, `insert into frondsight.migrations (id) values ('${id}')`]),
     "insert into frondsight.sites (id, name, timezone, currency, hostnames, created_at) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}', '2026-01-02'), ('s2', 'Blog', 'Europe/Stockholm', 'SEK', '{y.se}', '2026-01-03')",
+    "update frondsight.sites set retention_months = 6 where id = 's2'",
     // One team: an admin whose app reads one site, and a viewer whose app reads all of them.
     "insert into frondsight.members (email, password_hash, role, created_at) values ('ann@example.com', 'x', 'admin', '2026-01-01'), ('vic@example.com', 'x', 'viewer', '2026-02-01')",
     "insert into frondsight.oauth_clients (id, name, redirect_uris) values ('c1', 'App', '{https://example.com/cb}')",
@@ -46,6 +48,12 @@ it("brings the data of the first version along", async () => {
   await saveSpend("s1", readSpend("Day,Campaign,Campaign ID,Cost\n2026-12-03,Brand,21837465910,20", site, { source: "google" }).rows);
   expect((await visits())[1]).toEqual(["brand", "21837465910", true]);
   expect((await sql("select id, utm_source, utm_campaign from frondsight.accounts order by id")).map(row => [row.id, row.utm_source, row.utm_campaign])).toEqual([["a", "google", "spring-sale"], ["b", "google", null], ["c", "google", "brand"]]);
+});
+
+it("keeps the promise of a shorter time, and knows from the first day whether a site has accounts", async () => {
+  const { sql } = await import("./helpers.ts");
+  expect(await sql("select id, retention_months, keep_totals, own_accounts, single_visits, convert from frondsight.sites order by id")).toEqual([
+    { id: "s1", retention_months: null, keep_totals: true, own_accounts: true, single_visits: true, convert: false }, { id: "s2", retention_months: 6, keep_totals: false, own_accounts: false, single_visits: true, convert: false }]);
 });
 
 it("turns the team into the one workspace, and everybody may do what they could do before", async () => {
