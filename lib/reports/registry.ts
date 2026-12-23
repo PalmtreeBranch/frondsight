@@ -1,6 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
+import { sortingText } from "../core/rules.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
 import { countMatches, describeRule, listRules, matches, waitingRules } from "../alerts/rules.ts";
@@ -61,8 +62,8 @@ const said = (range: Range) => ({ from: range.from.toISOString(), to: range.to.t
 const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
 /** Every key of today reads everything. */
 const FULL = keyView(["read", "visits", "money"]);
-/** Says when something is missing from a period. A self-hosted install turns nothing away, so its answers stay as they are. */
-const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range); return gap ? { gap } : {}; };
+/** Says when something is missing from a period, which happens only on a service, and while visits from before still have to be sorted into other channels. */
+const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range), sorting = sortingText(site); return { ...(gap && { gap }), ...(sorting && { sorting }) }; };
 const back = (days: number) => ({ from: new Date(Date.now() - days * 86_400_000), to: new Date() });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
@@ -304,9 +305,10 @@ const every: Report[] = [
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, { gap }] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
+      const [databases, stripe, known] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
         from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
-      return [...(gap ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings: [gap] }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
+      const warnings = Object.values(known);
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
     },
   },
 ];
