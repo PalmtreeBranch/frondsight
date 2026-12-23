@@ -589,12 +589,13 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   sent: ({ site, uuid }) => ({ site_id: site, rule_id: uuid, kind: "event", key: "x", place: "slack", account_id: "a1" }), alert_queue: ({ site }) => ({ site_id: site, event_id: 1 }), hooks: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", url_enc: "x", secret_enc: "x", created_by: member }),
   mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
   changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
+  site_icons: ({ site }) => ({ site_id: site, host: "example.com" }),
 };
 /** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */
 const OTHERS = ["migrations", "leases", "daily_salts", "oauth_clients", "trials", "rates", "oauth_devices"];
 /** A table of a site that stays small, because there is a limit to how many somebody can make. It goes in one piece. */
 const SMALL = ["sources", "former_sources", "api_keys", "funnels", "alert_rules", "channel_rules", "links", "stripe_connections", "oauth_grants", "signals",
-  "skipped", "note_sources", "site_names", "imports", "payment_connections", "outside", "event_names", "segments", "shares", "hooks", "mail_stops", "changes", "chores", "usage_sites"];
+  "skipped", "note_sources", "site_names", "imports", "payment_connections", "outside", "event_names", "segments", "shares", "hooks", "mail_stops", "changes", "chores", "usage_sites", "site_icons"];
 
 describe("deleting", () => {
   /** A workspace with two sites and a row in every table, whose end came sixty days ago and whose admin was told in time. `n` makes ids that nothing else has. */

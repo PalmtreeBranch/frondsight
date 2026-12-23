@@ -214,7 +214,7 @@ describe("the file", () => {
   it("knows of every table whether something in it can be taken away", async () => {
     // What a restore brings back here may stay, because nobody loses or gets anything by it. Whoever adds a table adds it to PARTS or HOLDS in scripts/removals.ts, or here.
     const STAYS = {
-      "as it was at the restored moment, like the rest of the site": "alert_rules campaigns channel_rules crawls event_names funnels imported imports links notes seen_hosts segments skipped spend subscription_changes",
+      "as it was at the restored moment, like the rest of the site": "alert_rules campaigns channel_rules crawls event_names funnels imported imports links notes seen_hosts segments site_icons skipped spend subscription_changes",
       "how far some work got, or what it does next": "alert_queue chores crawl_ids leases migrations operator_notes outside_answers signals source_cursors usage usage_sites",
       "is over after minutes or days, and goes by itself": "daily_salts oauth_devices", "says only what happened": "agreements changes trials", "belongs to nobody": "oauth_clients rates",
     }, known = [...Object.values(PARTS), ...HOLDS].map(({ table }) => table);

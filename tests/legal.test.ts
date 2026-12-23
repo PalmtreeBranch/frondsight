@@ -288,7 +288,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
 const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates skipped source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was workspaces.owner_id".split(" ");
+const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was invitations.opens mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was workspaces.owner_id".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();

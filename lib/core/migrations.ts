@@ -1010,4 +1010,23 @@ alter table frondsight.imports add column days datemultirange, add column rows i
 alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
+  {
+    id: "015_roles",
+    sql: /* sql */ `
+-- Where an invitation leads to: a path of ours that begins with a site it opens.
+alter table frondsight.invitations add column opens text;
+-- The picture of a site, from its own domain. In a table of its own, so that no question for a site carries it. host: where it was asked for. Without a body there was none.
+create table frondsight.site_icons (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  host text not null, type text, body bytea, asked_at timestamptz not null default now(), check ((type is null) = (body is null))
+);
+-- Keys do no more than whoever made them may do now. Those of people who left or were lowered before that go on as they did, so nobody is written down as their maker.
+update frondsight.api_keys k set created_by = null where created_by is not null and site_id is not null and not exists (
+  select 1 from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = k.site_id and p.member_id = k.created_by and (p.role = 'admin' or k.kind = 'read')
+);
+-- A workspace that was made since there are owners has none yet, and one belongs to somebody who is no admin there any more.
+update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1)
+  where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
+`,
+  },
 ];

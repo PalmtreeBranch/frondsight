@@ -46,7 +46,9 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
       await db.query("select pg_advisory_xact_lock(7823, 1)");
       if ((await db.query("select 1 from frondsight.members limit 1")).rows.length) throw new Error("This install already has an admin. Sign in instead.");
       const [member] = (await db.query("insert into frondsight.members (email, password_hash) values ($1, $2) returning id, session_epoch", [email, hash])).rows;
-      await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [await homeWorkspace(db), member.id]);
+      const home = await homeWorkspace(db);
+      await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [home, member.id]);
+      await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [home, member.id]);
       return member;
     });
     await startSession(member);
