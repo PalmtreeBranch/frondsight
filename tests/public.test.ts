@@ -19,7 +19,7 @@ const asked = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
 const { FrontPage, frontMetadata } = await import("../components/public/front-page.tsx");
 const { default: Pricing, generateMetadata } = await import("../app/(public)/pricing/page.tsx"), { default: PublicLayout } = await import("../app/(public)/layout.tsx");
-const { LegalPage } = await import("../components/public/legal.tsx"), { legalTexts } = await import("../lib/legal/texts.ts");
+const { LegalPage, legalMetadata } = await import("../components/public/legal.tsx"), { legalTexts } = await import("../lib/legal/texts.ts");
 const { default: robots } = await import("../app/robots.ts"), { default: sitemap } = await import("../app/sitemap.ts");
 
 let off = () => {};
@@ -27,7 +27,7 @@ afterEach(() => { off(); off = () => {}; });
 afterAll(stop);
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
 
-const PAGES = ["/", "/pricing"] as const, LEGAL = ["/terms", "/privacy", "/dpa"] as const;
+const PAGES = ["/", "/pricing"] as const, LEGAL = ["/terms", "/privacy", "/dpa"] as const, TEXTS = ["terms", "privacy", "dpa"] as const;
 /** A page as it leaves the server. */
 async function show(path: (typeof PAGES | typeof LEGAL)[number]) {
   asked.headers = { "x-path": `${path}?utm_source=news`, "x-nonce": "a-nonce" };
@@ -73,20 +73,29 @@ describe("what search engines see of a service", () => {
     expect(await robots()).toEqual({ rules: { userAgent: "*", allow: "/" }, sitemap: "https://stats.example.com/sitemap.xml" });
     expect(await sitemap()).toEqual(["/", "/pricing", "/terms", "/privacy", "/dpa"].map(path => ({ url: `https://stats.example.com${path}` })));
   });
+  it("is nothing at all while strangers cannot sign up", async () => {
+    // Each of them leaves the pages whole, but not one that somebody should find.
+    for (const missing of ["PUBLIC_URL", "SMTP_URL", "OPERATOR_NAME", "SUPPORT_EMAIL", "BILLING_STRIPE_KEY"]) {
+      service({ [missing]: undefined });
+      for (const path of PUBLIC_PAGES) expect(proxy(new NextRequest(`https://stats.example.com${path}`)).headers.get("x-robots-tag"), `${missing}: ${path}`).toBeNull();
+      expect(await sitemap(), missing).toEqual([]);
+      for (const data of [frontMetadata(), generateMetadata(), ...TEXTS.map(legalMetadata)]) expect(data, missing).not.toHaveProperty("robots");
+    }
+  });
   it("names every page that stands in the frame of the public ones", () => {
     const found = readdirSync(new URL("../app/(public)", import.meta.url), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `/${entry.name}`);
     expect(found).toContain("/pricing"); expect(PUBLIC_PAGES).toEqual(expect.arrayContaining(found));
   });
   it("has a title, a description and a picture for a link, with addresses that work from anywhere", () => {
     service();
-    for (const [path, data] of [["/", frontMetadata()], ["/pricing", generateMetadata()]] as const) {
+    for (const [path, data] of [["/", frontMetadata()], ["/pricing", generateMetadata()], ...TEXTS.map(name => [`/${name}`, legalMetadata(name)] as const)] as const) {
       expect(data).toMatchObject({ robots: { index: true, follow: true }, metadataBase: new URL("https://stats.example.com"), alternates: { canonical: path }, twitter: { card: "summary_large_image" } });
       expect(data.openGraph).toMatchObject({ url: path, title: expect.stringMatching(/\w/), description: data.description, images: [{ url: `/pictures/${link.file}`, width: 1200, height: 630, alt: expect.stringContaining(TITLE) }] });
       expect(data.description!.length, path).toBeGreaterThan(50); expect(data.description!.length, path).toBeLessThan(200);
     }
     // Half an address would send a chat to the wrong place, so without one there is none.
     service({ PUBLIC_URL: undefined });
-    for (const data of [frontMetadata(), generateMetadata()]) { expect(data).toMatchObject({ robots: { index: true, follow: true }, description: expect.any(String) }); expect(data).not.toHaveProperty("openGraph"); expect(data).not.toHaveProperty("alternates"); }
+    for (const data of [frontMetadata(), generateMetadata(), ...TEXTS.map(legalMetadata)]) { expect(data).toMatchObject({ title: expect.anything(), description: expect.any(String) }); expect(data).not.toHaveProperty("openGraph"); expect(data).not.toHaveProperty("alternates"); }
   });
   it("is told what is sold in the words of the page, and no setting can break out of them", async () => {
     const told = (html: string) => JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1]);
