@@ -229,9 +229,11 @@ export async function refusals<T>(site: Pick<Site, "id" | "workspace_id">, from:
 async function full(workspaceId: string, now: Standing, from: From, at: Date): Promise<Refusal | undefined> {
   const { past, amount, trialEndsAt } = await roomOf(workspaceId, at), month = dayOf(at).slice(0, 7), browser = from === "browser" ? 0 : 1;
   const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month)!) + (from === "payments" ? payments(now) : 0);
-  if (amount.events - browser * amount.browser < most && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
+  const few = amount.events - browser * amount.browser < most;
+  if (few && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
   const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
   if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
   const when = month === dayOf(new Date()).slice(0, 7) ? `until ${monthAfter(month).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
-  return { reason: "full", text: `This workspace has taken in far more than its ${what} holds, so nothing more is taken in ${when}. ${way}` };
+  // Few events with a lot in them fill a month as well, and whoever reads that they sent too many looks for the mistake in the wrong place.
+  return { reason: "full", text: `This workspace has taken in far more ${few ? `data than its ${what} has room for, which is ${EVENT_BYTES / 1_000} kB for each event` : `than its ${what} holds`}, so nothing more is taken in ${when}. ${way}` };
 }

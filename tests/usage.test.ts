@@ -13,7 +13,7 @@ import { evaluateAlerts, listRules, waitingRules } from "../lib/alerts/rules.ts"
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { gapsIn, gapText, whatIsMissing } from "../lib/usage/gaps.ts";
-import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written } from "../lib/usage/meter.ts";
+import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written, type From } from "../lib/usage/meter.ts";
 import { pool, tx, type Queryable } from "../lib/core/db.ts";
 import { Busy } from "../lib/core/gate.ts";
 import { encrypt } from "../lib/core/secret.ts";
@@ -219,6 +219,8 @@ describe("a month that is full", () => {
   it("is full with a few events that are far too large, too", async () => {
     const workspace = await workspaceIn("active"), most = 1.5 * M * EVENT_BYTES; await used(workspace, now, { events: 10, browser: 5, bytes: most, browser_bytes: 1_000 });
     expect(await refused(workspace, "browser")).toBe("full"); expect(await refused(workspace, "key")).toBeUndefined(); countUsage(workspace, now, { bytes: 1_000 }); expect(await refused(workspace, "key")).toBe("full");
+    const why = async (from: From) => (await refusal(site(workspace), from))!.text, size = /^This workspace has taken in far more data than its plan has room for, which is 2 kB for each event, so nothing more is taken in until 1 \w+\. An admin can choose a larger plan\.$/, number = /^This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 \w+\. An admin can choose a larger plan\.$/;
+    expect(await why("browser")).toMatch(size); countUsage(workspace, now, { events: 1.5 * M, browser: 1.5 * M }); expect(await why("browser")).toMatch(number); expect(await why("key")).toMatch(size);
   });
   it("has one room for everything from before the workspace was made", async () => {
     const workspace = await workspaceIn("trial"); await used(workspace, at(-100), { events: 600_000 }); await used(workspace, at(-800), { events: 399_999 });
