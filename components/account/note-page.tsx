@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { AuthLayout } from "@/components/app/auth-layout";
+import { ForOperator } from "@/components/app/for-operator";
 import { LinkButton } from "@/components/app/link-button";
 import { Mailto } from "@/components/app/mailto";
 import { ui } from "@/components/app/ui";
 import { DEAD } from "@/lib/accounts/links.ts";
+import { hasCustomers } from "@/lib/launch/own.ts";
 import { supportEmail } from "@/lib/operator.ts";
 import { Help } from "./help";
 
@@ -27,8 +29,8 @@ export function DeadLink({ of, inside }: { of: keyof typeof DEAD; inside: boolea
   </NotePage>;
 }
 
-/** While a setting of the service is missing, nobody new gets in. */
-export function SignupClosed({ inside }: { inside: boolean }) {
-  const support = supportEmail();
-  return <NotePage title="You cannot sign up here yet" text={support ? <>Write to <Mailto address={support} />, and you hear when you can.</> : "Try again later."} foot={null}><WayIn inside={inside} /></NotePage>;
+/** While a setting of the service is missing, or its operator keeps strangers out, nobody new gets in. */
+export async function SignupClosed({ inside }: { inside: boolean }) {
+  const support = supportEmail(), later = await hasCustomers();
+  return <NotePage title={later ? "Nobody new can sign up here at the moment" : "This service is being set up"} text={<>{!later && "You cannot sign up here yet. "}{support ? <>Write to <Mailto address={support} />, and you hear when you can.</> : "Try again later."}</>} foot={<ForOperator />}><WayIn inside={inside} /></NotePage>;
 }

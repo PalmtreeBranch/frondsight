@@ -1,0 +1,7 @@
+/* A quiet strip across the page, above the mark. It is not on the green field, because it is not part of what is offered. */
+.shut { --focus-outline: var(--foreground); border-bottom: 1px solid var(--border); background: var(--surface); color: var(--foreground); font-size: var(--text-sm); }
+.shut > div { display: flex; width: min(100% - 2 * var(--gutter), 1200px); flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-inline: auto; padding-block: 10px; }
+/* As wide while it is closed, so that nothing moves away from under the pointer when it opens. */
+.shut details { flex: 1 1 280px; min-width: 0; max-width: 640px; }
+@media (pointer: coarse) { .shut summary { min-height: 44px; align-content: center; } }
+@media print { .shut { display: none; } }
