@@ -236,7 +236,7 @@ describe("the connection", () => {
   it("deletes the token, and the amounts when somebody wants that, but nothing that came from elsewhere", async () => {
     const own = { from: "2026-10-01", to: "2026-10-01", channel: "Paid social", source: "facebook", campaign: "spring-launch", campaignId: SPRING, amount: 5 };
     await saveCosts("s1", [own, { ...own, from: "2026-12-21", to: "2026-12-21", campaign: "mine", campaignId: undefined }]); ours().ran.push(ran("2026-12-22", "9", "120000000000000999", "Gone", { gone: true })); await connect(); await readAll(); expect(await stored()).toHaveLength(7);
-    expect(await disconnectMeta(site, { amounts: true })).toMatch(/^Disconnected\. The token is deleted here\. The costs that came with it are deleted as well\./); expect(await brief()).toEqual([["2026-10-01", "spring-launch", 5], ["2026-12-21", "mine", 5]]);
+    expect(await disconnectMeta(site, { amounts: true })).toMatch(/^The token is deleted here\. The costs that came with it are deleted as well\./); expect(await brief()).toEqual([["2026-10-01", "spring-launch", 5], ["2026-12-21", "mine", 5]]);
     expect(await sql("select 1 from frondsight.outside")).toEqual([]); expect(await sql("select 1 from frondsight.chores")).toEqual([]); expect(await disconnectMeta(site)).toBe(META_SAID.none);
     await connect(); await readAll(); expect(await disconnectMeta(site)).toMatch(/The costs stay\./); expect(await stored()).toHaveLength(7);
   });

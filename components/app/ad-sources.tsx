@@ -85,7 +85,7 @@ export function MetaAds({ siteId, row, ask }: { siteId: string; row: MetaRow; as
       <Button variant="ghost" disabled={busy} onClick={() => { setAmounts(false); setLeaving(true); }}>Disconnect</Button>
     </div>
     {anew && <>{steps}<MetaToken siteId={siteId} again onDone={() => setAnew(false)} /></>}
-    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title="Disconnect Meta?" text="The token is deleted, and no more costs come. The ads themselves run on." confirm="Disconnect" done="Meta is disconnected" action={() => endMetaAds(siteId, amounts)}>
+    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title="Disconnect Meta?" text="The token is deleted, and no more costs come. The ads themselves run on." confirm="Disconnect" action={async () => { const result = await endMetaAds(siteId, amounts); if (result.ok) toast("Meta is disconnected", result.told); return result; }}>
       {row.costs > 0 && <Checkbox label={`Also delete the ${count(row.costs)} ${row.costs === 1 ? "amount" : "amounts"} that came from Meta`} checked={amounts} onCheckedChange={on => setAmounts(on === true)} />}
     </ConfirmDialog>
   </>;

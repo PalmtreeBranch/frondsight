@@ -247,7 +247,7 @@ export async function disconnectMeta(site: Site, { amounts = false }: { amounts?
     return !row ? null : amounts ? takeAway(db, site.id, row.settings, Object.keys(row.settings.campaigns ?? {})) : 0;
   }, { slow: true });
   if (gone === null) return META_SAID.none;
-  return `Disconnected. The token is deleted here. ${amounts ? (gone ? "The costs that came with it are deleted as well." : "No costs had come with it.") : "The costs stay."} At Meta, you can delete the user of the token too, at business.facebook.com/settings, under Users, System users.`;
+  return `The token is deleted here. ${amounts ? (gone ? "The costs that came with it are deleted as well." : "No costs had come with it.") : "The costs stay."} At Meta, you can delete the user of the token too, at business.facebook.com/settings, under Users, System users.`;
 }
 
 export interface MetaState {
