@@ -315,6 +315,12 @@ describe("What Caddy hears", () => {
     await sql("update frondsight.sites set closed_at = now() where id = 'a'"); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [b.workspace_id]); await sql("update frondsight.workspaces set closed_at = now(), delete_after = now() + interval '7 days' where id = $1", [c.workspace_id]); forgetAllowed();
     expect(await Promise.all(["a", "b", "c"].map(name => isAllowed(`${name}.acme.com`)))).toEqual([false, false, false]);
   });
+  it("no as soon as one thing stands against a name, whatever else is written about it", async () => {
+    const good = { site_id: (await customer("a")).id, state: "good", good_until: inDays(14), certificate_until: inDays(60), asked_at: new Date() }, open = { ...good, certificate_until: null };
+    const all = { good, open, nobodys: { ...good, state: "waiting" }, lost: { ...good, state: "lost", good_until: inDays(-1) }, removed: { ...good, gone_at: new Date() }, rests: { ...open, waits: "rest" }, late: { ...open, asked_at: new Date(Date.now() - 2 * MINUTE) }, ended: { ...open, certificate_until: inDays(-1), asked_at: null } };
+    for (const [name, row] of Object.entries(all)) await insert("site_names", { ...row, name: `${name}.acme.com` });
+    forgetAllowed(); const yes: string[] = []; for (const name of Object.keys(all)) if (await isAllowed(`${name}.acme.com`)) yes.push(name); expect(yes).toEqual(["good", "open"]);
+  });
   it("from memory: a crowd of made-up names costs one question to the database", async () => {
     const site = await customer("a"); await ready(site); await isAllowed("stats.acme.com");
     // Another process changes something. A name that is known stays known for ten seconds, and one that is not is looked for again after two.
