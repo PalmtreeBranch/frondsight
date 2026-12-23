@@ -967,6 +967,12 @@ describe("ending", () => {
     expect([lived().map(sub => sub.cancel_at_period_end), (await row(other)).status]).toEqual([[true], "active"]);
     stripe.pass(31);
     expect([lived(), invoices().length]).toEqual([[], 1]);
+    // What Stripe left open for a plan that is over cannot be paid any more either.
+    const { workspace: third, sub } = await unpaid();
+    stripe.giveUp(sub.id);
+    expect([sub.status, invoices("open").length]).toEqual(["canceled", 1]);
+    await closeCheckout(third);
+    expect([(await row(third)).status, invoices("open")]).toEqual(["canceled", []]);
   });
 
   it("leaves nothing that is paid when a workspace is deleted for good", async () => {
@@ -1757,10 +1763,12 @@ describe("coming back to the page", () => {
     expect(await now(workspace)).toMatchObject({ state: "active", plan: "growth" });
     // Nothing is begun any more. Whatever else stands in the address of the page says nothing.
     expect([await asks(), await asks("email"), await asks(["stripe", "stripe"]), await asks("stripe")]).toEqual([false, false, false, true]);
-    // The event about the next period got lost.
-    await sql("update frondsight.billing set period_end = now() - interval '1 hour'");
-    expect([await asks(), await asks()]).toEqual([true, false]);
-    expect((await row(workspace)).period_end).toEqual(at(ends(sub)));
+    // The event about the next period got lost, or the one about the end, for which the operator has set a day by hand.
+    for (const [period, cancel] of [["-1 hour", null], ["-1 hour", "40 days"], ["10 days", "-1 hour"]]) {
+      await sql("update frondsight.billing set period_end = now() + $1::interval, cancel_at = now() + $2::interval", [period, cancel]);
+      expect([await asks(), await asks()]).toEqual([true, false]);
+      expect(await row(workspace)).toMatchObject({ period_end: at(ends(sub)), cancel_at: null });
+    }
     // Nor is there anything new about a plan that is over, however often somebody looks.
     stripe.giveUp(sub.id); stripe.pass(40);
     await refreshSubscription(workspace);

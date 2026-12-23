@@ -146,7 +146,7 @@ export async function refreshForPage(workspaceId: string, from?: unknown): Promi
   if (!billingReady() || !isUuid(workspaceId)) return;
   try {
     const row = await one(`select 1 from frondsight.billing where workspace_id = $1 and customer_id is not null
-      and ($2 or checkout_id is not null or (status = any($3) and coalesce(cancel_at, period_end) < now()))`, [workspaceId, from === "stripe", RUNS]);
+      and ($2 or checkout_id is not null or (status = any($3) and least(cancel_at, period_end) < now()))`, [workspaceId, from === "stripe", RUNS]);
     if (row && mayAsk(`page ${workspaceId}`)) await inTime(refreshSubscription(workspaceId));
   } catch (error) { console.error(`[frondsight] could not look at the plan of ${workspaceId} for its page:`, error instanceof Error ? printable(error.message) : error); }
 }
