@@ -1,6 +1,7 @@
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
+import { supportEmail } from "../operator.ts";
 import { ceilingIn, standing, type Standing } from "../workspace/standing.ts";
 
 /**
@@ -11,7 +12,8 @@ export interface Amount { events?: number; browser?: number; bytes?: number; bro
 const NAMES = ["events", "browser", "bytes", "browserBytes", "refused", "slowed"] as const, COLUMNS = ["events", "browser", "bytes", "browser_bytes", "refused", "slowed"];
 type Full = Required<Amount>;
 const none = (): Full => ({ events: 0, browser: 0, bytes: 0, browserBytes: 0, refused: 0, slowed: 0 });
-const put = (into: Full, amount: Amount, sign = 1) => { for (const name of NAMES) into[name] += sign * (amount[name] ?? 0); return into; };
+/** Something that is no number is left out, or nobody's counts could be written any more. */
+const put = (into: Full, amount: Amount, sign = 1) => { for (const name of NAMES) into[name] += sign * (amount[name] || 0); return into; };
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 
 /** What a row takes apart from its texts: its head, its times, its numbers and its places in the indexes. */
@@ -35,10 +37,10 @@ interface Batch { days: Map<string, { workspace: string; day: string; amount: Fu
 interface Seen { until: number; found: Promise<Room>; room?: Room }
 interface Room { from: string; to: string; past: boolean; amount: Full; trialEndsAt: Date | null }
 
-const EVERY = 2_000, REMEMBERED = 5_000;
+const EVERY = 2_000, REMEMBERED = 5_000, PATIENCE = 60_000;
 const batch = (): Batch => { const { promise, resolve } = Promise.withResolvers<void>(); return { days: new Map(), stored: promise, done: resolve }; };
 // Pages and routes each have a copy of this file, and both count.
-interface Meter { open: Batch; writing?: Batch; timer?: NodeJS.Timeout; seen: Map<string, Map<string, Seen>>; failedAt: number }
+interface Meter { open: Batch; writing?: Batch; timer?: NodeJS.Timeout; seen: Map<string, Map<string, Seen>>; /** Since when nothing could be written, and when the log last said so. */ failing?: number; failedAt: number }
 const holder = globalThis as unknown as { __frondsightMeter?: Meter };
 const meter: Meter = (holder.__frondsightMeter ??= { open: batch(), seen: new Map(), failedAt: 0 });
 
@@ -72,19 +74,20 @@ const rows = (counts: { workspace: string; day: string; amount: Full }[]) => [co
 async function write() {
   const now = (meter.writing = meter.open);
   meter.open = batch();
-  try { await sql(WRITE, rows([...now.days.values()])); now.done(); }
+  try { await sql(WRITE, rows([...now.days.values()])); now.done(); meter.failing = undefined; }
   catch (error) {
     // It is tried again together with what comes next.
     for (const { workspace, day, amount } of now.days.values()) add(meter.open.days, workspace, day, amount);
-    meter.open.awaited ||= now.awaited;
-    void meter.open.stored.then(now.done);
+    // Nobody waits for longer than a minute, or everything that came in would pile up in memory, and a process that ends would never end.
+    if (Date.now() - (meter.failing ??= Date.now()) > PATIENCE) now.done();
+    else { meter.open.awaited ||= now.awaited; void meter.open.stored.then(now.done); }
     if (Date.now() - meter.failedAt > 60_000) { meter.failedAt = Date.now(); console.error("[frondsight] what was taken in could not be written down yet:", error instanceof Error ? error.message : error); }
   }
   meter.writing = undefined;
   meter.timer = meter.open.days.size ? soon() : undefined;
 }
 
-/** Resolves once everything counted so far is stored. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for the next round. */
+/** Resolves once everything counted so far is stored, or when the database has been away for a minute. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for the next round. */
 export async function written(now = false): Promise<void> {
   const { open, writing } = meter, batches = [writing, open.days.size ? open : undefined].filter(batch => !!batch);
   for (const batch of batches) batch.awaited = true;
@@ -173,20 +176,25 @@ async function look(workspaceId: string, day: string): Promise<Room> {
 
 /** Asked every few seconds. What this process counts in between is added at once, so a long read stops where it should. */
 async function roomOf(workspaceId: string, at: Date): Promise<Room> {
-  const day = dayOf(at), now = Date.now(), months = meter.seen.get(workspaceId) ?? new Map<string, Seen>();
-  for (const [key, seen] of months) {
-    if (seen.until <= now) months.delete(key);
-    else if (seen.room && day >= seen.room.from && day < seen.room.to) return seen.room;
-  }
-  const key = day.slice(0, 7), asked = months.get(key);
-  // Two days of the month in which the workspace was made can lie on both sides of that moment.
-  if (asked) { const room = await asked.found; if (day >= room.from && day < room.to) return room; }
+  const day = dayOf(at), now = Date.now(), months = meter.seen.get(workspaceId) ?? new Map<string, Seen>(), holds = (room: Room) => day >= room.from && day < room.to;
+  for (const [key, seen] of months) if (seen.until <= now) months.delete(key); else if (seen.room && holds(seen.room)) return seen.room;
+  let key = day.slice(0, 7), asked = months.get(key);
+  // Two days of the month in which the workspace was made can lie on both sides of that moment. The second one is asked for by itself.
+  if (asked) { const room = await asked.found; if (holds(room)) return room; key = day; asked = months.get(key); if (asked) return asked.found; }
   const seen: Seen = { until: now + REMEMBERED, found: look(workspaceId, day) };
-  months.set(asked ? `${key} ${day}` : key, seen);
+  months.set(key, seen);
   meter.seen.delete(workspaceId); meter.seen.set(workspaceId, months);
   if (meter.seen.size > 5_000) meter.seen.delete(meter.seen.keys().next().value!);
   try { return (seen.room = await seen.found); }
-  catch (error) { months.delete(asked ? `${key} ${day}` : key); throw error; }
+  catch (error) { months.delete(key); throw error; }
+}
+
+/** Whether a month goes on beyond its plan, up to the ceiling. The one in which the trial ended has at least the room of the trial. */
+export async function overPlan(site: Pick<Site, "id" | "workspace_id">, at = new Date()): Promise<boolean> {
+  const now = await standing(site.workspace_id);
+  if (now.limit === null) return false;
+  const { past, amount, trialEndsAt } = await roomOf(site.workspace_id, at), limit = ceilingIn({ ...now, ceiling: now.limit }, { trial_ends_at: trialEndsAt }, dayOf(at).slice(0, 7))!;
+  return !past && (amount.events >= limit || amount.bytes >= limit * EVENT_BYTES);
 }
 
 /** Why something is not stored. The text is for the customer and names the way out. */
@@ -194,6 +202,7 @@ export interface Refusal { reason: "stopped" | "suspended" | "full"; text: strin
 /** Payments get some room beyond a full month, because a sum with holes in it is worse than none. */
 export type From = "browser" | "key" | "database" | "payments";
 
+const writeTo = (what: string) => `Write to ${supportEmail() ?? "us"} ${what}.`;
 /** Payments go on beyond a full month for so many. */
 const payments = (now: Standing) => (now.plan ? 10_000 : 1_000);
 
@@ -201,9 +210,16 @@ const payments = (now: Standing) => (now.plan ? 10_000 : 1_000);
 export async function refusal(site: Pick<Site, "id" | "workspace_id">, from: From, at = new Date()): Promise<Refusal | undefined> {
   const now = await standing(site.workspace_id);
   if (now.collects) return now.ceiling === null ? undefined : full(site.workspace_id, now, from, at);
-  if (now.state === "suspended") return { reason: "suspended", text: "This workspace is suspended, so nothing is taken in." };
+  if (now.state === "suspended") return { reason: "suspended", text: `This workspace is suspended, so nothing is taken in. ${writeTo("to sort it out")}` };
   if (now.state === "closed") return { reason: "stopped", text: "This workspace no longer exists." };
   return { reason: "stopped", text: now.state === "new" ? "This workspace has no plan yet, so nothing is taken in. An admin can choose one." : `The ${now.plan ? "plan" : "trial"} of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.` };
+}
+
+/** Which of these have no room on the day they happened, and why. */
+export async function refusals<T>(site: Pick<Site, "id" | "workspace_id">, from: From, items: T[], at: (item: T) => Date): Promise<Map<T, Refusal>> {
+  const found = new Map<T, Refusal>();
+  if (hosted()) for (const item of items) { const no = await refusal(site, from, at(item)); if (no) found.set(item, no); }
+  return found;
 }
 
 /** Whoever floods the script, whose site id is public, must not push out what comes with a key. So that is measured without what came from browsers. */
@@ -211,7 +227,7 @@ async function full(workspaceId: string, now: Standing, from: From, at: Date): P
   const { past, amount, trialEndsAt } = await roomOf(workspaceId, at), month = dayOf(at).slice(0, 7), browser = from === "browser" ? 0 : 1;
   const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month)!) + (from === "payments" ? payments(now) : 0);
   if (amount.events - browser * amount.browser < most && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
-  const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? "Write to us for a larger one." : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
+  const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
   if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
   const next = new Date(`${month}-01`); next.setUTCMonth(next.getUTCMonth() + 1);
   const when = month === dayOf(new Date()).slice(0, 7) ? `until ${next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;

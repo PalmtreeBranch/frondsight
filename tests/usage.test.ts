@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
-import { EVENT_BYTES, countUsage, refusal, storing, tally, usageOf, written, type Amount } from "../lib/usage/meter.ts";
+import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written } from "../lib/usage/meter.ts";
 import { pool, tx, type Queryable } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
@@ -52,6 +52,21 @@ describe("counting", () => {
     } finally { await sql("alter table if exists frondsight.away rename to usage"); }
     await written(); expect(said.mock.calls.join()).toContain("could not be written down yet");
   }, 15_000);
+  it("lets nobody wait for longer than a minute, and still loses nothing", async () => {
+    const workspace = await workspaceIn("active"), meter = (globalThis as any).__frondsightMeter; vi.spyOn(console, "error").mockImplementation(() => {});
+    await sql("alter table frondsight.usage rename to away");
+    try {
+      countUsage(workspace, now, { events: 2 }); let over = false; const stored = written(true).then(() => { over = true; });
+      await vi.waitFor(() => expect(meter.failing).toBeDefined()); expect(over).toBe(false); meter.failing -= 61_000; await stored;
+      // It ended without them, and nobody holds the process for them any longer.
+      expect(meter.timer.hasRef()).toBe(false); await sql("alter table frondsight.away rename to usage");
+    } finally { await sql("alter table if exists frondsight.away rename to usage"); }
+    await written(true); expect(await usageOf(workspace)).toMatchObject({ events: 2 }); expect(meter.failing).toBeUndefined();
+  }, 15_000);
+  it("is not held up for everybody by a count that is no number", async () => {
+    const workspace = await workspaceIn("active"); countUsage(workspace, now, { events: 1, bytes: NaN }); countUsage(workspace, now, { events: undefined, bytes: 5 });
+    await written(true); expect(await usageOf(workspace)).toMatchObject({ events: 1, bytes: 5 });
+  });
   it("keeps a process that ends alive until everything is written, also what came in during a write", async () => {
     const workspace = await workspaceIn("active"), meter = (globalThis as any).__frondsightMeter; let all: Promise<void> | undefined;
     await tx(async db => {
@@ -183,15 +198,27 @@ describe("a month that is full", () => {
     await used(trial, now, { events: M }); await used(scale, now, { events: 3 * M }); await used(scale, at(-31), { events: 3 * M });
     const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
     expect(await text(trial)).toBe(`This workspace has taken in far more than its trial holds, so nothing more is taken in until ${next}. An admin can choose a plan.`);
-    expect(await text(scale, at(-31))).toBe(`This workspace has taken in far more than its plan holds, so nothing more is taken in for ${at(-31).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}. Write to us for a larger one.`);
+    expect(await text(scale, at(-31))).toBe(`This workspace has taken in far more than its plan holds, so nothing more is taken in for ${at(-31).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}. Write to support@example.com for a larger one.`);
+    expect((await refusal(site(await workspaceIn("suspended")), "key"))!.text).toBe("This workspace is suspended, so nothing is taken in. Write to support@example.com to sort it out.");
   });
   it("asks the database once for many, and never again within a few seconds", async () => {
     const workspace = await workspaceIn("active"); await refused(workspace, "key"); forgetRooms();
     const asked = vi.spyOn(pool(), "query"); await Promise.all(Array.from({ length: 50 }, () => refused(workspace, "browser"))); expect(asked).toHaveBeenCalledTimes(1); await refused(workspace, "key"); expect(asked).toHaveBeenCalledTimes(1);
   });
+  it("asks once for either part of the month in which the workspace was made", async () => {
+    const workspace = await workspaceIn("active", { created_at: new Date("2026-12-10T15:00:00Z") }), many = (day: string) => Array.from({ length: 20 }, () => refused(workspace, "key", new Date(day))); await refused(workspace, "key", at(-400)); forgetRooms();
+    const asked = vi.spyOn(pool(), "query"); await Promise.all([...many("2026-12-12"), ...many("2026-12-09")]); expect(asked).toHaveBeenCalledTimes(2);
+  });
   it("tells the two parts of the month in which the workspace was made apart", async () => {
     const workspace = await workspaceIn("trial", { created_at: new Date("2026-12-10T15:00:00Z"), trial_ends_at: inDays(400) }); await used(workspace, new Date("2026-12-09"), { events: M });
     const day = (text: string) => refused(workspace, "key", new Date(text)); expect(await Promise.all([day("2026-12-09T23:00:00Z"), day("2026-12-10T00:00:00Z"), day("2026-12-31T23:00:00Z"), day("2026-11-01T00:00:00Z")])).toEqual(["full", undefined, undefined, "full"]);
+  });
+  it("knows when a month goes on beyond its plan", async () => {
+    const over = async (events: number, bytes = 0, more: Record<string, unknown> = {}, day = now) => { const workspace = await workspaceIn("active", more); await used(workspace, day, { events, bytes }); return overPlan(site(workspace), day); }, half = M / 2;
+    expect([await over(half - 1), await over(half), await over(3, half * EVENT_BYTES - 1), await over(3, half * EVENT_BYTES)]).toEqual([false, true, false, true]);
+    // What was there before the workspace was made uses up no month. And whoever pays in the middle of a month does not start it beyond the plan because of the trial.
+    expect([await over(half, 0, {}, at(-50)), await over(half, 0, { trial_ends_at: now }), await over(M, 0, { trial_ends_at: now })]).toEqual([false, false, true]);
+    expect(await overPlan(site(await workspaceIn("open")))).toBe(false); off(); off = () => {}; expect(await overPlan(site("w"))).toBe(false);
   });
   it("is forgotten when the plan changes", async () => {
     const workspace = await workspaceIn("active", {}, { plan: "starter", events: 100_000 }); await used(workspace, now, { events: 300_000 }); expect(await refused(workspace, "key")).toBe("full");
