@@ -249,6 +249,17 @@ describe("a month that is full", () => {
     const workspace = await workspaceIn("trial", { created_at: new Date("2026-12-10T15:00:00Z"), trial_ends_at: inDays(400) }); await used(workspace, new Date("2026-12-09"), { events: M });
     const day = (text: string) => refused(workspace, "key", new Date(text)); expect(await Promise.all([day("2026-12-09T23:00:00Z"), day("2026-12-10T00:00:00Z"), day("2026-12-31T23:00:00Z"), day("2026-11-01T00:00:00Z")])).toEqual(["full", undefined, undefined, "full"]);
   });
+  it("begins anew with the first moment of the next month in UTC, whatever was known a moment before", async () => {
+    const workspace = await workspaceIn("active", { created_at: new Date("2026-10-05T12:00:00Z") }), here = await makeSite("s1", { workspace_id: workspace, timezone: "Pacific/Auckland" }); await used(workspace, new Date("2026-12-03"), { events: 1.5 * M });
+    const view = (iso: string, ip: string) => recordBrowserHit(here, { s: "s1", n: "$pageview", u: "https://acme.com/" }, from(ip), new Date(iso)), days = () => sql("select day, events, refused from frondsight.usage order by day");
+    // In Auckland it has been January for hours, and in New York it stays December for hours. Neither matters.
+    await view("2026-12-31T12:00:00+00:00", "1.1.1.1"); await view("2026-12-31T23:59:59.999Z", "1.1.1.2"); await view("2027-01-01T00:00:00.000Z", "1.1.1.2"); await view("2026-12-31T19:00:01-05:00", "1.1.1.3"); await view("2027-01-01T00:59:59+01:00", "1.1.1.4");
+    await written(true); expect(await days()).toEqual([{ day: "2026-12-03", events: 1.5 * M, refused: 0 }, { day: "2026-12-31", events: 0, refused: 3 }, { day: "2027-01-01", events: 2, refused: 0 }]);
+    expect(await usageOf(workspace, new Date("2026-12-31T23:59:59.999Z"))).toMatchObject({ month: "2026-12", events: 1.5 * M, refused: 3 }); expect(await usageOf(workspace, new Date("2027-01-01T00:00:00Z"))).toMatchObject({ month: "2027-01", events: 2, refused: 0 });
+    // What comes late still belongs to the month in which it happened, and so does what comes a little too early.
+    const { accepted, errors } = await recordServerEvents(here, ["2026-12-30T10:00:00Z", "2026-11-30T23:59:59.999Z", "2027-01-01T00:04:00Z"].map(timestamp => ({ event: "order", accountId: "acme", timestamp })), new Date("2026-12-31T23:58:00Z"));
+    expect([accepted, errors.map(error => [error.index, error.message])]).toEqual([2, [[0, expect.stringContaining("nothing more is taken in")]]]); await written(true); expect(await usageOf(workspace, new Date("2027-01-01"))).toMatchObject({ events: 3 }); expect(await usageOf(workspace, new Date("2026-11-01"))).toMatchObject({ events: 1 });
+  });
   it("knows when a month goes on beyond its plan", async () => {
     const over = async (events: number, bytes = 0, more: Record<string, unknown> = {}, day = now) => { const workspace = await workspaceIn("active", more); await used(workspace, day, { events, bytes }); return overPlan(site(workspace), day); }, half = M / 2;
     expect([await over(half - 1), await over(half), await over(3, half * EVENT_BYTES - 1), await over(3, half * EVENT_BYTES)]).toEqual([false, true, false, true]);
