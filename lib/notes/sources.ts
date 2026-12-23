@@ -44,7 +44,7 @@ export interface SourceView {
   today: { added: number; left: number }; notes: number;
 }
 const COLUMNS = "s.id, s.site_id, s.kind, s.settings, s.secret_enc, s.enabled, s.last_at, s.asked_at, s.ok_at, s.error, s.state, s.created_at";
-const nameOf = ({ kind, settings }: Pick<SourceRow, "kind" | "settings">) => settings.name || (settings.url && URL.parse(settings.url)?.host) || SOURCES[kind];
+export const nameOf = ({ kind, settings }: Pick<SourceRow, "kind" | "settings">) => settings.name || (settings.url && URL.parse(settings.url)?.host) || SOURCES[kind];
 const viewOf = (row: SourceRow & { notes?: number }): SourceView => {
   const came = row.state.came?.day === new Date().toISOString().slice(0, 10) ? row.state.came : undefined;
   return { id: row.id, kind: row.kind, name: nameOf(row), enabled: row.enabled, settings: row.settings, ready: row.kind !== "gitlab" || !!row.secret_enc, lastAt: row.last_at?.toISOString() ?? null, askedAt: row.asked_at?.toISOString() ?? null, okAt: row.ok_at?.toISOString() ?? null, error: row.error, today: { added: came?.n ?? 0, left: came?.left ?? 0 }, notes: row.notes ?? 0 };
@@ -55,7 +55,7 @@ export const sourceRow = async (id: string): Promise<SourceRow | undefined> => (
 const mine = async (site: Site, id: string) => { const row = await sourceRow(id); if (row?.site_id !== site.id) throw new Error("This source is not there any more."); return row; };
 
 /** Where GitHub, GitLab or a tool has to send to. The one for tools holds its key, for those that can send no header. */
-const PATHS: Partial<Record<SourceKind, string>> = { github: "/api/hooks/github/", gitlab: "/api/hooks/gitlab/", posts: "/api/hooks/notes/" };
+export const PATHS: Partial<Record<SourceKind, string>> = { github: "/api/hooks/github/", gitlab: "/api/hooks/gitlab/", posts: "/api/hooks/notes/" };
 /** The key for the one address: the number of the source, so that it is found, and what nobody can guess. */
 const keyFor = (id: string, secret: string) => `fsn_${id.replaceAll("-", "")}_${secret}`;
 export function readKey(key: string): { id: string; secret: string } | null {
