@@ -68,4 +68,6 @@ it("asks about the names of customers where the app answers, and lets nobody els
   expect(caddy.slice(caddy.indexOf("{$DOMAIN} {"))).toMatch(/^\{\$DOMAIN\} \{\n(?:\s*#.*\n)*\s*handle \/internal\/\* \{\n\s*respond 404\n\s*\}/);
   // Without it, Caddy would get a certificate for every name that somebody points at this server.
   expect(caddy.match(/on_demand\b/g)?.length).toBe(1); expect(caddy.match(/^\s*on_demand_tls \{$/gm)?.length).toBe(1);
+  // A browser that has the script already asks whether it has changed. "No" is 304, and whoever turns that into 404 loses every visitor who comes back.
+  expect(/@nothing \{\n\s*status ([\dx ]+)\n\s*header !X-Frondsight\n/.exec(caddy)?.[1]).toBe("301 302 303 307 308 404");
 });

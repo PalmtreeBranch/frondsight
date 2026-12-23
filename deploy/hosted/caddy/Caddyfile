@@ -71,8 +71,12 @@
 		request_header -Cookie
 		request_header -Authorization
 		import app {
-			# What the app does not know, it sends to its page for signing in, with rules that are for our own name only.
-			@nothing status 3xx 404
+			# What the app does not know, it sends to its page for signing in, with rules that are for our own name only. Its other
+			# answers go through: that the script has not changed (304), and why a visit is not taken.
+			@nothing {
+				status 301 302 303 307 308 404
+				header !X-Frondsight
+			}
 			handle_response @nothing {
 				respond 404
 			}
