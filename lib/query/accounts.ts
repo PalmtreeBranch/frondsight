@@ -3,7 +3,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import { accountSql, isActivity, type Filters } from "./filters.ts";
+import { accountSql, accountsWhere, isActivity, silentSql, testsOf, type FilterKey, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
 
 export interface AccountRow {
@@ -117,6 +117,23 @@ export async function productTotals(site: Site, from: Date, to: Date): Promise<P
       r.revenue, r.paying
     from (select coalesce(sum(e.revenue), 0)::float8 as revenue, count(distinct e.account_id) filter (where e.revenue > 0) as paying from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
       where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue is not null and e.currency = $4 and not coalesce(a.excluded, false)) r`, [site.id, from, to, site.currency]))!;
+}
+
+/** The accounts that pass the filters: how many did something in a period, signed up in it and paid in it. What hangs on a visit, such as leads and revenue, is in `outcomes`. */
+export async function accountTotals(site: Site, from: Date, to: Date, filters: Filters): Promise<Pick<ProductTotals, "active" | "created" | "paying">> {
+  const params = new Params(), who = accountsWhere(params, site.id, filters), start = params.add(from), end = params.add(to), did = `from frondsight.events e join who on who.id = e.account_id where e.site_id = $1 and e.ts >= ${start} and e.ts < ${end}`;
+  return (await askOne<ProductTotals>(site.id, `with who as materialized (select a.id, a.created_at from frondsight.accounts a where ${who})
+    select (select count(distinct e.account_id) ${did} and ${isActivity("e")}) as active, (select count(*) from who where who.created_at >= ${start} and who.created_at < ${end}) as created,
+      (select count(distinct e.account_id) ${did} and e.revenue > 0 and e.currency = ${params.add(site.currency)}) as paying`, params.values))!;
+}
+
+/** Accounts of which nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and a page that goes by accounts says so. */
+export interface Silent { keys: FilterKey[]; accounts: number; of: number }
+export async function silentAccounts(site: Pick<Site, "id">, filters: Filters): Promise<Silent | null> {
+  const asked = new Map(testsOf(filters).filter(({ test }) => test !== "not" && test !== "hasnt").flatMap(({ key }) => { const silent = silentSql(key, "a"); return silent ? [[key, silent] as const] : []; })), tests = [...asked.values()];
+  if (!tests.length) return null;
+  const row = (await askOne<{ accounts: number; of: number; each: number[] }>(site.id, `select count(*) filter (where ${tests.join(" or ")}) as accounts, count(*) as of, array[${tests.map(test => `count(*) filter (where ${test})`).join(", ")}]::int[] as each from frondsight.accounts a where a.site_id = $1 and not a.excluded`, [site.id]))!;
+  return row.accounts ? { keys: [...asked.keys()].filter((_, i) => row.each[i] > 0), accounts: row.accounts, of: row.of } : null;
 }
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

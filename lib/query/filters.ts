@@ -353,4 +353,11 @@ export function userSql(params: Params, siteId: string, filters: Filters, alias 
     ...people.map(item => personPasses(params, site, filters, item, `coalesce('a:' || ${alias}.account_id, 'u:' || ${alias}.id)`)),
   ];
 }
+/** Whether an account cannot say anything about a dimension. Without a channel nobody ever saw the visit that brought it. Where it was and on what stands in columns of their own, which can be empty by themselves. */
+export function silentSql(key: FilterKey, alias: string): string | null {
+  if (!isDimension(key)) return null;
+  if (key === "service" || key in FROM) return `${alias}.channel is null`;
+  const column = COLUMNS.account[key];
+  return column ? `${alias}.${column} is null` : null;
+}
 export const accountsWhere = (params: Params, siteId: string, filters: Filters, alias = "a"): string => [`${alias}.site_id = ${params.add(siteId)}`, `not ${alias}.excluded`, ...accountSql(params, siteId, filters, alias)].join(" and ");

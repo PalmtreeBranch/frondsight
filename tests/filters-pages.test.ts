@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, stop } from "./helpers.ts";
 import { filtersOf, judge, makeWorld, mixed, singles, type Happened, type Judge, type User, type Visit, type Wanted, type World } from "./plain.ts";
-import { accountCounts, listAccounts, productTotals } from "../lib/query/accounts.ts";
+import { accountCounts, accountTotals, listAccounts, silentAccounts } from "../lib/query/accounts.ts";
 import { MODELS, type Model } from "../lib/query/attribution-math.ts";
 import { moneyReport, NONE, SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
 import { eventAccounts, eventList, eventReport, latestEvents, splitEvent } from "../lib/query/events.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
-import type { Dimension, Filters } from "../lib/query/filters.ts";
+import type { Filters } from "../lib/query/filters.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { leadReport } from "../lib/query/leads.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
@@ -100,6 +100,17 @@ describe("the pages about events", () => {
 describe("the pages about accounts", () => {
   it("accounts: the list and the numbers above it", () => agree(any, async filters => ({ list: (await listAccounts(world.site, { perPage: 1_000, filters })).rows.map(({ id }) => id).sort(), all: (await accountCounts(world.site, filters)).all }),
     wanted => { const list = world.accounts.filter(account => plain.account(account, wanted)).map(({ id }) => id).sort(); return { list, all: list.length }; }), 120_000);
+  it("the figures of the overview: who did something, signed up and paid in the period", () => agree(any, async filters => accountTotals(world.site, range.from, range.to, filters), wanted => {
+    const mine = world.accounts.filter(account => plain.account(account, wanted)), did = (test: (event: Happened) => boolean) => mine.filter(({ id }) => world.events.some(event => event.account_id === id && within(event.ts) && test(event))).length;
+    return { active: did(event => event.source !== "stripe" && !/^(trial|subscription)_/.test(event.name)), created: mine.filter(({ created_at }) => within(created_at)).length, paying: did(event => (event.revenue ?? 0) > 0) };
+  }), 120_000);
+  it("and of how many accounts nobody knows what was asked", async () => {
+    const FROM = ["channel", "service", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "entry"], HAS: Record<string, "country" | "region" | "device" | "browser" | "os" | "hostname"> = { country: "country", region: "region", device: "device", browser: "browser", os: "os", host: "hostname" }, here = world.accounts.filter(({ excluded }) => !excluded);
+    await agree(any, async filters => { const found = await silentAccounts(world.site, filters); return found && { ...found, keys: found.keys.sort() as never[] }; }, wanted => {
+      const asks = wanted.filter(({ test }) => test === "is" || test === "has").map(({ key }) => key).filter(key => FROM.includes(key) || key in HAS), dumb = (key: string) => (account: World["accounts"][number]) => (FROM.includes(key) ? account.channel : account[HAS[key]]) === null, list = here.filter(account => asks.some(key => dumb(key)(account)));
+      return list.length ? { keys: [...new Set(asks)].filter(key => here.some(dumb(key))).sort() as never[], accounts: list.length, of: here.length } : null;
+    });
+  }, 120_000);
   it("journeys: every account that did something", () => agree(any, async filters => (await journeys(world.site, range, { unit: "account", show: "events", depth: 4, start: "demo_booked" }, filters)).total,
     wanted => world.accounts.filter(account => plain.account(account, wanted) && world.events.some(event => event.account_id === account.id && within(event.ts) && event.name === "demo_booked")).length), 120_000);
   it("retention: accounts since they began, and users since they were first seen", async () => {
@@ -151,4 +162,3 @@ describe("money, customers, signups and leads", () => {
     expect(pairs.length).toBeGreaterThan(20);
   }, 120_000);
 });
-void productTotals; void ({} as Dimension);
