@@ -128,7 +128,7 @@ describe("a restore to an earlier moment", () => {
     await reset(); await makeMoment(); const restored = await everything();
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
-      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  1 payment left out", "  11 events of theirs erased",
+      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  2 payments kept out", "  11 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  2 API keys deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace", "  1 way to sign in taken away", "  1 device for messages removed",
       "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 payment provider disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
       "From the newest moment:", "  1 plan as it was bought", "  1 API key as it is now", "  1 role", "  1 password", "  3 addresses", "  1 link to a page", "  1 address for messages", "  1 source of notes", "  1 key of a payment provider", "  1 sign-in at a service outside", "  1 mail that somebody does not want any more", "",

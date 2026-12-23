@@ -17,6 +17,8 @@ export const INDEXES: { name: string; table: string; on: string; instead?: strin
   { name: "events_paid_own", table: "events", on: "(site_id, ts, id) where source in ('server', 'sync') and (revenue is not null or was is not null)" },
   // What a webhook of Stripe told of the payments of one invoice, see lib/stripe/parts.ts.
   { name: "events_paid_invoice", table: "events", on: "(site_id, (props ->> 'invoice')) where source = 'stripe' and props ->> 'invoice' is not null" },
+  // Orders of a shop that went through a Stripe account of its own, by their number over there, see lib/payments/charge.ts.
+  { name: "events_paid_charge", table: "events", on: "(site_id, (props ->> 'charge'), ts) where props ->> 'charge' is not null" },
 ];
 const LOCK = 718203992, HOURS = 6 * 60 * 60_000;
 

@@ -23,7 +23,7 @@ it("makes what is missing, replaces what was cut off, and then has nothing to do
   await sql("create index events_stripe_customer on frondsight.events (site_id, (props ->> 'customer')) where source = 'stripe'");
   await sql("create index events_paid_customer on frondsight.events (site_id)");
   await admin("update pg_index set indisvalid = false where indexrelid = 'frondsight.events_paid_customer'::regclass");
-  expect(await there()).toEqual({ events_paid_customer: false, events_paid_invoice: true, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true });
+  expect(await there()).toEqual({ events_paid_charge: true, events_paid_customer: false, events_paid_invoice: true, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true });
   expect(await makeIndexes()).toBe(true);
   expect(await there()).toEqual(all);
   expect((await sql("select indexdef as text from pg_indexes where indexname = 'events_paid_customer'"))[0].text).toContain("customer");

@@ -78,7 +78,7 @@ export const HOLDS: { kind: "account" | "user" | "customer" | "lead" | "payment"
   ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
   { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" }, { kind: "customer", table: "checkouts", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
-  // A payment that somebody left out for good.
+  // A payment that somebody left out for good, and those of whoever was erased.
   { kind: "payment", table: "events", id: "dedupe_key", only: fromProvider("e").slice(2) },
 ];
 
@@ -114,7 +114,7 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   await db.query(`insert into erased_now select found.* from (${HOLDS.map(({ kind, table, id, only = "true" }) => `select site_id, '${kind}' as kind, ${id} as id from frondsight.${table} where site_id = any($1) and ${id} is not null and ${only}`).join(" union ")}) found
     join newest_erased n on n.site_id = found.site_id and n.kind = found.kind and n.hash = encode(sha256(convert_to(found.site_id || ':' || found.kind || ':' || found.id, 'UTF8')), 'hex')`, [sites]);
   await db.query("analyze erased_now");
-  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"], ["payment", "payment left out", "payments left out"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
+  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"], ["payment", "payment kept out", "payments kept out"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
   let events = await run("delete from frondsight.events e using erased_now g where g.kind = 'lead' and e.site_id = g.site_id and e.dedupe_key = 'l:' || g.id");
   // What was given back of a payment goes with it, or it would stand there as a loss.
   await db.query(`insert into erased_now select b.site_id, 'payment', b.dedupe_key from erased_now g join frondsight.events p on p.site_id = g.site_id and p.dedupe_key = g.id join frondsight.events b on b.site_id = p.site_id and b.source = p.source and b.name = 'refund' and b.props->>'payment' = coalesce(p.props->>'payment', p.dedupe_key) where g.kind = 'payment'`);
