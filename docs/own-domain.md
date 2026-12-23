@@ -40,7 +40,7 @@ With `crossorigin="anonymous"` the browser keeps the cookies of your site at hom
 - What your server and your payment provider send still goes to `https://analytics.example.com`. A name answers for the script and for visits, and for nothing else.
 - Keep the record for as long as the tag is on your site. FrondSight looks at it once a day, and renews the certificate in time.
 
-A name belongs to one site. On a service, a site has room for three.
+A name belongs to one site, and helps on the domain that it is part of. When your site runs on several domains, each can have a name with a tag of its own. On a service, a site has room for three.
 
 ### What the page can say
 
