@@ -8,6 +8,8 @@ import { setPassword } from "../lib/auth/password.ts";
 import { endSubscription } from "../lib/billing/billing.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { removeLead } from "../lib/ingest/leads.ts";
+import { sha256 } from "../lib/core/secret.ts";
+import { disconnectProvider } from "../lib/payments/connect.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
 import { closeSite, closeWorkspace, removeClosed } from "../lib/workspace/close.ts";
@@ -49,6 +51,7 @@ async function makeMoment() {
   for (const key of [83, 84]) await insert("push_devices", { id: id(key), member_id: LEE, endpoint_hash: `phone ${key}`, address_enc: "x", name: "Phone", created_at: before });
   for (const subject of ["jo", "jo's old one"]) await insert("member_logins", { provider: "google", subject, member_id: JO, created_at: before });
   for (const key of [85, 86]) await insert("note_sources", { id: id(key), site_id: "shop", kind: "github", secret_enc: `secret ${key}`, created_at: before });
+  await insert("subscriptions", { site_id: "shop", id: "po:sub", source: "polar", status: "active", currency: "EUR", monthly: 9, started_at: before }); await insert("subscriptions", { site_id: "shop", id: "pa:sub", source: "paddle", status: "active", currency: "EUR", monthly: 9, started_at: before });
   for (const [key, provider] of [[87, "polar"], [88, "paddle"]] as [number, string][]) await insert("payment_connections", { id: id(key), site_id: "shop", provider, key_enc: `key ${key}`, key_end: "1234", connected_at: before, heard_at: before });
   for (const service of ["google_search", "meta_ads"]) await insert("outside", { site_id: "shop", service, kind: "person", secret_enc: `secret of ${service}`, created_at: before });
   for (const name of ["a.example.com", "b.example.com"]) await insert("site_names", { site_id: "shop", name, state: "good", try_at: later, created_at: before });
@@ -66,6 +69,8 @@ async function makeMoment() {
     // A payment of a customer of whom it was not known yet whose it is.
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "st:in_1" });
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_other" }), dedupe_key: "st:in_2" });
+    // Two payments with what was given back of them, and what a person did with one of the two is only known afterwards.
+    for (const [key, name, revenue] of [["po:one", "payment", 9], ["po:one-back", "refund", -4], ["po:two", "payment", 9], ["po:two-back", "refund", -4]] as [string, string, number][]) await insert("events", { ...row, name, source: "polar", revenue, currency: "EUR", props: JSON.stringify({ customer: "polar:1", payment: key.replace("-back", "") }), dedupe_key: key });
     // What the customer's own server said about it is not from Stripe, and stays.
     await insert("events", { ...row, name: "invoice_seen", source: "server", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "s:own" });
     for (const [key, source, extra] of [["s:1", "server", {}], ["s:2", "server", {}], ["s:3", "server", { account_id: "org_1" }], ["b:4", "browser", { user_id: "o'rg_ü/jane" }], ["b:5", "browser", {}]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: "demo", ...extra }); await insert("events", { ...row, name: "lead", source, dedupe_key: `l:${key}`, ...extra }); }
@@ -94,7 +99,7 @@ async function liveOn() {
   await sql("update frondsight.workspaces set gift_plan = 'scale', gift_until = $2 where id = $1", [GAMMA, inDays(30)]); await insert("notices", { workspace_id: ACME, kind: "usage-80", period: "2026-12/500000" });
   await sql("delete from frondsight.shares where id = 'page-1'"); await sql("update frondsight.shares set shows = '{web}', password_hash = 'x' where id = 'page-2'"); await sql("delete from frondsight.hooks where id = $1", [id(81)]); await sql("update frondsight.hooks set secret_enc = 'a new one' where id = $1", [id(82)]);
   await sql("delete from frondsight.push_devices where id = $1", [id(83)]); await sql("delete from frondsight.member_logins where subject = 'jo''s old one'"); await sql("delete from frondsight.note_sources where id = $1", [id(85)]); await sql("update frondsight.note_sources set enabled = false where id = $1", [id(86)]);
-  await sql("delete from frondsight.payment_connections where id = $1", [id(87)]); await sql("update frondsight.payment_connections set key_enc = 'a new one', key_end = '9876' where id = $1", [id(88)]); await sql("delete from frondsight.outside where service = 'google_search'"); await sql("update frondsight.outside set secret_enc = 'a new one'");
+  await disconnectProvider("shop", "polar"); await insert("erased", { site_id: "shop", kind: "payment", hash: sha256("shop:payment:po:one"), erased_at: inDays(-1) }); await sql("delete from frondsight.events where site_id = 'shop' and dedupe_key like 'po:one%'"); await sql("update frondsight.payment_connections set key_enc = 'a new one', key_end = '9876' where id = $1", [id(88)]); await sql("delete from frondsight.outside where service = 'google_search'"); await sql("update frondsight.outside set secret_enc = 'a new one'");
   await sql("delete from frondsight.site_names where name = 'a.example.com'"); await sql("update frondsight.site_names set gone_at = $1", [inDays(-1)]); await insert("mail_stops", { site_id: "shop", kind: "weekly", address_hash: "who has had enough", at: inDays(-1) });
   await sql("delete from frondsight.api_keys where id = $1", [id(44)]); await sql("update frondsight.api_keys set old_hash = hash, old_until = $2, hash = 'renewed', sites = '{shop}' where id = $1", [id(45), soon]);
   // These two are new, and the restored moment cannot know them.
@@ -123,9 +128,9 @@ describe("a restore to an earlier moment", () => {
     await reset(); await makeMoment(); const restored = await everything();
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
-      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  9 events of theirs erased",
+      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  1 payment left out", "  11 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  2 API keys deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace", "  1 way to sign in taken away", "  1 device for messages removed",
-      "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 payment provider disconnected", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
+      "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 payment provider disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
       "From the newest moment:", "  1 plan as it was bought", "  1 API key as it is now", "  1 role", "  1 password", "  3 addresses", "  1 link to a page", "  1 address for messages", "  1 source of notes", "  1 key of a payment provider", "  1 sign-in at a service outside", "  1 mail that somebody does not want any more", "",
       `The workspace Delta (${DELTA}) was made since then. Its admins: dan@example.com. It pays, as cus_delta at Stripe.`, "sam@example.com came to Acme since then, and has to be invited again.", "",
       "Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know.", "To do it: the same command with --yes",

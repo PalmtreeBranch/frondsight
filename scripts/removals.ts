@@ -1,5 +1,7 @@
 import { one, tx, type Queryable } from "../lib/core/db.ts";
 import { several } from "../lib/format.ts";
+import { disconnectProvider } from "../lib/payments/connect.ts";
+import { fromProvider } from "../lib/payments/names.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
 import { removeClosed } from "../lib/workspace/close.ts";
@@ -71,15 +73,17 @@ export async function exportRemovals(since: string, out: Say, note: Say): Promis
 }
 
 /** Where ids of a customer's customers stand. What is found by its mark in `erased` goes from every one of them. */
-export const HOLDS: { kind: "account" | "user" | "customer" | "lead"; table: string; id: string; only?: string }[] = [
+export const HOLDS: { kind: "account" | "user" | "customer" | "lead" | "payment"; table: string; id: string; only?: string }[] = [
   ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings", "sent"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
   ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
   { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" }, { kind: "customer", table: "checkouts", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
+  // A payment that somebody left out for good.
+  { kind: "payment", table: "events", id: "dedupe_key", only: fromProvider("e").slice(2) },
 ];
 
 type Counts = [n: number, one: string, many?: string][];
-interface Result { /** Taken away again, by what it is. */ gone: Counts; /** From the newest moment. */ taken: Counts; /** What the restored moment does not have, and what somebody has to look after. */ lost: string[]; sources: { id: string; site_id: string; forget: boolean }[]; stripe: string[]; delete: boolean }
+interface Result { /** Taken away again, by what it is. */ gone: Counts; /** From the newest moment. */ taken: Counts; /** What the restored moment does not have, and what somebody has to look after. */ lost: string[]; sources: { id: string; site_id: string; forget: boolean }[]; stripe: string[]; providers: { site_id: string; provider: string }[]; delete: boolean }
 
 async function work(db: Queryable, file: Record<string, unknown[]>, since: Date): Promise<Result> {
   const latest = (await db.query(LATEST)).rows[0].at as Date | null;
@@ -110,10 +114,14 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   await db.query(`insert into erased_now select found.* from (${HOLDS.map(({ kind, table, id, only = "true" }) => `select site_id, '${kind}' as kind, ${id} as id from frondsight.${table} where site_id = any($1) and ${id} is not null and ${only}`).join(" union ")}) found
     join newest_erased n on n.site_id = found.site_id and n.kind = found.kind and n.hash = encode(sha256(convert_to(found.site_id || ':' || found.kind || ':' || found.id, 'UTF8')), 'hex')`, [sites]);
   await db.query("analyze erased_now");
-  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
+  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"], ["payment", "payment left out", "payments left out"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
   let events = await run("delete from frondsight.events e using erased_now g where g.kind = 'lead' and e.site_id = g.site_id and e.dedupe_key = 'l:' || g.id");
+  // What was given back of a payment goes with it, or it would stand there as a loss.
+  await db.query(`insert into erased_now select b.site_id, 'payment', b.dedupe_key from erased_now g join frondsight.events p on p.site_id = g.site_id and p.dedupe_key = g.id join frondsight.events b on b.site_id = p.site_id and b.source = p.source and b.name = 'refund' and b.props->>'payment' = coalesce(p.props->>'payment', p.dedupe_key) where g.kind = 'payment'`);
   for (const { kind, table, id, only } of HOLDS) { const n = await run(`delete from frondsight.${table} t using erased_now g where g.kind = '${kind}' and t.site_id = g.site_id and t.${id} = g.id${only ? ` and t.${only}` : ""}`); if (table === "events") events += n; }
   gone.push([events, "event of theirs erased", "events of theirs erased"]);
+  // Which payment a page view came back from says nothing any more once the page view is gone.
+  await run("delete from frondsight.checkouts c where c.site_id = any($1) and c.visit is not null and not exists (select 1 from frondsight.events e where e.site_id = c.site_id and e.dedupe_key = 'b:' || c.visit)", [sites]);
 
   // How a workspace stands, and what was bought, come from the newest moment. What is closed or locked there stays so.
   gone.push([await number("from frondsight.workspaces w join newest_workspaces n on n.id = w.id where n.closed_at is not null and w.closed_at is null"), "workspace closed", "workspaces closed"]);
@@ -163,17 +171,21 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   // For the functions that disconnect, a closed site no longer exists. What it brought in goes with it, so here only the way to it goes.
   const closed = "not exists (select 1 from frondsight.sites s join frondsight.workspaces w on w.id = s.workspace_id where s.id = t.site_id and s.closed_at is null and w.closed_at is null)";
   await db.query(`insert into frondsight.former_sources (${PARTS.former.columns}) select ${PARTS.former.columns.split(", ").map(column => `n.${column}`).join(", ")} from newest_former n join frondsight.sources t on t.id = n.id where ${closed} on conflict do nothing`);
-  const closedSources = await missing("sources", "sources", `${inSite} and ${closed}`), closedStripe = await run(`delete from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite} and ${closed}`);
+  const closedPayments = await missing("payment_connections", "payments", `${inSite} and ${closed}`), closedSources = await missing("sources", "sources", `${inSite} and ${closed}`), closedStripe = await run(`delete from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite} and ${closed}`);
   const sources = await rows<Result["sources"][number]>(`select t.id, t.site_id, not exists (select 1 from newest_former f where f.id = t.id) as forget from frondsight.sources t where not exists (select 1 from newest_sources n where n.id = t.id) and ${inSite}`);
   const stripe = (await rows<{ site_id: string }>(`select t.site_id from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite}`)).map(row => row.site_id);
-  gone.push([closedSources + sources.length, "database disconnected", "databases disconnected"], [closedStripe + stripe.length, "Stripe account disconnected", "Stripe accounts disconnected"]);
+  const providers = await rows<Result["providers"][number]>(`select t.site_id, t.provider from frondsight.payment_connections t where not exists (select 1 from newest_payments n where n.id = t.id) and ${inSite}`);
+  gone.push([closedSources + sources.length, "database disconnected", "databases disconnected"], [closedStripe + stripe.length, "Stripe account disconnected", "Stripe accounts disconnected"], [closedPayments + providers.length, "payment provider disconnected", "payment providers disconnected"]);
   gone.push([await run("update frondsight.sources s set enabled = false from newest_sources n where n.id = s.id and s.enabled and not n.enabled"), "database switched off", "databases switched off"]);
 
   // What else leads out of a site or into it.
-  for (const [name, one, many, change] of [["shares", "link to a page ended", "links to pages ended", "link to a page"], ["hooks", "address for messages removed", "addresses for messages removed", "address for messages"], ["streams", "source of notes removed", "sources of notes removed", "source of notes"], ["payments", "payment provider disconnected", "payment providers disconnected", "key of a payment provider"]] as const) {
+  for (const [name, one, many, change] of [["shares", "link to a page ended", "links to pages ended", "link to a page"], ["hooks", "address for messages removed", "addresses for messages removed", "address for messages"], ["streams", "source of notes removed", "sources of notes removed", "source of notes"]] as const) {
     gone.push([await missing(partOf(name).table, name, inSite), one, many]);
     taken.push([await renew(name), change, change.replace(/^(\S+)/, word => (word === "address" ? "addresses" : `${word}s`))]);
   }
+  // Another key can be one for another shop, so everything is asked for once more.
+  await run("update frondsight.payment_connections t set again_at = now() from newest_payments n where n.id = t.id and n.key_enc is distinct from t.key_enc");
+  taken.push([await renew("payments"), "key of a payment provider", "keys of payment providers"]);
   gone.push([await run(`delete from frondsight.outside t where not exists (select 1 from newest_outside n where n.site_id = t.site_id and n.service = t.service) and ${inSite}`), "service outside disconnected", "services outside disconnected"]);
   taken.push([await renew("outside", 2), "sign-in at a service outside", "sign-ins at services outside"]);
   gone.push([await run(`delete from frondsight.site_names t where not exists (select 1 from newest_addresses n where n.site_id = t.site_id and n.name = t.name) and ${inSite}`) + await run("update frondsight.site_names t set gone_at = n.gone_at from newest_addresses n where n.site_id = t.site_id and n.name = t.name and n.gone_at is not null and t.gone_at is null"), "address of somebody's own taken away", "addresses of somebody's own taken away"]);
@@ -184,7 +196,7 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   for (const row of await rows<{ email: string; name: string; there: boolean }>(`select m.email, w.name from newest_places n join newest_members m on m.id = n.member_id join frondsight.workspaces w on w.id = n.workspace_id where w.closed_at is null and not exists (select 1 from frondsight.workspace_members p where p.workspace_id = n.workspace_id and p.member_id = n.member_id) order by w.name, m.email`)) lost.push(`${row.email} came to ${row.name} since then, and has to be invited again.`);
   for (const row of await rows<{ id: string; name: string }>("select w.id, w.name from frondsight.workspaces w join newest_workspaces n on n.id = w.id where w.closed_at is null and not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin') and exists (select 1 from newest_places p where p.workspace_id = w.id and p.role = 'admin') order by w.name")) lost.push(`${row.name} has no admin any more, because all of them came since then. Once one of them has signed up again: admin ${row.id} <email> --yes`);
   for (const [n, one, many] of [[await number("from frondsight.workspaces w where not exists (select 1 from newest_workspaces n where n.id = w.id)" + ` and w.id::text not ${deleted("workspace")}`), "workspace"], [await number("from frondsight.sites s where not exists (select 1 from newest_sites n where n.id = s.id)" + ` and s.id not ${deleted("site")}`), "site"], [await number("from frondsight.members m where not exists (select 1 from newest_members n where n.id = m.id)" + ` and m.id::text not ${deleted("member")}`), "person", "people"]] as [number, string, string?][]) if (n) lost.push(`${several(n, one, many)} ${n === 1 ? "is" : "are"} missing in the newest moment without having been deleted by anybody. ${n === 1 ? "It stays" : "They stay"} here, with everything that belongs to ${n === 1 ? "it" : "them"}.`);
-  return { gone, taken, lost, sources, stripe, delete: gone[0][0] + gone[1][0] > 0 };
+  return { gone, taken, lost, sources, stripe, providers, delete: gone[0][0] + gone[1][0] > 0 };
 }
 
 /** What the transaction found out, on its way out of one that must not count. */
@@ -210,6 +222,8 @@ export async function applyRemovals(text: string, sure: boolean, say: Say): Prom
   if (!sure) { say("Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know."); say("To do it: the same command with --yes"); return; }
   for (const source of result.sources) await removeSource(source.site_id, source.id, source.forget);
   for (const site of result.stripe) await disconnectStripe(site);
+  // Its subscriptions go as well, because nobody would say any more when one ends. It is told over there too, and whoever does not answer is left alone.
+  for (const { site_id, provider } of result.providers) await disconnectProvider(site_id, provider);
   if (result.delete) await removeClosed(new Date());
   // It goes on when one of them cannot be deleted, such as while Stripe does not answer. That one stays closed.
   const { workspaces, sites: single } = (await one<{ workspaces: number; sites: number }>("select (select count(*)::int from frondsight.workspaces where delete_after < now()) as workspaces, (select count(*)::int from frondsight.sites where delete_after < now()) as sites"))!;
