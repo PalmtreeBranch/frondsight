@@ -1,12 +1,15 @@
+import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
-import { at, front, leave } from "./strangers.ts";
+import { at, front, leave, network } from "./strangers.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
 import { exploreSource } from "../lib/sync/check.ts";
 import { inTurn } from "../lib/sync/connection.ts";
+import { readDueSources } from "../lib/sync/due.ts";
+import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
 import { parseMapping } from "../lib/sync/mapping.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
@@ -291,6 +294,14 @@ describe("the database of a customer", () => {
     await inTurns(id); expect(await events()).toBe(6_500); await expectCounted(site.workspace_id);
   });
 
+  it("goes on in another connection before one has brought too much", async () => {
+    await begin(); await fill({ notes: 2_500 }); const id = await give(only("notes"));
+    // Up to 200 MB in all, and a page can bring 32 of them.
+    const received = vi.spyOn(Guard.prototype, "received", "get").mockReturnValue(170_000_000);
+    expect(await read(id)).toMatchObject({ events: 1_000 }); expect(await listed()).toMatchObject({ doing: "reading", last_error: null });
+    received.mockReturnValue(160_000_000); expect(await read(id)).toMatchObject({ events: 1_500 }); expect(await listed()).toMatchObject({ doing: "read" }); expect(seen.opened).toHaveLength(2);
+  });
+
   it("is only asked for by a page, and read in the background", async () => {
     await begin(); await fill({ notes: 10 });
     const id = await give(only("notes")), other = (await makeSite("s2")).id;
@@ -321,5 +332,113 @@ describe("what a line left out", () => {
   it("adds up what is new after that, and knows of at least one where nobody can tell", () => {
     expect(leaveOut({ days: { a: 3 } }, { a: 2, b: 0, c: 1 }, true)).toEqual({ left: { days: { a: 5, b: 1, c: 1 } }, news: { a: 2, b: 1, c: 1 } });
     expect(leaveOut({ days: { b: 1 } }, { b: 0 }, false)).toEqual({ left: { days: { b: 1 } }, news: {} });
+  });
+});
+
+describe("the background work of a hosted install", () => {
+  const { username, password, pathname } = new URL(process.env.TEST_DATABASE_URL!), NAMES = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  let asked: string[], open = async () => {};
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000), read = (minutes: number) => ({ last_started_at: ago(minutes), last_ok_at: ago(minutes - 0.1) });
+  beforeEach(async () => {
+    back = hostedOn(); const port = await front();
+    ({ asked } = network(Object.fromEntries(NAMES.map((name, i) => [`${name}.example.com`, [`8.8.8.${i + 1}`]])), Object.fromEntries(NAMES.map((_, i) => [`8.8.8.${i + 1}`, port]))));
+  });
+  afterEach(async () => { await open(); open = async () => {}; });
+  /** Until `open` is called, nobody can read the notes, and every read that has begun waits there. */
+  async function shut() {
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await client.connect(); await client.query("begin; lock table turns.notes in access exclusive mode");
+    open = async () => { open = async () => {}; await client.end(); };
+  }
+  /** A database that is called like this, in a workspace of its own unless there is one already. */
+  async function has(name: string, state: Record<string, unknown> = {}, workspace?: string) {
+    const workspace_id = workspace ?? await workspaceIn("active"), site_id = `site-${name}`; await makeSite(site_id, { workspace_id });
+    const { id } = await insert("sources", { site_id, name, address_enc: encrypt(writeAddress(readAddress(`postgres://${username}:${password}@${name}.example.com:5432${pathname}`))), mapping: JSON.stringify(only("notes")), ...state });
+    return { id: id as string, site: site_id, workspace: workspace_id };
+  }
+  const contacted = () => asked.map(host => host.split(".")[0]);
+  const at = async (id: string) => { const { site_id } = await sourceOf(id); return (await listSources(site_id)).find(source => source.id === id)!; };
+
+  it("takes what has waited longest, three at once, and keeps a place free from what takes long", async () => {
+    const { workspace } = await has("a", { created_at: ago(600) });
+    // Of the same workspace, so it waits for the first one.
+    await has("b", read(540), workspace);
+    // Never read before, stopped in the middle, and failing. Those can take their two minutes, and only two such run at once.
+    await has("c", { created_at: ago(480) }); await has("d", { created_at: ago(9_000), last_started_at: ago(420), last_ok_at: ago(500) }); await has("e", { created_at: ago(400), last_started_at: ago(370), last_error: "Test" });
+    await has("f", read(300)); await has("g", read(240)); await has("h", read(3));
+    await shut(); await readDueSources(new Date());
+    expect(contacted().sort()).toEqual(["a", "c", "f"]);
+    // They still run, and nothing is begun twice. As soon as they are through, all the others have their turn, and what is not due stays alone.
+    const next = readDueSources(new Date()); await open(); await next;
+    for (let i = 0; i < 5 && (await sql("select 1 from frondsight.sources where name <> 'h' and coalesce(last_ok_at, '-infinity') < last_started_at")).length; i++) await readDueSources(new Date());
+    expect(contacted().sort()).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+    expect(await sql("select name from frondsight.sources where last_ok_at > now() - interval '2 minutes' and last_error is null order by name")).toEqual(["a", "b", "c", "d", "e", "f", "g"].map(name => ({ name })));
+    await readDueSources(new Date()); expect(contacted()).toHaveLength(7);
+    // Six minutes later all of them are due again.
+    await readDueSources(new Date(Date.now() + 6 * 60_000)); await vi.waitFor(() => expect(contacted()).toHaveLength(15), 20_000);
+  });
+
+  it("does not begin a second time what is still being read", async () => {
+    const a = await has("a", read(60)), b = await has("b", read(50), a.workspace);
+    await shut(); await readDueSources(new Date()); await askForRead(a.site, a.id);
+    const second = readDueSources(new Date()); await new Promise(resolve => setTimeout(resolve, 500)); expect(contacted()).toEqual(["a"]);
+    // The other one follows at once. Somebody asked for the first one while it ran, so it comes once more after that.
+    await open(); await second; await readDueSources(new Date()); expect(contacted()).toEqual(["a", "b", "a"]);
+    expect([await at(a.id), await at(b.id)]).toEqual([expect.objectContaining({ doing: "read" }), expect.objectContaining({ doing: "read" })]);
+  });
+
+  it("leaves alone what is paused, closed, suspended or over", async () => {
+    await has("a", { enabled: false }); await has("b"); await sql("update frondsight.sites set closed_at = now() where id = 'site-b'"); await has("c", {}, await workspaceIn("closed")); await has("d", {}, await workspaceIn("suspended"));
+    await has("e", {}, await workspaceIn("ended", { ended_at: inDays(-15) })); await has("f", {}, await workspaceIn("new"));
+    await readDueSources(new Date()); expect(contacted()).toEqual([]); expect(await sql("select 1 from frondsight.sources where last_started_at is not null")).toEqual([]);
+    // Two weeks are left after the end, and a payment that is late stops nothing.
+    await has("g", {}, await workspaceIn("ended", { ended_at: inDays(-13) })); await has("h", {}, await workspaceIn("past_due"));
+    await readDueSources(new Date()); expect(contacted().sort()).toEqual(["g", "h"]);
+  });
+
+  it("does nothing on an install of your own, where the page reads", async () => {
+    await makeSite("s1"); back(); const id = await connect(only("notes")); await fill({ notes: 5 });
+    await readDueSources(new Date()); expect(await sourceOf(id)).toMatchObject({ last_started_at: null }); expect(await at(id)).toMatchObject({ doing: "waiting", due_at: null, url_env: "SOURCE_TURNS_URL", address: null });
+    expect(await syncSource(id)).toMatchObject({ events: 5 }); expect(await at(id)).toMatchObject({ doing: "read", due_at: null });
+  });
+
+  it("goes on with the others when something goes wrong with one of them", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {}), { gate } = (globalThis as any).__frondsightSources;
+    await has("a", read(60)); await has("b", read(50)); await has("c", { ...read(70), mapping: JSON.stringify({ events: "nonsense" }) }); await has("d", { ...read(30), address_enc: "v1:nonsense" }); await has("e", read(20));
+    vi.spyOn(gate, "run").mockRejectedValueOnce(new Error("Our own database is gone."));
+    await readDueSources(new Date()); expect(contacted().sort()).toEqual(["b", "e"]); expect(said.mock.calls).toEqual([["[frondsight] a connected database could not be read:", "Our own database is gone."]]);
+    const errors = Object.fromEntries((await sql("select name, last_error from frondsight.sources order by name")).map(row => [row.name, row.last_error]));
+    expect(errors).toEqual({ a: null, b: null, c: expect.any(String), d: expect.stringMatching(/address/), e: null });
+    // The next call takes the first one again.
+    await readDueSources(new Date()); expect(contacted()).toContain("a");
+  });
+
+  it("knows for each of them what it does and when it comes next", async () => {
+    const { id } = await has("a", { created_at: ago(90) }), set = (state: Record<string, Date | string | boolean | null>) => sql(`update frondsight.sources set ${Object.keys(state).map((name, i) => `${name} = $${i + 2}`).join(", ")} where id = $1`, [id, ...Object.values(state)]);
+    /** What it does, and how many minutes after the last read began. */
+    const next = async () => { const { doing, due_at, last_started_at, created_at } = await at(id); return [doing, Math.round((due_at!.getTime() - (last_started_at ?? created_at).getTime()) / 6_000) / 10]; };
+    expect(await next()).toEqual(["waiting", 0]);
+    await set(read(60)); expect(await next()).toEqual(["read", 5.1]);
+    // Asked for five minutes after that. It keeps its place in line by when it was asked for.
+    await set({ wanted_at: ago(55) }); expect(await next()).toEqual(["waiting", 5]);
+    await set({ last_started_at: ago(50) }); expect(await next()).toEqual(["reading", 2]);
+    await set({ last_ok_at: ago(49) }); expect(await next()).toEqual(["read", 6]);
+    await set({ enabled: false }); expect((await next())[0]).toBe("paused");
+    await set({ enabled: true, mapping: JSON.stringify(only("logs")) }); expect(await next()).toEqual(["read", 61]);
+    await set({ mapping: JSON.stringify(only("logs", "orgs")) }); expect(await next()).toEqual(["read", 6]);
+  });
+
+  it("waits longer the longer it fails, up to a day", async () => {
+    const begin = Date.parse("2026-01-05T12:00:00Z"), { id } = await has("a", { created_at: new Date(begin - 86_400_000), last_started_at: new Date(begin), last_ok_at: new Date(begin), last_error: "Test" });
+    const pauses: number[] = [];
+    for (let time = begin + 300_000, n = 0; n < 80; n++) {
+      await sql("update frondsight.sources set last_started_at = $2 where id = $1", [id, new Date(time)]);
+      const due = (await at(id)).due_at!.getTime(); pauses.push((due - time) / 60_000); time = due;
+    }
+    expect(pauses.slice(0, 12)).toEqual([5, 10, 20, 40, 60, 60, 60, 60, 60, 60, 60, 60]); expect([...pauses].sort((a, b) => a - b)).toEqual(pauses); expect(pauses.at(-1)).toBe(1_440);
+    expect(await at(id)).toMatchObject({ doing: "failed", last_error: "Test" });
+    // Somebody who asks for it does not wait, and it begins to count anew from there.
+    const asked = new Date(begin + 86_400_000 * 100); await sql("update frondsight.sources set wanted_at = $2 where id = $1", [id, asked]); expect(await at(id)).toMatchObject({ doing: "waiting", due_at: asked });
+    await sql("update frondsight.sources set last_started_at = $2 where id = $1", [id, new Date(asked.getTime() + 1)]); expect((await at(id)).due_at).toEqual(new Date(asked.getTime() + 300_001));
   });
 });
