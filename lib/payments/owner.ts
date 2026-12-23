@@ -71,8 +71,30 @@ export async function tieCustomer(db: Queryable, siteId: string, customer: strin
   // Somebody else can have written the same customer down since then. Its room counts once, so it is looked at again.
   else if (!(await writeDown(db, siteId, [[customer, account]])).size) return tieCustomer(db, siteId, customer, account, corrected);
   await claimPayments(db, siteId, [[customer, account]], corrected && before && before !== account ? before : null);
-  // Until now their own number stood in for the account.
-  if (before === customer) await moveAccount(db, siteId, customer, account);
+  // Until now their own number stood in for the account, or the one that they have in a shop.
+  if (before && (before === customer || (link.made_by === HEARSAY && before !== account && await onlyNumber(db, siteId, before)))) await moveAccount(db, siteId, before, account);
+}
+/** Whether an account is nothing but the number of a customer somewhere: no date, no property, no user, and nobody has said whose number it is. */
+export const onlyNumber = async (db: Queryable, siteId: string, account: string): Promise<boolean> => !!(await db.query(`select 1 from frondsight.accounts a where a.site_id = $1 and a.id = $2 and a.created_at is null and a.props = '{}'
+  and exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = a.id and c.account_id = a.id) and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id)`, [siteId, account])).rowCount;
+
+/**
+ * An order of a shop and a payment at Stripe are the same money, so whoever paid has a number at both. The account that one of
+ * them knows is that of the other too, and what only stood in for it goes along. Where both know one, nobody says which is
+ * right, and both stay. Nor does the number of one guest become that of another: every order of a guest stands for itself.
+ */
+export async function oneBuyer(db: Queryable, siteId: string, shop: { customer: string | null; account: string | null }, stripe: { customer: string | null; account?: string | null }) {
+  const { rows } = await db.query("select customer_id, account_id from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update", [siteId, [shop.customer, stripe.customer].filter(Boolean)]);
+  const tied = (customer: string | null) => rows.find(row => row.customer_id === customer)?.account_id as string | undefined, mine = tied(shop.customer) ?? shop.account, theirs = tied(stripe.customer) ?? stripe.account ?? null;
+  if (!mine || !(stripe.customer || theirs)) return;
+  if (theirs && theirs !== mine && !standsIn(theirs, stripe.customer)) {
+    if (shop.customer && !whoIs(theirs) && standsIn(mine, shop.customer)) await tieCustomer(db, siteId, shop.customer, theirs);
+    return;
+  }
+  if (theirs && theirs !== mine) await moveAccount(db, siteId, theirs, mine);
+  // Nobody of the shop has said so. Whoever names an account for this customer of Stripe later on is believed.
+  if (stripe.customer && !tied(stripe.customer)) await writeDown(db, siteId, [[stripe.customer, mine]]);
+  if (stripe.customer && theirs !== mine) await db.query("update frondsight.stripe_customers set made_by = $4 where site_id = $1 and customer_id = $2 and account_id = $3 and made_by is null", [siteId, stripe.customer, mine, HEARSAY]);
 }
 /** Writes down customers that are new, and gives back those that were. */
 async function writeDown(db: Queryable, siteId: string, ties: [customer: string, account: string][]): Promise<Set<string>> {
@@ -163,12 +185,20 @@ export async function tieGuest(db: Queryable, siteId: string, payment: string, k
   await give(db, siteId, visit, account, null);
 }
 
+/** What is left of customers of Stripe whose payment turned out to be that of an order, when nothing else is here of them. `accounts` are visits that stood in for one. */
+export async function dropAlone(db: Queryable, siteId: string, customers: string[], accounts: string[]) {
+  const { rows } = customers.length ? await db.query(`delete from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = any($2) and c.account_id = c.customer_id and ${OURS} and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.customer_id = c.customer_id)
+    and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.source = 'stripe' and e.props ->> 'customer' = c.customer_id) returning ${sizeOf("stripe_customers", "c")} as bytes`, [siteId, customers]) : { rows: [] };
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
+  if (customers.length || accounts.length) await dropGuests(db, siteId, [...customers, ...accounts], false);
+}
 /**
  * What is left of guests once their payments were taken out: accounts that only stood in for these customers, or for a visit.
- * Those with nothing else to them go as well, and their visits are the ones of somebody unknown again.
+ * Those with nothing else to them go as well, and their visits are the ones of somebody unknown again. Without `all` only
+ * these are looked at, and not everybody who is known by a visit.
  */
-export async function dropGuests(db: Queryable, siteId: string, customers: string[]) {
-  const { rows } = await db.query(`select a.id from frondsight.accounts a where a.site_id = $1 and (a.id = any($2::text[]) or a.id ~ '^buyer_[0-9a-f]{12}$') and a.created_at is null and a.props = '{}'
+export async function dropGuests(db: Queryable, siteId: string, customers: string[], all = true) {
+  const { rows } = await db.query(`select a.id from frondsight.accounts a where a.site_id = $1 and (a.id = any($2::text[])${all ? " or a.id ~ '^buyer_[0-9a-f]{12}$'" : ""}) and a.created_at is null and a.props = '{}'
       and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id) and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.account_id = a.id) and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id)
       and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = a.id) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.source <> 'browser')`, [siteId, customers]);
   for (let at = 0; at < rows.length; at += 1_000) {
@@ -192,14 +222,15 @@ export class Owners {
   gone: (kind: Parameters<Gone>[0] | "payment", id: string | null | undefined) => boolean = () => false;
   private constructor(db: Queryable, siteId: string) { this.db = db; this.siteId = siteId; }
 
-  static async of(db: Queryable, site: Pick<Site, "id">, all: Paid[], payments: string[] = []): Promise<Owners> {
+  /** `others` are customers of Stripe who turned out to be some of these. They are held together with them, and `tied` knows them too. */
+  static async of(db: Queryable, site: Pick<Site, "id">, all: Paid[], payments: string[] = [], others: string[] = []): Promise<Owners> {
     const owners = new Owners(db, site.id), some = (list: (string | null | undefined)[]) => [...new Set(list.filter((value): value is string => !!value))];
     const customers = some(all.map(({ customer }) => customer)), ids = some(all.flatMap(({ who }) => [who.account, who.user, who.external, ...who.hints]));
     owners.own = (await db.query("select own_accounts from frondsight.sites where id = $1", [site.id])).rows[0]?.own_accounts === true;
     // Everybody locks in this order: the number of a checkout, the customer, the visit. The number is only looked up where nothing else names a visit that is here.
     const erased = await goneAmong(db, site.id, { customer: customers }), here = await visitsAmong(db, site.id, some(all.map(({ who }) => who.visit)));
     owners.back = await visitsWith(db, site.id, all.flatMap(({ who, customer, checkout }) => (checkout && !(who.visit && here.has(who.visit)) && !erased("customer", customer) ? [{ number: checkout, customer }] : [])));
-    if (customers.length) for (const { customer_id, account_id } of (await db.query("select customer_id, account_id from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update", [site.id, customers])).rows) owners.links.set(customer_id, account_id);
+    if (customers.length || others.length) for (const { customer_id, account_id } of (await db.query("select customer_id, account_id from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update", [site.id, some([...customers, ...others])])).rows) owners.links.set(customer_id, account_id);
     owners.visits = await visitsBy(db, site.id, [...new Set([...here, ...owners.back.values()])]);
     if (ids.length) {
       owners.accounts = new Set((await db.query("select id from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => row.id as string));

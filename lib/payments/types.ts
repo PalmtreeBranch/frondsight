@@ -62,6 +62,8 @@ export interface Payment extends Whose {
   back?: string[];
   /** The shop's own account at another company took the money, such as "stripe". Whoever is connected there as well has the same payment twice. */
   through?: string;
+  /** The same for a shop, which knows more about an order than Stripe does. So the order counts, and what Stripe tells of it makes way. `ids` are its numbers over there, as far as the shop knows them, and `held` is when the card was checked, where the money was taken later. */
+  stripe?: { ids: string[]; held?: Date };
   test: boolean;
 }
 

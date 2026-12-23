@@ -4,7 +4,11 @@ import { one, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
-import { leaveOut } from "../payments/owner.ts";
+import { nameCharge, numbersIn, orderLike, orderOf, rowsOf, THROUGH, type Through } from "../payments/charge.ts";
+import { numberOf } from "../payments/common.ts";
+import { keep as keepTold } from "../payments/keep.ts";
+import { leaveOut, oneBuyer } from "../payments/owner.ts";
+import { nothing } from "../payments/types.ts";
 import { dropEvents, insertEvent, tallyEvents, toCount } from "../ingest/event.ts";
 import { signal } from "../ingest/signals.ts";
 import { countUsage, refusal, storing, tally } from "../usage/meter.ts";
@@ -64,6 +68,32 @@ interface How {
   whole?: boolean;
   room?: Room;
 }
+/** Every number that an object has for the payment that it is about. */
+const numbersOn = (object: any, ...more: unknown[]) => numbersIn(...more, ...[object, object?.payment_intent, object?.latest_charge, object?.charge].map(idOf));
+/**
+ * The order of a shop that this payment is the money of. It says more about it, so it counts, and what Stripe told makes way. Of
+ * one that nobody knows a number of, only the amount and the moment can say so, and those are given in `like`.
+ */
+async function orderFor(db: Queryable, site: Site, numbers: string[], customer: string | null, room?: Room, like?: Parameters<typeof orderLike>[2]): Promise<Through | undefined> {
+  if (!numbers.length) return undefined;
+  const look = async () => await orderOf(db, site.id, numbers) ?? (like && await orderLike(db, site.id, like)), first = await look();
+  if (!first) return undefined;
+  // The shop can be telling of it at this moment as well.
+  await oneAtATime(db, site.id, first.provider);
+  const order = await look();
+  if (!order) return undefined;
+  const alike = order.props.charge === THROUGH;
+  if (alike || (order.props.charge !== numbers[0] && numbers[0].startsWith("pi_"))) await nameCharge(db, site.id, order, numbers[0], alike || !!order.props.guess);
+  const rows = await rowsOf(db, site.id, numbers);
+  if (rows.length) await dropEvents(db, "site_id = $1 and dedupe_key = any($2)", [site.id, rows.map(row => row.key)]);
+  for (const row of rows) if (row.props.dispute) await takenBack(db, site, order, { id: row.key.slice(3), at: row.at, amount: -row.amount, currency: row.currency, state: "lost" }, room);
+  if (!order.props.guess && customer) await oneBuyer(db, site.id, { customer: (order.props.customer as string | undefined) ?? null, account: order.account }, { customer });
+  return order;
+}
+/** A shop never hears that a bank took the money of an order back. Only Stripe tells it, and it is taken off from the order. */
+const takenBack = (db: Queryable, site: Site, { provider, key }: Through, { id, at, amount, currency, state }: { id: string; at: Date; amount: number; currency: string; state: "won" | "lost" }, room?: Room) =>
+  keepTold(db, site, provider, { ...nothing(), disputes: [{ id, at, amount, currency, payment: numberOf(provider, key), customer: null, state, test: false }] }, { sure: true, room: room && { full: room.full, leave: item => room.leave({ key: id, name: "refund", minor: -toMinor(amount, currency), at: item.at, payment: null, dispute: true }) } });
+
 /** Writes payments down under the ids that Stripe gave them. */
 async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, { sure = false, past = false, whole = false, room }: How): Promise<"recorded" | "linked" | "ignored" | "refused"> {
   const list = money.filter(item => Math.abs(item.minor) < MOST), currency = currencyOf(object), said = REASONS.get(object.billing_reason), subscription = said ? subscriptionOf(object) : null;
@@ -71,7 +101,8 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   // A trial and a free month begin with an invoice over nothing. That makes a customer as well, and the first payment after it is a new one.
   const begins = !list.length && said === "new" && !!customer && !!subscription;
   // Whoever left a payment out for good meant the money, under whichever name it comes by again, and what goes back of it.
-  const names = [...new Set([...keys, ...payments.map(id => `st:${id}`), ...list.flatMap(item => (item.invoice ? [`st:${item.invoice}`] : []))])];
+  const numbers = numbersOn(object, ...payments), names = [...new Set([...keys, ...[...payments, ...numbers].map(id => `st:${id}`), ...list.flatMap(item => (item.invoice ? [`st:${item.invoice}`] : []))])];
+  if (await orderFor(db, site, numbers, customer, room, what === "payment_received" && list.length === 1 && currency ? { amount: fromMinor(list[0].minor, currency), currency, at: list[0].at } : undefined)) return "ignored";
   const owner = await ownerOf(db, site, object, { customer, at, pays: begins || (list.length > 0 && !!currency), keys: names, payment: list[0]?.payment, past });
   if (!owner) {
     // The next one who tells of the same money can leave out whose it is, or which invoice it was for.
@@ -135,7 +166,9 @@ export async function saveCheckout(db: Queryable, site: Site, session: any, at?:
 export async function saveCharge(db: Queryable, site: Site, charge: any, how: Omit<How, "sure"> = {}) {
   const id = idOf(charge), payment = idOf(charge?.payment_intent) ?? id, at = timeOf(charge?.created), minor = cents(charge?.amount_captured ?? charge?.amount);
   if (!id || !payment || !at || charge.status !== "succeeded" || charge.captured === false || minor <= 0 || charge.invoice) return;
-  const rows = await ofPayment(db, site.id, payment), known = rows.find(row => row.name !== "payment_received"), alone = rows.find(row => row.name === "payment_received"), customer = idOf(charge.customer), currency = currencyOf(charge);
+  const customer = idOf(charge.customer), currency = currencyOf(charge);
+  if (await orderFor(db, site, numbersOn(charge), customer, how.room)) return;
+  const rows = await ofPayment(db, site.id, payment), known = rows.find(row => row.name !== "payment_received"), alone = rows.find(row => row.name === "payment_received");
   // A webhook can have told of its invoice already, without saying which payment that was. The past brings every invoice with all of them.
   const bill = known || alone || how.past || !currency ? undefined : await nearest(db, site.id, "invoice_paid", { customer, minor, currency, at });
   if (bill) { await take(db, site.id, bill, payment); await follow(db, site.id, [payment]); }
@@ -171,6 +204,8 @@ export async function saveDispute(db: Queryable, site: Site, dispute: any, { pas
   const id = idOf(dispute), payment = idOf(dispute?.payment_intent) ?? idOf(dispute?.charge), at = timeOf(dispute?.created), minor = cents(dispute?.amount);
   if (!id || !payment || !at || (dispute.status !== "won" && dispute.status !== "lost")) return "ignored";
   await oneAtATime(db, site.id, payment);
+  const order = await orderFor(db, site, numbersOn(dispute), null, room), currency = currencyOf(dispute);
+  if (order) { if (currency && minor > 0) await takenBack(db, site, order, { id, at, amount: fromMinor(minor, currency), currency, state: dispute.status }, room); return "recorded"; }
   if (dispute.status === "won") return (await dropEvents(db, "site_id = $1 and dedupe_key = $2 and source = 'stripe' and name = 'refund'", [site.id, `st:${id}`])) ? "recorded" : "ignored";
   // A payment that is not here was left out, or it was made before anybody told of them. Then there is nothing to take off.
   if (minor <= 0 || !(await db.query("select 1 from frondsight.events where site_id = $1 and source = 'stripe' and name <> 'refund' and props ->> 'payment' = $2 limit 1", [site.id, payment])).rowCount) return "ignored";
@@ -182,6 +217,7 @@ export async function saveDispute(db: Queryable, site: Site, dispute: any, { pas
  * one adds what the first did not know: who paid it, or what it was for.
  */
 async function savePart(db: Queryable, site: Site, object: any, customer: string | null, item: Money & { payment: string }, at: Date, room: Room) {
+  if (await orderFor(db, site, numbersOn(object, item.payment), customer, room)) return "ignored";
   const rows = await ofPayment(db, site.id, item.payment), alone = rows.find(row => row.name === "payment_received"), currency = currencyOf(object), invoice = item.invoice ?? (alone?.props.invoice as string | undefined);
   if (!currency) return "ignored";
   if (invoice) {

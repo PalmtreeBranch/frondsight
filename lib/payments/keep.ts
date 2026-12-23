@@ -21,9 +21,10 @@ import { countSubscriptions } from "../money/counted.ts";
 import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
+import { askAgain, chargedFor, claimed, holdStripe, numbersIn, type Charged, type Row } from "./charge.ts";
 import { freshCheckout } from "./checkouts.ts";
-import { customerOf, keyOf, round } from "./common.ts";
-import { Owners, tieCustomer, type Owner, type Paid } from "./owner.ts";
+import { customerOf, keyOf, round, whoIs } from "./common.ts";
+import { dropAlone, leaveOut, oneBuyer, Owners, standsIn, tieCustomer, type Owner, type Paid } from "./owner.ts";
 import type { Dispute, Link, Other, Page, Payment, PaymentProvider, Product, Reason, Refund, Subscribed, Told, Whose } from "./types.ts";
 
 const DAY = 86_400_000, MONTH = 30.4375 * DAY, /** More than any subscription is worth, and less than its column can hold. */ MOST = 1e11;
@@ -101,6 +102,10 @@ class Keeper {
   private readonly out = new Set<string>();
   /** Subscriptions that are new or not as they were. */
   private readonly changed = new Set<string>();
+  /** What Stripe told of the payments that went through an account of the shop itself, by their keys here. */
+  private charged = new Map<string, Charged>();
+  /** Something made way that should not have, so Stripe is read once more. */
+  private missing = false;
   private owners!: Owners;
   private readonly whose = new Map<object, Paid>(); private readonly found = new Map<object, Owner | null>();
   readonly kept: Kept = { payments: 0, refunds: 0, subscriptions: 0, visits: 0, marks: 0, tests: 0, through: 0, early: 0, others: 0, gone: 0, left: 0, lone: [], products: [], nameless: 0 };
@@ -118,6 +123,8 @@ class Keeper {
   private markOf(product: Product | undefined): string | null { return product ? product.id ?? this.nameOf([product]) : null; }
 
   async run(): Promise<Kept> {
+    // Stripe can be telling of the same money at this moment.
+    if (this.told.payments.some(({ stripe, through }) => stripe || through === "stripe")) await holdStripe(this.db, this.site.id);
     // One after the other. Otherwise a message and a reading would not see what the other is just writing down, and both would count it.
     await this.db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${this.site.id} ${this.provider}`]);
     const { told, kept } = this, tests = this.options.tests ?? false, real = <T extends { test: boolean }>(list: T[]) => list.filter(item => tests || !item.test);
@@ -125,6 +132,7 @@ class Keeper {
     kept.tests = told.payments.length - news.length;
     await this.loadSubscriptions(news, subscriptions);
     const payments = await this.choose(news, subscriptions), keys = unique([...payments, ...refunds.map(refund => ({ id: refund.payment })), ...disputes.map(dispute => ({ id: dispute.payment }))].map(({ id }) => this.key(id)));
+    disputes.push(...await this.loadCharges(payments));
     await this.findOwners(payments, news.filter(payment => payment.through === "stripe" && this.out.has(this.key(payment.id))), subscriptions, keys);
     await this.keepSubscriptions(subscriptions);
 
@@ -132,7 +140,7 @@ class Keeper {
     // A refund can have been here before its payment.
     await this.by("payment", [...keys, ...this.out]);
     for (const key of this.out) if (this.sure && this.lines.has(key)) for (const line of [this.lines.get(key)!, ...this.backOf(key)]) this.drop(line.key);
-    for (const payment of payments) this.pay(payment);
+    for (const payment of payments) await this.pay(payment);
     for (const refund of refunds) this.giveBack(refund);
     for (const dispute of disputes) this.takeBack(dispute);
     await this.judgeAll(subscriptions);
@@ -178,6 +186,8 @@ class Keeper {
     kept.products = [...products.values()];
     kept.nameless = payments.filter(payment => !payment.products.some(product => this.markOf(product)) && !plan(payment.subscription)).length;
     const stripe = payments.some(({ through }) => through === "stripe") && !!(await this.db.query("select 1 from frondsight.stripe_connections where site_id = $1", [this.site.id])).rowCount;
+    // Messages alone do not bring everything that is at Stripe. So it counts here then, and whatever Stripe tells of it makes way.
+    if (!stripe) for (const payment of payments) if (payment.through === "stripe") payment.stripe ??= { ids: [] };
     return payments.filter(payment => {
       const why = payment.through === "stripe" && stripe ? "through" : this.since && payment.at < this.since ? "early" : !this.counts(payment.products, plan(payment.subscription)) ? "others" : null;
       if (why) { kept[why]++; if (why !== "early") this.out.add(this.key(payment.id)); }
@@ -185,19 +195,45 @@ class Keeper {
     });
   }
 
+  /** Finds what Stripe told of these payments. What a bank took back is only told there, so that is given back to be taken off here. */
+  private async loadCharges(payments: Payment[]): Promise<Dispute[]> {
+    const mine = payments.filter(({ stripe }) => stripe).sort((a, b) => a.at.getTime() - b.at.getTime());
+    if (!mine.length) return [];
+    await this.byKey(mine.map(({ id }) => this.key(id)));
+    const others = await claimed(this.db, this.site.id, unique(mine.flatMap(({ stripe }) => stripe!.ids)));
+    this.charged = await chargedFor(this.db, this.site.id, mine.map(({ id, at, amount, currency, stripe }) => {
+      const key = this.key(id), { charge, guess } = this.lines.get(key)?.props ?? {}, told = numbersIn(...stripe!.ids.filter(number => (others.get(number) ?? key) === key)), wrong = !!guess && !!told[0]?.startsWith("pi_") && told[0] !== charge;
+      for (const number of told) others.set(number, key);
+      // It was taken for the money of another sale, and now the shop says which one it is. That other one is only at Stripe any more.
+      if (wrong) this.missing = true;
+      return { key, ids: numbersIn(...told, wrong ? null : charge), at: [at, ...(stripe!.held ? [stripe!.held] : [])], amount: round(amount), currency };
+    }));
+    for (const { id, stripe } of mine) { const charged = this.charged.get(this.key(id))!, before = this.lines.get(this.key(id))?.props; if (before?.guess && before.charge === charged.id && !stripe!.ids.includes(charged.id)) charged.guess = true; }
+    return mine.flatMap(({ id }) => this.charged.get(this.key(id))!.rows.flatMap((row): Dispute[] => (row.props.dispute ? [{ id: row.key.slice(3), at: row.at, amount: -row.amount, currency: row.currency, payment: id, customer: null, state: "lost", test: false }] : [])));
+  }
+  /** The payment itself among what Stripe told, when it is certain that it is this one. */
+  private certain(payment: Payment): Row | undefined { const charged = this.charged.get(this.key(payment.id)); return charged?.guess ? undefined : charged?.rows.find(row => row.name !== "refund"); }
+
   // ---- Whose it is ----
 
   private async findOwners(payments: Payment[], through: Payment[], subscriptions: Subscribed[], keys: string[]) {
     const { whose, now } = this, people = this.told.people.filter(person => !this.since || person.at >= this.since);
     for (const payment of [...payments, ...through]) whose.set(payment, { who: payment, customer: this.customer(payment, payment.id), checkout: freshCheckout(payment.checkout, payment.at, now), at: payment.at });
     for (const item of [...subscriptions, ...people]) whose.set(item, { who: item, customer: this.customer(item), checkout: freshCheckout(item.checkout, (item as Partial<Subscribed>).startedAt ?? item.at, now), at: item.at });
-    this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys);
+    const theirs = new Map(payments.flatMap(payment => { const row = this.certain(payment); return row ? [[payment as object, row]] : []; }));
+    this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, [...theirs.values()].flatMap(({ props }) => (typeof props.customer === "string" ? [props.customer] : [])));
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
     // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
     // The older ones first, so that the newest word about a customer is the last.
-    for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) this.found.set(item, await this.owners.find(entry, (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, { only: maybe.has(item), past: this.options.past }));
+    for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) {
+      const stored = (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, row = theirs.get(item), customer = (row?.props.customer as string | undefined) ?? null, account = row ? this.owners.tied(customer) ?? row.account : null;
+      // Stripe can know the account where the shop has nothing but a number.
+      const better = account && !standsIn(account, customer) && !whoIs(account) && standsIn(stored, entry.customer) && standsIn(this.owners.tied(entry.customer), entry.customer);
+      this.found.set(item, await this.owners.find(entry, better ? account : stored, { only: maybe.has(item), past: this.options.past }));
+    }
     await this.owners.save();
+    for (const [item, { account, props }] of theirs) if (this.found.get(item) && !this.owners.gone("payment", this.key((item as Payment).id))) await oneBuyer(this.db, this.site.id, { customer: whose.get(item)!.customer, account: this.accountOf(item) }, { customer: (props.customer as string | undefined) ?? null, account });
     for (const item of whose.keys()) this.use(this.accountOf(item));
   }
   private use(account: string | null) { if (account) this.accounts.add(account); return account; }
@@ -263,22 +299,41 @@ class Keeper {
   private backOf(payment: string): Line[] { return [...this.lines.values()].filter(line => line.name === "refund" && line.props.payment === payment && line.key !== payment); }
   private disputed(dispute: Dispute) { return `${this.key(dispute.id)}:dispute`; }
 
-  private pay(payment: Payment) {
-    const { kept } = this, key = this.key(payment.id), line = this.lines.get(key), owner = this.found.get(payment), paid = this.whose.get(payment)!;
-    if (!owner || this.owners.gone("payment", key)) { kept.gone++; this.out.add(key); return; }
+  private async pay(payment: Payment) {
+    const { kept } = this, key = this.key(payment.id), owner = this.found.get(payment), paid = this.whose.get(payment)!, charged = this.charged.get(key);
+    if (!owner || this.owners.gone("payment", key)) {
+      kept.gone++; this.out.add(key);
+      // Nor does it come back as the payment that it was at Stripe.
+      if (charged) { await leaveOut(this.db, this.site.id, unique([...numbersIn(...payment.stripe!.ids, charged.id), ...charged.rows.map(row => row.props.payment as string)]).map(id => `st:${id}`)); for (const row of charged.rows) this.drop(row.key); }
+      return;
+    }
+    const turned = !!charged?.rows.length && await this.takeOver(payment, charged), line = this.lines.get(key);
+    const count = () => { kept.payments++; if (payment.visit || owner.visit) kept.visits++; else if (payment.datafast) kept.marks++; };
     const parts = payment.subscription ? unique([payment.subscription, ...(payment.others ?? [])].map(id => this.key(id))).slice(0, 10) : [...this.starts.get(payment.id) ?? []], name = this.nameOf(payment.products), account = this.accountOf(payment);
-    const props: Props = { ...(paid.customer ? { customer: paid.customer } : {}), payment: key, ...(parts.length ? { subscription: parts.join(" ") } : {}), ...(name ? { [parts.length ? "plan" : "product"]: name } : {}), ...(payment.period ? { until: payment.period.to.toISOString() } : {}), ...(payment.reason && !parts.length ? { reason: payment.reason } : {}) };
+    const props: Props = { ...(paid.customer ? { customer: paid.customer } : {}), payment: key, ...(parts.length ? { subscription: parts.join(" ") } : {}), ...(name ? { [parts.length ? "plan" : "product"]: name } : {}), ...(payment.period ? { until: payment.period.to.toISOString() } : {}), ...(payment.reason && !parts.length ? { reason: payment.reason } : {}), ...(charged ? { charge: charged.id, ...(charged.guess ? { guess: true } : {}) } : {}) };
     this.said.set(key, payment);
     if (line) {
       if (this.sure) Object.assign(line, { at: payment.at, amount: round(payment.amount), currency: payment.currency });
+      // Who took the money is known better each time, also from a message.
+      if (charged) { const { charge, guess, ...rest } = line.props; line.props = rest; }
       line.props = this.sure ? { ...line.props, ...props } : { ...props, ...line.props };
       line.account = account ?? line.account; line.user ??= owner.user;
+      if (turned) count();
       return;
     }
     if (this.options.room?.full(payment.at)) { this.options.room.leave({ key, at: payment.at }); kept.left++; this.out.add(key); return; }
     this.lines.set(key, { key, name: "checkout_paid", at: payment.at, account, user: owner.user, amount: round(payment.amount), currency: payment.currency, props, received: null, was: null });
-    kept.payments++;
-    if (payment.visit || owner.visit) kept.visits++; else if (payment.datafast) kept.marks++;
+    count();
+  }
+
+  /** What Stripe told of a payment makes way for the order. The money itself turns into it: whoever was told of it is not told again, and it needs no more room. */
+  private async takeOver(payment: Payment, { rows }: Charged): Promise<boolean> {
+    const key = this.key(payment.id), money = this.lines.has(key) ? undefined : rows.find(row => row.name !== "refund");
+    for (const row of rows) if (row !== money) this.drop(row.key);
+    if (!money) return false;
+    await this.db.query("update frondsight.events set dedupe_key = $3, source = $4 where site_id = $1 and id = $2", [this.site.id, money.id, key, this.provider]);
+    this.lines.set(key, { key, name: "checkout_paid", at: payment.at, account: money.account, user: money.user, amount: round(payment.amount), currency: payment.currency, props: {}, received: money.received, was: "" });
+    return true;
   }
 
   /** A line for money that went back. Without its payment it can only wait here for that one where nobody reads with a key. Otherwise the payment was left out, and there is nothing to take off. */
@@ -387,6 +442,10 @@ class Keeper {
     if (old.length) await db.query(`update frondsight.events e set source = $3, user_id = coalesce(e.user_id, t.person) from unnest($2::text[], $4::text[]) as t (key, person)
       where e.site_id = $1 and e.dedupe_key = t.key and (e.source <> $3 or (e.user_id is null and t.person is not null))`, [site.id, old.map(line => line.key), this.provider, old.map(line => line.user)]);
     for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true });
+    // Where two payments only look like the same one, nobody knows who paid. So whoever is left with nothing goes.
+    const left = [...this.charged.values()].flatMap(({ guess, rows }) => (guess ? rows : [])), standing = (row: Row) => (row.account && standsIn(row.account, (row.props.customer as string | undefined) ?? null) ? [row.account] : []);
+    if (this.missing) await askAgain(db, site.id);
+    if (left.length) await dropAlone(db, site.id, unique(left.flatMap(row => (typeof row.props.customer === "string" ? [row.props.customer] : []))), unique(left.flatMap(standing)));
   }
 
   // ---- What subscriptions were worth ----
