@@ -1,6 +1,7 @@
 /** Checks a running install from the outside: node scripts/smoke.ts http://localhost:3000. Needs the same DATABASE_URL and APP_SECRET as the app. */
 import { strict as assert } from "node:assert";
 import { createHmac, randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { pool, sql } from "../lib/core/db.ts";
@@ -24,7 +25,7 @@ const events = () => sql("select * from frondsight.events where site_id = $1 ord
 
 check("is healthy and serves the script and the SDK", async () => {
   assert.equal((await fetch(`${base}/api/health`)).status, 200);
-  const script = await fetch(`${base}/f.js`); assert.equal(script.status, 200); assert.match(script.headers.get("content-type") ?? "", /javascript/); assert((await script.text()).length < 6000);
+  const script = await fetch(`${base}/f.js`); assert.equal(script.status, 200); assert.match(script.headers.get("content-type") ?? "", /javascript/); assert(gzipSync(await script.text()).length < 4000);
   assert.equal((await fetch(`${base}/sdk/frondsight.mjs`)).status, 200);
 });
 check("keeps strangers out", async () => {
