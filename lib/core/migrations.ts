@@ -1024,6 +1024,7 @@ create index alert_queue_event on frondsight.alert_queue (event_id);
 -- rule: what the rule was called when it was sent. events: how many happenings one message is about.
 alter table frondsight.sent add column rule text, add column events integer not null default 1;
 create index sent_rule on frondsight.sent (rule_id, at) where rule_id is not null;
+create index sent_account on frondsight.sent (site_id, account_id) where account_id is not null;
 -- What went out before there was such a list, so that nothing of it is lost from sight.
 insert into frondsight.sent (site_id, rule_id, rule, kind, key, place, account_id, at, delivered_at, attempts, try_at, last_error)
   select f.site_id, f.rule_id, r.name, r.kind, 'before:' || f.id, 'before', f.account_id, f.fired_at, f.delivered_at, f.attempts, null, f.last_error

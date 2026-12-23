@@ -4,16 +4,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deleteRule, saveRule, sendAgain, testRule, toggleRule } from "../app/actions/alerts.ts";
 import { GET as choices, POST as preview } from "../app/api/app/[site]/alert/route.ts";
 import { GET as file } from "../app/api/app/[site]/export/route.ts";
+import AccountPage from "../app/[site]/accounts/[id]/page.tsx";
 import EditAlert from "../app/[site]/alerts/[id]/edit/page.tsx";
 import AlertPage from "../app/[site]/alerts/[id]/page.tsx";
 import NewAlert from "../app/[site]/alerts/new/page.tsx";
 import Alerts from "../app/[site]/alerts/page.tsx";
 import { sendDue } from "../lib/alerts/due.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
+import { tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
+import { eraseAccount } from "../lib/ingest/erase.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { linkCustomer, moveAccount } from "../lib/stripe/owner.ts";
 import { openChats } from "./chat-services.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
@@ -75,6 +79,16 @@ describe("the pages", () => {
     const { ed } = await shop(), account = (id: string, days: number) => insert("accounts", { site_id: "s1", id, created_at: inDays(-days), first_seen_at: inDays(-days) }); await account("old", 9); const { id } = await ed.run(() => saveRule("s1", { kind: "stuck", config: { after: "created", until: { event: "done" }, hours: 24 } }));
     const FROM = /1 account matches now\. The latest first\. Messages go out about those that went over the limit after \d+ \w+, \d\d:\d\d\./; expect(await read(ed, AlertPage, { id })).toMatch(FROM); await ed.run(() => toggleRule("s1", id, false)); expect(await read(ed, AlertPage, { id })).not.toContain("Messages go out");
     await ed.run(() => toggleRule("s1", id, true)); await sql("update frondsight.alert_rules set created_at = now() - interval '30 days'"); expect(await read(ed, AlertPage, { id })).toMatch(/1 account matches now\. The latest first\. Download/);
+  });
+  it("lead from a message to the account that somebody has by now, and forget it with that one", async () => {
+    const { ed, vic, bob, slack } = await shop(); await ed.run(() => saveRule("s1", { kind: "event", config: EVERY })); await tx(db => linkCustomer(db, "s1", "cus_1", "cus_1"));
+    for (const id of ["cus_1", "buyer_7", "org_9"]) { await happen(id); await sql("update frondsight.sent set at = at - interval '5 minutes', delivered_at = delivered_at - interval '5 minutes'"); }
+    const links = slack.seen.map(message => JSON.stringify(message).match(/accounts\/(\w+)/)![1]), open = (who: Browser, id: string) => who.show(AccountPage, { site: "s1", id }); expect(links).toEqual(["cus_1", "buyer_7", "org_9"]);
+    // They bought straight from a page, and signed up afterwards.
+    await tx(async db => { await linkCustomer(db, "s1", "cus_1", "org 1"); await moveAccount(db, "s1", "buyer_7", "org 1"); });
+    for (const id of ["cus_1", "buyer_7"]) { expect(await open(ed, id)).toBe("/s1/accounts/org%201"); expect(await open(vic, id)).toBe("/s1/accounts/org%201"); expect(await open(bob, id)).toBe(404); } expect(words(await open(ed, "org 1"))).toContain("org 1"); expect(await open(ed, "cus_2")).toBe(404);
+    await insert("sent", { site_id: "s1", kind: "quiet", key: "several", place: "slack", try_at: null, about: { path: "/s1/accounts", accounts: ["org_9", "cus_1"] } });
+    await eraseAccount("s1", "org 1"); expect((await sql("select account_id from frondsight.sent")).map(row => row.account_id)).toEqual(["org_9"]); for (const id of ["org 1", "cus_1", "buyer_7"]) expect(await open(ed, id)).toBe(404);
   });
   it("show a viewer neither the address of a colleague nor what went wrong there", async () => {
     const { ann, ed, vic, ids } = await shop(); await ed.run(() => saveRule("s1", { kind: "event", config: EVERY, where: ["slack", `mail:${ids.ann.id}`, `mail:${ids.vic.id}`] })); box.refuse = address => address.startsWith("ann@"); await happen("org_1");
