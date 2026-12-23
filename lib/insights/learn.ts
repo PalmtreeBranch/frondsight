@@ -188,7 +188,7 @@ function sorted(looks: Looks, which: Int32Array, sums: Float64Array): number {
 }
 
 /** The day it was learned on, and since when it is known what accounts do. */
-export interface Learning { day: string; since: string }
+export interface Learning { /** The day on which it learned, by the clock of the site. */ day: string; /** Accounts that began before then taught nothing and get nothing: what they did first is not known. */ since: string; /** Only what the site's own database and the payments told counts, because the tracker has not been there for long enough. */ own: boolean }
 export interface Counted extends Learning { /** Paid later than on the day they began. */ customers: number; /** Never paid. */ others: number; atOnce: number }
 export interface Weights extends Counted, Chance { kind: "known"; signs: Sign[]; /** How it did on accounts that it had not seen, for each step: how many it called so, and how many of those paid within 30 days. */ tried: { said: number; paid: number }[] }
 /** "few": there are not enough accounts yet. "same": what accounts do does not tell who pays. */
@@ -199,8 +199,8 @@ export const stepAt = (chance: number) => 1 + STEPS_FROM.filter(from => chance >
  * Learns from the three quarters of accounts that began first, and tries what it learned on the newest quarter, which it has
  * not seen. Unless it sorts those better than chance does, it says so and gives no figure. `knew` is whether it did before.
  */
-export function learn(looks: Looks, steps: Step[], { day, since }: Learning, knew = false): Learned {
-  const counted = { day, since, customers: looks.customers, others: looks.others, atOnce: looks.atOnce };
+export function learn(looks: Looks, steps: Step[], { day, since, own }: Learning, knew = false): Learned {
+  const counted = { day, since, own, customers: looks.customers, others: looks.others, atOnce: looks.atOnce };
   if (counted.customers < NEEDS.customers || counted.others < NEEDS.others) return { kind: "few", ...counted };
   const older = looks.where(i => looks.quarter[i] < 3), newest = looks.where(i => looks.quarter[i] === 3), sums = new Float64Array(looks.length);
   const signs = weigh(looks, older, steps), channel = (i: number) => looks.channels[looks.channel[i]] ?? null;

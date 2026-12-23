@@ -7,7 +7,7 @@ import type { Site } from "../lib/core/sites.ts";
 const score = await import("../lib/insights/score.ts");
 const { isoDate } = await import("../lib/query/range.ts");
 
-const DAY = 86_400_000, NOW = new Date("2026-12-23T03:00:00Z"), ZONE = "Europe/Stockholm", STEPS: Step[] = [{ event: "step_0" }, { event: "step_1" }, { event: "step_2" }, { event: "invited", label: "Invited two people" }], AT = { day: "2026-12-23", since: "2025-01-01T00:00:00.000Z" };
+const DAY = 86_400_000, NOW = new Date("2026-12-23T03:00:00Z"), ZONE = "Europe/Stockholm", STEPS: Step[] = [{ event: "step_0" }, { event: "step_1" }, { event: "step_2" }, { event: "invited", label: "Invited two people" }], AT = { day: "2026-12-23", since: "2025-01-01T00:00:00.000Z", own: false };
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 interface Company { accounts: number; seed: number; daily: number; fades?: number; /** Share that pays on the first day. */ atOnce?: number; /** How many times as likely somebody pays from the day on which they invited. */ invites?: number; /** The same for a channel. */ search?: number }
 /** A company of which the truth is known. Some of its accounts are far busier than others, and whoever pays does so on some day, which has to do with nothing but what is asked for here. */
@@ -113,8 +113,8 @@ describe("the score of a site", () => {
   afterAll(stop);
 
   /** Stores a company as a site has it: accounts, people, events and payments. An account began at ten in the morning, by the clock of the site. */
-  async function store(rows: Diary[], id = "s1") {
-    const today = isoDate(NOW, ZONE), accounts: unknown[][] = [[], [], []], users: unknown[][] = [[], [], []], events: unknown[][] = [[], [], [], [], [], []];
+  async function store(rows: Diary[], source = "browser") {
+    const today = isoDate(NOW, ZONE), accounts: unknown[][] = [[], [], []], users: unknown[][] = [[], [], []], events: unknown[][] = [[], [], [], [], [], [], []], id = "s1";
     const at = (row: Diary, day: number, seconds = 0) => `${row.age - day} ${seconds}`;
     for (const row of rows) {
       accounts[0].push(row.id); accounts[1].push(row.channel); accounts[2].push(at(row, 0));
@@ -123,14 +123,16 @@ describe("the score of a site", () => {
         const names: [string, string | null][] = []; let left = row.events[i];
         for (let bit = 0; bit < 5; bit++) if ((row.did[i] >>> bit) & 1) { names.push(bit ? [bit === 4 ? "invited" : `step_${bit - 1}`, null] : ["$pageview", "/pricing"]); left--; }
         while (left-- > 0) names.push(["$pageview", "/app"]);
-        names.forEach(([name, path], n) => { events[0].push(row.id); events[1].push(at(row, day, n)); events[2].push(name); events[3].push(path); events[4].push("browser"); events[5].push(null); });
+        names.forEach(([name, path], n) => { events[0].push(row.id); events[1].push(at(row, day, n)); events[2].push(name); events[3].push(path); events[4].push(source); events[5].push(null); events[6].push(`${row.id}-${name === "invited" ? 1 : 0}`); });
       });
-      if (row.paid !== null) { events[0].push(row.id); events[1].push(at(row, row.paid, 7200)); events[2].push("invoice_paid"); events[3].push(null); events[4].push("stripe"); events[5].push(100); }
+      if (row.paid !== null) { events[0].push(row.id); events[1].push(at(row, row.paid, 7200)); events[2].push("invoice_paid"); events[3].push(null); events[4].push("stripe"); events[5].push(100); events[6].push(null); }
     }
     const moment = (text: string) => `((($2::date - split_part(${text}, ' ', 1)::int)::timestamp + interval '10 hours' + split_part(${text}, ' ', 2)::int * interval '1 second') at time zone $3)`;
     await sql(`insert into frondsight.accounts (site_id, id, channel, created_at) select $1, x.id, x.channel, ${moment("x.at")} from unnest($4::text[], $5::text[], $6::text[]) as x(id, channel, at)`, [id, today, ZONE, ...accounts]);
     await sql(`insert into frondsight.users (site_id, id, account_id, first_seen_at) select $1, x.id, x.account, ${moment("x.at")} from unnest($4::text[], $5::text[], $6::text[]) as x(id, account, at)`, [id, today, ZONE, ...users]);
-    await sql(`insert into frondsight.events (site_id, account_id, ts, name, path, source, revenue, currency) select $1, x.account, ${moment("x.at")}, x.name, x.path, x.source, x.revenue, case when x.revenue is not null then 'SEK' end from unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::numeric[]) as x(account, at, name, path, source, revenue)`, [id, today, ZONE, ...events]);
+    await sql(`insert into frondsight.events (site_id, account_id, ts, name, path, source, revenue, currency, user_id) select $1, x.account, ${moment("x.at")}, x.name, x.path, x.source, x.revenue, case when x.revenue is not null then 'SEK' end, x.person from unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::numeric[], $10::text[]) as x(account, at, name, path, source, revenue, person)`, [id, today, ZONE, ...events]);
+    // Postgres does this by itself a minute after so much was stored. Until then it takes the table for an empty one.
+    await sql("analyze frondsight.events"); await sql("analyze frondsight.accounts"); await sql("analyze frondsight.users");
   }
   const funnel = (steps: unknown[] = STEPS, extra: Record<string, unknown> = {}) => insert("funnels", { site_id: "s1", name: "Main", steps: JSON.stringify(steps), ...extra });
   const all = async (weights: Weights, options: Parameters<typeof score.scoreSome>[2] = {}) => { const sum = { read: 0, changed: 0, risen: [] as { id: string; signs: string[] }[], rounds: 0 }; let after: string | null = ""; while (after !== null) { const some: Awaited<ReturnType<typeof score.scoreSome>> = await score.scoreSome(site, weights, { now: NOW, limit: 700, ...options, after }); sum.read += some.read; sum.changed += some.changed; sum.risen.push(...some.risen); sum.rounds++; ({ after } = some); } return sum; };
@@ -140,17 +142,20 @@ describe("the score of a site", () => {
   it("reads from the database what the company did, day by day", async () => {
     const rows = company({ accounts: 120, daily: 0.05, invites: 5, seed: 9 });
     await store(rows);
-    const read = await score.diaries(site, rows.map(row => row.id), STEPS, AT.day, true);
+    const read = await score.diaries(site, rows.map(row => row.id), STEPS, { ...AT, learning: true });
     expect(read.map(({ id, channel, age, paid, days, events, did, people }) => ({ id, channel, age, paid, days, events, did, people: [...people].sort((a, b) => a - b) })).sort((a, b) => (a.id < b.id ? -1 : 1)))
       // Nothing of today is in it, and an account that paid on the first day did nothing before.
       .toEqual(rows.map(row => ({ ...row, people: row.people.slice(0, 10) })));
     // Nobody learns from what a customer did, so it is not read when accounts get their step.
-    expect((await score.diaries(site, rows.map(row => row.id), STEPS, AT.day, false)).every(row => (row.paid === null ? row.days.length > 0 || row.age === 0 : !row.days.length && !row.people.length))).toBe(true);
+    expect((await score.diaries(site, rows.map(row => row.id), STEPS, { ...AT, learning: false })).every(row => (row.paid === null ? row.days.length > 0 || row.age === 0 : !row.days.length && !row.people.length))).toBe(true);
   });
   it("learns the same from the database as from the company itself, and gives everybody their step", async () => {
     const rows = company(MADE);
     await store(rows); await funnel();
-    const weights = known(await score.learnFrom(site, { now: NOW })), from = learn(looksAt(rows), STEPS, { day: AT.day, since: weights.since });
+    // The database goes back further, but the tracker has seen enough by itself.
+    await insert("events", { site_id: "s1", account_id: "a00001", ts: new Date(NOW.getTime() - 900 * DAY), name: "older", source: "sync" });
+    const weights = known(await score.learnFrom(site, { now: NOW })), from = learn(looksAt(rows), STEPS, { ...AT, since: weights.since });
+    expect(weights.own).toBe(false);
     expect(weights.signs.map(sign => sign.id).sort()).toEqual(known(from).signs.map(sign => sign.id).sort()); expect([weights.customers, weights.others]).toEqual([known(from).customers, known(from).others]);
     const first = await all(weights), found = await scores();
     expect(first).toMatchObject({ read: 900, rounds: 2 });
@@ -219,6 +224,25 @@ describe("the score of a site", () => {
     await sql("delete from frondsight.events");
     expect(await score.learnFrom(site, { now: NOW })).toMatchObject({ kind: "few", customers: 0, others: 0 });
   });
+  it("learns from the site's own database when the tracker is new, and then judges by the database alone", async () => {
+    await store(company(MADE), "sync"); await funnel();
+    const people = () => sql<{ id: string }>("select id from frondsight.accounts where score is not null order by id");
+    // The tracker came a week ago. Nobody who began since then has had the time to pay.
+    await insert("events", { site_id: "s1", account_id: "a00001", ts: new Date(NOW.getTime() - 7 * DAY), name: "$pageview", path: "/", source: "browser" });
+    const weights = known(await score.learnFrom(site, { now: NOW }));
+    expect(weights).toMatchObject({ own: true }); expect(weights.signs.map(sign => sign.id)).toContain("step:3");
+    await all(weights); expect((await people()).length).toBeGreaterThan(400);
+    // What the browser says since then would make new accounts look busier than those it learned from.
+    const [{ id }] = await sql<{ id: string }>("select id from frondsight.accounts where score = 1 and created_at < now() - interval '20 days' order by id limit 1");
+    for (let day = 1; day < 8; day++) for (const name of ["invited", "step_0", "$pageview"]) await insert("events", { site_id: "s1", account_id: id, user_id: `${id}-9`, ts: new Date(NOW.getTime() - day * DAY), name, path: "/pricing", source: "browser" });
+    expect(await all(weights)).toMatchObject({ changed: 0 });
+    expect((await all({ ...weights, own: false })).changed).toBeGreaterThan(0);
+  });
+  it("says how many there are of whichever has more to tell, without reading what they did", async () => {
+    await store([...Array.from({ length: 20 }, (_, i) => paying({ id: `p${i}`, age: 200, paid: 5 })), ...Array.from({ length: 9 }, (_, i) => paying({ id: `n${i}`, age: 200 })), paying({ id: "once", age: 200, paid: 0, days: [], events: [], did: [] })], "sync");
+    await insert("events", { site_id: "s1", ts: new Date(NOW.getTime() - 60 * DAY), name: "$pageview", path: "/", source: "browser" });
+    expect(await score.learnFrom(site, { now: NOW, forMs: 0 })).toEqual({ kind: "few", day: "2026-12-23", since: new Date("2026-06-06T08:00:00Z").toISOString(), own: true, customers: 20, others: 9, atOnce: 1 });
+  });
   it("leaves what is known alone when there was no time to read enough", async () => {
     await store(company({ accounts: 300, daily: 0.02, seed: 1 }));
     expect(await score.learnFrom(site, { now: NOW, forMs: 0 })).toBeNull();
@@ -237,8 +261,8 @@ describe("the score of a site", () => {
     const far = { ...site, timezone: "Pacific/Kiritimati" }, begun = new Date("2026-12-10T12:00:00Z");
     await insert("accounts", { site_id: "s1", id: "a", created_at: begun });
     for (const at of ["2026-12-10T12:30:00Z", "2026-12-11T09:59:00Z", "2026-12-11T10:01:00Z"]) await insert("events", { site_id: "s1", account_id: "a", ts: new Date(at), name: "$pageview", path: "/en/pricing", source: "browser" });
-    expect((await score.diaries(far, ["a"], [], "2026-12-20", true))[0]).toMatchObject({ age: 9, days: [0, 1], events: [2, 1], did: [1, 1] });
-    expect((await score.diaries(site, ["a"], [], "2026-12-20", true))[0]).toMatchObject({ age: 10, days: [0, 1], events: [1, 2] });
+    expect((await score.diaries(far, ["a"], [], { day: "2026-12-20", own: false, learning: true }))[0]).toMatchObject({ age: 9, days: [0, 1], events: [2, 1], did: [1, 1] });
+    expect((await score.diaries(site, ["a"], [], { day: "2026-12-20", own: false, learning: true }))[0]).toMatchObject({ age: 10, days: [0, 1], events: [1, 2] });
   });
   it("takes the steps of the first funnel that is not switched off, without those that cannot be asked for", async () => {
     expect(await score.mainSteps("s1")).toEqual([]);
@@ -289,14 +313,17 @@ describe("what it says in words", () => {
     expect([say("gone", "-people"), score.signsOf({ signs }, null)]).toEqual([[{ text: "Has fewer than 2 people, as 29 of 100 who paid and 88 of 100 others.", up: false }], []]);
   });
   it("says why there is no figure, and how good the figures are", () => {
-    const counted = { customers: 12, others: 1240, atOnce: 0, ...AT };
-    expect(score.noScoreText({ kind: "few", ...counted }, "company")).toBe("This begins with 30 customers and 60 companies that did not pay. There are 12 and 1,240.");
-    expect(score.noScoreText({ kind: "few", ...counted, atOnce: 88 }, "account")).toBe("This begins with 30 customers and 60 accounts that did not pay. There are 12 and 1,240. 88 more paid on the day they began, when there was nothing to go by yet.");
-    expect(score.noScoreText({ kind: "same", ...counted }, "account")).toBe("What accounts do here does not tell who will pay, so none gets a figure.");
+    const at = { account_noun: "account", timezone: ZONE }, say = (over: object, noun = "account") => score.noScoreText({ kind: "few", customers: 12, others: 1240, atOnce: 0, ...AT, ...over }, { ...at, account_noun: noun }), needs = "This begins with 30 customers and 60 accounts that did not pay. There are 12 and 1,240.";
+    expect(say({}, "company")).toBe("This begins with 30 customers and 60 companies that did not pay. There are 12 and 1,240. Only companies that began 31 to 400 days ago count.");
+    expect(say({ atOnce: 88 })).toBe(`${needs} 88 more paid on the day they began, when there was nothing to go by yet. Only accounts that began 31 to 400 days ago count.`);
+    // In Stockholm it was the 13th already.
+    expect(say({ since: "2026-03-12T23:30:00Z" })).toBe(`${needs} Only accounts that began from 13 Mar 2026 to 22 Nov 2026 count: what earlier ones did is not known, and later ones have had no time to pay.`);
+    expect(say({ since: "2026-12-01T12:00:00Z" })).toBe(`${needs} Only accounts count that begin from 1 Dec 2026 on, and each once it has had a month to pay.`);
+    expect(say({ kind: "same" })).toBe("What accounts do here does not tell who will pay, so none gets a figure.");
     const tried = (...steps: [number, number][]) => ({ tried: steps.map(([said, paid]) => ({ said, paid })) });
-    expect(score.triedText(tried([300, 6], [90, 7], [40, 4], [0, 0], [40, 22]), "account")).toBe("Tried on accounts it had not seen: of 40 it called very likely 22 paid within 30 days, of 300 it called unlikely 6.");
-    expect(score.triedText(tried([1200, 0], [90, 7], [3, 1], [0, 0], [0, 0]), "account")).toBe("Tried on accounts it had not seen: of 90 it called less likely 7 paid within 30 days, of 1,200 it called unlikely none.");
-    expect(score.triedText(tried([2, 0], [0, 0], [3, 1], [0, 0], [0, 0]), "account")).toBe("Tried on accounts it had not seen: of 3 it called possible 1 paid within 30 days, of 2 it called unlikely none.");
+    expect(score.triedText(tried([300, 6], [90, 7], [40, 4], [0, 0], [40, 22]), at)).toBe("Tried on accounts it had not seen: of 40 it called very likely 22 paid within 30 days, of 300 it called unlikely 6.");
+    expect(score.triedText(tried([1200, 0], [90, 7], [3, 1], [0, 0], [0, 0]), at)).toBe("Tried on accounts it had not seen: of 90 it called less likely 7 paid within 30 days, of 1,200 it called unlikely none.");
+    expect(score.triedText(tried([2, 0], [0, 0], [3, 1], [0, 0], [0, 0]), at)).toBe("Tried on accounts it had not seen: of 3 it called possible 1 paid within 30 days, of 2 it called unlikely none.");
     expect([1, 2, 3, 4, 5].map(score.stepName)).toEqual(["Unlikely", "Less likely", "Possible", "Likely", "Very likely"]);
   });
   it("knows the same pages of prices as the suggestions of funnels", () => {
