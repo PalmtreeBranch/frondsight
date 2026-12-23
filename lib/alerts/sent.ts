@@ -26,8 +26,8 @@ const HAS: Record<Result, string> = { sent: "bool_or(s.delivered_at is not null)
 const SORTS: Record<string, string> = { slack: "Slack", mail: "Mail", hook: "Web address", phone: "Phone or browser", none: "Nowhere", before: "Where it went was not kept" };
 const GONE: Record<string, string> = { ...SORTS, mail: "Somebody who is not here any more", phone: "Devices of somebody who is not here any more", hook: "A web address that was removed" };
 const sortOf = (place: string) => place.split(":")[0], nameOf = (place: string, ways: Way[]) => ways.find(way => way.place === place)?.name ?? GONE[sortOf(place)] ?? place;
-/** What sends messages without being an alert. */
-export const OTHERS: Record<string, string> = { weekly: "Summary of the week", monthly: "Summary of the month", broken: "Something stopped working", import: "History from another tool", erased: "An account was erased" }, SUMMARIES = ["weekly", "monthly"];
+/** What sends messages without being an alert. `alerts` stands on what went to phones and web addresses before a message knew its alert. */
+export const OTHERS: Record<string, string> = { alerts: "Message", weekly: "Summary of the week", monthly: "Summary of the month", broken: "Something stopped working", import: "History from another tool", erased: "An account was erased" }, SUMMARIES = ["weekly", "monthly"];
 /** What stands in an address, as the page and the download read it. An alert that is not there is no alert, and never every alert. */
 export const askedOf = ({ rule, result }: { rule?: string; result?: string }): { rule: string | null; summaries: boolean; result: Result | null } => ({ rule: isUuid(rule) ? rule : null, summaries: rule === "summaries", result: Object.hasOwn(RESULTS, result ?? "") ? (result as Result) : null });
 const at = (id: unknown) => { const n = Number(id); return Number.isSafeInteger(n) && n > 0 ? n : null; };
