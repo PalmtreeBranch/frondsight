@@ -79,39 +79,39 @@ function StepDialog({ workspaceId, does, label, asks }: Asked & { workspaceId: s
 /** The plans that are sold, by the month or by the year. `costs` is what the one that runs costs, which can be another price than the one of today. */
 export function PlanOffers({ workspaceId, offers, costs, needed, children }: { workspaceId: string; offers: Offer[]; costs: ReactNode; /** What there is now does not do any more. */ needed: boolean; /** What holds for every price. */ children: ReactNode }) {
   const { busy, error, setError, act } = useAct(), [leaving, leave] = useLeave(), now = offers.find(offer => offer.current), can = (does: Offer["does"]) => offers.some(offer => offer.does === does);
-  const [interval, choose] = useState<Interval>(now?.interval ?? "month"), [pressed, setPressed] = useState<Offer>(), [asked, setAsked] = useState<{ turn: number; offer: Offer }>();
+  const [interval, choose] = useState<Interval>(now?.interval ?? "month"), [pressed, setPressed] = useState<Offer>(), [asked, setAsked] = useState<{ turn: number; offer: Offer; label: string }>();
   const shown = offers.filter(offer => offer.interval === interval), notes = new Set(shown.filter(offer => offer.does).map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
-  const press = (offer: Offer) => {
-    if (offer.does === "change") return setAsked(last => ({ turn: (last?.turn ?? 0) + 1, offer }));
+  const press = (offer: Offer, label: string) => {
+    if (offer.does === "change") return setAsked(last => ({ turn: (last?.turn ?? 0) + 1, offer, label }));
     setPressed(offer); act(() => goToCheckout(workspaceId, offer.plan, offer.interval), ({ address }) => leave(address));
   };
   return <>
     {/* It can say that there is something to pay first, and then the plans have gone. */}
     {error && <Alert tone="danger" title={error} />}
     {shown.length > 0 && <Section title={can("buy") ? "Choose a plan" : can("change") ? "Change the plan" : "Plans"} hint={same} action={<SegmentedControl label="How to pay" value={interval} onValueChange={value => { choose(value as Interval); setError(undefined); }} options={[{ value: "month", label: "By the month" }, { value: "year", label: "By the year" }]} />}>
-      <ul className={ui.plans}>{shown.map(offer => { const { plan, name, does, note, small, current } = offer, mine = pressed?.plan === plan, going = busy || leaving; return <li key={plan} className={ui.plan} data-current={current || undefined}>
+      <ul className={ui.plans}>{shown.map(offer => { const { plan, name, does, note, small, current } = offer, mine = pressed?.plan === plan, going = busy || leaving, label = does === "buy" ? `Choose ${name}` : plan === now?.plan ? `Pay by the ${interval}` : `Change to ${name}`; return <li key={plan} className={ui.plan} data-current={current || undefined}>
         <h3 className={ui.cardTitle}>{name}</h3>
         {current ? costs : <Price text={`${money(offer.price, "EUR")} a ${interval}`} />}
         <p>{count(offer.events)} events a month</p>
         {small && <p className={ui.hint}>{small}</p>}
         {note && note !== same && <p className={ui.hint}>{note}</p>}
-        {does && <Button variant={(does === "buy" || needed) && !small ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} onClick={() => press(offer)}>{does === "buy" ? `Choose ${name}` : plan === now?.plan ? `Pay by the ${interval}` : `Change to ${name}`}</Button>}
+        {does && <Button variant={(does === "buy" || needed) && !small ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} onClick={() => press(offer, label)}>{label}</Button>}
       </li>; })}</ul>
       {children}
     </Section>}
-    {asked && <ChangeDialog key={asked.turn} workspaceId={workspaceId} offer={asked.offer} />}
+    {asked && <ChangeDialog key={asked.turn} workspaceId={workspaceId} {...asked} />}
   </>;
 }
 
 interface Seen { change: Change; lines: string[] }
 /** Says what a change leads to, and does exactly that. After an error it looks again before anybody can agree, because the amounts can be others by then. */
-function ChangeDialog({ workspaceId, offer: { plan, interval, name } }: { workspaceId: string; offer: Offer }) {
+function ChangeDialog({ workspaceId, offer: { plan, interval }, label }: { workspaceId: string; offer: Offer; label: string }) {
   const looking = useAct(), changing = useAct(), [seen, setSeen] = useState<Seen>(), [leaving, leave] = useLeave(), [done, setDone] = useState(false), toast = useToast();
   const look = () => { setSeen(undefined); looking.act<Seen>(sure(() => askChange(workspaceId, plan, interval)), setSeen); };
   useEffect(look, []);
-  const change = () => seen && changing.act(sure(() => switchPlan(workspaceId, plan, interval, seen.change)), ({ address }) => { if (address) return leave(address); setDone(true); toast(`Changed to ${name}`); }, error => { changing.setError(error); look(); });
+  const change = () => seen && changing.act(sure(() => switchPlan(workspaceId, plan, interval, seen.change)), ({ address }) => { if (address) return leave(address); setDone(true); toast("Plan changed"); }, error => { changing.setError(error); look(); });
   const nothing = looking.error, held = changing.busy || leaving, warning = seen?.change.warning;
-  return <Ask title={`Change to ${name}?`} confirm={nothing ? undefined : seen && seen.change.due > 0 ? "Pay and change" : "Change the plan"} busy={looking.busy || held} held={held} error={nothing ?? changing.error} done={done} onConfirm={change}>
+  return <Ask title={`${label}?`} confirm={nothing ? undefined : seen && seen.change.due > 0 ? "Pay and change" : "Change the plan"} busy={!seen || held} held={held} error={nothing ?? changing.error} done={done} onConfirm={change}>
     {!nothing && (seen ? <>{seen.lines.filter(line => line !== warning).map(line => <p key={line}>{line}</p>)}{warning && <Alert tone="warning" title={warning} />}</> : <Skeleton label="Working out the amounts" lines={4} />)}
   </Ask>;
 }
