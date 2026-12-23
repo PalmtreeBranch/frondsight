@@ -315,8 +315,8 @@ export async function revokePending({ member, signal }: { member?: string; signa
     }
   }
 }
-/** Where a person sees and ends what they have agreed to. */
-export const PERMISSIONS = "https://myaccount.google.com/permissions";
+/** Where a person sees and ends what they have agreed to. It is read in a message, so it stands there short. */
+const PERMISSIONS = "myaccount.google.com/permissions";
 /** Takes the connection of a site away, with every answer that was kept. Gives back what to tell `member`: whether the account behind it is used elsewhere is for whoever it belongs to, because that can be in a workspace that nobody else here knows of. */
 export async function disconnectSearch(siteId: string, member?: string): Promise<string> {
   const connection = await connectionOf(siteId);
