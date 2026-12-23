@@ -135,6 +135,15 @@ describe("a transaction that stores", () => {
     await storing(site, async db => { await insertEvent(db, event()); if (!tries++) throw Object.assign(new Error("deadlock detected"), { code: "40P01" }); }); expect(tries).toBe(2);
     expect(await counted()).toBe(1); await expectCounted(workspace);
   });
+  it("lets those that write many rows of a site take turns, so no two of them wait for each other in a circle", async () => {
+    const met = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], touch = (db: Queryable, id: string) => touchAccount(db, "s1", { id, trusted: true });
+    let runs = 0;
+    // A page of a database and a page of Stripe, which come upon the same two accounts from both ends.
+    const page = (mine: number, ids: [string, string]) => storing(site, async db => { runs++; await touch(db, ids[0]); met[mine].resolve(); await Promise.race([met[1 - mine].promise, new Promise(resolve => setTimeout(resolve, 300))]); await touch(db, ids[1]); }, { together: true });
+    await Promise.all([page(0, ["acme", "globex"]), page(1, ["globex", "acme"])]); expect(runs).toBe(2);
+    // Another site does not wait for it.
+    const other = await makeSite("s2", { workspace_id: workspace }); await storing(site, () => storing(other, db => touchAccount(db, "s2", { id: "acme", trusted: true }), { together: true }), { together: true });
+  });
   it("counts what is new, and not what was there or only changed", async () => {
     const pay = (over: Partial<StoredEvent> = {}, replace = true) => storing(site, db => insertEvent(db, event({ name: "payment", revenue: 10, dedupe: "st:1", ...over }), replace));
     expect(await pay()).toBe(true); expect(await pay({}, false)).toBe(false); expect(await pay()).toBe(false); expect(await pay({ props: { plan: "a much longer name than before" } })).toBe(true); await expectCounted(workspace);

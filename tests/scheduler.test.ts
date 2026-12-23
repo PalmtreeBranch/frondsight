@@ -176,8 +176,8 @@ describe("a round over the sites of a hosted install", () => {
     const asked = (mock: typeof alerts | ReturnType<typeof vi.mocked<typeof sendWeeklyIfDue>>) => mock.mock.calls.map(([site]) => site.id).sort();
     expect(asked(alerts)).toEqual(["active", "open", "past-due", "trial"]); expect(asked(vi.mocked(sendWeeklyIfDue))).toEqual(asked(alerts));
     expect(await sql("select 1 from frondsight.events")).toEqual([]);
-    // What was planned long ago and has come now is an event like any other, so it counts for the workspace.
-    expect(vi.mocked(storing).mock.calls.map(([site]) => site.id).sort()).toEqual(Object.values(sites).sort()); expect(vi.mocked(settlePlanned)).toHaveBeenCalledTimes(states.length);
+    // What was planned long ago and has come now is an event like any other, so it counts for the workspace. That and who brought an account take turns with a read of the same site.
+    expect(vi.mocked(storing).mock.calls.map(([site, , options]) => [site.id, options?.together]).sort()).toEqual(Object.values(sites).flatMap(id => [[id, true], [id, true]]).sort()); expect(vi.mocked(settlePlanned)).toHaveBeenCalledTimes(states.length);
   });
 
   it("goes on with the next part and the next site when something fails", async () => {
