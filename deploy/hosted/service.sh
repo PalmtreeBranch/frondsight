@@ -13,6 +13,7 @@ HELP='The service on this server:
   start                       Starts what lies here, also after a change in .env. The first time, it says what is missing.
   update [all]                Puts in what lies here, after git pull. No page view is lost. With "all" also new versions of the
                               database and of Caddy, and the address does not answer for a moment.
+  back                        Puts in the version before the last update again, when the new one is wrong. The data stays.
   status                      What runs, the backups, the disk, and what the service has told you lately.
   views                       Sends page views to a site of its own until you press Enter, and counts how many were stored.
   backup [full]               Makes a backup now. One is made every night anyway.
@@ -50,11 +51,13 @@ backups() { once --entrypoint pgbackrest backup "$@"; }
 ask() { compose exec -T -u postgres db psql -XqAt -d frondsight -c "$1"; }
 # Whether the database is there, and not still on its way back to a moment.
 answers() { [ "$(ask "select pg_is_in_recovery()" 2>/dev/null)" = f ]; }
+# The password in .env is the one that counts, also for a database that was made or brought back with another one.
+admit() { once -u postgres --entrypoint sh db -c 'psql -Xq -d frondsight -v ON_ERROR_STOP=1 -v password="$POSTGRES_PASSWORD"' <<<"alter role frondsight password :'password'"; }
 # Whether what the database writes reaches the storage.
 check() { once -e PGBACKREST_LOG_LEVEL_CONSOLE=warn backup check; }
 # Starts parts, or all of them, and waits until they work. Of one that does not, the last lines say why.
 up() {
-  docker compose up -d --wait --wait-timeout "${WAIT:-300}" "$@" && return
+  docker compose up -d --wait --wait-timeout 300 "$@" && return
   local part
   for part in $(compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || $3 ~ /^(starting|unhealthy)$/ {print $1}'); do say "" "The last lines of $part:"; compose logs --no-log-prefix --tail 15 "$part"; done >&2
   return 1
@@ -86,7 +89,7 @@ start() {
     say "$text" > .env
     say "Made $PWD/.env, with three secrets in it." ""
   fi
-  begin; alone; keep
+  begin; alone
   docker compose build
   if ! answers; then
     # A new database must not take the place of one that only has to be brought back.
@@ -98,9 +101,9 @@ start() {
     esac
     up db || fail "" "The database does not start."
   fi
-  check || say "" "What the database writes does not reach the storage for the backups. docs/service.md says what the errors mean. Without backups, let no customer in."
   put
   say "" "The service runs."
+  check || say "" "But what the database writes does not reach the storage for the backups. docs/service.md says what the errors mean. Without backups, let no customer in."
   compose exec -T web node -e 'fetch(process.env.PUBLIC_URL + "/api/health", { signal: AbortSignal.timeout(20_000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' ||
     say "" "But https://$(value DOMAIN) does not answer yet. The first certificate takes a minute. If it stays like this, does the domain point at this server, and are ports 80 and 443 open? This says more: docker compose logs caddy"
   missing=$(once web node -e 'import("./lib/operator.ts").then(({ hostedProblems }) => hostedProblems().forEach(problem => console.log(`  ${problem}`)))')
@@ -112,40 +115,73 @@ update() {
   [ "${1:-}" != all ] || all=1
   begin; alone
   [ -n "$(compose ps -q web)" ] || fail "The service does not run. This starts it, with what lies here: ./service.sh start"
-  keep
   docker compose build --pull web
   docker compose build ${all:+--pull} db
   [ -z "$all" ] || docker compose pull caddy
   check || sure "What the database writes does not reach the storage for the backups, so there would be no way back to now." || fail "Nothing was changed."
   before=$(date -u '+%F %T')
   put
-  say "" "The new version runs. Should it turn out to be wrong, this takes the service back to before it, without what has happened since: ./service.sh restore \"$before\""
+  say "" "The new version runs. Should it turn out to be wrong, this puts in the one before, and keeps all data: ./service.sh back" \
+    "Only when it has damaged data, go back to the moment before it after that, without what has happened since: ./service.sh restore \"$before\""
+}
+# The tables stay as the newer version made them. Every version has to work with those of the next one, or no update could be
+# made while the service runs.
+back() {
+  begin; alone
+  [ -n "$(image :before)" ] || fail "The version before is no longer on this server. Get it with git checkout, and then: ./service.sh update"
+  [ "$(image :before)" != "$(image :runs)" ] || fail "The version before the last update runs already."
+  call :before ""; put
+  # The wrong one is not what the next "back" should lead to.
+  call "" :before
+  say "" "The version before runs again. \"start\" and \"update\" put in what lies here, so before the next one of them, get a version that is in order."
 }
 
-# Holds on to the version that runs, before the next one takes its name. When that one was built and never ran, this was done.
-keep() {
-  local runs name=$COMPOSE_PROJECT_NAME-app; runs=$(compose ps -q web)
-  [ -z "$runs" ] || [ "$(docker inspect -f '{{.Image}}' "$runs")" != "$(docker image inspect -f '{{.Id}}' "$name" 2>/dev/null)" ] || docker tag "$name" "$name:before"
+# The images of the app: the one that lies here, ":runs" for the one that works, and ":before" for the one before the last update.
+image() { docker image inspect -f '{{.Id}}' "$COMPOSE_PROJECT_NAME-app$1" 2>/dev/null || true; }
+call() { docker tag "$COMPOSE_PROJECT_NAME-app$1" "$COMPOSE_PROJECT_NAME-app$2"; }
+# Whether the database runs just as it is described here. If not, Docker makes its container anew.
+same() {
+  local runs image; runs=$(compose ps -q db) image=$(docker image inspect -f '{{.Id}}' "$COMPOSE_PROJECT_NAME-db")
+  [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$runs" 2>/dev/null)" = "$(compose config --hash db | cut -d' ' -f2) $image" ]
 }
-# Puts in what lies here, in an order that loses nothing. The version before takes in page views until the tables are ready for
-# this one. Then Caddy holds them, for up to a minute, until this one answers.
+# Puts in what lies here. The version before takes in page views until this one works, also while the tables are made ready for
+# it. Only when the database has to start again, Caddy holds them meanwhile, for up to a minute.
 put() {
-  local runs; runs=$(compose ps -q web)
+  local old new= late; old=$(compose ps -q web)
   compose stop worker
-  app migrate || back "The tables could not be brought up to date, and are as they were."
-  # What the database holds in memory is written down now, so that it ends quickly if it has to.
-  ask checkpoint
-  compose stop web backup
-  up db || fail "" "The database does not start."
-  WAIT=${runs:+40} up web || back "It does not start."
+  admit || undo "The database does not answer."
+  app migrate || undo "The tables could not be brought up to date, and are as they were."
+  if ! same; then
+    # What it holds in memory is written down now, so that it ends quickly.
+    ask checkpoint
+    compose stop web backup
+    up db || fail "" "The database does not start. When the lines above say why, put it right, and then: ./service.sh start"
+    [ -z "$old" ] || docker start $old >/dev/null
+  fi
+  if [ -n "$old" ]; then
+    # One that ended would count as the second one.
+    compose rm -f web
+    compose up -d --no-deps --no-recreate --scale "web=$(($(wc -w <<<"$old") + 1))" web && new=$(compose ps -q web | grep -vxF "$old") || undo "The new version does not start."
+    late=$((SECONDS + 120))
+    until [ "$(docker inspect -f '{{.State.Health.Status}}' "$new")" = healthy ]; do
+      # Docker starts one that ended again, and again.
+      [ "$(docker inspect -f '{{.RestartCount}}' "$new")" = 0 ] && ((SECONDS < late)) || { docker logs --tail 15 "$new" >&2; undo "The new version does not start."; }
+      sleep 1
+    done
+    docker stop $old >/dev/null; docker rm $old >/dev/null
+  fi
+  [ "$(image :runs)" = "$(image "")" ] || { [ -z "$(image :runs)" ] || call :runs :before; call "" :runs; }
   up || fail "" "Not everything runs."
   compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || say "" "Caddy did not take its new settings, and goes on with those of before. This says why: docker compose logs caddy"
   docker image prune -f --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" >/dev/null
 }
-back() {
-  [ -n "$runs" ] && docker tag "$COMPOSE_PROJECT_NAME-app:before" "$COMPOSE_PROJECT_NAME-app" || fail "" "$1"
-  up || fail "" "$1 Neither does what ran before."
-  fail "" "$1 What ran before runs again."
+# What ran before is still there, and only has to go on.
+undo() {
+  [ -n "$old" ] || fail "" "$1"
+  [ -z "$new" ] || docker rm -f "$new" >/dev/null
+  [ -z "$(image :runs)" ] || call :runs ""
+  compose start worker backup
+  fail "" "$1 What ran before goes on."
 }
 
 status() {
@@ -160,23 +196,24 @@ status() {
   ask "select to_char(noted_at at time zone 'utc', 'YYYY-MM-DD HH24:MI') || '  ' || text from frondsight.operator_notes order by noted_at desc limit 20" || true
 }
 
-# A moment as the database reads it.
+# A moment as the database reads it, and as people do.
 moment() { date -u -d "$1" '+%F %T+00' 2>/dev/null || fail "\"$1\" is not a moment. Write it like this, in UTC: \"2026-05-20 14:00\""; }
 seconds() { date -u -d "$1" +%s; }
+read_as() { printf '%s UTC' "${1%+00}"; }
 # Only a moment between the first backup and now can be brought back.
 reach() {
   local first; first=$(backups info --output=json | grep -oE '"stop":[0-9]+' | cut -d: -f2 | sort -n | head -1)
   [ -n "$first" ] || { backups info >&2; fail "" "There is no backup in the storage that could be brought back."; }
   [ -n "$1" ] || return 0
   (($(seconds "$1") > first)) || fail "The first backup is from $(date -u -d "@$first" '+%F %T') UTC. What was before cannot be brought back."
-  (($(seconds "$1") < $(date +%s))) || fail "$1 has not come yet."
+  (($(seconds "$1") < $(date +%s))) || fail "$(read_as "$1") has not come yet."
 }
 # Puts the files of the database back as they were at a moment, or at the last one there is, and waits until it answers. After
 # each time the database begins a new life. The moment is looked for in the one of the last backup before it, or in the one named.
 rewind() {
   local how=() db
   [ -z "$1" ] || how=(--type=time "--target=$1" --target-action=promote "--target-timeline=${2:-current}")
-  say "" "Bringing back ${1:-the last moment there is}. This shows how far it is: docker logs -f $COMPOSE_PROJECT_NAME-db-1"
+  say "" "Bringing back $([ -n "$1" ] && read_as "$1" || echo "the last moment there is"). This shows how far it is: docker logs -f $COMPOSE_PROJECT_NAME-db-1"
   compose stop db
   # A database that was not ended properly leaves this behind, and then nobody may touch its files.
   once --entrypoint rm backup -f /var/lib/postgresql/data/postmaster.pid
@@ -187,6 +224,7 @@ rewind() {
     [ "$(docker inspect -f '{{.RestartCount}}' "$db")" = 0 ] || { compose logs --no-log-prefix --tail 60 db | grep -E "FATAL|PANIC" | tail -3 >&2; fail "" "The database does not start. When the backups do not reach that moment, take an earlier one."; }
     sleep 1
   done
+  admit
 }
 
 restore() {
@@ -204,7 +242,7 @@ restore() {
   fi
   docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || docker compose build
   reach "$at"; [ -z "$newest" ] || reach "$newest"
-  sure "This closes the service, and its database goes back to ${at:-the last moment that reached the storage}. What came later goes away." || fail "Nothing was changed."
+  sure "This closes the service, and its database goes back to $([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage"). What came later goes away." || fail "Nothing was changed."
   compose stop web worker backup
   say "$at|$newest|$life" > $BEGUN
   if [ -z "$newest" ]; then
@@ -227,9 +265,10 @@ restore() {
   fi
   if [ "$newest" = "$at" ]; then rewind "$at" "$life"; else rewind "$at"; fi
   if [ -f $REMOVALS ]; then
-    say ""; app removals apply - < $REMOVALS
+    # The last line of the first one names the command that follows here by itself, and the second one repeats the numbers.
+    say ""; app removals apply - < $REMOVALS | sed '$d'
     say ""; sure "Is that right?" || closed "When the numbers are right after all: ./service.sh restore"
-    app removals apply - --yes < $REMOVALS
+    app removals apply - --yes < $REMOVALS | tail -1
   fi
   rm -f $REMOVALS $BEGUN
   up || fail "" "Not everything runs."
@@ -280,7 +319,7 @@ run() {
 
 case "${1:-}" in
   "") say "$HELP"; if [ -f .env ]; then say ""; begin; app; fi ;;
-  start | status) "$1" ;;
+  start | back | status) "$1" ;;
   update | restore | rehearse) "$@" ;;
   views) begin; once web node --input-type=module -e "$(cat views.mjs)" <&3 ;;
   backup) begin; compose exec -T backup backup now "${2:-incr}" ;;
