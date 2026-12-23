@@ -76,7 +76,7 @@ function readSubscription(told: Told, object: any, test: boolean, last?: any) {
     startedAt, trialEndsAt, canceledAt: timeOf(object.canceled_at), endsAt: timeOf(object.ends_at), endedAt: timeOf(object.ended_at), pausedAt: timeOf(object.paused_at) ?? (object.status === "trial_ended" ? trialEndsAt : null),
     // Beside the reason stands a comment that the customer typed. Nobody looks at that one here.
     why: WHY.has(object.customer_cancellation_reason) ? object.customer_cancellation_reason : object.status === "unpaid" ? "payment_failed" : null,
-    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved) } : null, test,
+    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved), at: timeOf(object.created_at) ?? startedAt } : null, test,
   });
 }
 
@@ -90,7 +90,7 @@ const readRefund = (told: Told, object: any, test: boolean) => { told.refunds.pu
 /** A `prevented` one was paid back by Polar and stands among the refunds. An early warning is only a warning. */
 function readDispute(told: Told, object: any, test: boolean) {
   const state = DISPUTE.get(object.status), went = state && wentBack(object);
-  if (went) told.disputes.push({ ...went, at: timeOf(object.modified_at) ?? went.at, rough: true, customer: idOf(thing(object.customer).id), state, test });
+  if (went) told.disputes.push({ ...went, customer: idOf(thing(object.customer).id), state, test });
 }
 
 // ---- Asking ----

@@ -22,6 +22,8 @@ export interface Whose {
   account: string | null;
   /** The signed in person that the shop named at the checkout. */
   user: string | null;
+  /** The shop's own id of the customer, kept beside the customer over there. Nobody says whether it is an account or a user. */
+  external: string | null;
   /** Other ids that the shop left there without saying of what. One counts when it is known here as an account or a user. */
   hints: string[];
   /** The visit that led to it, without "fs_visit_" before it. A renewal repeats the one of the first payment. */
@@ -85,14 +87,14 @@ export interface Refund {
 /** A buyer who asked the bank for the money back. */
 export interface Dispute {
   id: string;
+  /** When it was opened. */
   at: Date;
   rough?: boolean;
-  /** Below 0 for money that came back to the shop with an entry of its own. */
   amount: number;
   currency: string | null;
   payment: string;
   customer: string | null;
-  /** Only a lost one takes money away. */
+  /** Only a lost one takes money away. A won one gives back what one of this payment took before, whichever id that had. */
   state: "open" | "lost" | "won";
   test: boolean;
 }
@@ -126,8 +128,8 @@ export interface Subscribed extends Whose {
   why: Why | null;
   /** The ids of the discounts that never end. A bill tells what it was worth only with these taken off. */
   lasting: string[];
-  /** It moved here from another provider, and this is its id over there, when that is known. */
-  before: { id: string | null } | null;
+  /** It moved here from another provider: its id over there, when that is known, and the day on which it came. What it brought before that stands at the other one. */
+  before: { id: string | null; at: Date } | null;
   /** The payment that it began with, for a provider that does not write the subscription on that one. */
   began?: string | null;
   /** Nobody will say that the trial is over, so its end has to be believed. */

@@ -1,0 +1,449 @@
+/**
+ * Writes down what a provider told, the way payments of Stripe are written down: an event for each payment and each refund, a
+ * row with its history for each subscription, and an account for whoever pays. So no report can tell where a payment came from.
+ *
+ *   "invoice_paid"    money for a subscription         props: customer, payment, reason, subscription, plan
+ *   "checkout_paid"   something that was bought once   props: customer, payment, product, and a reason where the provider has one
+ *   "refund"          money that went back, below 0    props: those of its payment, and `dispute` when a bank took it back
+ *
+ * What a message says and what a reading finds both end up here, in any order, as often as they like and at the same moment,
+ * and it stays one payment. A reading (`sure`) knows better: it puts right what is there. A message adds what is missing.
+ *
+ * Which payment of a subscription is the first one is decided here and nowhere else, because the providers have three ways to
+ * say it and all of them call the first money after a trial a renewal. See `judge`.
+ */
+import type { Queryable } from "../core/db.ts";
+import type { Site } from "../core/sites.ts";
+import { insertEvent } from "../ingest/event.ts";
+import { touchAccount } from "../ingest/identity.ts";
+import { cleanProps, type Props } from "../ingest/privacy.ts";
+import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import type { Visit } from "../ingest/visit.ts";
+import { monthsIn } from "../stripe/amounts.ts";
+import { storing } from "../usage/meter.ts";
+import { customerOf, keyOf, round } from "./common.ts";
+import { Owners, tieCustomer, type Owner, type Paid } from "./owner.ts";
+import type { Dispute, Link, Other, Page, Payment, PaymentProvider, Product, Reason, Refund, Subscribed, Told, Whose } from "./types.ts";
+
+const DAY = 86_400_000, MONTH = 30.4375 * DAY, /** More than any subscription is worth, and less than its column can hold. */ MOST = 1e11;
+
+/** Which products count here, for an account that sells for several sites. */
+export interface Only {
+  /** Their ids, or their names where a provider has no ids for them. */
+  products: readonly string[];
+  /** Whether a payment counts of which nobody knows what it was for. */
+  nameless: boolean;
+}
+/** Which days have no room for more on a hosted install, and what happens to the money of such a day. What is stored is put right all the same. */
+export interface Room { full(at: Date): boolean; leave(item: { key: string; at: Date }): void }
+export interface Keeping {
+  /** It was read with the key. */
+  sure?: boolean;
+  /** Everything that came before is here or will be, because somebody reads with a key. Otherwise the first payment that is heard of can be any of them. As `sure`, when nothing is said. */
+  whole?: boolean;
+  /** The first round is not finished. What subscriptions were worth is put together after it, by `settlePage`. */
+  past?: boolean;
+  /** When the question was asked that `told` answers. What came in after it is not missing there. */
+  asked?: Date;
+  /** The first moment that counts. */
+  since?: Date | null;
+  only?: Only | null;
+  /** Payments with test cards count too, for a connection to a sandbox. */
+  tests?: boolean;
+  room?: Room;
+  /** Told the numbers of new checkouts with their customers, it gives back the visits that came to the page after paying with such a number. */
+  checkouts?(db: Queryable, paid: { number: string; customer: string | null; at: Date }[]): Promise<Map<string, Visit>>;
+  now?: Date;
+}
+/** What was new here, and what was left out and why. */
+export interface Kept {
+  payments: number; refunds: number; subscriptions: number;
+  /** Of the new payments: those that name a visit, and those that only have the mark of DataFast. */
+  visits: number; marks: number;
+  /** Paid with a test card, taken by the shop's own Stripe that is connected here as well, from before `since`, for a product that does not count, erased or ignored, in a full month. */
+  tests: number; through: number; early: number; others: number; gone: number; left: number;
+  /** Refunds of payments that are not here. */
+  lone: number;
+  /** What was sold, to choose from. A payment without a name is counted. */
+  products: Product[]; nameless: number;
+}
+
+/** A payment or a refund, as it is stored and as it will be. */
+interface Line { key: string; name: string; at: Date; account: string | null; user: string | null; amount: number; currency: string; props: Props; received: Date | null; /** How it stands in the table, or null for one that is new. */ was: string | null }
+// An amount that was turned into the currency of the site is compared as the provider told it.
+const LINE = "e.dedupe_key as key, e.name, e.ts as at, e.account_id as account, e.user_id as \"user\", coalesce(e.was, e.revenue) as amount, coalesce(e.was_currency, e.currency) as currency, e.props, e.received_at as received";
+const look = ({ name, at, account, amount, currency, props }: Line) => JSON.stringify([name, at.getTime(), account, amount, currency, Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const byTime = (a: Line, b: Line) => a.at.getTime() - b.at.getTime() || (a.key < b.key ? -1 : 1);
+const total = (lines: Line[]) => round(lines.reduce((sum, line) => sum + line.amount, 0));
+/** What a refund takes over from its payment. */
+const SHARED = ["customer", "reason", "subscription", "plan", "product"] as const;
+
+interface Stored { id: string; account_id: string | null; customer_id: string | null; plan: string | null; status: Subscription["status"]; currency: string; monthly: number; started_at: Date; trial_ends_at: Date | null; canceled_at: Date | null; ends_at: Date | null; ended_at: Date | null; props: Props; lasting: string[]; told_at: Date | null; /** The last thing that is known of its worth. */ last: Date | null }
+const STORED = `s.id, s.account_id, s.customer_id, s.plan, s.status, coalesce(s.was_currency, s.currency) as currency, coalesce(s.was_monthly, s.monthly) as monthly, s.started_at, s.trial_ends_at, s.canceled_at, s.ends_at, s.ended_at, s.props, s.lasting, s.told_at,
+  (select max(c.at) from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.how <> 'planned') as last`;
+
+const later = (a: Date, b: Date | null | undefined) => (b && b > a ? b : a), unique = <T>(list: T[]) => [...new Set(list)];
+const same = (a: Date | null | undefined, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+const partsOf = (line: Line) => (typeof line.props.subscription === "string" ? line.props.subscription.split(" ") : []);
+const soldAs = (products: Product[]) => products.map(({ id, name }) => id ?? name).find(Boolean) ?? null;
+
+class Keeper {
+  private readonly db: Queryable; private readonly site: Site; private readonly provider: Other; private readonly told: Told; private readonly options: Keeping;
+  private readonly sure: boolean; private readonly whole: boolean; private readonly since: Date | null; private readonly now: Date;
+  private readonly lines = new Map<string, Line>(); private readonly dropped = new Set<string>(); private readonly asked = new Set<string>();
+  private readonly subs = new Map<string, Stored>();
+  /** WooCommerce: the subscriptions that began with an order, by its number. The order itself does not name them. */
+  private readonly starts = new Map<string, Set<string>>();
+  /** What the provider itself says about the payments of this page. */
+  private readonly said = new Map<string, Payment>();
+  private readonly accounts = new Set<string>();
+  /** Payments that were left out just now. */
+  private readonly out = new Set<string>();
+  private owners!: Owners;
+  private readonly whose = new Map<object, Paid>(); private readonly found = new Map<object, Owner | null>();
+  readonly kept: Kept = { payments: 0, refunds: 0, subscriptions: 0, visits: 0, marks: 0, tests: 0, through: 0, early: 0, others: 0, gone: 0, left: 0, lone: 0, products: [], nameless: 0 };
+
+  constructor(db: Queryable, site: Site, provider: Other, told: Told, options: Keeping) {
+    this.db = db; this.site = site; this.provider = provider; this.told = told; this.options = options;
+    this.sure = options.sure ?? false; this.whole = options.whole ?? this.sure; this.since = options.since ?? null; this.now = options.now ?? new Date();
+  }
+  private key(id: string) { return keyOf(this.provider, id); }
+  /** A guest of a shop has no number. The order stands for them, as the plugin for WordPress says it too. */
+  private customer(who: Whose, order?: string): string | null { return who.customer ? customerOf(this.provider, who.customer) : this.provider === "woocommerce" && order ? customerOf(this.provider, `order_${order}`) : null; }
+  private nameOf(products: Product[]): string | null { const { name } = cleanProps({ name: products[0]?.name }, this.site.privacy_guard).props; return typeof name === "string" ? name : null; }
+
+  async run(): Promise<Kept> {
+    // One after the other. Otherwise a message and a reading would not see what the other is just writing down, and both would count it.
+    await this.db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${this.site.id} ${this.provider}`]);
+    const { told, kept } = this, tests = this.options.tests ?? false, real = <T extends { test: boolean }>(list: T[]) => list.filter(item => tests || !item.test);
+    const news = real(told.payments), subscriptions = real(told.subscriptions).sort((a, b) => a.at.getTime() - b.at.getTime()), refunds = real(told.refunds).sort((a, b) => a.at.getTime() - b.at.getTime()), disputes = real(told.disputes);
+    kept.tests = told.payments.length - news.length;
+    await this.loadSubscriptions(news, subscriptions);
+    const payments = await this.choose(news, subscriptions), keys = unique([...payments, ...refunds.map(refund => ({ id: refund.payment })), ...disputes.map(dispute => ({ id: dispute.payment }))].map(({ id }) => this.key(id)));
+    await this.findOwners(payments, news.filter(payment => payment.through === "stripe" && this.out.has(this.key(payment.id))), subscriptions, keys);
+    await this.keepSubscriptions(subscriptions);
+
+    await this.byKey([...keys, ...refunds.map(refund => this.key(refund.id)), ...disputes.map(dispute => this.disputed(dispute)), ...[...this.starts.keys()].map(order => this.key(order)), ...this.dropped]);
+    // A refund can have been here before its payment.
+    await this.by("payment", [...keys, ...this.out]);
+    for (const key of this.out) if (this.sure && this.lines.has(key)) for (const line of [this.lines.get(key)!, ...this.backOf(key)]) this.drop(line.key);
+    for (const payment of payments) this.pay(payment);
+    for (const refund of refunds) this.giveBack(refund);
+    for (const dispute of disputes) this.takeBack(dispute);
+    await this.judgeAll(subscriptions);
+    await this.followUp();
+    await this.write();
+    await this.bills();
+    return kept;
+  }
+
+  // ---- What is there already ----
+
+  private take(rows: any[]) { for (const row of rows) if (!this.lines.has(row.key)) { const line: Line = { ...row, was: null }; line.was = look(line); this.lines.set(line.key, line); } }
+  private async byKey(keys: string[]) {
+    if (keys.length) this.take((await this.db.query(`select ${LINE} from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) and e.revenue is not null`, [this.site.id, unique(keys)])).rows);
+  }
+  /** Looked up one after the other, each through the index for payments. With all of them in one condition Postgres reads the whole table. The names stand in our code. */
+  private async by(prop: "payment" | "customer", values: string[], more = "") {
+    const news = unique(values).filter(value => !this.asked.has(`${prop} ${value}`));
+    for (const value of news) this.asked.add(`${prop} ${value}`);
+    if (news.length) this.take((await this.db.query(`select f.* from unnest($2::text[]) as n (value) cross join lateral (select ${LINE} from frondsight.events e where e.site_id = $1 and e.props ->> '${prop}' = n.value and e.source = '${this.provider}' and e.revenue is not null ${more}) f`, [this.site.id, news])).rows);
+  }
+  private async loadSubscriptions(payments: Payment[], subscriptions: Subscribed[]) {
+    const load = async (where: string, values: string[]) => { if (values.length) for (const row of (await this.db.query(`select ${STORED} from frondsight.subscriptions s where s.site_id = $1 and ${where} for update`, [this.site.id, unique(values)])).rows) this.subs.set(row.id, row); };
+    await load("s.id = any($2)", [...subscriptions.map(({ id }) => id), ...payments.flatMap(({ subscription, others = [] }) => [subscription ?? [], others].flat()), ...this.told.bills.map(({ subscription }) => subscription)].map(id => this.key(id)));
+    if (this.provider !== "woocommerce") return;
+    await load("s.source = 'woocommerce' and s.props ->> 'began' = any($2)", payments.map(({ id }) => id));
+    for (const [order, id] of [...[...this.subs.values()].map(sub => [sub.props.began, sub.id]), ...subscriptions.map(sub => [sub.began, this.key(sub.id)])]) if (typeof order === "string" && id) this.starts.set(order, (this.starts.get(order) ?? new Set()).add(id as string));
+  }
+
+  // ---- What counts ----
+
+  /** Whether something is one of the products that count here. A payment that names none follows its subscription. */
+  private counts(products: Product[], subscription: Product | string | null): boolean {
+    const { only } = this.options, sold = products.flatMap(({ id, name }) => id ?? name ?? []);
+    if (!only) return true;
+    if (sold.length) return sold.some(name => only.products.includes(name));
+    return subscription ? only.products.includes(String(subscription)) : only.nameless;
+  }
+  private async choose(payments: Payment[], subscriptions: Subscribed[]): Promise<Payment[]> {
+    const { kept } = this, plans = new Map(subscriptions.map(({ id, products }) => [this.key(id), soldAs(products)])), products = new Map<string, Product>();
+    const plan = (subscription: string | null) => { const id = subscription && this.key(subscription); return id ? plans.get(id) ?? (this.subs.get(id)?.props.product as string | undefined) ?? null : null; };
+    for (const product of [...payments, ...subscriptions].flatMap(item => item.products)) if (product.id ?? product.name) products.set(product.id ?? product.name!, { id: product.id, name: this.nameOf([product]) ?? products.get(product.id ?? product.name!)?.name ?? null });
+    kept.products = [...products.values()];
+    kept.nameless = payments.filter(payment => !soldAs(payment.products) && !plan(payment.subscription)).length;
+    const stripe = payments.some(({ through }) => through === "stripe") && !!(await this.db.query("select 1 from frondsight.stripe_connections where site_id = $1", [this.site.id])).rowCount;
+    return payments.filter(payment => {
+      const why = payment.through === "stripe" && stripe ? "through" : this.since && payment.at < this.since ? "early" : !this.counts(payment.products, plan(payment.subscription)) ? "others" : null;
+      if (why) { kept[why]++; if (why !== "early") this.out.add(this.key(payment.id)); }
+      return !why;
+    });
+  }
+
+  // ---- Whose it is ----
+
+  private async findOwners(payments: Payment[], through: Payment[], subscriptions: Subscribed[], keys: string[]) {
+    const { whose, now } = this, people = this.told.people.filter(person => !this.since || person.at >= this.since), paid = (item: Payment): Paid => ({ who: item, customer: this.customer(item, item.id), checkout: item.checkout, at: item.at });
+    for (const payment of [...payments, ...through]) whose.set(payment, paid(payment));
+    for (const item of [...subscriptions, ...people]) whose.set(item, { who: item, customer: this.customer(item), at: item.at });
+    // The number of a checkout is remembered for three days.
+    const numbers = payments.flatMap(({ checkout, at, ...who }) => (checkout && now.getTime() - at.getTime() < 3 * DAY ? [{ number: checkout, customer: this.customer(who, who.id), at }] : []));
+    const visits = numbers.length ? await this.options.checkouts?.(this.db, numbers) : undefined;
+    this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, visits);
+    const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
+    // Whoever pays gets an account. Somebody who has only begun a trial, or paid elsewhere, gets none from that alone.
+    const maybe = new Set<object>([...through, ...people]);
+    // The older ones first, so that the newest word about a customer is the last.
+    for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) this.found.set(item, await this.owners.find(entry, (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, maybe.has(item)));
+    await this.owners.save();
+    for (const item of whose.keys()) this.use(this.accountOf(item));
+  }
+  private use(account: string | null) { if (account) this.accounts.add(account); return account; }
+  /** The account that something belongs to, now that all of the page has been looked at. */
+  private accountOf(item: object): string | null { const owner = this.found.get(item), customer = this.whose.get(item)?.customer; return owner?.account === customer ? this.owners.tied(customer) : owner?.account ?? null; }
+
+  // ---- Subscriptions ----
+
+  private async keepSubscriptions(subscriptions: Subscribed[]) {
+    const { db, site, kept } = this, seen = new Map<string, Date>(), gone: string[] = [];
+    for (const item of subscriptions) {
+      const id = this.key(item.id), old = this.subs.get(id);
+      if (!this.found.get(item)) { kept.gone++; continue; }
+      if (!this.counts(item.products, null)) { if (old && this.sure) { gone.push(id); this.subs.delete(id); } continue; }
+      // Over before the first moment that counts, or older than what is known.
+      if ((this.since && item.endedAt && item.endedAt < this.since) || (old?.told_at && item.at < old.told_at)) continue;
+      const next = this.shape(item, id, old), row: Stored = { id, account_id: next.accountId ?? old?.account_id ?? null, customer_id: next.customerId ?? null, plan: next.plan, status: next.status, currency: next.currency, monthly: next.monthly, started_at: next.startedAt, trial_ends_at: next.trialEndsAt ?? null, canceled_at: next.canceledAt ?? null, ends_at: next.endsAt ?? null, ended_at: next.endedAt ?? null, props: next.props ?? {}, lasting: next.lasting ?? [], told_at: item.at, last: old?.last ?? null };
+      seen.set(id, item.at); this.subs.set(id, row);
+      if (old && facts(old) === facts(row)) continue;
+      if (!old) kept.subscriptions++;
+      // An amount in another currency cannot be compared with the one before it, so it begins anew.
+      if (old && old.currency !== row.currency) await dropSubscriptions(db, site.id, [id]);
+      // What a bill told of a later day stays known.
+      await saveSubscription(db, site.id, next, later(item.at, old?.currency === row.currency ? old.last : null), this.now);
+      if (item.before) await this.join(item, next);
+    }
+    if (gone.length) { kept.others += gone.length; await dropSubscriptions(db, site.id, gone); }
+    if (seen.size) await db.query("update frondsight.subscriptions s set told_at = t.at from unnest($2::text[], $3::timestamptz[]) as t (id, at) where s.site_id = $1 and s.id = t.id and s.told_at is distinct from t.at", [site.id, [...seen.keys()], [...seen.values()]]);
+  }
+  /** What the provider says, with what only we know from before. */
+  private shape(item: Subscribed, id: string, old: Stored | undefined): Subscription {
+    const plan = this.nameOf(item.products), product = soldAs(item.products), quantity = item.quantity && item.quantity > 1 ? item.quantity : null, monthly = Math.min(round(item.monthly, 4), MOST), began = item.began ?? null;
+    const alike = old && old.currency === item.currency && old.props.product === (product ?? undefined) && old.props.quantity === (quantity ?? undefined) && old.props.interval === (item.interval ?? undefined);
+    const rough = item.rough ? !alike || old.props.rough === true : false;
+    // Some never say when it was called off or ended, only that it is. Then the first time that this was seen stays.
+    const since = (at: Date | null, before: Date | null | undefined) => (at && before && same(at, item.at) ? before : at);
+    // Nor do all of them say afterwards that there was a trial. One that was cut short ended when it was first seen without.
+    const trial = item.trialEndsAt ?? old?.trial_ends_at ?? null, trialEndsAt = trial && item.status !== "trial" && trial > item.at && !item.byDates ? item.at : trial;
+    return {
+      id, source: this.provider as "stripe", accountId: this.accountOf(item), customerId: this.customer(item) ?? old?.customer_id ?? null, plan: plan ?? (alike ? old.plan : null), status: item.status, currency: item.currency, monthly: item.rough && alike ? old.monthly : monthly,
+      startedAt: later(item.startedAt, item.before?.at), trialEndsAt, canceledAt: since(item.canceledAt, old?.canceled_at), endsAt: item.endsAt, endedAt: since(item.endedAt, old?.ended_at), pausedAt: item.pausedAt, byDates: item.byDates, lasting: item.lasting,
+      props: { ...(item.interval ? { interval: item.interval } : {}), ...(quantity ? { quantity } : {}), ...(product ? { product } : {}), ...(item.why ? { cancel_reason: item.why } : {}), ...(began ? { began } : {}), ...(item.before ? { moved: item.before.id ?? true } : {}), ...(rough ? { rough: true } : {}) },
+    };
+  }
+  /** It moved here from another provider that is connected as well. Both are of one customer, whoever of the two knows the account. */
+  private async join(item: Subscribed, sub: Subscription) {
+    const id = item.before?.id, mine = sub.customerId;
+    if (!id || !mine) return;
+    const old = (await this.db.query("select account_id, customer_id from frondsight.subscriptions where site_id = $1 and id = any($2) and id <> $3 and account_id is not null limit 1", [this.site.id, [`st:${id}`, ...(["polar", "paddle", "dodo", "creem"] as const).map(name => keyOf(name, id))], sub.id])).rows[0];
+    if (!old || old.account_id === sub.accountId) return;
+    if (sub.accountId === mine) await this.owners.tie(mine, old.account_id);
+    else if (old.customer_id && old.customer_id === old.account_id) await tieCustomer(this.db, this.site.id, old.customer_id, sub.accountId!);
+    else return;
+    this.use(this.owners.tied(mine)); this.subs.get(sub.id)!.account_id = this.owners.tied(mine);
+  }
+
+  // ---- Payments, and what went back from them ----
+
+  private drop(key: string) { this.lines.delete(key); this.dropped.add(key); }
+  private backOf(payment: string): Line[] { return [...this.lines.values()].filter(line => line.name === "refund" && line.props.payment === payment && line.key !== payment); }
+  private disputed(dispute: Dispute) { return `${this.key(dispute.id)}:dispute`; }
+
+  private pay(payment: Payment) {
+    const { kept } = this, key = this.key(payment.id), line = this.lines.get(key), owner = this.found.get(payment), paid = this.whose.get(payment)!;
+    if (!owner || this.owners.gone("payment", key)) { kept.gone++; this.out.add(key); return; }
+    const parts = payment.subscription ? unique([payment.subscription, ...(payment.others ?? [])].map(id => this.key(id))).slice(0, 10) : [...this.starts.get(payment.id) ?? []], name = this.nameOf(payment.products), account = this.accountOf(payment);
+    const props: Props = { ...(paid.customer ? { customer: paid.customer } : {}), payment: key, ...(parts.length ? { subscription: parts.join(" ") } : {}), ...(name ? { [parts.length ? "plan" : "product"]: name } : {}), ...(payment.period ? { until: payment.period.to.toISOString() } : {}), ...(payment.reason && !parts.length ? { reason: payment.reason } : {}) };
+    this.said.set(key, payment);
+    if (line) {
+      if (this.sure) Object.assign(line, { at: payment.at, amount: round(payment.amount), currency: payment.currency });
+      line.props = this.sure ? { ...line.props, ...props } : { ...props, ...line.props };
+      line.account = account ?? line.account; line.user ??= owner.user;
+      return;
+    }
+    if (this.options.room?.full(payment.at)) { this.options.room.leave({ key, at: payment.at }); kept.left++; this.out.add(key); return; }
+    this.lines.set(key, { key, name: "checkout_paid", at: payment.at, account, user: owner.user, amount: round(payment.amount), currency: payment.currency, props, received: null, was: null });
+    kept.payments++;
+    if (payment.visit || owner.visit) kept.visits++; else if (payment.datafast) kept.marks++;
+  }
+
+  /** A line for money that went back. Without its payment it can only wait here for that one where nobody reads with a key. Otherwise the payment was left out, and there is nothing to take off. */
+  private back(key: string, paid: string, item: Refund | Dispute, amount: number, dispute: boolean) {
+    const line = this.lines.get(paid), there = this.lines.get(key), currency = item.currency ?? line?.currency, customer = item.customer ? customerOf(this.provider, item.customer) : null;
+    if (!line && !there && (this.whole || this.since || this.out.has(paid))) { this.kept.lone++; return; }
+    if (!currency || amount <= 0) { if (there && this.sure && amount <= 0) this.drop(key); return; }
+    if (there) {
+      if (!item.rough) there.at = item.at;
+      if (this.sure) Object.assign(there, { amount: -amount, currency });
+    } else if (this.options.room?.full(item.at)) { this.options.room.leave({ key, at: item.at }); this.kept.left++; }
+    else {
+      this.lines.set(key, { key, name: "refund", at: item.at, account: line?.account ?? this.use(this.owners.tied(customer)), user: line?.user ?? null, amount: -amount, currency, props: { ...(customer ? { customer } : {}), payment: paid, ...(dispute ? { dispute: true } : {}) }, received: null, was: null });
+      this.kept.refunds++;
+    }
+  }
+  private giveBack(refund: Refund) {
+    const paid = this.key(refund.payment), key = this.key(refund.id);
+    if (refund.state === "open" || this.owners.gone("payment", paid)) return;
+    if (refund.state === "off") { this.drop(key); return; }
+    // A provider that only knows what has gone back in all: what is new is the difference to what is here.
+    const before = refund.sum ? -total(this.backOf(paid).filter(line => line.key !== key && !line.props.dispute)) : 0;
+    this.back(key, paid, refund, round(refund.amount - before), false);
+  }
+  private takeBack(dispute: Dispute) {
+    const paid = this.key(dispute.payment), key = this.disputed(dispute), line = this.lines.get(paid);
+    if (dispute.state === "open" || this.owners.gone("payment", paid)) return;
+    if (dispute.state === "won") { for (const item of this.backOf(paid)) if (item.props.dispute && (item.key === key || item.at <= dispute.at)) this.drop(item.key); return; }
+    // The bank takes no more than what is left of the payment.
+    const left = line && (dispute.currency ?? line.currency) === line.currency ? round(line.amount + total(this.backOf(paid).filter(item => item.key !== key))) : Infinity;
+    this.back(key, paid, dispute, Math.min(round(dispute.amount), left), true);
+  }
+
+  // ---- Which payment is which ----
+
+  private async judgeAll(subscriptions: Subscribed[]) {
+    const news = [...this.said.keys()].flatMap(key => { const line = this.lines.get(key); return line ? [line] : []; });
+    // An order that a subscription began with is here already, and only now somebody says so.
+    for (const [order, ids] of this.starts) { const line = this.lines.get(this.key(order)); if (line && line.name !== "refund") { line.props = { ...line.props, subscription: unique([...partsOf(line), ...ids]).join(" ") }; news.push(line); } }
+    const touched = new Set([...news.flatMap(partsOf), ...subscriptions.map(({ id }) => this.key(id)).filter(id => this.subs.has(id) && this.borrows())]);
+    await this.by("customer", unique([...news.filter(line => partsOf(line).length).map(line => line.props.customer), ...[...touched].map(id => this.subs.get(id)?.customer_id)]).filter((id): id is string => typeof id === "string"), "and e.revenue > 0 and e.props ->> 'subscription' is not null");
+    for (const id of touched) this.judge(id, [...this.lines.values()].filter(line => line.name !== "refund" && partsOf(line).includes(id)).sort(byTime));
+    for (const line of this.lines.values()) if (line.name !== "refund") {
+      line.name = line.props.subscription ? "invoice_paid" : "checkout_paid";
+      if (line.props.subscription && line.props.product) { const { product, ...props } = line.props; line.props = { plan: product, ...props }; }
+    }
+  }
+  /** Whether payments of a subscription come without the name of what they are for. */
+  private borrows() { return this.provider === "dodo" || this.provider === "creem"; }
+
+  /**
+   * The first payment of a subscription with money in it is `new`, also after a trial or a free month. It is a renewal when the
+   * subscription brought money before, somewhere else. All others keep the provider's own word.
+   *
+   * Pages come in any order, and with `since` or with messages alone the real first one may never come. So a payment that its
+   * provider calls something else counts as the first one only when it can be: when everything before it is here, or when it was
+   * made in the first period after the beginning. One that has to give way later gets its own word back.
+   */
+  private judge(id: string, lines: Line[]) {
+    const sub = this.subs.get(id), began = sub && later(sub.started_at, sub.trial_ends_at), change = { at: -1 };
+    const moved = !!sub?.props.moved && !(sub.trial_ends_at && sub.trial_ends_at > sub.started_at), length = monthsIn(sub?.props.interval as string | undefined) * MONTH;
+    const first = (line: Line) => (this.since && (!began || began < this.since) ? false : this.whole ? true : !!began && line.at.getTime() - began.getTime() < .9 * length + DAY);
+    let until = -Infinity;
+    lines.forEach((line, index) => {
+      const said = this.said.get(line.key), word = (said ? said.reason : line.props.reason) as Reason | null | undefined ?? null;
+      // Creem never says which it is. A payment for a period that begins before the last one is over was made for a change.
+      const from = said?.period?.from ?? line.at, again: Reason = word && word !== "new" ? word : from.getTime() < until - DAY ? "change" : "renewal";
+      const reason = index === 0 && !moved && !said?.goesOn && (word === "new" || first(line)) ? "new" : again;
+      if (partsOf(line)[0] === id) line.props = { ...line.props, reason };
+      if (reason === "change") change.at = index;
+      until = Math.max(until, typeof line.props.until === "string" ? Date.parse(line.props.until) : -Infinity);
+    });
+    // Before the last change it was for another plan, and nobody says for which.
+    if (sub?.plan) for (const line of lines.slice(Math.max(0, change.at))) if (!line.props.plan || (this.borrows() && !this.said.get(line.key)?.products[0]?.name)) line.props = { ...line.props, plan: sub.plan };
+  }
+
+  /** What went back follows its payment: the same account, reason, subscription and plan. */
+  private async followUp() {
+    const paid = [...this.lines.values()].filter(line => line.name !== "refund");
+    await this.by("payment", paid.filter(line => line.was !== null && look(line) !== line.was).map(line => line.key));
+    for (const payment of paid) {
+      const back = this.backOf(payment.key), said = this.said.get(payment.key)?.back;
+      // The payment names all of its refunds, so one that it does not name was deleted. What came in while somebody asked is newer than the answer.
+      if (said && this.sure && this.options.asked) { const named = new Set(said.map(id => this.key(id))); for (const line of back) if (!named.has(line.key) && !line.props.dispute && line.received && line.received < this.options.asked) this.drop(line.key); }
+      let left = payment.amount + total(back.filter(line => !line.props.dispute && !this.dropped.has(line.key)));
+      for (const line of back) {
+        if (this.dropped.has(line.key)) continue;
+        if (line.props.dispute && line.currency === payment.currency) { line.amount = -round(Math.max(0, Math.min(-line.amount, left))); left += line.amount; if (!line.amount) { this.drop(line.key); continue; } }
+        line.account = payment.account ?? line.account;
+        line.props = { ...Object.fromEntries(SHARED.flatMap(name => (payment.props[name] === undefined ? [] : [[name, payment.props[name]]]))), payment: payment.key, ...(line.props.dispute ? { dispute: true } : {}) };
+      }
+    }
+  }
+
+  private async write() {
+    const { db, site } = this, changed = [...this.lines.values()].filter(line => look(line) !== line.was);
+    if (this.dropped.size) await db.query("delete from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, [...this.dropped]]);
+    for (const line of changed) {
+      await insertEvent(db, { siteId: site.id, ts: line.at, name: line.name, source: this.provider as "stripe", accountId: line.account, userId: line.user, revenue: line.amount, currency: line.currency, props: line.props, dedupe: line.key }, true);
+      this.use(line.account);
+    }
+    // The plugin of a shop may have sent the same order before. From here on it is one of the provider, so that everything about it is found.
+    const old = changed.filter(line => line.was !== null);
+    if (old.length) await db.query(`update frondsight.events e set source = $3, user_id = coalesce(e.user_id, t.person) from unnest($2::text[], $4::text[]) as t (key, person)
+      where e.site_id = $1 and e.dedupe_key = t.key and (e.source <> $3 or (e.user_id is null and t.person is not null))`, [site.id, old.map(line => line.key), this.provider, old.map(line => line.user)]);
+    for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true });
+  }
+
+  // ---- What subscriptions were worth ----
+
+  /** Bills are written down as they are. `settle` puts them together with what is known today. */
+  private async bills() {
+    const touched = new Set<string>();
+    for (const bill of this.told.bills) {
+      const id = this.key(bill.subscription), sub = this.subs.get(id);
+      if (!sub || sub.currency !== bill.currency || bill.at.getTime() < sub.started_at.getTime() - DAY) continue;
+      let { monthly } = bill;
+      if (bill.cut && monthly !== null && sub.lasting.includes(bill.cut.discount)) monthly = Math.max(0, monthly - bill.cut.monthly);
+      // For the rest of a period an amount says nothing about a month.
+      if (bill.of) { const { months, payment } = bill.of, usual = monthsIn(sub.props.interval as string | undefined); if (this.lines.get(this.key(payment))?.props.reason === "change" || !((Number.isInteger(months) && months > 0) || Math.abs(months - usual) <= .1 * usual)) monthly = null; }
+      // A bill that names no plan is about the same one as before, as long as the amount is.
+      await this.db.query(`insert into frondsight.subscription_changes as c (site_id, subscription_id, at, monthly, plan, how)
+          select $1, $2, $3, $4::numeric, coalesce($5, (select case when abs(p.monthly - $4::numeric) <= .01 * greatest(p.monthly, $4::numeric) then p.plan end from frondsight.subscription_changes p where p.site_id = $1 and p.subscription_id = $2 and p.at <= $3 order by p.at desc limit 1)), 'bill'
+          where exists (select 1 from frondsight.subscriptions where site_id = $1 and id = $2)
+        on conflict (site_id, subscription_id, at) do update set monthly = coalesce(excluded.monthly, c.monthly), plan = coalesce(excluded.plan, c.plan), how = 'bill' where c.how in ('start', 'bill')`,
+        [this.site.id, id, bill.at, monthly === null ? null : Math.min(round(monthly, 4), MOST), bill.plan && this.nameOf([{ id: null, name: bill.plan }])]);
+      touched.add(id);
+    }
+    if (!this.options.past) await settle(this.db, this.site.id, [...touched], this.now);
+  }
+}
+/** What a row says, to tell whether anything changed. */
+const facts = ({ told_at, last, props, ...row }: Stored) => JSON.stringify([Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1)), Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
+/** Writes down what was told, inside of a transaction. See `save` for one of its own. */
+export const keep = (db: Queryable, site: Site, provider: Other, told: Told, options: Keeping = {}): Promise<Kept> => new Keeper(db, site, provider, told, options).run();
+
+/** Puts together what bills told of these subscriptions and what is known of them today. */
+export async function settle(db: Queryable, siteId: string, ids: string[], now = new Date()) {
+  for (const id of ids) {
+    const sub = await subscriptionById(db, siteId, id), known = sub ? await factsOf(db, siteId, id) : [], paid = known.findLast(fact => fact.how === "bill" && fact.monthly);
+    if (!sub || !known.some(fact => fact.how === "bill")) continue;
+    const { rough, ...props } = sub.props ?? {};
+    // Its price alone did not tell what it is worth. The last bill did.
+    if (rough && paid) { Object.assign(sub, { monthly: paid.monthly, props }); await db.query("update frondsight.subscriptions set monthly = $3, props = props - 'rough' where site_id = $1 and id = $2", [siteId, id, paid.monthly]); }
+    // Nobody says when an old one was paused. It was paid for until the end of its last period.
+    if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval as string | undefined) * MONTH));
+    await saveFacts(db, siteId, sub, known, settled(known, sub, now), now);
+  }
+}
+
+type Also<T> = (db: Queryable, result: T) => Promise<unknown>;
+/** `keep` in a transaction of its own. What `also` writes goes with it or not at all, such as the place that a reading has come to. */
+export const save = (site: Site, provider: Other, told: Told, options: Keeping = {}, also?: Also<Kept>): Promise<Kept> => storing(site, async db => { const kept = await keep(db, site, provider, told, options); await also?.(db, kept); return kept; });
+
+/** Two hundred at a time, after the past was read. Gives back where to go on, or null when all are done. Begin with "". */
+export const settlePage = (site: Site, provider: Other, after: string, now = new Date()): Promise<string | null> => storing(site, async db => {
+  await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id} ${provider}`]);
+  const ids = (await db.query("select id from frondsight.subscriptions s where s.site_id = $1 and s.source = $2 and s.id > $3 and exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.how = 'bill') order by s.id limit 200", [site.id, provider, after])).rows.map(row => row.id as string);
+  await settle(db, site.id, ids, now);
+  return ids.length < 200 ? null : ids.at(-1)!;
+});
+
+/**
+ * One page: asks for it, writes it down together with the place where the next one goes on, and lets the provider forget it.
+ * `also` writes that place. A reading that breaks off anywhere in here begins the page again, and counts nothing twice.
+ */
+export async function turn(site: Site, provider: PaymentProvider, link: Link, place: string | null, options: Omit<Keeping, "sure" | "past" | "asked"> & { signal?: AbortSignal } = {}, also?: Also<{ page: Page; kept: Kept }>): Promise<{ page: Page; kept: Kept }> {
+  const { signal, ...keeping } = options, asked = new Date(), page = await provider.list(link, place, { since: options.since, now: options.now, signal });
+  const kept = await save(site, provider.id, page.told, { tests: link.test, ...keeping, sure: true, past: page.past, asked }, async (db, kept) => also?.(db, { page, kept }));
+  await page.stored?.();
+  return { page, kept };
+}

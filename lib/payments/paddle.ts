@@ -9,15 +9,15 @@ import { fromMinor } from "../stripe/amounts.ts";
 import { ask, because, jsonOf, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
-import { nothing, type Asking, type Bill, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told } from "./types.ts";
+import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told } from "./types.ts";
 
 const RIGHTS = ["transaction.read", "subscription.read", "adjustment.read"], DAY = 86_400_000;
 const KEY = /^pdl_(live|sdbx)_(apikey_[a-z\d]{26})_[a-zA-Z\d]{22}_[a-zA-Z\d]{3}$/;
 const STATUS = new Map<unknown, Status>([["trialing", "trial"], ["active", "active"], ["past_due", "late"], ["paused", "paused"], ["canceled", "ended"]]);
 const REASON = new Map<unknown, Reason>([["web", "new"], ["api", "new"], ["subscription_recurring", "renewal"], ["subscription_update", "change"]]);
 const REFUND = new Map<unknown, Refund["state"]>([["approved", "done"], ["pending_approval", "open"], ["rejected", "off"], ["reversed", "off"]]);
-/** What a bank took back. A warning moves the money as well, and only one of the two comes. What Paddle wins back is an entry of its own. */
-const DISPUTE = new Map<unknown, 1 | -1>([["chargeback", 1], ["chargeback_warning", 1], ["chargeback_reverse", -1], ["chargeback_warning_reverse", -1]]);
+/** What a bank took back. A warning moves the money as well, and only one of the two comes. What Paddle wins back is an entry of its own, and the first one is `reversed` then. */
+const DISPUTE = new Map<unknown, Dispute["state"]>([["chargeback", "lost"], ["chargeback_warning", "lost"], ["chargeback_reverse", "won"], ["chargeback_warning_reverse", "won"]]);
 const page = (test: boolean) => `https://${test ? "sandbox-" : ""}vendors.paddle.com`;
 
 // ---- What the objects say ----
@@ -71,19 +71,18 @@ function readSubscription(told: Told, object: any, test: boolean, last?: any) {
     ...whoseOf(object.customer_id, [object.custom_data]), id, at, status, currency, monthly, ...(exact === null && billed === null && !isPlain(object) ? { rough: true } : {}), interval: period.interval, quantity: minorOf(items[0]?.quantity), products: items.flatMap(item => productOf(thing(item.product).id, thing(item.product).name)),
     // Nobody says when it was called off. Nothing else changes between that and the end.
     startedAt, trialEndsAt: listOf(object.items).map(item => timeOf(thing(item?.trial_dates).ends_at)).find(Boolean) ?? null, canceledAt: leaves ? at : timeOf(object.canceled_at), endsAt: leaves ? timeOf(planned.effective_at) : null, endedAt: status === "ended" ? timeOf(object.canceled_at) ?? at : null, pausedAt: timeOf(object.paused_at),
-    why: null, lasting: lasting ? [lasting] : [], before: object.import_meta ? { id: idOf(thing(object.import_meta).external_id) } : null, test,
+    why: null, lasting: lasting ? [lasting] : [], before: object.import_meta ? { id: idOf(thing(object.import_meta).external_id), at: timeOf(object.created_at) ?? startedAt } : null, test,
   });
 }
 
 function readAdjustment(told: Told, object: any, test: boolean) {
-  const sign = DISPUTE.get(object.action), state = must(REFUND.get(object.status), "Its status is not known here.");
+  const dispute = DISPUTE.get(object.action), state = must(REFUND.get(object.status), "Its status is not known here.");
   // A credit moves no money: it is taken off the next bill, and that one is smaller then.
-  if (!sign && object.action !== "refund") return;
+  if (!dispute && object.action !== "refund") return;
   const currency = must(currencyOf(object.currency_code), "It has no currency."), minor = Math.abs(must(minorOf(thing(object.totals).total), "It has no amount."));
-  const went = { id: must(idOf(object.id), "It has no id."), at: must(timeOf(object.created_at), "It has no date."), currency, payment: must(idOf(object.transaction_id), "It names no transaction."), customer: idOf(object.customer_id), test };
-  if (!sign) told.refunds.push({ ...went, amount: fromMinor(minor, currency), state });
-  // `reversed` is what becomes of one that was won back. That money has an entry of its own, so this one stays.
-  else told.disputes.push({ ...went, amount: sign * fromMinor(minor, currency), state: object.status === "approved" || object.status === "reversed" ? "lost" : "open" });
+  const went = { id: must(idOf(object.id), "It has no id."), at: must(timeOf(object.created_at), "It has no date."), amount: fromMinor(minor, currency), currency, payment: must(idOf(object.transaction_id), "It names no transaction."), customer: idOf(object.customer_id), test };
+  if (!dispute) told.refunds.push({ ...went, state });
+  else told.disputes.push({ ...went, state: object.status === "reversed" ? "won" : object.status === "approved" ? dispute : "open" });
 }
 
 // ---- Asking ----

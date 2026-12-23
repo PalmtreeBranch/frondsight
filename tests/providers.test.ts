@@ -4,7 +4,7 @@ import { sign } from "../lib/core/signature.ts";
 import { PaymentProblem } from "../lib/payments/ask.ts";
 import { paddle } from "../lib/payments/paddle.ts";
 import { polar } from "../lib/payments/polar.ts";
-import { nothing, type Link, type PaymentProvider, type Told } from "../lib/payments/types.ts";
+import { nothing, type Link, type PaymentProvider, type Told, type Whose } from "../lib/payments/types.ts";
 import { toMinor } from "../lib/stripe/amounts.ts";
 import { example, FakePaddle, FakePolar, type FakeProvider } from "./fake-providers.ts";
 
@@ -36,10 +36,10 @@ const problem = async (run: Promise<unknown>) => { try { await run; } catch (err
 const minor = (amount: number, currency: string) => toMinor(amount, currency), iso = (value: unknown) => (typeof value === "string" && /^\d{4}-.*Z$/.test(value) ? new Date(value).toISOString() : value);
 /** What our reader makes of an example, in the words of the sheet that the example came with. */
 function inWords(told: Told) {
-  const [payment] = told.payments, [refund] = told.refunds, [sub] = told.subscriptions, account = (hints: string[]) => hints.find(id => id.startsWith("acct_")) ?? null;
-  if (payment) return { id: payment.id, minor: minor(payment.amount, payment.currency), currency: payment.currency, at: payment.at.toISOString(), customer: payment.customer, subscription: payment.subscription, visit: payment.visit, externalId: account(payment.hints) };
+  const [payment] = told.payments, [refund] = told.refunds, [sub] = told.subscriptions, account = ({ external, hints }: Whose) => [external, ...hints].find(id => id?.startsWith("acct_")) ?? null;
+  if (payment) return { id: payment.id, minor: minor(payment.amount, payment.currency), currency: payment.currency, at: payment.at.toISOString(), customer: payment.customer, subscription: payment.subscription, visit: payment.visit, externalId: account(payment) };
   if (refund?.state === "done") return { id: refund.id, minor: -minor(refund.amount, refund.currency!), currency: refund.currency, at: refund.at.toISOString(), payment: refund.payment, customer: refund.customer };
-  if (sub) return { id: sub.id, status: sub.status, currency: sub.currency, monthlyMinor: minor(sub.monthly, sub.currency), plan: sub.products[0].name, startedAt: sub.startedAt.toISOString(), trialEndsAt: sub.trialEndsAt?.toISOString() ?? null, endsAt: sub.endsAt?.toISOString() ?? null, endedAt: sub.endedAt?.toISOString() ?? null, customer: sub.customer, visit: sub.visit, externalId: account(sub.hints) };
+  if (sub) return { id: sub.id, status: sub.status, currency: sub.currency, monthlyMinor: minor(sub.monthly, sub.currency), plan: sub.products[0].name, startedAt: sub.startedAt.toISOString(), trialEndsAt: sub.trialEndsAt?.toISOString() ?? null, endsAt: sub.endsAt?.toISOString() ?? null, endedAt: sub.endedAt?.toISOString() ?? null, customer: sub.customer, visit: sub.visit, externalId: account(sub) };
   return {};
 }
 const asSheet = ({ kind, why, reason, billed, externalId, movedFrom, importedFrom, canceledAt, visit, ...entry }: any) => (kind === "nothing" ? {} : { ...Object.fromEntries(Object.entries(entry).map(([key, value]) => [key, iso(value)])), ...(kind === "refund" ? {} : { visit: visit?.slice(9) ?? null, externalId: externalId ?? null }) });

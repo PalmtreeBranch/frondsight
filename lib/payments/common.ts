@@ -82,12 +82,11 @@ export function visitFrom(...metadata: unknown[]): { visit: string | null; dataf
 export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown): Whose {
   const all = metadata.map(thing), hints = new Set<string>(), named = new Set([...ACCOUNT, ...USER, ...VISIT, DATAFAST]);
   // Whatever else stands there can be a number of anything, so a short one is left alone. A text with a space is no id.
-  const hint = (value: unknown, least = 8) => { const id = typeof value === "string" && value.length >= least && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
-  hint(external, 1);
+  const hint = (value: unknown) => { const id = typeof value === "string" && value.length >= 8 && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
   const beside = all.map(data => data.reference_id).find(value => value && !visitKey(value));
   if (beside) hint(beside);
   for (const data of all) for (const [name, value] of Object.entries(data).slice(0, 60)) if (!named.has(name) && !namesPerson(name)) hint(value);
-  return { customer: idOf(customer), account: first(all, ACCOUNT, own), user: first(all, USER, own), hints: [...hints], ...visitFrom(...all) };
+  return { customer: idOf(customer), account: first(all, ACCOUNT, own), user: first(all, USER, own), external: /[\s@]/.test(String(external)) ? null : own(external), hints: [...hints], ...visitFrom(...all) };
 }
 
 const LENGTH = new Map([["day", 1 / 30.4375], ["week", 7 / 30.4375], ["month", 1], ["year", 12]]);
