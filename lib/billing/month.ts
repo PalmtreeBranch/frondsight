@@ -1,10 +1,8 @@
 import { count, date } from "../format.ts";
-import type { Usage } from "../usage/meter.ts";
+import { EVENT_BYTES, type Usage } from "../usage/meter.ts";
 import { ceilingIn, type Standing, type WorkspaceRow } from "../workspace/standing.ts";
 import { planById } from "./plans.ts";
 
-/** The room that a month has for each event of its plan. `refusal` in `lib/usage/meter.ts` closes a month by the same number. */
-const EVENT_BYTES = 2_000;
 const megabytes = (size: number) => `${count(size / 1_000_000)} MB`;
 /** "the plan Growth". One that is no longer sold keeps its numbers and has no name. */
 export const thePlan = (id: string | null) => { const plan = planById(id); return plan ? `the plan ${plan.name}` : "the plan"; };
