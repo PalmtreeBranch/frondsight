@@ -55,6 +55,10 @@ describe("a message on a hosted install", () => {
     expect(renderEmail(message).text).toMatch(/--\nYou get this because of a test\.\nPrivacy: \S+\/privacy$/);
     expect(renderEmail({ ...message, why: undefined }).text).toMatch(/\n\nPrivacy: \S+\/privacy$/);
   });
+  it("keeps the paragraphs of a long text, and nothing in it becomes a tag", () => {
+    const { text, html } = renderEmail({ ...message, intro: "The first.\n\nThe <b>second</b>." });
+    expect(text).toContain("The first.\n\nThe <b>second</b>."); expect(html).toContain("The first.<br><br>The &lt;b&gt;second&lt;/b&gt;.");
+  });
   it("tells people of an alert why they get it", async () => {
     service();
     const { workspace } = await makeMember("jo@example.com");
