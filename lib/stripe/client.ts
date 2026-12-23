@@ -3,14 +3,16 @@
  * like never changes because somebody presses a button in Stripe.
  */
 import { hosted } from "../core/env.ts";
-import { outgoingIp } from "../operator.ts";
+import { outgoingIp, supportEmail } from "../operator.ts";
 import { printable } from "../operator-notes.ts";
 import { listOf } from "./amounts.ts";
 
 const VERSION = "2026-12-16.endive", TRIES = 5, WAIT = 30_000, PAGE = "100";
+/** So many bytes are read in one turn on a hosted install. A hundred things on which somebody has written all that Stripe takes can be more than that, and whoever reads them reads for everybody else as well. */
+const MUCH = 64e6;
 
 export class StripeProblem extends Error {
-  readonly status: number; /** The right that is missing, or what Stripe calls the problem. */ readonly reason: string | null; /** The time for this turn was over before there was an answer. */ readonly late: boolean;
+  readonly status: number; /** The right that is missing, or what Stripe calls the problem. */ readonly reason: string | null; /** What one turn may take was used up before there was an answer. */ readonly late: boolean;
   constructor(message: string, status: number, reason: string | null = null, late = false) { super(message); this.name = "StripeProblem"; this.status = status; this.reason = reason; this.late = late; }
 }
 
@@ -50,9 +52,9 @@ function query(params: Params): string {
   return text && `?${text}`;
 }
 
-/** `until` is when all of it has to be over, by performance.now(). Whoever waits for this, on a page or in a line of others, does not wait for five tries of half a minute. */
-export function stripeClient(key: string, wait = pause, until = Infinity): StripeClient {
-  let ahead = 0;
+/** `until` is when all of it has to be over, by performance.now(). Whoever waits for this, on a page or in a line of others, does not wait for five tries of half a minute. `most` is how many bytes all answers together may have. */
+export function stripeClient(key: string, wait = pause, until = Infinity, most = hosted() ? MUCH : Infinity): StripeClient {
+  let ahead = 0, got = 0;
   const over = () => new StripeProblem("Stripe took too long to answer.", 0, null, true);
   async function get(path: string, params: Params = {}): Promise<any> {
     for (let attempt = 1; ; attempt++) {
@@ -63,10 +65,13 @@ export function stripeClient(key: string, wait = pause, until = Infinity): Strip
         response = await fetch(`${address()}${path}${query(params)}`, { headers: { authorization: `Bearer ${key}`, "stripe-version": VERSION, "user-agent": "FrondSight" }, signal: AbortSignal.timeout(Math.ceil(Math.min(WAIT, left))), redirect: "error" });
         const clock = Date.parse(response.headers.get("date") ?? "");
         if (clock) ahead = clock - Date.now();
-        body = await response.json();
+        const parts: Uint8Array[] = [];
+        for await (const part of response.body ?? []) { if ((got += part.length) > most) throw new StripeProblem(`Stripe sent more at once than can be read here. Write to ${supportEmail()}.`, 0, null, true); parts.push(part); }
+        body = JSON.parse(Buffer.concat(parts).toString());
         if (response.ok) return body;
         problem = (typeof body?.error?.message === "string" && hide(body.error.message)) || `Stripe answered with ${response.status}.`;
       } catch (error) {
+        if (error instanceof StripeProblem) throw error;
         if (left < WAIT && (error as Error)?.name === "TimeoutError") throw over();
         if (response && response.status < 500 && !response.ok) problem = `Stripe answered with ${response.status}.`; else problem = hide(`Stripe could not be reached: ${error instanceof Error ? (error.cause as Error)?.message || error.message : error}`);
       }

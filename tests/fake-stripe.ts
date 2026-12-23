@@ -17,7 +17,7 @@ const HIDDEN: Record<string, string[]> = { invoice: ["payments"], price: ["tiers
 const copy = <T>(value: T): T => structuredClone(value);
 
 /** An answer that is not the one that was hoped for. `after` is how many seconds it asks to wait, `to` where it wants to send the caller. */
-export interface Trouble { status: number; message?: string; code?: string; after?: number; to?: string; /** In place of JSON. */ text?: string }
+export interface Trouble { status: number; message?: string; code?: string; after?: number; to?: string; /** In place of JSON. */ text?: string; /** It begins, and never comes to an end. */ endless?: boolean }
 
 export class FakeStripe {
   readonly lists = new Map<string, any[]>(Object.keys(LISTS).map(path => [path, []]));
@@ -40,7 +40,9 @@ export class FakeStripe {
     this.server = createServer(async (request, response) => {
       this.ways.add(`${request.method} ${request.headers.host}`);
       const url = new URL(request.url!, "http://stripe.test"), answer = await this.answer(request.method!, url, request.headers.authorization ?? "");
-      response.writeHead(answer.status, { "content-type": "application/json", date: new Date(Date.now() + this.ahead).toUTCString(), ...answer.headers }).end(answer.text ?? JSON.stringify(answer.body));
+      response.writeHead(answer.status, { "content-type": "application/json", date: new Date(Date.now() + this.ahead).toUTCString(), ...answer.headers });
+      if (!answer.endless) return void response.end(answer.text ?? JSON.stringify(answer.body));
+      const more = setInterval(() => response.write(" "), 10); response.on("close", () => clearInterval(more));
     });
     await new Promise<void>(resolve => this.server!.listen(port, "127.0.0.1", resolve));
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
@@ -59,12 +61,12 @@ export class FakeStripe {
     return list;
   }
 
-  private async answer(method: string, url: URL, authorization: string): Promise<{ status: number; body?: any; text?: string; headers?: Record<string, string> }> {
+  private async answer(method: string, url: URL, authorization: string): Promise<{ status: number; body?: any; text?: string; endless?: boolean; headers?: Record<string, string> }> {
     const error = (status: number, message: string, code?: string) => ({ status, body: { error: { type: "invalid_request_error", message, ...(code ? { code } : {}) } } });
     this.asked.push(`${url.pathname}${decodeURIComponent(url.search)}`);
     await this.before?.(url.pathname);
     const next = this.trouble.shift(), trouble = typeof next === "number" ? { status: next } : next;
-    if (trouble) return { ...error(trouble.status, trouble.message ?? "Try again later", trouble.code), text: trouble.text, headers: { ...(trouble.after ? { "retry-after": String(trouble.after) } : {}), ...(trouble.to ? { location: trouble.to } : {}) } };
+    if (trouble) return { ...error(trouble.status, trouble.message ?? "Try again later", trouble.code), text: trouble.text, endless: trouble.endless, headers: { ...(trouble.after ? { "retry-after": String(trouble.after) } : {}), ...(trouble.to ? { location: trouble.to } : {}) } };
     const key = authorization.replace("Bearer ", "");
     if (!this.keys.has(key)) return error(401, `Invalid API Key provided: ${key.slice(0, 11)}*****`);
     if (method !== "GET") return error(405, "This account can only be read");

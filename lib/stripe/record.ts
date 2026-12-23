@@ -23,6 +23,8 @@ export const currencyOf = (object: any) => (typeof object?.currency === "string"
 const REASONS = new Map<unknown, string>([["subscription_create", "new"], ["subscription_cycle", "renewal"], ["subscription_update", "change"], ["manual", "manual"]]);
 /** Far more than Stripe takes in one go, and still less than a column can hold. */
 const MOST = 1e12;
+/** An invoice from Stripe names a handful of its payments. Whoever signs their own webhooks can name thousands. */
+const PARTS = 100;
 
 export interface Money { key: string; name: "invoice_paid" | "checkout_paid" | "payment_received" | "refund"; minor: number; at: Date; /** The payment in Stripe that brought it, or that it went back to. */ payment: string | null }
 
@@ -41,7 +43,7 @@ export async function fullDays(site: Site, times: Date[]): Promise<Set<string>> 
 export function invoiceMoney(invoice: any, id: string, at: Date): Money[] {
   const name = "invoice_paid", total = cents(invoice.amount_paid), paidAt = timeOf(invoice.status_transitions?.paid_at) ?? at;
   if (total <= 0) return [];
-  const parts = listOf(invoice.payments?.data).filter(part => part.status === "paid" && cents(part.amount_paid) > 0)
+  const parts = listOf(invoice.payments?.data).slice(0, PARTS).filter(part => part.status === "paid" && cents(part.amount_paid) > 0)
     .map(part => ({ payment: idOf(part.payment?.payment_intent) ?? idOf(part.payment?.charge), minor: cents(part.amount_paid), at: timeOf(part.status_transitions?.paid_at) ?? paidAt })).sort((a, b) => a.at.getTime() - b.at.getTime());
   if (parts.length < 2) return [{ name, key: id, minor: total, at: paidAt, payment: parts[0]?.payment ?? idOf(invoice.payment_intent) ?? idOf(invoice.charge) }];
   const listed = parts.reduce((sum, part) => sum + part.minor, 0);

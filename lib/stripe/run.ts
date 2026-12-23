@@ -79,6 +79,8 @@ type Ask<T> = (item: T) => Ready | null | Promise<Ready | null>;
 /** What some events ask for. */
 interface Job { events: string[]; ask(): Ready | null | Promise<Ready | null> }
 
+/** What counts of a price. Whatever its owner wrote on it is not kept. */
+const bare = ({ product, currency, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal }: any) => ({ product, currency, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal });
 interface Names { prices: Map<string, any>; products: Map<string, string | null> }
 /** What prices and products are, from one turn of a long read to the next. A turn that began by asking for them again might never get past them. */
 const names = new Map<string, Names>();
@@ -236,8 +238,8 @@ class Reader {
       price = full ? { ...full, ...(other ? full.currency_options?.[currency!] : {}) } : known ?? null;
       this.moved = true;
     }
-    this.prices.set(key, price);
-    return price;
+    this.prices.set(key, price && bare(price));
+    return this.prices.get(key);
   }
 
   private async product(id: string | null): Promise<string | null> {
