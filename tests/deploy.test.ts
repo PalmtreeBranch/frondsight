@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostedProblems } from "../lib/operator.ts";
@@ -59,4 +59,13 @@ describe("the runbook", () => {
 it("has scripts that can be read", () => {
   for (const name of ["service.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
   execFileSync(process.execPath, ["--check", join(root, "deploy/hosted/views.mjs")]);
+});
+
+it("asks about the names of customers where the app answers, and lets nobody else ask", () => {
+  const caddy = read("deploy/hosted/caddy/Caddyfile"), path = /^\s*ask http:\/\/\{\$APP:web:3000\}(\/\S+)$/m.exec(caddy)![1];
+  expect(existsSync(join(root, "app", path, "route.ts"))).toBe(true);
+  // A `respond` outside of a `handle` comes too late, and then the whole internet can ask.
+  expect(caddy.slice(caddy.indexOf("{$DOMAIN} {"))).toMatch(/^\{\$DOMAIN\} \{\n(?:\s*#.*\n)*\s*handle \/internal\/\* \{\n\s*respond 404\n\s*\}/);
+  // Without it, Caddy would get a certificate for every name that somebody points at this server.
+  expect(caddy.match(/on_demand\b/g)?.length).toBe(1); expect(caddy.match(/^\s*on_demand_tls \{$/gm)?.length).toBe(1);
 });

@@ -1,14 +1,21 @@
+# In front of a service, and in front of an install of your own that takes names of sites (docs/own-domain.md).
+
 # Takes out who was visiting, what comes after a question mark, the id of a customer's customer, and keys.
 (nobody) {
 	request>remote_ip delete
 	request>remote_port delete
 	request>client_ip delete
 	request>headers delete
-	request>uri regexp "(\?|/accounts/|/api/hooks/|/share/|/p/).*" ""
+	request>uri regexp "(\?|/accounts/|/p/|/share/|/widget/|/api/hooks/|/api/unsubscribe/).*" ""
 	error regexp "\S+->\S+" ""
 }
 
 {
+	# Before Caddy gets a certificate for a name that it does not hold, the app says whether somebody has set it up. Without
+	# this, strangers could have certificates made for any name that they point here, until nobody gets one any more.
+	on_demand_tls {
+		ask http://{$APP:web:3000}/internal/ask
+	}
 	servers {
 		# HTTP/3 needs another port, and a browser would try it in vain before it sends a page view.
 		protocols h1 h2
@@ -39,9 +46,9 @@
 	}
 }
 
-{$DOMAIN} {
-	# While the app restarts, a request waits here until it is back. A connection that is kept open would lead to the old one.
-	reverse_proxy web:3000 {
+# While the app restarts, a request waits here until it is back. A connection that is kept open would lead to the old one.
+(app) {
+	reverse_proxy {$APP:web:3000} {
 		lb_try_duration 60s
 		# A page view is sent only once. When the app went away in the middle of it, it goes there again. The app counts it once.
 		lb_retry_match method GET
@@ -50,8 +57,52 @@
 		transport http {
 			keepalive off
 		}
+		{block}
+	}
+}
+
+# All that answers on a name that belongs to somebody else: the script with its parts, and the way in for visits. No page, no
+# sign-in and no report. The cookies of their website are none of our business, and stay out.
+(names) {
+	@ours path_regexp file ^/(f(-[a-z]+)?\.js|api/e)$
+	handle @ours {
+		# However it was written, the app sees the plain path.
+		rewrite * /{re.file.1}
+		request_header -Cookie
+		request_header -Authorization
+		import app {
+			# What the app does not know, it sends to its page for signing in, with rules that are for our own name only.
+			@nothing status 3xx 404
+			handle_response @nothing {
+				respond 404
+			}
+		}
+	}
+	respond 404
+}
+
+{$DOMAIN} {
+	# Only Caddy asks this, and not through here. A `respond` alone would come too late, because `handle` goes first.
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		import app
 	}
 	handle_errors {
 		respond "This service does not answer right now. Try again in a few minutes."
 	}
+}
+
+# The names of customers, such as stats.example.com.
+https:// {
+	tls {
+		on_demand
+	}
+	import names
+}
+
+# The same without https, and without sending anybody there: a name that goes through the proxy of Cloudflare can need it.
+http:// {
+	import names
 }

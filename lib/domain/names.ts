@@ -91,8 +91,8 @@ async function settle(db: Queryable, siteId: string, goal: string, name: string,
   // As long as visits come through it, a proxy in front of it is no reason to worry anybody.
   const comes = look.state === "proxied" && !!mine.seen_at && now.getTime() - mine.seen_at.getTime() < 36 * HOUR;
   if (["good", "uneven", "caa"].includes(look.state) || comes) {
-    // The next look is a day away, and not for all of them at the same time. Without a certificate, certificate.ts knows better.
-    await put(mine, { state: "good", error: look.state === "caa" ? "caa" : null, found: look.seen, checked_at: now, good_until: after(now, GRACE), try_at: after(now, mine.certificate_until && mine.certificate_until > now ? DAY * (.95 + Math.random() / 10) : MINUTE) }, db);
+    // The next look is a day away, and not for all of them at the same time. Without a certificate, certificate.ts knows better, and as long as the authority may not give one, there is nothing to hurry for.
+    await put(mine, { state: "good", error: look.state === "caa" ? "caa" : null, found: look.seen, checked_at: now, good_until: after(now, GRACE), try_at: after(now, mine.certificate_until && mine.certificate_until > now ? DAY * (.95 + Math.random() / 10) : look.state === "caa" ? HOUR : MINUTE) }, db);
     return [];
   }
   // One bad look can be chance. And name servers that do not answer change nothing, for two days.

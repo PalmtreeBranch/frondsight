@@ -48,12 +48,15 @@ services:
     profiles: ["https"]
     restart: unless-stopped
     depends_on: [app]
-    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
+    # With OWN_DOMAIN_TARGET it also answers for names of the sites that you measure, see docs/own-domain.md. Without it, for DOMAIN alone.
+    command: ["sh", "-c", 'if [ -n "$$OWN_DOMAIN_TARGET" ]; then exec caddy run --config /etc/caddy/Caddyfile; fi; exec caddy reverse-proxy --from "$$DOMAIN" --to app:3000']
+    environment: { DOMAIN: "${DOMAIN:-localhost}", OWN_DOMAIN_TARGET: "${OWN_DOMAIN_TARGET:-}", APP: "app:3000" }
     # Over IPv6, Docker hides who is visiting, and everybody would count as one visitor. So this answers on IPv4 only, and
     # a browser that tried IPv6 first goes on to that by itself.
     ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
     volumes:
       - caddy:/data
+      - ./deploy/hosted/caddy:/etc/caddy:ro
 
 volumes:
   app:

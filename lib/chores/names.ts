@@ -17,8 +17,9 @@ export const names: Chore = {
   async run(_, { signal }) {
     if (!target()) return {};
     await sql("delete from frondsight.site_names where gone_at < now() - interval '7 days'");
+    // What is due half a minute from now is taken along, or a look every minute would come every other time.
     const due = await sql<{ site_id: string; name: string }>(`select n.site_id, n.name from frondsight.site_names n join frondsight.sites s on s.id = n.site_id join frondsight.workspaces w on w.id = s.workspace_id
-      where n.gone_at is null and n.try_at <= now() and s.closed_at is null and w.closed_at is null order by n.try_at limit ${ROUND}`), left = [...due];
+      where n.gone_at is null and n.try_at <= now() + interval '30 seconds' and s.closed_at is null and w.closed_at is null order by n.try_at limit ${ROUND}`), left = [...due];
     // One that goes wrong must not hold up the others.
     const work = async () => { for (let next = left.shift(); next && !signal.aborted; next = left.shift()) { const { site_id, name } = next; await tend(site_id, name, EACH).catch(error => console.error(`[frondsight] could not look at ${name}:`, error instanceof Error ? error.message : error)); } };
     await Promise.all(Array.from({ length: AT_ONCE }, work));
