@@ -235,7 +235,7 @@ describe("Certificates", () => {
     await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("one that Caddy lost is not called ready for long, and comes back in its turn", async () => {
-    const site = await customer("a"), row = async () => (await nameOf(site.id, "stats.acme.com"))!, here = world.__frondsightNames, go = () => tend(site.id, "stats.acme.com", 2_000); await ready(site); noteName("stats.acme.com", '{"s":"a"}'); await expect.poll(async () => (await row()).seen_at).not.toBeNull();
+    const site = await customer("a"), row = async () => (await nameOf(site.id, "stats.acme.com"))!, here = world.__frondsightNames, go = () => tend(site.id, "stats.acme.com", 2_000); await ready(site); noteName("stats.acme.com", '[{"s":"a"},{"s":"a"}]'); await expect.poll(async () => (await row()).seen_at).not.toBeNull();
     // A Caddy that is away for a while has lost nothing.
     try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await go(); await go(); } finally { world.__frondsightNames = here; } expect((await row())).toMatchObject({ misses: 0, certificate_until: expect.any(Date) });
     caddy.forget(); caddy.days = null; await go(); expect((await row())).toMatchObject({ misses: 1, certificate_until: expect.any(Date) }); expect((await row()).again!.getTime() - Date.now()).toBeLessThan(11 * MINUTE);

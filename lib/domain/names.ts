@@ -152,7 +152,8 @@ export function noteName(host: string | null, text: string, now = Date.now()): v
   const name = host?.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
   // Nearly every visit comes to our own address, and there is nothing to do for it.
   if (!name || name.length > 253 || name === ownHost() || !target()) return;
-  let siteId: unknown; try { siteId = (JSON.parse(text) as { s?: unknown } | null)?.s; } catch { return; }
+  // Several messages can come together, all of them for one site.
+  let siteId: unknown; try { siteId = ([JSON.parse(text)].flat()[0] as { s?: unknown } | null | undefined)?.s; } catch { return; }
   const noted = (holder.__frondsightThrough ??= new Map()), key = `${siteId} ${name}`;
   if (typeof siteId !== "string" || siteId.length > 200 || now - (noted.get(key) ?? 0) < 10 * MINUTE) return;
   noted.delete(key); noted.set(key, now);
