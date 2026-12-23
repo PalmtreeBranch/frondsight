@@ -24,7 +24,7 @@ Open these in this order. The company for the mails and Stripe look at every new
 | What | What it is for | What it asks you for | What to write down |
 | --- | --- | --- | --- |
 | A domain | The address of the service, such as `stats.example.com`, and the sender of its mails | Your name and address, and a card | Where its DNS is managed, because lines are added to it there |
-| A company that sends mail | Links that confirm an address, new passwords and notices | The domain, and what you send. That is mail about accounts, and no newsletter | The name of its mail server, a user name, and a password or key |
+| A company that sends mail | Links that confirm an address, new passwords, alerts and summaries | The domain, and what you send. That is mail to your customers about their accounts and their own sites, and no newsletter | The name of its mail server, a user name, and a password or key |
 | Stripe, unless the service is free | The plans | An ID, the number of your company in its register, a bank account, and the address of the service | A key for tests, and later the live one |
 | A server | Everything runs on it | An ID or a payment ahead, and a card that is neither prepaid nor virtual | Its IPv4 address |
 | A storage that speaks S3 | The backups | A card that is neither prepaid nor virtual | Its address, which many call the endpoint, its region, the name of a bucket, and a key with its secret |

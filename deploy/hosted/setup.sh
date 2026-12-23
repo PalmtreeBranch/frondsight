@@ -291,7 +291,7 @@ smtp() {
 }
 mail_questions() {
   local from name='' address
-  tell "" "Links that confirm an address, new passwords and notices go by mail. A company has to send them for you, and is called the sender here. Its page shows what is asked now where it speaks of SMTP."
+  tell "" "Links that confirm an address, new passwords, alerts and summaries go by mail. A company has to send them for you, and is called the sender here. Its page shows what is asked now where it speaks of SMTP."
   apart; WHOLE=${SMTP[password]:-}
   SMTP[port]=${SMTP[port]:-587} SMTP[begin]=${SMTP[begin]:-smtp}
   question "The mail server of the sender, such as smtp.example.com." "${SMTP[host]:-}" is_host || return 1; smtp host
