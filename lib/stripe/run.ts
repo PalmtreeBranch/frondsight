@@ -294,7 +294,9 @@ class Reader {
   private async refunds(items: any[]): Promise<Ask<any>> {
     const paymentOf = (item: any) => idOf(item.payment_intent) ?? idOf(item.charge) ?? "";
     // Where a webhook has counted refunds of a payment before, all of them are needed to replace what it wrote.
-    const heard = new Set((await sql("select distinct props ->> 'payment' as payment from frondsight.events where site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = any($2) and dedupe_key like 'st:evt\\_%'", [this.site.id, [...new Set(items.map(paymentOf))]])).map(row => row.payment as string));
+    // One look for each payment: Postgres knows nothing about how rare one is, and with "any" it reads the whole table.
+    const heard = new Set((await sql(`select p.payment from unnest($2::text[]) p(payment) cross join lateral (select 1 from frondsight.events e
+      where e.site_id = $1 and e.source = 'stripe' and e.name = 'refund' and e.props ->> 'payment' = p.payment and e.dedupe_key like 'st:evt\\_%' limit 1) known`, [this.site.id, [...new Set(items.map(paymentOf))]])).map(row => row.payment as string));
     return async item => {
       const charge = idOf(item.charge), all = charge && heard.has(paymentOf(item)) ? await this.stripe.all("/v1/refunds", { charge, "expand[]": ["data.charge"] }) : [];
       heard.delete(paymentOf(item));

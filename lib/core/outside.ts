@@ -1,14 +1,11 @@
-import { Resolver } from "node:dns/promises";
 import { request, type IncomingMessage } from "node:http";
 import { connect as open, isIP, type Socket } from "node:net";
-import { networkInterfaces } from "node:os";
 import type { Readable } from "node:stream";
 import { connect as encrypt, type TLSSocket } from "node:tls";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { outgoingIp } from "../operator.ts";
 import { VERSION } from "../version.ts";
 import { hosted } from "./env.ts";
-import { isPublicAddress, plainAddress } from "./public-address.ts";
+import { addressesOf } from "./public-address.ts";
 
 /**
  * Calls to services on the internet, with a limit for the time and for the size of what comes back, and without following
@@ -59,21 +56,12 @@ function insteadOf(url: URL): URL {
   return other ? new URL(`${other.replace(/\/$/, "")}${url.pathname}${url.search}`) : url;
 }
 
-const FIND = 5_000, CONNECT = 4_000, ADDRESSES = 4;
-async function find(host: string): Promise<string[]> {
-  // Not the resolver of the system: that one works on four threads, and four slow names would hold up every sign-in.
-  const resolver = new Resolver({ timeout: 2_000, tries: 2 }), timer = setTimeout(() => resolver.cancel(), FIND);
-  const answers = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-  clearTimeout(timer);
-  const found = answers.flatMap(answer => (answer.status === "fulfilled" ? answer.value : []));
-  if (!found.length) throw new OutsideProblem(answers.every(answer => answer.status === "rejected" && /^(ENOTFOUND|ENODATA|EBADNAME)$/.test(answer.reason?.code)) ? "unknown" : "silent");
-  return found;
-}
+const CONNECT = 4_000;
 /** The IP addresses of a host, once every one of them is known to be on the internet, and not this server. */
 export async function publicAddresses(host: string): Promise<string[]> {
-  const found = isIP(host) ? [host] : await (outside().find ?? find)(host), own = new Set([...Object.values(networkInterfaces()).flatMap(cards => (cards ?? []).map(card => card.address)), outgoingIp() ?? ""].map(plainAddress));
-  if (!found.length || !found.every(ip => isPublicAddress(ip) && !own.has(plainAddress(ip)))) throw new OutsideProblem("private");
-  return [...new Set(found)].sort((a, b) => isIP(a) - isIP(b)).slice(0, ADDRESSES);
+  const found = await addressesOf(host, outside().find);
+  if (typeof found === "string") throw new OutsideProblem(found);
+  return found;
 }
 
 /** What went wrong, from the many words that the network has for it. */

@@ -4,37 +4,25 @@
  * ends, stops the whole process, and a hundred gigabytes of rows fill its memory. So it only gets to see what was looked
  * through here, and nothing at all in the clear.
  */
-import { Resolver } from "node:dns/promises";
 import { connect as open, isIP, type Socket } from "node:net";
-import { networkInterfaces } from "node:os";
 import { Duplex } from "node:stream";
 import { connect as encrypt, type TLSSocket } from "node:tls";
-import { isPublicAddress, plainAddress } from "../core/public-address.ts";
-import { outgoingIp } from "../operator.ts";
+import { addressesOf, plainAddress } from "../core/public-address.ts";
 import type { Address } from "./address.ts";
 import { Fault, faultOf, knownIn } from "./faults.ts";
 
-/** Milliseconds for finding the host, for one of its addresses to answer, and for everything up to an encrypted connection. */
-const LOOK_UP = 5_000, ONE = 4_000, ALL = 12_000;
+/** Milliseconds for one of the addresses to answer, and for everything up to an encrypted connection. */
+const ONE = 4_000, ALL = 12_000;
 
 /** How this server reaches others. Tests put their own on `globalThis`, so they need no internet. What it finds is checked all the same. */
 export interface Network { /** Every IP address of a host. */ find(host: string): Promise<string[]>; open(ip: string, port: number): Socket }
-async function find(host: string): Promise<string[]> {
-  // Not the resolver of the system: that one works on four threads, and four slow names would hold up every sign-in.
-  const resolver = new Resolver({ timeout: 2_000, tries: 2 }), timer = setTimeout(() => resolver.cancel(), LOOK_UP);
-  const answers = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-  clearTimeout(timer);
-  const found = answers.flatMap(answer => (answer.status === "fulfilled" ? answer.value : []));
-  if (!found.length) throw new Fault(answers.every(answer => answer.status === "rejected" && /^(ENOTFOUND|ENODATA|EBADNAME)$/.test(answer.reason?.code)) ? "unknown" : "lookup");
-  return found;
-}
-const network = (): Network => ({ find, open: (host, port) => open({ host, port }), ...(globalThis as unknown as { __frondsightNetwork?: Partial<Network> }).__frondsightNetwork });
+const network = () => ({ open: (host: string, port: number) => open({ host, port }), ...(globalThis as unknown as { __frondsightNetwork?: Partial<Network> }).__frondsightNetwork });
 
 /** The IP addresses of a host, once every one of them is known to be on the internet, and not this server. */
 async function publicAddresses(host: string): Promise<string[]> {
-  const found = isIP(host) ? [host] : await network().find(host), own = new Set([...Object.values(networkInterfaces()).flatMap(cards => (cards ?? []).map(card => card.address)), outgoingIp() ?? ""].map(plainAddress));
-  if (!found.length || !found.every(ip => isPublicAddress(ip) && !own.has(plainAddress(ip)))) throw new Fault("private");
-  return [...new Set(found)].sort((a, b) => isIP(a) - isIP(b)).slice(0, 4);
+  const found = await addressesOf(host, network().find);
+  if (typeof found === "string") throw new Fault(found === "silent" ? "lookup" : found);
+  return found;
 }
 
 /** Waits for a socket to do something. Its errors, its end and the end of the time come out as a Fault. */

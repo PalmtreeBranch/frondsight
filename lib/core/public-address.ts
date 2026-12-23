@@ -1,4 +1,7 @@
+import { Resolver } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
+import { networkInterfaces } from "node:os";
+import { outgoingIp } from "../operator.ts";
 
 const ranges = (family: "ipv4" | "ipv6", list: string) => { const found = new BlockList(); for (const range of list.split(" ")) { const [start, bits] = range.split("/"); found.addSubnet(start, Number(bits), family); } return found; };
 /**
@@ -29,4 +32,25 @@ export function isPublicAddress(ip: string): boolean {
   const plain = plainAddress(ip);
   if (!plain) return false;
   return isIP(plain) === 4 ? !SPECIAL4.check(plain) : GLOBAL6.check(plain, "ipv6") && !SPECIAL6.check(plain, "ipv6");
+}
+
+/** Every IP address of a host. "unknown" when no host has this name, "silent" when nobody could tell. */
+export async function lookUp(host: string): Promise<string[] | "unknown" | "silent"> {
+  // Not the resolver of the system: that one works on four threads, and four slow names would hold up every sign-in.
+  const resolver = new Resolver({ timeout: 2_000, tries: 2 }), timer = setTimeout(() => resolver.cancel(), 5_000);
+  const answers = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
+  clearTimeout(timer);
+  const found = answers.flatMap(answer => (answer.status === "fulfilled" ? answer.value : []));
+  return found.length ? found : answers.every(answer => answer.status === "rejected" && /^(ENOTFOUND|ENODATA|EBADNAME)$/.test(answer.reason?.code)) ? "unknown" : "silent";
+}
+/**
+ * At most four IP addresses of a host, IPv4 first, once every one of them is known to be on the internet, and not this server.
+ * "private" when one is not. Whoever connects uses these and never the name, which can lead elsewhere a moment later.
+ */
+export async function addressesOf(host: string, find: (host: string) => Promise<string[] | "unknown" | "silent"> = lookUp): Promise<string[] | "unknown" | "silent" | "private"> {
+  const found = isIP(host) ? [host] : await find(host);
+  if (typeof found === "string") return found;
+  const own = new Set([...Object.values(networkInterfaces()).flatMap(cards => (cards ?? []).map(card => card.address)), outgoingIp() ?? ""].map(plainAddress));
+  if (!found.length || !found.every(ip => isPublicAddress(ip) && !own.has(plainAddress(ip)))) return "private";
+  return [...new Set(found)].sort((a, b) => isIP(a) - isIP(b)).slice(0, 4);
 }
