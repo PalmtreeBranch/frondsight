@@ -10,7 +10,7 @@ import { usageOf, written } from "../lib/usage/meter.ts";
 vi.mock("next/server", async real => ({ ...(await real<object>()), after: () => {} }));
 let back = () => {};
 beforeEach(async () => { await written(true); await skippedWritten(); await reset(); vi.spyOn(console, "warn").mockImplementation(() => {}); });
-afterEach(() => { back(); back = () => {}; vi.restoreAllMocks(); });
+afterEach(() => { back(); back = () => {}; vi.useRealTimers(); vi.restoreAllMocks(); });
 afterAll(stop);
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, PHONE = "FrondSight-App/1.0 (iPhone; iOS 27.2)", VISITOR = "7d0c9d3e-5c1b-4b7e-9d53-0f2f0b8a1c11", OTHER = "0b9a7c52-6a1d-4b0e-8f0c-8c1d2e3f4a5b";
@@ -131,7 +131,8 @@ describe("a list of messages", () => {
   });
 
   it("costs as much of the limits as its messages would", async () => {
-    await app();
+    // Room comes back with time. The clock stands still, or a busy machine finds some again before the fifth list.
+    vi.useFakeTimers({ toFake: ["Date"] }); await app();
     const list = () => Array.from({ length: 100 }, () => screen("/"));
     for (let i = 0; i < 4; i++) expect((await send(list())).status).toBe(202);
     const answer = await send(list());
