@@ -13,7 +13,7 @@ import { LATE, type Said } from "./words.ts";
  */
 export const RESULTS = { sent: "Sent", waiting: "Waiting", failed: "Not sent", held: "Held back" } as const;
 export type Result = keyof typeof RESULTS;
-export interface Came { id: number; name: string; /** What sort of place it is, for whoever should not read the address of a colleague. */ sort: string; state: Exclude<Result, "held">; at: Date | null; /** Why it did not arrive, or not yet. */ why: string | null; /** It was on its way there before. */ tried: boolean; /** It can be sent there once more. */ again: boolean }
+export interface Came { id: number; name: string; /** What sort of place it is, for whoever should not read the address of a colleague. */ sort: string; /** The same for a program, as `get_alerts` calls it. */ kind: string; state: Exclude<Result, "held">; at: Date | null; /** Why it did not arrive, or not yet. */ why: string | null; /** It was on its way there before. */ tried: boolean; /** It can be sent there once more. */ again: boolean }
 export interface Message {
   key: string; at: Date; kind: string; rule: { id: string | null; name: string } | null; /** How many things it is about. */ events: number;
   account: string | null; /** What it says, or null once its words are gone. */ words: { subject: string; body: Part[]; lines: string[]; footer?: string; path: string } | null;
@@ -46,7 +46,7 @@ export async function listSent(site: Site, { rule = null, summaries = false, res
     const full = all.find(row => row.about?.went && !row.place.startsWith("phone:")) ?? all.find(row => row.about && !row.place.startsWith("phone:")) ?? all.find(row => row.about), [first] = all;
     messages.push({
       key, at: first.at, kind: first.kind, rule: first.rule ? { id: first.rule_id, name: first.rule } : null, events: first.events, account: all.find(row => row.account_id)?.account_id ?? null, held: /(^|:)held:/.test(key), words: full ? await wordsOf(site, full, named) : null,
-      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: SORTS[sortOf(row.place)] ?? row.place, state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error, tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
+      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: SORTS[sortOf(row.place)] ?? row.place, kind: row.place === "before" ? "unknown" : sortOf(row.place), state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error, tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
     });
   }
   return { rows: messages, total: found[0].total };

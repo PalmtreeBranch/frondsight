@@ -93,7 +93,7 @@ export const getSentMessages: Report = {
     from: text("First day, YYYY-MM-DD, in the time zone of the site."), to: text("Last day, included."), limit: { type: "integer", minimum: 1, maximum: 1000, description: "Default 50." }, after: text("Goes on after the last answer: what it gave as next."),
   }),
   output: {
-    messages: { type: "array", description: "Each has id, at, kind, alert (its id and name, or null), events (how many things it is about), account_id, subject, text, lines and places. subject, text and lines are null once the words are gone. A place has kind, state (sent, waiting or failed), at (when it arrived, or is tried again) and why." },
+    messages: { type: "array", description: "Each has id, at, kind, alert (its id and name, or null), events (how many things it is about), account_id, subject, text, lines and places. subject, text and lines are null once the words are gone. A place has kind (slack, mail, hook, phone, none when there was nowhere to go, or unknown), state (sent, waiting or failed), at (when it arrived, or is tried again) and why." },
     next: { type: "integer", description: "Give it as after for older ones. Null at the end." },
   },
   async run(site, args) {
@@ -106,7 +106,7 @@ export const getSentMessages: Report = {
       messages: shown.map(message => ({
         id: message.places[0]?.id ?? null, at: message.at, kind: message.kind, ...(OTHERS[message.kind] ? { about: OTHERS[message.kind] } : {}), alert: message.rule, events: message.events, account_id: message.account, ...(message.held ? { held: true } : {}),
         subject: message.words?.subject ?? null, text: message.words?.body.map(part => part.text).join("") ?? null, lines: message.words?.lines ?? null,
-        places: message.places.map(({ sort, state, at, why }) => ({ kind: sort, state, at, ...(why ? { why: unnamed(why) } : {}) })),
+        places: message.places.map(({ kind, state, at, why }) => ({ kind, state, at, ...(why ? { why: unnamed(why) } : {}) })),
       })),
       next: rows.length > limit ? shown.at(-1)?.places[0]?.id ?? null : null,
     };
