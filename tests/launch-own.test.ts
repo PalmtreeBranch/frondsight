@@ -57,8 +57,8 @@ describe("the account of whoever runs the service", () => {
     expect(await resetPage(tokenOf(again))).toEqual({ email: "jo@example.com", first: false });
   });
   it("puts right an address that was typed wrong, as long as nobody has signed in with it", async () => {
-    await run("account", "jo@exampel.com"); await run("own-site"); const wrong = tokenOf(await run("account", "jo@exampel.com")), { id } = (await ownWorkspace())!;
-    expect((await run("account", "jo@example.com"))[0]).toBe("jo@example.com is now an admin of Acme AB, your own workspace, in place of jo@exampel.com, who never signed in.");
+    await run("account", "jo@exampel.example"); await run("own-site"); const wrong = tokenOf(await run("account", "jo@exampel.example")), { id } = (await ownWorkspace())!;
+    expect((await run("account", "jo@example.com"))[0]).toBe("jo@example.com is now an admin of Acme AB, your own workspace, in place of jo@exampel.example, who never signed in.");
     // The other one is gone, and so is every way in for whoever that is. What was made meanwhile stays.
     expect(await people()).toEqual([{ email: "jo@example.com", password: false, name: "Acme AB", role: "admin" }]); expect(await resetPage(wrong)).toBeUndefined();
     expect(await sql("select w.id, m.email, (select count(*) from frondsight.sites) as sites from frondsight.workspaces w join frondsight.members m on m.id = w.owner_id")).toEqual([{ id, email: "jo@example.com", sites: 1 }]);
