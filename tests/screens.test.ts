@@ -182,6 +182,9 @@ describe("what a service says in another way", () => {
   it("tells why no visit comes in, instead of waiting for one", async () => {
     off = hostedOn(); const ended = await workspaceIn("ended", { ended_at: inDays(-20) }), going = await workspaceIn("ended"), site = await makeSite("shop", { workspace_id: ended });
     expect((await setupState(site)).stopped).toBe("The trial of this workspace has ended, so nothing is taken in any more. An admin can choose a plan."); expect(await setupState(await makeSite("other", { workspace_id: going }))).not.toHaveProperty("stopped");
+    // The page says so itself, and does not wait for the browser to ask.
+    const ann = await signedIn(await makeMember("ann@example.com", "admin", ended)), tracking = async () => words(await show(ann, Settings, { site: "shop" }, { tab: "install" })); expect(await tracking()).toContain("so nothing is taken in any more."); expect(await tracking()).not.toContain("Waiting for the first visit");
+    await sql("update frondsight.workspaces set ended_at = null, trial_ends_at = now() + interval '3 days' where id = $1", [ended]); forgetStanding(ended); expect(await tracking()).toContain("Waiting for the first visit");
   });
 });
 

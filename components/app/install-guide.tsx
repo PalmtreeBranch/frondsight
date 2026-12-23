@@ -46,8 +46,8 @@ export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; host
 }
 
 /** Watches for the first visit, and says what usually keeps it away. On a service it says instead when nothing is taken in. */
-export function InstallStatus({ siteId, origin, editable = true }: { siteId: string; origin: string; editable?: boolean }) {
-  const router = useRouter(), toast = useToast(), { data } = usePolling<SetupState>(`/api/app/${siteId}/status`, 4_000), stopped = data?.stopped, arrived = !!data?.visit && !stopped;
+export function InstallStatus({ siteId, origin, editable = true, stopped: known }: { siteId: string; origin: string; editable?: boolean; /** Why nothing is taken in, as far as the server knew when it made the page. */ stopped?: string }) {
+  const router = useRouter(), toast = useToast(), { data } = usePolling<SetupState>(`/api/app/${siteId}/status`, 4_000), stopped = data ? data.stopped : known, arrived = !!data?.visit && !stopped;
   // The page grows its charts now, and whoever waited at the end of the guide should see them.
   useEffect(() => { if (!arrived) return; toast("The first visit has arrived"); toTop(document.getElementById("content")); router.refresh(); }, [arrived, router, toast]);
   if (stopped) return <Alert tone="warning" title={stopped} />;
