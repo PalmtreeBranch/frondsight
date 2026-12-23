@@ -40,7 +40,7 @@ export default async function Account() {
       <Section title="Alerts and summaries" hint="The sites that send you alerts, or a summary of the week.">{messages.length ? <Messages sites={messages.map(({ site_id, site, workspace }) => ({ id: site_id, site, workspace }))} /> : <p className={ui.muted}>No site writes to you.</p>}</Section>
       <Section title="Connected apps" hint="They read reports in your name.">{apps.length ? <ConnectedApps apps={apps.map(app => appRow(app, now))} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
       <Section title="Delete your account"><div className={cx(ui.card, ui.form)}>
-        <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made go on working until an admin deletes them. If you accepted the terms for a workspace, that agreement keeps your address.</p>
+        <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made go on working until an admin revokes them. If you accepted the terms for a workspace, that agreement keeps your address.</p>
         {stuck.length ? <p>You are the only admin of {stuck.map(({ id, name }, i) => <Fragment key={id}>{i > 0 && (i === stuck.length - 1 ? " and " : ", ")}<Link className={ui.link} href={`/workspace/${id}?tab=people`}>{name}</Link></Fragment>)}. Make somebody else an admin there first, or delete the workspace.</p> : <div><DeleteAccount email={email} /></div>}
       </div></Section>
     </Page>

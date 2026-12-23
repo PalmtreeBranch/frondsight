@@ -54,8 +54,10 @@ export const resetPassword = async (id: string) => run(async () => {
 
 const inside = (workspaceId: string, role?: "admin") => openWorkspace(workspaceId, role, { locked: "fine" });
 
-export const removeMember = async (workspaceId: string, id: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); await removePerson(member.id, workspace.id, id); refresh(); });
-export const setRole = async (workspaceId: string, id: string, role: Role) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); await changeRole(member.id, workspace.id, id, role); refresh(); });
+/** Whose invitations ended, because whoever sent them is no admin any more. Only said when there are any. */
+const ended = ({ withdrawn }: { withdrawn: string[] }): { withdrawn?: string[] } => { refresh(); return withdrawn.length ? { withdrawn } : {}; };
+export const removeMember = async (workspaceId: string, id: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); return ended(await removePerson(member.id, workspace.id, id)); });
+export const setRole = async (workspaceId: string, id: string, role: Role) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); return ended(await changeRole(member.id, workspace.id, id, role)); });
 export const invite = async (workspaceId: string, form: FormData) => run(async () => {
   onlyHosted(); const { member, workspace } = await inside(workspaceId, "admin"), asked = await invitations.invite(member.id, workspace.id, { email: form.get("email"), role: form.get("role") });
   refresh();
