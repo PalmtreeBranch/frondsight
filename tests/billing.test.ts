@@ -1624,6 +1624,12 @@ describe("what is paid, in words", () => {
   it("goes without it when Stripe is silent, and asks for nothing where nothing is paid", async () => {
     const workspace = await workspaceIn("ended");
     expect([await payments(workspace), await payments("nobody")]).toEqual([undefined, undefined]);
+    const { id } = await buy(workspace);
+    // A plan that is over costs nothing any more.
+    stripe.giveUp(id);
+    await refreshSubscription(workspace);
+    stripe.asked.length = 0;
+    expect([await payments(workspace), stripe.asked]).toEqual([undefined, []]);
     await buy(workspace);
     fails(/create_preview/, { status: 500 }, { always: true });
     expect(await payments(workspace)).toBeUndefined();
