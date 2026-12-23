@@ -72,6 +72,7 @@
 .text .table { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .text table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: normal; }
 .text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
+@media (max-width: 40rem) { .text :is(th, td) { min-width: 6rem; padding-inline: 10px; } }
 .text thead :is(th, td) { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
 .text tbody tr:last-child :is(th, td) { border-bottom: 0; }
 /* A name stays in one piece where there is room for it. */

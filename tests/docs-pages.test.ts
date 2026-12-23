@@ -192,6 +192,10 @@ describe("the examples", () => {
     // Whoever sets up a server of their own does not want the address of this one.
     expect(markdown(library().all.get("hosting")!, { address })).toContain("PUBLIC_URL=https://analytics.example.com");
   });
+  it("have long addresses that go on after a slash, so that a table fits a phone, and leave everything else whole", async () => {
+    off = hostedOn(); const html = await open("/docs/alerts", await signedIn()), codes = [...html.matchAll(/<code>(.*?)<\/code>/g)].map(match => match[1]);
+    expect(codes).toContain("/api/<wbr/>v1/<wbr/>changes/<wbr/>save_alert"); expect(codes).toContain("/pricing"); expect(codes).toContain("/blog/*"); expect(codes.filter(code => code.includes("<wbr/>")).every(code => code.startsWith("/api/"))).toBe(true);
+  });
   it("are for the site somebody chose, and for none that is not theirs", async () => {
     off = hostedOn(); await reset(); const member = await makeMember(), other = await makeMember("ann@example.com"), browser = await signedIn(member), stranger = await signedIn();
     await makeSite("one1", { workspace_id: member.workspace, name: "One <b>" }); await makeSite("theirs1", { workspace_id: other.workspace, name: "Theirs" });

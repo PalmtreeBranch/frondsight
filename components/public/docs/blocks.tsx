@@ -8,12 +8,15 @@ import styles from "./docs.module.css";
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
 
+/** A long address may go on in the next line after a slash, and so leaves room for what stands beside it in a table. */
+const written = (code: string): ReactNode => (code.length > 20 && /^(?:https?:\/)?\/\S+$/.test(code) ? code.split(/(?<=[^/:]\/)(?=[^/])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part])) : code);
+
 /** A link in a sentence, which has a line below it as well as a colour of its own. */
 export const saying = cx(ui.link, styles.said);
 export function Say({ words, around }: { words: Words; around: Around }): ReactNode {
   return words.map((word, i) => {
     if (typeof word === "string") return fill(word, around.filling);
-    if ("code" in word) return <code key={i}>{fill(word.code, around.filling)}</code>;
+    if ("code" in word) return <code key={i}>{written(fill(word.code, around.filling))}</code>;
     if ("em" in word) return <em key={i}><Say words={word.em} around={around} /></em>;
     if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={saying} href={place}>{strong}</a> : strong; }
     // Only a picture that this install has itself, because nothing on these pages may ask another server for something.
