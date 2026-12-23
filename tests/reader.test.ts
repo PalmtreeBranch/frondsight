@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as growth from "../app/actions/growth.ts";
-import { saveRule, toggleRule } from "../app/actions/site.ts";
+import { saveRule, toggleRule } from "../app/actions/alerts.ts";
 import { GET as status } from "../app/api/app/[site]/status/route.ts";
 import Alert from "../app/[site]/alerts/[id]/page.tsx";
 import Alerts from "../app/[site]/alerts/page.tsx";
@@ -100,7 +100,7 @@ describe("the alerts of a service", () => {
   });
   it("say when nobody hears of them, and whom to ask", async () => {
     const { ann, vic } = await open("active"); await quiet("Long", 20);
-    const nobody = "is chosen to get these messages by mail. Until that changes, they are only listed here."; expect(await read(ann, Alerts)).toContain(`${nobody} Choose where they go`); expect(await read(vic, Alerts)).toContain(`${nobody} Ask ann@example.com`);
+    const nobody = "No place is set up that messages could go to. Until that changes, they are only listed under Sent."; expect(await read(ann, Alerts)).toContain(`${nobody} Choose where they go`); expect(await read(vic, Alerts)).toContain(`${nobody} Ask ann@example.com`);
     // An address is saved, but whoever has it is in the workspace no longer.
     await sql("update frondsight.sites set alert_emails = '{gone@example.com}'"); await siteById("s1", true); const left = await read(ann, Alerts); expect(left).toContain("Nobody who was chosen for these messages is in this workspace any more."); expect(left).not.toContain("gone@example.com");
     await sql("update frondsight.sites set alert_emails = '{vic@example.com}'"); await siteById("s1", true); expect(await read(ann, Alerts)).not.toContain("nowhere to go");
@@ -109,7 +109,7 @@ describe("the alerts of a service", () => {
 
 it("keeps the words about alerts on an install of one's own", async () => {
   const { ann, vic } = await open(); await insert("alert_rules", { site_id: "s1", name: "Long", kind: "quiet", config: { event: { event: "call" }, days: 20 } });
-  const text = "Alerts have nowhere to go Until there is a Slack webhook or an email address, they are only listed here."; expect(await read(ann, Alerts)).toContain(`${text} Choose where they go`); expect(await read(vic, Alerts)).toContain(text); expect(await read(vic, Alerts)).not.toContain("Ask ");
+  const text = "Alerts have nowhere to go No place is set up that messages could go to. Until that changes, they are only listed under Sent."; expect(await read(ann, Alerts)).toContain(`${text} Choose where they go`); expect(await read(vic, Alerts)).toContain(text); expect(await read(vic, Alerts)).not.toContain("Ask ");
 });
 
 it("keeps every alert in its place when one is turned off, turned on or changed", async () => {

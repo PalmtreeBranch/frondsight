@@ -2,47 +2,74 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Notification01Icon } from "@hugeicons/core-free-icons";
 import { Alert } from "@/components/arc/alert/alert";
-import { Badge } from "@/components/arc/badge/badge";
-import { Button } from "@/components/arc/button/button";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
-import { RuleDialog, RuleRow } from "@/components/app/alert-rules";
+import { RuleRow } from "@/components/app/alert-rules";
+import { sentRows, tallyText } from "@/components/app/alert-rows.ts";
+import { SentList } from "@/components/app/alert-sent";
+import sentStyles from "@/components/app/alert-sent.module.css";
 import { AskAdmin } from "@/components/app/ask-admin";
+import { QuerySelect, QueryTabs } from "@/components/app/controls";
+import { LinkButton } from "@/components/app/link-button";
+import { Pager } from "@/components/app/pager";
 import { Part } from "@/components/app/part";
-import { Page, Section, Table, ui } from "@/components/app/ui";
-import { canReach, nowhere, readers } from "@/lib/alerts/notify.ts";
-import { countMatches, describeRule, listRules, looksAtAccounts, matchText, staleSource, waitingRules, type Rule } from "@/lib/alerts/rules.ts";
-import { sql } from "@/lib/core/db.ts";
+import { cx, Download, Page, ui } from "@/components/app/ui";
+import { countMatches, describeRule, listRules, looksAtAccounts, matchText, staleSource, titlesOf, waitingRules, type Rule } from "@/lib/alerts/rules.ts";
+import { tallies } from "@/lib/alerts/save.ts";
+import { listSent, RESULTS, type Result } from "@/lib/alerts/sent.ts";
+import { hasOwn, placesFor, waysOf } from "@/lib/alerts/where.ts";
+import { can, type Role } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { plural } from "@/lib/core/sites.ts";
-import { dateTime } from "@/lib/format.ts";
-import { accountName } from "@/lib/names.ts";
-import { openPage } from "@/lib/page.ts";
-import { known, type Known } from "@/lib/query/known.ts";
+import { plural, type Site } from "@/lib/core/sites.ts";
+import { an } from "@/lib/format.ts";
+import { withQuery } from "@/lib/href.ts";
+import { openPage, pageNumber, text, type Query, type Search } from "@/lib/page.ts";
 
 export const metadata: Metadata = { title: "Alerts" };
-/** Whoever cannot write an alert needs no names to choose from, and does not have to wait until they are looked up. */
-const NOTHING: Known = { events: [], pages: [], counts: {} };
 /** An alert that is turned on or changed starts afresh, with a new time. In the order of those times it would jump away from the pointer. */
 const byName = (a: Rule, b: Rule) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id);
-export default async function Alerts({ params }: { params: Promise<{ site: string }> }) {
-  const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = (await listRules(site.id)).filter(looksAtAccounts).sort(byName), admin = member.role === "admin";
-  const [names, stale, waiting, people, fired] = await Promise.all([admin ? known(site.id) : NOTHING, staleSource(site.id), waitingRules(site, rules), hosted() ? readers(site) : null,
-    sql(`select f.id, f.account_id, f.fired_at, f.delivered_at, f.last_error, f.fired_at < now() - interval '1 day' as given_up, r.id as rule, r.name, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id
-      left join frondsight.accounts a on a.site_id = r.site_id and a.id = f.account_id where r.site_id = $1 order by f.fired_at desc limit 50`, [site.id])]);
+const TABS = [{ value: "alerts", label: "Alerts" }, { value: "sent", label: "Sent" }];
+
+async function Rules({ site, role, rules }: { site: Site; role: Role; rules: Rule[] }) {
+  const manage = can(role, "manage"), share = can(role, "share"), looking = rules.filter(looksAtAccounts), nouns = plural(site.account_noun), add = manage && <LinkButton href={`/${site.id}/alerts/new`} size="md">New alert</LinkButton>;
+  if (!rules.length) return <EmptyState icon={<Icon icon={Notification01Icon} size={20} />} title="No alerts yet" description={`For example: tell me when somebody pays, when the traffic jumps, or when a new ${site.account_noun} has not finished onboarding within two days.`} action={add || undefined} />;
+  const [titles, stale, waiting, ways, sent] = await Promise.all([titlesOf(site.id), looking.some(rule => rule.enabled) ? staleSource(site.id) : null, waitingRules(site, looking), waysOf(site), tallies(site.id)]);
+  const naming = { titles, currency: site.currency }, usual = placesFor(ways), lost = usual.none && rules.some(rule => rule.enabled && !hasOwn(rule.to_whom));
   // Whoever was chosen can have left the workspace since.
-  const reached = !rules.length || await canReach({ ...site, alert_emails: people ? people.filter(reader => reader.on).map(reader => reader.email) : site.alert_emails });
-  const naming = { siteId: site.id, known: names, noun: site.account_noun, nouns }, to = people ? people.filter(reader => reader.on).map(reader => reader.email) : site.alert_emails;
-  const add = admin ? <RuleDialog {...naming}><Button size="sm">New alert</Button></RuleDialog> : null;
-  return <Page title="Alerts" lead={`A message when ${nouns} get stuck or go quiet, while there is still time to help.`} actions={rules.length ? add : undefined}>
-    {rules.length > 0 && stale && <Alert tone="warning" title="Alerts are on hold">&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {admin && <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>See what is wrong</Link>}</Alert>}
-    {!reached && <Alert tone="warning" title="Alerts have nowhere to go">{people ? `${nowhere(site, to)} Until that changes, they are only listed here.` : "Until there is a Slack webhook or an email address, they are only listed here."} {admin ? <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>Choose where they go</Link> : people && <AskAdmin workspace={site.workspace_id} />}</Alert>}
-    {!rules.length ? <EmptyState icon={<Icon icon={Notification01Icon} size={20} />} title="No alerts yet" description={`For example: tell me when a new ${site.account_noun} has not finished onboarding within two days.`} action={add} />
-      : <div className={ui.group}>{rules.map(rule => <RuleRow key={rule.id} {...naming} id={rule.id} draft={{ name: rule.name, kind: rule.kind, config: rule.config }} text={describeRule(rule, site.account_noun)} enabled={rule.enabled} editable={admin} waits={waiting.get(rule.id)}
-        matching={<Part instead={busy => busy ?? "Counting…"}>{async () => <Link className={ui.link} href={`/${site.id}/alerts/${rule.id}`}>{matchText(site, await countMatches(site.id, rule))}</Link>}</Part>} />)}</div>}
-    {fired.length > 0 && <Section title="History"><Table label="Alert history" head={[{ label: "When" }, { label: site.account_noun.charAt(0).toUpperCase() + site.account_noun.slice(1) }, { label: "Alert" }, { label: "Message" }]}>
-      {fired.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.fired_at, site.timezone)}</td><td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link></td><td><Link className={ui.link} href={`/${site.id}/alerts/${row.rule}`}>{row.name}</Link></td>
-        <td>{row.delivered_at ? <Badge tone="success">Sent</Badge> : row.given_up ? <Badge tone="danger">Not sent</Badge> : <Badge>Waiting</Badge>}{admin && !row.delivered_at && row.last_error && <span className={ui.cellSub}>{row.last_error}</span>}</td></tr>)}
-    </Table></Section>}
+  const why = ways.some(way => way.on) ? manage ? usual.none : "None of the places that are set up can be reached." : hosted() && site.alert_emails.length ? "Nobody who was chosen for these messages is in this workspace any more." : "No place is set up that messages could go to.";
+  return <>
+    {stale && <Alert tone="warning" title={`Alerts about ${nouns} are on hold`}>&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {share && <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>See what is wrong</Link>}</Alert>}
+    {lost && <Alert tone="warning" title="Alerts have nowhere to go">{why} Until that changes, they are only listed under Sent. {share ? <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>Choose where they go</Link> : hosted() && <AskAdmin workspace={site.workspace_id} />}</Alert>}
+    <div className={ui.group}>{rules.map(rule => {
+      const own = hasOwn(rule.to_whom), { places, none } = own ? placesFor(ways, rule.to_whom) : usual, waits = waiting.get(rule.id), accounts = looksAtAccounts(rule) ? rule : null;
+      return <RuleRow key={rule.id} siteId={site.id} id={rule.id} name={rule.name} text={describeRule(rule, site.account_noun, naming)} enabled={rule.enabled} editable={manage} badge={waits ? "Waiting" : own && none ? "Goes nowhere" : undefined}>
+        {accounts && <span className={ui.hint}><Part instead={busy => busy ?? "Counting…"}>{async () => <Link className={ui.link} href={`/${site.id}/alerts/${rule.id}`}>{matchText(site, await countMatches(site.id, accounts))}</Link>}</Part></span>}
+        {waits && <span className={ui.hint}>{waits}</span>}
+        {manage && own && <span className={ui.hint}>{none ?? `Only to ${new Intl.ListFormat("en-GB").format(places.map(place => place.name))}.`}</span>}
+        <span className={ui.hint}>{tallyText(site, sent.get(rule.id))}</span>
+      </RuleRow>;
+    })}</div>
+  </>;
+}
+
+const PER_PAGE = 50;
+async function Sent({ site, role, rules, query }: { site: Site; role: Role; rules: Rule[]; query: Query }) {
+  const asked = text(query.rule), summaries = asked === "summaries", rule = rules.find(one => one.id === asked), result = (Object.keys(RESULTS) as Result[]).find(key => key === text(query.result)) ?? null, page = pageNumber(query.p);
+  const { rows, total } = await listSent(site, { rule: rule?.id, summaries, result, limit: PER_PAGE, offset: (page - 1) * PER_PAGE }), narrowed = !!(rule || summaries || result);
+  return <>
+    <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}><div className={sentStyles.picks}>
+      <QuerySelect name="rule" label="From" fallback="all" value={rule?.id ?? (summaries ? "summaries" : "all")} options={[{ value: "all", label: "Everything" }, ...rules.map(({ id, name }) => ({ value: id, label: name })), { value: "summaries", label: "Summaries" }]} />
+      <QuerySelect name="result" label="Result" fallback="all" value={result ?? "all"} options={[{ value: "all", label: "Any result" }, ...(Object.entries(RESULTS) as [Result, string][]).map(([value, label]) => ({ value, label }))]} />
+    </div>{total > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, {}, { report: "sent", rule: rule?.id ?? (summaries ? "summaries" : null), result })} />}</div>
+    {rows.length ? <><SentList siteId={site.id} rows={sentRows(site, role, rows)} editable={can(role, "manage")} /><Pager page={page} perPage={PER_PAGE} total={total} /></>
+      : <p className={ui.hint}>{narrowed ? "Nothing like this was sent in the last 90 days." : page > 1 ? "There is nothing on this page." : "Nothing was sent yet."}</p>}
+  </>;
+}
+
+export default async function Alerts({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
+  const { site, member, query } = await openPage(params, searchParams), rules = (await listRules(site.id)).sort(byName), tab = text(query.tab) === "sent" ? "sent" : "alerts";
+  return <Page title="Alerts" lead={`A message when something happens, when somebody pays, when ${an(site.account_noun)} gets stuck, or when the traffic jumps.`} actions={rules.length > 0 && can(member.role, "manage") ? <LinkButton href={`/${site.id}/alerts/new`}>New alert</LinkButton> : undefined}>
+    <div className={ui.tableScroll}><QueryTabs name="tab" label="View" fallback="alerts" value={tab} options={TABS} /></div>
+    {tab === "alerts" ? <Rules site={site} role={member.role} rules={rules} /> : <Sent site={site} role={member.role} rules={rules} query={query} />}
   </Page>;
 }
