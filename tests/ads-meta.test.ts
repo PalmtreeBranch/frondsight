@@ -184,6 +184,9 @@ describe("answers that are too large, late or broken", () => {
   it("asks for half the days, and for fewer again, until it is not too much", async () => {
     ours().ran = Array.from({ length: 300 }, (_, i) => ran(on("2026-12-22", -Math.floor(i / 10)), "1", `12000000000000${1000 + (i % 10)}`, `c ${i % 10}`)); meta.tooMany = 45;
     await connect(); await readAll(); expect(await stored()).toHaveLength(300);
+    // What was too much once is not tried again with every step. Each step asks twice, for the account and for its campaigns.
+    const asked = meta.asked.filter(({ path }) => path.endsWith("insights")).map(({ params }) => { const { since, until } = JSON.parse(params.get("time_range")!); return (Date.parse(until) - Date.parse(since)) / 86_400_000 + 1; });
+    expect(asked.filter(days => days > 4).length).toBeLessThanOrEqual(6); expect(asked.length).toBeLessThan(40);
   });
   it("lets Meta work out by itself what is too much for one day", async () => {
     ours().ran = Array.from({ length: 90 }, (_, i) => ran(on("2026-12-22", -Math.floor(i / 45)), "1", `12000000000000${1000 + (i % 45)}`, `c ${i % 45}`)); Object.assign(meta, { tooMany: 40, rounds: 2 });

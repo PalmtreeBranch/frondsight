@@ -261,7 +261,7 @@ const REST = "meta:", restOf = (account: string, day = "") => `${REST}${account}
 /** Where a round stopped, for the next one. An account can be too large for one. */
 export interface Reading {
   /** Everything that this reading is about. When that changes, a new one begins. */ chosen: string[]; /** Still to read, the first one now. */ accounts: string[]; /** The first and the last day of it that are still to read. */ since?: string; until?: string;
-  /** Older days that somebody asked for. */ from?: string; /** How many days to ask for at once. */ step: number; /** How often the time was up in the middle of a single day. */ late?: number;
+  /** Older days that somebody asked for. */ from?: string; /** How many days to ask for at once. */ step: number; /** More than so many were too much for this account. */ most?: number; /** How often the time was up in the middle of a single day. */ late?: number;
   /** What Meta works out by itself, because it was too much to wait for. */ report?: { id: string; asked: string; tries: number };
   /** Accounts that could not be read. */ failed?: { why: MetaWhy; text: string }[]; doubled?: Doubled[];
 }
@@ -336,7 +336,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
   const session: Session = { token: token ?? "", version: Math.max(VERSION, settings.version ?? 0), ...(settings.plain ? { plain: true } : {}), ...(signal ? { signal } : {}) };
   const stop = async (problem: MetaProblem) => { const minutes = await trouble(connection, problem, now); return { reading: problem.why === "token" || problem.why === "lost" ? null : plan, minutes, problem }; };
   if (!token) return stop(new MetaProblem("lost"));
-  const nextAccount = () => { plan.accounts.shift(); delete plan.since; delete plan.until; delete plan.report; delete plan.late; plan.step = FIRST_STEP; };
+  const nextAccount = () => { plan.accounts.shift(); delete plan.since; delete plan.until; delete plan.report; delete plan.late; delete plan.most; plan.step = FIRST_STEP; };
   // Once for each reading, so that an account that somebody just gave to the user of the token can be chosen, and a new name shows.
   if (begins) {
     try {
@@ -382,7 +382,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
       plan.doubled = [...new Map([...plan.doubled ?? [], ...doubled].map(one => [JSON.stringify([one.channel, one.source, one.campaign]), one])).values()].slice(0, 3);
       // So many days at once that the answer has a few pages. Most accounts are read whole in the second go.
       const asked = (Date.parse(until) - Date.parse(since)) / DAY + 1;
-      plan.step = Math.max(1, Math.min(LONGEST_STEP, Math.floor(WORTH / Math.max(1, costs.length / asked))));
+      plan.step = Math.max(1, Math.min(plan.most ?? LONGEST_STEP, Math.floor(WORTH / Math.max(1, costs.length / asked))));
       delete plan.report; delete plan.late;
       if (since <= plan.since) nextAccount(); else plan.until = on(since, -1);
     } catch (error) {
@@ -395,7 +395,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
       if (!(error instanceof MetaProblem)) throw error;
       if (error.why === "large" && !plan.report) {
         const asked = (Date.parse(until) - Date.parse(since)) / DAY + 1;
-        if (asked > 1) { plan.step = asked >> 1; continue; }
+        if (asked > 1) { plan.most = plan.step = asked >> 1; continue; }
         try { plan.report = { id: await startReport(session, account, since), asked: now.toISOString(), tries: 1 }; return { reading: plan, minutes: 1, problem: null }; }
         catch (second) { if (!(second instanceof MetaProblem)) throw second; if (second.why !== "large") return stop(second); }
       }
