@@ -33,7 +33,7 @@ describe("what a page sends and is not stored", () => {
   });
   it("counts a domain that is not on the list, for each view and event, and nothing else of it", async () => {
     await sql("update frondsight.sites set hostnames = '{example.com}'"); const { forgetSite } = await import("../lib/core/sites.ts"); forgetSite("s1");
-    for (const n of ["$pageview", "clicked", "$ping", "$identify", "$reset"]) expect(await send({ n, u: "https://staging.example.org/secret?token=1", p: { email: "jo@example.com" } })).toEqual(["host", []]);
+    for (const n of ["$pageview", "clicked", "$ping", "$identify", "$reset"]) expect(await send({ n, u: "https://staging.example.org/secret?token=1", p: { email: "jo@example.com" } })).toEqual(["host", ["staging.example.org is not among the domains of this site."]]);
     expect(await send({ u: "https://shop.example.com/" })).toEqual(["ok", []]); expect(await sums()).toEqual({ "refused:staging.example.org": 2 });
   });
   it("turns a command away that it does not know, and an event without a name", async () => {
@@ -119,10 +119,10 @@ describe("the page about the script", () => {
     await send(); for (let i = 0; i < 3; i++) await send({ u: "https://staging.example.org/" }); await send({ u: "https://shop.example.net/" }); await send({ n: "signed_up", p: { email: "x", name: "y" }, uid: "jo@example.com" }); await send({ n: "signed_up", p: { email: "x" } });
     await recordServerEvents((await siteById("s1")) as Site, [{ event: "a", accountId: "org_1", visit: "fs_visit_00000000-0000-4000-8000-000000000000" }]); await skippedWritten();
     const shown = await page();
-    for (const words of ["Turned away in the last seven days: staging.example.org 3 times, shop.example.net 1 time.", "Count staging.example.org", "email 2 times, name 1 time.", "a userId 1 time that looks like", "1 time in the last seven days your server named a visit"]) expect(shown, words).toContain(words);
-    expect(await page(vic)).not.toContain("Count staging.example.org"); expect((await setupState((await siteById("s1"))!)).refused).toEqual([{ name: "staging.example.org", hits: 3 }, { name: "shop.example.net", hits: 1 }]);
+    for (const words of ["staging.example.org, 3 times", "shop.example.net, 1 time", "Let in staging.example.org", "email 2 times, name 1 time.", "a userId 1 time that looks like", "1 time in the last seven days your server named a visit"]) expect(shown, words).toContain(words);
+    expect(await page(vic)).toContain("staging.example.org, 3 times"); expect(await page(vic)).not.toContain("Let in staging.example.org"); expect((await setupState((await siteById("s1"))!)).refused).toEqual([{ name: "staging.example.org", hits: 3 }, { name: "shop.example.net", hits: 1 }]);
     // Once a domain is let in it is not named any more, although the sums stay.
-    expect(await ann.run(() => acceptHost("s1", "staging.example.org"))).toEqual({ ok: true }); const after = await page(); expect(after).toContain("Visits on shop.example.net are not counted"); expect(after).not.toContain("Count staging.example.org"); expect((await notStored("s1")).refused).toHaveLength(1);
+    expect(await ann.run(() => acceptHost("s1", "staging.example.org"))).toEqual({ ok: true }); const after = await page(); expect(after).toContain("Visits on shop.example.net are not counted"); expect(after).toContain("Turned away in the last seven days: 1 time."); expect(after).not.toContain("staging.example.org"); expect((await notStored("s1")).refused).toHaveLength(1);
     expect((await sums())["refused:staging.example.org"]).toBe(3);
   });
 });
