@@ -11,6 +11,7 @@ import { cleanProps } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
 import { factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { supportEmail } from "../operator.ts";
+import { toldAll } from "../payments/twice.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { billedBy, discountsOf, lastingDiscounts, listOf, monthsIn, soldIn, STATUS, timeOf, worthOf } from "./amounts.ts";
@@ -168,6 +169,7 @@ class Reader {
       const { changed, ...counts } = this.link.counts;
       await this.save(stage, [], { stage: STAGES[STAGES.indexOf(stage) + 1] ?? null, after_id: null, counts });
     }
+    if (before) await toldAll(this.site.id);
     // On a hosted install the tables hold the rows of everybody, and a few more change nothing.
     if (!hosted() || (before && STAGES.reduce((sum, stage) => sum + (this.link.counts[stage] ?? 0), 0) >= 5_000)) await gatherStatistics(["events", "accounts", "subscriptions", "subscription_changes", "stripe_customers"]);
     return true;

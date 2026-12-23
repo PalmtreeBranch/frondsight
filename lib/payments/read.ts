@@ -12,6 +12,7 @@ import { PaymentProblem } from "./ask.ts";
 import { connections, linkOf, type Connection, type Counts } from "./connect.ts";
 import { save, settlePage, turn } from "./keep.ts";
 import { PAYMENTS } from "./names.ts";
+import { toldAll } from "./twice.ts";
 import type { Link, Message, PaymentProvider, Verified } from "./types.ts";
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -38,7 +39,7 @@ async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Co
   for (let after: string | null = row.counts.settled ?? ""; ;) {
     after = await settlePage(site, provider.id, after);
     await note(own, row, after === null ? "stage = null, counts = counts - 'settled'" : "counts = counts || jsonb_build_object('settled', $3::text)", after === null ? [] : [after]);
-    if (after === null) return false;
+    if (after === null) { await toldAll(site.id); return false; }
     if (performance.now() > until) return true;
   }
 }
