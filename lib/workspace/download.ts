@@ -128,7 +128,7 @@ export async function download(memberId: string, site: Place, table: string, day
   const wanted = chosen(table, days), { from, to } = wanted, key = site.workspace_id;
   const name = `${plain(site.name) || site.id}-${table.replaceAll("_", "-")}-${from ? `${from}-` : ""}${from || to ? "to-" : ""}${to ?? isoDate(new Date(), site.timezone)}.jsonl`;
   let page = NOTHING, at = 0, over = false, timer: NodeJS.Timeout | undefined;
-  const end = () => { clearTimeout(timer); if (!over) running.delete(key); over = true; page = NOTHING; };
+  const end = () => { clearTimeout(timer); running.delete(key); over = true; page = NOTHING; };
   const next = () => pages.run(key, async () => {
     if ((await siteFor(memberId, site.id, true))?.role !== "admin") throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
     const found = await read(table, wanted, site, page);

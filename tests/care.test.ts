@@ -48,7 +48,11 @@ beforeEach(async () => {
   await reset(); box.letters.length = 0; box.refuse = () => false; stripe.told.length = 0; stripe.plans.clear(); stripe.before = async () => {};
   off = hostedOn({ SMTP_URL: box.url }); for (const what of ["warn", "error"] as const) vi.spyOn(console, what).mockImplementation(() => {});
 });
-afterEach(() => { off(); vi.restoreAllMocks(); });
+afterEach(() => {
+  // A round goes on when something fails in it, so a mistake in our own code shows only in the log.
+  const ours = vi.mocked(console.error).mock.calls.flat().map(String).filter(text => /Cannot read|is not a function|is not iterable|Invalid (time|date)/i.test(text));
+  off(); vi.restoreAllMocks(); expect(ours).toEqual([]);
+});
 afterAll(async () => { await box.close(); await stop(); });
 
 const NOW = at("2027-03-05T14:32:00Z"), DAY = 86_400_000, after = (days: number, from = NOW) => new Date(from.getTime() + days * DAY), before = (days: number) => after(-days), day = (at: Date) => at.toISOString().slice(0, 10);
@@ -371,11 +375,12 @@ describe("what is due", () => {
   });
   it("waits for longer and longer after a message that nobody took, and goes on with the others", async () => {
     const id = await workspaceIn("ended", { ...old, ended_at: before(1) }), other = await workspaceIn("ended", { ...old, ended_at: before(1) }); await join(id, "dead@example.com"); await join(other);
-    const tries: number[] = []; let hour = 0; box.refuse = address => { if (address !== "dead@example.com") return false; tries.push(hour); return true; };
-    for (; hour < 100; hour += 0.5) await care(after(hour / 24));
-    expect(tries).toEqual([0, 1, 3, 7, 15, 31, 55, 79]); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" has ended']); expect(await count("operator_notes")).toBe(0);
+    const tries: number[] = []; let hour = 0; box.refuse = address => { if (address !== "dead@example.com") return false; tries.push(+hour.toFixed(1)); return true; };
+    // An hour, two, four and so on up to a day, each time from the round that tried last.
+    for (let round = 0; round < 143; round++) { hour = round * 0.7; await care(after(hour / 24)); }
+    expect(tries).toEqual([0, 1.4, 3.5, 7.7, 16.1, 32.2, 56.7, 81.2]); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" has ended']); expect(await count("operator_notes")).toBe(0);
     // Somebody else became an admin. It is not lost.
-    await join(id, "sam@example.com"); await care(after(103 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
+    await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
   });
   it("stops sending for this round when the mail server is gone, and says so once", async () => {
     for (let i = 0; i < 5; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); process.env.SMTP_URL = "smtp://127.0.0.1:1";
@@ -556,7 +561,9 @@ describe("deleting", () => {
   it("is not silent when the process dies between the last row and the last message", async () => {
     const mine = await full(); let dead = false; const real = pg.Client.prototype.query as (...args: unknown[]) => unknown, spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: pg.Client, ...args: unknown[]) { if (dead) throw new Error("This process is gone."); return real.apply(this, args); } as never);
     box.refuse = () => (dead = true); await care(); spy.mockRestore(); box.refuse = () => false; expect(await count("workspaces")).toBe(0);
-    await care(after(1)); expect(mail()).toEqual(["support@example.com: Something needs a look"]); expect((await sql("select text from frondsight.operator_notes where key like 'untold%'"))[0].text).toBe(`"${mine.ids[5]}" (${mine.workspace}) was deleted, and nobody knows whether its admins were told. Write to them yourself: ${mine.ids[4]}@example.com.`);
+    // A moment later that message may still be on its way, from another process.
+    await care(after(9 / 1440)); expect(mail()).toEqual([]);
+    await care(after(11 / 1440)); expect(mail()).toEqual(["support@example.com: Something needs a look"]); expect((await sql("select text from frondsight.operator_notes where key like 'untold%'"))[0].text).toBe(`"${mine.ids[5]}" (${mine.workspace}) was deleted, and nobody knows whether its admins were told. Write to them yourself: ${mine.ids[4]}@example.com.`);
   });
   it("does no harm when several processes do it at the same time", async () => {
     for (let i = 0; i < 5; i++) {

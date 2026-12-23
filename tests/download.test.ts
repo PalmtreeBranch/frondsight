@@ -184,7 +184,9 @@ describe("who may, and how many at a time", () => {
     for (const id of [viewer.id, other.me, "00000000-0000-4000-8000-000000000009"]) await expect(download(id, site, "events")).rejects.toThrow("no longer for whoever downloads it"); expect(await get(me, site, "events")).toHaveLength(1);
   });
   it("ends in the middle for somebody who is no longer one, and when the site is deleted", async () => {
-    for (const change of [(s: Awaited<ReturnType<typeof shop>>) => sql("delete from frondsight.workspace_members where member_id = $1", [s.me]), (s: Awaited<ReturnType<typeof shop>>) => sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [s.me]), (s: Awaited<ReturnType<typeof shop>>) => closeSite(s.site.id)]) {
+    // Another process can have deleted the site, and this one still remembers it.
+    const changes: ((shop: { site: Site; me: string }) => Promise<unknown>)[] = [({ me }) => sql("delete from frondsight.workspace_members where member_id = $1", [me]), ({ me }) => sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [me]), ({ site }) => closeSite(site.id), ({ site }) => sql("update frondsight.sites set closed_at = now() where id = $1", [site.id])];
+    for (const change of changes) {
       const mine = await shop(); await events(mine.site, 6_000); const reader = (await download(mine.me, mine.site, "events")).stream.getReader(); await reader.read(); await change(mine);
       let parts = 0; await expect((async () => { while (!(await reader.read()).done) parts++; })()).rejects.toThrow("no longer for whoever downloads it"); expect(parts).toBeGreaterThan(5); forgetSite(mine.site.id); expect(() => mayDownload(mine.site, "events")).not.toThrow();
     }

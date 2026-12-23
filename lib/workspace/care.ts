@@ -45,7 +45,7 @@ async function ends(now: Date): Promise<WorkspaceRow[]> {
     if (!row || overdue(row, now)) return;
     const over = !!standingOf(row, row, true, now).endedAt;
     if (over === !row.ended_at) {
-      await sql("update frondsight.workspaces set ended_at = $2 where id = $1 and closed_at is null and (ended_at is null) = $3", [row.id, over ? now : null, over]);
+      await sql("update frondsight.workspaces set ended_at = $2 where id = $1 and (ended_at is null) = $3", [row.id, over ? now : null, over]);
       forgetStanding(row.id);
     }
     settled.push(row);
@@ -111,9 +111,10 @@ async function tidy(now: Date): Promise<void> {
   if (alone.length) await tx(db => dropPeople(db, alone.map(({ id }) => id), now));
 }
 
-/** Everything new for the operator in one mail, at most once a day. After one that was not taken it is tried again in an hour. */
+/** Everything new for the operator in one mail, at most once a day. After one that was not taken it is tried again in an hour. A note waits for ten minutes first, because a deletion takes its own back when its last message is out. */
 async function tellSupport(now: Date): Promise<void> {
-  const to = supportEmail(), notes = to && mailReady() ? await sql<{ key: string; text: string; noted_at: Date }>("select key, text, noted_at from frondsight.operator_notes where sent_at is null order by noted_at, key limit 200") : [], name = "care:notes";
+  const to = supportEmail(), name = "care:notes";
+  const notes = to && mailReady() ? await sql<{ key: string; text: string; noted_at: Date }>("select key, text, noted_at from frondsight.operator_notes where sent_at is null and noted_at < $1 order by noted_at, key limit 200", [new Date(now.getTime() - 10 * MINUTE)]) : [];
   if (!notes.length || !(await turn(name, now, 24 * 60))) return;
   try {
     await sendMail(to!, {
