@@ -24,7 +24,7 @@ export function legalMetadata(name: TextName): Metadata {
 export function LegalPage({ name }: { name: TextName }) {
   if (!hosted()) notFound();
   const text = legalText(name);
-  if (!text) return <article className={styles.page}><h1>Not ready yet</h1><p>{NOT_READY}</p></article>;
+  if (!text) return <article className={styles.page}><header className={styles.head}><h1>Not ready yet</h1><p>{NOT_READY}</p></header></article>;
   const contents = <Contents parts={text.parts} />;
   return <article className={styles.page} data-arc-density="comfortable">
     <header className={styles.head}>
