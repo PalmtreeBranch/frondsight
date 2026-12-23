@@ -19,7 +19,7 @@ const asked = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
 const { FrontPage, frontMetadata } = await import("../components/public/front-page.tsx");
 const { default: Pricing, generateMetadata } = await import("../app/(public)/pricing/page.tsx"), { default: PublicLayout } = await import("../app/(public)/layout.tsx");
-const { LegalPage } = await import("../components/public/legal.tsx");
+const { LegalPage } = await import("../components/public/legal.tsx"), { legalTexts } = await import("../lib/legal/texts.ts");
 const { default: robots } = await import("../app/robots.ts"), { default: sitemap } = await import("../app/sitemap.ts");
 
 let off = () => {};
@@ -159,6 +159,11 @@ describe("the prices", () => {
       const text = words(await show("/pricing")), fact = facts();
       for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
     }
+  });
+  it("say about the trial what the terms say, where the two do not share a fact", async () => {
+    service();
+    const text = words(await show("/pricing")), { terms } = legalTexts();
+    for (const sentence of ["It has room for fewer databases and alerts than a plan.", "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose."]) { expect(text).toContain(sentence); expect(terms).toContain(sentence); }
   });
   it("are none without billing, and the page says so", async () => {
     service(NO_BILLING);
