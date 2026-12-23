@@ -106,7 +106,7 @@ export function privacy({ who, changed }: Given): Text {
       part("object", "Your right to object", say`Where this page names a legitimate interest, you can object at any time, for reasons that have to do with your situation. Write to ${mail}. We then stop, unless we have reasons that weigh more, or need the data for a claim in court.`),
 
       part("must", "What you have to give, and what decides about you",
-        "Without an email address there is no account, and without the name and the country of a company there is no contract. Everything else is up to you.",
+        `Without an email address and a password there is no account, and without the name and the country of a company there is no contract.${paid ? " Without what Stripe asks for at checkout there is no plan." : ""} Everything else is up to you.`,
         "No computer here judges you as a person. What happens by itself, such as deleting an account that is in no workspace, follows from the dates on this page and in the terms."),
 
       part("protection", "How we protect it", say`In the same way as the data that we handle for our customers. ${measures} of the ${dpa} lists the measures.`),

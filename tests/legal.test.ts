@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -222,6 +222,64 @@ test("the numbers that stand in other files are the ones we name", async () => {
   expect(facts().yearly).toBe("A year costs as much as ten months.");
 });
 
+/** Where people read about each table that keeps something about them, the words there, and all its columns. */
+const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
+  // What customers send us about their visitors and customers.
+  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign country device browser os"],
+  events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency dedupe_key"],
+  accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id"],
+  users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
+  leads: ["dpa", "Leads: An id, the kind, the time", "site_id id source at kind kind_key visitor_id session_id user_id account_id path status props channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path campaign_id told"],
+  subscriptions: ["dpa", "From your Stripe account: Payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told"],
+  subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly plan how"],
+  stripe_customers: ["dpa", "Which customer at Stripe is which account of yours", "site_id customer_id account_id made_by"],
+  spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at"],
+  alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
+  erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
+  signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
+  daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
+  // What we know about our own customers and their people.
+  members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
+  workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
+  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id name kind prefix hash created_at last_used_at created_by"],
+  oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
+  oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at"],
+  mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
+  invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
+  agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
+  trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
+  billing: ["privacy", "the number under which Stripe knows you", "workspace_id customer_id subscription_id checkout_id plan interval events status period_end cancel_at past_due_since checked_at"],
+  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after"],
+  operator_notes: ["privacy", "It can name a workspace or an email address", "key text noted_at sent_at"],
+  removed: ["privacy", "we keep its random id and the day", "kind id at"],
+};
+/** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
+const NOBODY = "alert_rules campaigns channel_rules former_sources funnels leases links migrations notices source_cursors sources stripe_connections usage".split(" ");
+
+test("every table is told about, and every column of those that keep something about people", async () => {
+  await reset(); service();
+  const tables = await sql<{ name: string; columns: string[] }>("select table_name as name, array_agg(column_name::text order by ordinal_position) as columns from information_schema.columns where table_schema = 'frondsight' group by 1");
+  const there = tables.map(table => table.name), known = [...Object.keys(TOLD), ...NOBODY];
+  expect({ added: there.filter(name => !known.includes(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
+  for (const { name, columns } of tables.filter(table => TOLD[table.name])) {
+    const [text, words, known] = TOLD[name];
+    expect(plainText(legalText(text)!), name).toContain(words);
+    expect(columns.filter(column => !known.split(" ").includes(column)), `frondsight.${name} has a new column. If it keeps something about people, the words "${words}" in lib/legal/${text}.ts have to name it. Then write it down here.`).toEqual([]);
+  }
+});
+
+test("the terms name every file that can be downloaded, and no other", async () => {
+  service();
+  const [, list] = /There is one for each of these: (.*)\./.exec(plainText(legalText("terms")!))!, named = list.toLowerCase().split(/, (?:and )?/), files = new URL("../lib/workspace/download.ts", import.meta.url);
+  expect(new Set(named).size).toBe(named.length);
+  // The files themselves are made on another branch, and this list was written from there.
+  if (!existsSync(files)) return;
+  const { FILES } = await import(files.href) as { FILES: { title: string }[] };
+  expect(named).toHaveLength(FILES.length);
+  for (const { title } of FILES) expect(named.filter(name => name.includes(title.toLowerCase())), title).not.toEqual([]);
+});
+
 test("no page, fact or text says what we do not do", () => {
   // Words that promise more than the law allows us to, or that are not true of this code.
   const NEVER = /anonymous|GDPR[- ]compliant|no personal data|no consent|cookie banner|never stored|for good\b/i;
@@ -279,6 +337,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("1db321a1d500362658e01a6acac8adcf25cd4d232fc164d8d001bac2ff381cc6");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("a889735c1542ac00d9b93a2f13299ef781ffa4f6a25ab7759fd4c816cccca402");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
