@@ -610,9 +610,15 @@ describe("deleting", () => {
     await removeClosed(inDays(8), 60_000); expect(deletes).toBe(2); expect(await count("events", "site_id = 's1'")).toBe(2_345); expect(await count("sites")).toBe(2); expect(await count("removed")).toBe(0);
     clock.mockRestore(); asked.mockRestore(); await removeClosed(inDays(8), 60_000); expect([await count("events"), await count("accounts"), await count("sites"), await count("workspaces"), await count("removed")]).toEqual(what === "a site" ? [50, 0, 1, 1, 1] : [0, 0, 0, 0, 3]);
   });
+  it("goes on with the others when one cannot go, and throws at the end, so no command calls itself done", async () => {
+    const { sites: [bad, fine] } = await full({ ended_at: before(3) }), real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>; await closeSite(bad); await closeSite(fine);
+    vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).includes("delete from") && (args[1] as unknown[])[0] === bad) throw new Error("canceling statement due to lock timeout"); return real(...args); }) as never);
+    await expect(removeClosed(inDays(7.01))).rejects.toThrow("canceling statement due to lock timeout"); expect(await sql("select id from frondsight.sites")).toEqual([{ id: bad }]);
+  });
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
     const stuck = await full(), fine = await full(); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
     await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything() }); expect(await count("events")).toBe(2);
+    await expect(removeClosed(NOW)).rejects.toThrow("Stripe does not answer right now.");
     // After a day somebody has to look.
     expect(await count("operator_notes", "key like 'undeleted%'")).toBe(0); await care(after(1)); expect((await sql("select text from frondsight.operator_notes where key like 'undeleted%'")).map(note => note.text)).toEqual([`The workspace ${stuck.workspace} should have been deleted on 2027-03-05, and that does not work. The log says why.`]);
     stripe.before = async () => {}; await care(after(2)); expect(await traces(stuck.ids)).toEqual(["operator_notes"]); expect(await count("operator_notes", `text ~ '${stuck.ids.slice(2).join("|")}'`)).toBe(0);
@@ -690,6 +696,21 @@ describe("deleting", () => {
   it("tells the operator whom nobody could tell that everything is gone", async () => {
     const mine = await full(); box.refuse = () => true; await care(); expect(await count("workspaces")).toBe(0);
     expect((await sql("select key, text from frondsight.operator_notes where key like 'untold%'"))).toEqual([{ key: `untold deleted ${mine.workspace}`, text: `"${mine.ids[5]}" (${mine.workspace}) was deleted, and nobody could be told by mail. Write to them yourself: ${mine.ids[4]}@example.com.` }]);
+  });
+  it("can be done again after a backup was put back, tells nobody a second time, and is known for as long as after the first", async () => {
+    // What removals apply does: the people leave at once, and the workspace is due.
+    const { workspace, sites } = await full(), again = [["site", sites[0]], ["site", sites[1]], ["workspace", workspace]]; for (const [kind, id] of again) await insert("removed", { kind, id, at: before(30) });
+    await sql("delete from frondsight.workspace_members"); await sql("update frondsight.workspaces set closed_at = $1, delete_after = $2", [NOW, before(1)]); await removeClosed(NOW);
+    expect([await count("workspaces"), await count("operator_notes", "key like 'untold%'")]).toEqual([0, 0]); expect(mail()).toEqual([]); expect(console.error).not.toHaveBeenCalled();
+    expect(await sql("select kind, id, at from frondsight.removed where id = any($1) order by kind, id", [again.map(([, id]) => id)])).toEqual(again.map(([kind, id]) => ({ kind, id, at: NOW })));
+  });
+  it("notes a site as well that came in while the others went", async () => {
+    const id = await workspaceIn("ended", { closed_at: before(7), delete_after: before(0) }); during(/^select id from frondsight.sites where workspace_id/, () => makeSite("late", { workspace_id: id })); await removeClosed(NOW);
+    expect(await sql("select kind, id from frondsight.removed order by kind")).toEqual([{ kind: "site", id: "late" }, { kind: "workspace", id }]);
+  });
+  it("is told once when another process does the last step at the same moment", async () => {
+    const id = await workspaceIn("ended", { closed_at: before(7), delete_after: before(0) }); await join(id, "jo@example.com"); await beside([["delete from frondsight.workspaces where id = $1", id]], () => removeClosed(NOW));
+    expect(await count("workspaces")).toBe(0); expect(mail()).toEqual([]); expect(await count("operator_notes")).toBe(0);
   });
 });
 

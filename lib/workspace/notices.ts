@@ -226,5 +226,5 @@ export const tellGone = (row: WorkspaceRow, admins: { email: string }[], now: Da
 /** For the operator, when that message reached nobody. It names the addresses, because nobody can look them up any more. */
 export const goneNote = (row: WorkspaceRow, admins: { email: string }[], tried: boolean) => ({
   key: `untold deleted ${row.id}`,
-  text: `${named(row.name)} (${row.id}) was deleted, and ${tried ? "nobody could be told by mail" : "nobody knows whether its admins were told"}. Write to them yourself: ${admins.map(admin => admin.email).join(", ") || "there were none"}.`,
+  text: `${named(row.name)} (${row.id}) was deleted, and ${tried ? "nobody could be told by mail" : "nobody knows whether its admins were told"}. Write to them yourself: ${admins.map(admin => admin.email).join(", ")}.`,
 });

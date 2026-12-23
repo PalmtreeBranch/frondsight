@@ -143,13 +143,16 @@ async function stuck(what: "site" | "workspace", id: string, since: Date, now: D
   if (later(since, 1) <= now) await tellOperator(`undeleted ${id}`, `The ${what} ${id} should have been deleted on ${dayOf(since)}, and that does not work. The log says why.`);
 }
 
-/** Deletes what is closed and past its date, for at most `limit` milliseconds. What is left goes on in the next round. */
+/**
+ * Deletes what is closed and past its date, for at most `limit` milliseconds. What is left goes on in the next round. One that
+ * cannot be deleted stops none of the others, and throws at the end, or a command would call itself done too early.
+ */
 export async function removeClosed(now: Date, limit = Infinity): Promise<void> {
-  const end = Date.now() + limit, late = () => Date.now() >= end;
+  const end = Date.now() + limit, late = () => Date.now() >= end, failed: unknown[] = [];
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.sites where delete_after <= $1 order by delete_after, id", [now])) {
     if (late()) return;
     try { if (!(await empty(id, end))) return; await tx(db => dropSites(db, "id = $1", id, now)); }
-    catch (error) { await stuck("site", id, delete_after, now, error); }
+    catch (error) { failed.push(error); await stuck("site", id, delete_after, now, error); }
   }
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.workspaces where delete_after <= $1 order by delete_after, id", [now])) {
     if (late()) return;
@@ -158,8 +161,9 @@ export async function removeClosed(now: Date, limit = Infinity): Promise<void> {
       await endSubscription(id);
       for (const site of await sql("select id from frondsight.sites where workspace_id = $1 order by id", [id])) { if (!(await empty(site.id, end))) return; await tx(db => dropSites(db, "id = $1", site.id, now)); }
       await removeWorkspace(id, now);
-    } catch (error) { await stuck("workspace", id, delete_after, now, error); }
+    } catch (error) { failed.push(error); await stuck("workspace", id, delete_after, now, error); }
   }
+  if (failed.length) throw failed[0];
 }
 
 /** The last step: the row itself. Who its admins were is read before, and they are told once it is gone. */
@@ -176,11 +180,13 @@ async function removeWorkspace(id: string, now: Date): Promise<void> {
     await db.query("delete from frondsight.workspaces where id = $1", [id]);
     if (byAge) await dropPeople(db, people.map(person => person.id), now);
     // If this process dies before the message is out, the operator hears of it.
-    await db.query("insert into frondsight.operator_notes (key, text, noted_at) values ($1, $2, $3) on conflict (key) do update set text = excluded.text, noted_at = excluded.noted_at, sent_at = null", [note.key, note.text, now]);
+    if (admins.length) await db.query("insert into frondsight.operator_notes (key, text, noted_at) values ($1, $2, $3) on conflict (key) do update set text = excluded.text, noted_at = excluded.noted_at, sent_at = null", [note.key, note.text, now]);
     return { row, admins, byAge };
   });
   if (!gone) return;
   forgetStanding(id);
+  // As when it is deleted again after a backup was put back.
+  if (!gone.admins.length) return;
   const { key, text } = goneNote(gone.row, gone.admins, true);
   if ((await tellGone(gone.row, gone.admins, now, gone.byAge)) === "sent") await sql("delete from frondsight.operator_notes where key = $1", [key]);
   else await tellOperator(key, text);
