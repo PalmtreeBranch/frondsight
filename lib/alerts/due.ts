@@ -136,7 +136,7 @@ async function byMail(site: Site, whom: string, note: Note, about: string): Prom
   if (!person) return { state: "refused", why: other ? "This address was taken off the list." : "This person may not see the site any more." };
   const [address] = await stillWant(site.id, kind, [person]);
   if (!address) return { state: "refused", why: `${person} stopped ${STOPPABLE[kind]}.` };
-  if (hosted() && mailReady() && !limits.alertMail.allow(site.workspace_id)) return { state: "later", why: "This workspace has sent as many messages by mail as it can in a day.", wait: 3_600_000 };
+  if (hosted() && mailReady() && !(kind === "alerts" ? limits.alertMail : limits.summaryMail).allow(site.workspace_id)) return { state: "later", why: "This workspace has sent as many messages by mail as it can in a day.", wait: 3_600_000 };
   const why = `You get this because your address is on the list for messages about ${plain(site.name)}. You can stop these mails in your account (${publicUrl()}/account).`;
   return mailOnce(address, { ...note, why, stop: stopLink(site.id, kind, address) });
 }

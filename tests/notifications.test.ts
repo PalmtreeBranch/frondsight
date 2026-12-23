@@ -37,7 +37,7 @@ async function shop(names: string[], extra: Record<string, unknown> = {}, at?: s
   return { workspace, people, site: await makeSite("s1", { workspace_id: workspace, name: "Shop", alert_emails: names.map(name => `${name}@example.com`), ...extra }) };
 }
 /** What comes of a message that goes to every place of a site at once. */
-const send = async (site: Site) => sendOnce(site, placesFor(await waysOf(site)).places, { rule: null, kind: "message", about: { type: "message", path: `/${site.id}`, message }, subject: null, body: null }, { real: true });
+const send = async (site: Site, kind = "message") => sendOnce(site, placesFor(await waysOf(site)).places, { rule: null, kind, about: { type: "message", path: `/${site.id}`, message }, subject: null, body: null }, { real: true });
 const missing = async (site: Site, extra: Partial<Site>) => placesFor(await waysOf({ ...site, ...extra })).none, sent = () => sql("select place, kind, last_error, delivered_at is not null as arrived, try_at is not null as waits from frondsight.sent where place <> 'raised' order by id");
 
 describe("a mail about a site", () => {
@@ -73,6 +73,8 @@ describe("a mail about a site", () => {
     const { workspace, site } = await shop(["jo"]), second = await makeSite("s2", { workspace_id: workspace, alert_emails: ["jo@example.com"] }), full = [{ name: "jo@example.com", ok: false, why: "This workspace has sent as many messages by mail as it can in a day." }];
     limits.alertMail.allow(workspace, 499);
     expect(await send(site)).toEqual([{ name: "jo@example.com", ok: true }]); expect([await send(second), await send(site)]).toEqual([full, full]);
+    // The summaries of a Monday have room of their own, for fifty people at fifty sites, and take none away from the alerts.
+    expect(await send(site, "weekly")).toEqual([{ name: "jo@example.com", ok: true }]); limits.summaryMail.allow(workspace, 2_499); expect(await send(second, "monthly")).toEqual(full);
   });
   it("needs a place, and says what is missing in words for a customer", async () => {
     const { site } = await shop(["jo"]);
