@@ -10,6 +10,8 @@ Each account that never paid stands at one of five steps: *Unlikely*, *Less like
 
 Below the list stands how good the steps are: "Tried on accounts it had not seen: of 40 it called very likely 22 paid within 30 days, of 300 it called unlikely 6." If they were no better than chance, no account gets a step, and the page says so.
 
+An [alert](alerts.md) can tell you when an account comes up to *Very likely*.
+
 With ten customers who came at least a year ago, the page of an account also says what it could bring in its first year.
 
 ## What it goes by
