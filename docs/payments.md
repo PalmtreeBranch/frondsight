@@ -19,9 +19,11 @@ Choose the provider. The steps to make a key stand there, with a button to the r
 
 Everything since your first day is read in the background. After that, each provider is asked every 30 minutes what is new, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes for all of them, Stripe too. On a hosted service Paddle stays at 30 minutes, because it counts the questions of all customers together. With its webhook a payment is there at once.
 
-A key can end by itself. The settings say so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works.
+A key can end by itself. The settings say so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works. An [assistant](claude.md) can ask how each provider is doing with `get_payment_connections`, and never sees a key.
 
 A key for a sandbox works too, on a site that has no real payments from that provider yet. Its payments leave again when you disconnect it or paste a real key.
+
+When you paste a key of another account, nothing changes before you have answered one question: do the payments that are here stay, because you moved, or do they go? Subscriptions of the former account leave either way. A shop of WooCommerce counts its orders from one, so there the old ones have to go.
 
 ## Know at once when somebody pays
 
@@ -39,7 +41,7 @@ A payment counts as revenue in any case. To know which visit led to it, the chec
 | Provider | Where they go |
 | --- | --- |
 | Polar | `metadata` of the checkout. With `data-payments` on the script tag, links to `buy.polar.sh` carry the visit by themselves. |
-| Paddle | `customData` of the checkout |
+| Paddle | `customData` of the checkout, or `custom_data` when your server makes it |
 | Dodo Payments | `metadata` of the payment, the subscription or the checkout |
 | Creem | `metadata` of the checkout |
 | WooCommerce | Only the visit, in a field of the order called `_frondsight_visit` |
@@ -50,10 +52,14 @@ A payment counts as revenue in any case. To know which visit led to it, the chec
 await fetch("/api/checkout", { method: "POST", body: JSON.stringify({ plan, visit: frondsight.visit }) });
 ```
 
+A form that your server takes in needs no code. Give it `<input type="hidden" name="frondsight_visit">`, and the script fills in the visit when the form is sent.
+
 ```js
 // On your server, for example with Polar.
 await polar.checkouts.create({ products: [plan], metadata: { account_id: org.id, frondsight_visit: visit } });
 ```
+
+Without a visit, leave its line out.
 
 The settings say how many payments have no known visit.
 
@@ -61,7 +67,9 @@ The settings say how many payments have no known visit.
 
 - Payments are what came in, tax included. Refunds are taken off on the day they were made. A payment that a bank took back counts as a refund.
 - What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted without tax, and after discounts that never end.
+- The first payment of a subscription counts as new, also after a trial. Every later one is a renewal, and what is paid for a larger plan in the middle of a period is a change.
 - Dodo Payments can pass a payment on to your own Stripe account. It counts once, also when Stripe is connected as well.
+- What your own server or database tells about the same payments would count twice. FrondSight [looks for that](attribution.md#counted-twice) once a day.
 - Amounts, currencies, ids, the names of plans and products, and dates are stored. Names, emails, addresses and card details are not.
 
 ## Disconnect

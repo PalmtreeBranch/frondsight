@@ -38,7 +38,7 @@ curl https://analytics.example.com/api/v1/events \
 | `event` | Required. Lowercase words with underscores work best. |
 | `accountId`, `userId` | Ids from your database. One of them is required. |
 | `props` | Text, numbers, true or false. |
-| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). Leave the amount out when Stripe or another payment provider is connected. The same payment from both counts twice. |
+| `revenue`, `currency` | Only for money that no provider tells about. An amount in whole units, so 49 and not 4900. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). A refund is an event of its own with a negative amount. Properties such as `refunded` or `renewal` change nothing. |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
 | `visit` | `frondsight.visit` from the page. |
@@ -149,7 +149,7 @@ A checkout can say two things about itself in its metadata, one of them or both:
 await stripe.checkout.sessions.create({ mode: "subscription", line_items, success_url, metadata: { account_id: org.id, frondsight_visit: visit } });
 ```
 
-For a payment form of your own, the same two lines go into the metadata of the PaymentIntent. With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves.
+For a payment form of your own, the same two lines go into the metadata of the PaymentIntent. With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves. If you put an id of your own into the `client_reference_id` of a link instead, use letters, digits, `-` and `_`, and at most 200 of them. Stripe drops any other id without a word.
 
 Whoever pays without any of this is a customer all the same, under the number they have at Stripe. Nobody counts that as a signup. Once their account is known, also much later, their earlier payments go over to it. The settings say how many payments have no known visit.
 

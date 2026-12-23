@@ -20,7 +20,9 @@ The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by 
 
 **Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 200 characters. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
-**From Stripe:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
+**From Stripe and other payment providers:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. Of the number of a checkout that a buyer comes back from, a hash is kept for three days, to find the visit behind the payment.
+
+**To your payment provider:** a payment link or a checkout can carry a random key of the visit in which it was opened. It says nothing to them.
 
 **From your database:** the columns you pick, and no others.
 

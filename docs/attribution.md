@@ -84,7 +84,7 @@ How it is counted:
 
 ## Recurring revenue
 
-**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs a [Stripe key](server.md#stripe), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
+**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs one of your [payment providers](payments.md), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
 
 | | |
 | --- | --- |
@@ -117,7 +117,7 @@ FrondSight looks for this once a day, through the last 90 days. Two payments are
 ## Read the numbers right
 
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
-- Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
-- Payments that name no account count as later payments, and the page says how much that is.
+- Payments from accounts without a recorded visit stand in a row of their own, "No known visit". That is normal for customers from before the script was there.
+- Whoever pays is a customer, also without an account in your product: under the number that your payment provider gave them. Payments without any customer count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.
