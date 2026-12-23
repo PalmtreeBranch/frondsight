@@ -61,7 +61,7 @@ export function LiveView({ siteId, siteName, timezone, noun, accounts, signup }:
         <div className={ui.headText}>
           <span className={ui.hint}>{moment ? `At ${clock(moment.at, timezone)}` : "On the site now"}</span>
           <span className={styles.number}><Rolling value={shown.visitors} /></span>
-          <span className={ui.hint}>{shown.visitors === 1 ? "Visitor" : "Visitors"} {moment ? "in the five minutes before" : "in the last five minutes"}</span>
+          <span className={ui.hint}>{shown.visitors === 1 ? "Visitor" : "Visitors"} {moment ? "in the five minutes before" : "in the last five minutes"}{Object.keys(filters).length > 0 && ` who ${shown.visitors === 1 ? "fits" : "fit"} your filters`}</span>
         </div>
         {moment ? <div className={ui.stack}><p className={ui.hint}>This is how it was then. Single visitors and events are only shown for now.</p><div><Button variant="secondary" size="sm" onClick={() => setBack(null)}>Back to now</Button></div></div> : <Minutes minutes={data.minutes} />}
       </div>
