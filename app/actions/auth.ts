@@ -2,7 +2,8 @@
 import { redirect } from "next/navigation";
 import { one, tx } from "@/lib/core/db.ts";
 import { hashPassword, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
-import { endSession, hasMembers, startSession } from "@/lib/auth/session.ts";
+import { onlySelfHosted } from "@/lib/auth/access.ts";
+import { endSession, needsSetup, startSession } from "@/lib/auth/session.ts";
 import { allowSetup, allowSignIn } from "@/lib/auth/throttle.ts";
 import { run, type Result } from "./run.ts";
 import { checkEmail, checkPassword, ownPath } from "@/lib/auth/rules.ts";
@@ -27,6 +28,7 @@ export async function signIn(_: Result | null, form: FormData): Promise<Result> 
 
 export async function setUp(_: Result | null, form: FormData): Promise<Result> {
   const result = await run(async () => {
+    onlySelfHosted();
     const code = process.env.SETUP_CODE;
     if (!(await allowSetup())) throw new Error("Too many tries. Wait a minute and try again.");
     if (code && !safeEqual(String(form.get("code") ?? ""), code)) throw new Error("The setup code does not match SETUP_CODE on the server.");
@@ -45,4 +47,4 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
   return result;
 }
 
-export async function signOut() { await endSession(); redirect((await hasMembers()) ? "/login" : "/setup"); }
+export async function signOut() { await endSession(); redirect((await needsSetup()) ? "/setup" : "/login"); }

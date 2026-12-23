@@ -15,9 +15,11 @@ import { ConnectStripe, StripeCard, type StripeRow } from "@/components/app/stri
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { listKeys } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
-import type { Member } from "@/lib/auth/session.ts";
+import type { Insider } from "@/lib/auth/rights.ts";
+import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { one, sql } from "@/lib/core/db.ts";
+import { hosted } from "@/lib/core/env.ts";
 import { decrypt } from "@/lib/core/secret.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime } from "@/lib/format.ts";
@@ -36,29 +38,31 @@ export const metadata: Metadata = { title: "Settings" };
 const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Stripe" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 /** What somebody who can only read has any use for. */
 const FOR_VIEWERS = ["team", "install", "claude"];
+/** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
+const OWN_INSTALL = ["team", "server"];
 
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin();
-  const tabs = editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
+  const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin();
+  const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
   const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow & { kind: "read" | "write" } => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now) })) : [];
   return <Page narrow title="Settings"><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
-    {tab === "site" && <><SiteForm key={site.id} events={(await known(site.id)).events} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days }} />
+    {tab === "site" && <><SiteForm key={site.id} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days }} />
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>Removes all of its data for good.</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <Database siteId={site.id} timezone={site.timezone} noun={site.account_noun} now={now} />}
     {tab === "stripe" && <Stripe site={site} origin={origin} now={now} />}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={mailReady()} /></Section>}
-    {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team me={member.id} editable={editable} origin={origin} members={await sql("select m.id, m.email, p.role from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at", [site.workspace_id])} /></Section><Section title="Your password"><PasswordForm /></Section></>}
+    {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team workspaceId={site.workspace_id} me={member.id} editable={editable} origin={origin} members={await sql("select m.id, m.email, p.role from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at", [site.workspace_id])} /></Section><Section title="Your password"><PasswordForm /></Section></>}
     {tab === "server" && <Section title="This server" hint="What usually goes wrong when FrondSight is put online, looked up just now."><div className={ui.group}>{(await serverChecks(await headers())).map(check => <div key={check.name} className={ui.item}><div className={ui.itemText}><strong>{check.name}</strong><span className={ui.hint}>{check.text}</span></div>{check.state === "good" ? <Badge tone="success">Good</Badge> : check.state === "look" ? <Badge tone="warning">Look at this</Badge> : <Badge>Not set up</Badge>}</div>)}</div></Section>}
   </Page>;
 }
 
-async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Member; keys: KeyRow[]; now: number }) {
+async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Insider; keys: KeyRow[]; now: number }) {
   const editable = member.role === "admin", address = mcpAddress(origin), apps = (await listApps(siteId)).filter(app => editable || app.member_id === member.id);
   const rows = apps.map((app): AppRow => {
     const { host, local } = receiver(app.redirect_uri), title = local ? app.name || "An app on a computer" : host;
-    return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
+    return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : hosted() ? "every site of this workspace" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
   });
   return <>
     <Section title="Ask from Claude" hint="Claude can read every report here, so you can ask why a funnel drops instead of clicking through it. It can never change or send anything.">
@@ -151,6 +155,6 @@ async function Database({ siteId, timezone, noun, now }: { siteId: string; timez
   const unused = variables.filter(name => !sources.some(source => source.url_env === name));
   return <Section title="Read from your own Postgres" hint="What already happened in your product becomes history here, without changing your code. The connection only reads.">
     {rows.map(source => <SourceCard key={source.id} {...words} siteId={siteId} source={source} variables={variables} />)}
-    {rows.length === 0 ? (variables.length ? <SourceBuilder {...words} siteId={siteId} variables={variables} /> : <NoDatabase />) : unused.length > 0 && <AnotherSource key={rows.length} {...words} siteId={siteId} variables={unused} />}
+    {rows.length === 0 ? (variables.length ? <SourceBuilder {...words} siteId={siteId} variables={variables} /> : hosted() ? <p className={ui.muted}>Databases cannot be connected here yet.</p> : <NoDatabase />) : unused.length > 0 && <AnotherSource key={rows.length} {...words} siteId={siteId} variables={unused} />}
   </Section>;
 }

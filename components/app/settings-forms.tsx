@@ -1,7 +1,11 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
-import { addMember, changePassword, createKey, deleteKey, deleteSite, removeMember, resetPassword, saveDelivery, saveSite, saveStripe, sendTest, setRole } from "@/app/actions/site";
+import { changePassword } from "@/app/actions/account";
+import { saveDelivery, sendTest } from "@/app/actions/delivery";
+import { saveStripe } from "@/app/actions/payments";
+import { addMember, removeMember, resetPassword, setRole } from "@/app/actions/people";
 import type { Result } from "@/app/actions/run";
+import { createKey, deleteKey, deleteSite, saveSite } from "@/app/actions/site";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
@@ -31,7 +35,9 @@ function SaveForm({ action, done, submit = "Save changes", variant = "primary", 
 export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null; short_days: number }
 const EARLY = [[0, "Counts as lost"], [1, "Does not count within a day"], [3, "Does not count within 3 days"], [7, "Does not count within a week"], [14, "Does not count within 14 days"], [30, "Does not count within 30 days"]] as const;
 const KEEP = [[0, "For good"], [3, "3 months"], [6, "6 months"], [12, "1 year"], [24, "2 years"], [36, "3 years"], [60, "5 years"]] as const;
-export function SiteForm({ site, events }: { site: SiteValues; events: string[] }) {
+/** `most` is how many months a service keeps, and with it goes that the guard for visitors' data stays on. */
+export function SiteForm({ site, events, most }: { site: SiteValues; events: string[]; most?: number }) {
+  const keep = most ? KEEP.filter(([months]) => months === (site.retention_months ?? 0) || (months > 0 && months <= most)) : KEEP;
   return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">
     <div className={ui.fields}>
       <Input label="Name" name="name" defaultValue={site.name} maxLength={60} required /><Input label="Domains" name="hostnames" defaultValue={site.hostnames.join(", ")} description="Separate several with a comma. Subdomains are included. Visits from other domains are ignored, and an empty field accepts any." autoCapitalize="none" />
@@ -40,11 +46,11 @@ export function SiteForm({ site, events }: { site: SiteValues; events: string[] 
       <Input label="Property shown with the id" name="account_label_prop" defaultValue={site.account_label_prop ?? ""} placeholder="plan" description="Such as the plan or the country. Not a name." autoCapitalize="none" />
       <Input label="Link to a customer in your app" name="account_link_template" type="url" defaultValue={site.account_link_template ?? ""} placeholder="https://admin.acme.com/orgs/{id}" />
     </div>
-    <Select label="Keep visits and events" name="retention_months" defaultValue={String(site.retention_months ?? 0)} options={(KEEP.some(([months]) => months === (site.retention_months ?? 0)) ? KEEP : [...KEEP, [site.retention_months!, `${site.retention_months} months`] as const]).map(([months, label]) => ({ value: String(months), label }))} description="Older ones are deleted every few minutes. Payments and customers stay." />
+    <Select label="Keep visits and events" name="retention_months" defaultValue={String(site.retention_months ?? 0)} options={(keep.some(([months]) => months === (site.retention_months ?? 0)) ? keep : [...keep, [site.retention_months!, `${site.retention_months} months`] as const]).map(([months, label]) => ({ value: String(months), label }))} description="Older ones are deleted every few minutes. Payments and customers stay." />
     <Select label="A subscription that ends soon after it began" name="short_days" defaultValue={String(site.short_days)} options={(EARLY.some(([days]) => days === site.short_days) ? EARLY : [...EARLY, [site.short_days, `Does not count within ${site.short_days} days`] as const]).map(([days, label]) => ({ value: String(days), label }))} description="Tests and mistakes look like customers who left. Leave them out if yours end within days." />
     <datalist id="events">{events.map(name => <option key={name} value={name} />)}</datalist>
-    <Switch name="privacy_guard" label="Drop values that look personal" defaultChecked={site.privacy_guard} />
-    <p className={ui.hint}>Email addresses, phone numbers and long free text are removed before anything is stored. Keep this on unless you have a reason not to.</p>
+    {!most && <><Switch name="privacy_guard" label="Drop values that look personal" defaultChecked={site.privacy_guard} />
+    <p className={ui.hint}>Email addresses, phone numbers and long free text are removed before anything is stored. Keep this on unless you have a reason not to.</p></>}
   </SaveForm>;
 }
 
@@ -91,17 +97,17 @@ export function Keys({ siteId, keys, kind, origin, editable }: { siteId: string;
 }
 
 type Person = { id: string; email: string; role: string };
-export function Team({ members, me, editable, origin }: { members: Person[]; me: string; editable: boolean; origin: string }) {
+export function Team({ workspaceId, members, me, editable, origin }: { workspaceId: string; members: Person[]; me: string; editable: boolean; origin: string }) {
   const { busy, error, act } = useAct(), [made, setMade] = useState<{ email: string; password: string }>(), [role, chooseRole] = useState("viewer"), [asking, setAsking] = useState<{ what: "password" | "remove"; person: Person }>(), [open, setOpen] = useState(false), toast = useToast();
   const ask = (what: "password" | "remove", person: Person) => { setAsking({ what, person }); setOpen(true); };
   return <div className={ui.stack}>
     <div className={ui.group}>{members.map(member => <div key={member.id} className={ui.item}><div className={ui.itemText}><strong>{member.email}</strong><span className={ui.hint}>{member.role === "admin" ? "Admin" : "Viewer"}{member.id === me && ", you"}</span></div>
       {editable && member.id !== me && <DropdownMenu label="Manage" name={`Manage ${member.email}`} items={[
-        { label: member.role === "admin" ? "Make a viewer" : "Make an admin", disabled: busy, onSelect: () => act(() => setRole(member.id, member.role === "admin" ? "viewer" : "admin"), () => toast(member.role === "admin" ? "Now a viewer" : "Now an admin"), toast) },
+        { label: member.role === "admin" ? "Make a viewer" : "Make an admin", disabled: busy, onSelect: () => act(() => setRole(workspaceId, member.id, member.role === "admin" ? "viewer" : "admin"), () => toast(member.role === "admin" ? "Now a viewer" : "Now an admin"), toast) },
         { label: "Give a new password", onSelect: () => ask("password", member) }, { label: "Remove access", destructive: true, separatorBefore: true, onSelect: () => ask("remove", member) },
       ]} />}</div>)}</div>
     {asking && (asking.what === "remove"
-      ? <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${asking.person.email}?`} text="They are signed out and can no longer see any site here." confirm="Remove access" done="Access removed" action={() => removeMember(asking.person.id)} />
+      ? <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${asking.person.email}?`} text="They are signed out and can no longer see any site here." confirm="Remove access" done="Access removed" action={() => removeMember(workspaceId, asking.person.id)} />
       : <ConfirmDialog open={open} onOpenChange={setOpen} title={`New password for ${asking.person.email}?`} text="Their old password stops working, they are signed out everywhere, and the apps they connected have to connect again." confirm="Make a new password" action={async () => { const result = await resetPassword(asking.person.id); if (result.ok) setMade({ email: result.email, password: result.password }); return result; }} />)}
     {made && <div className={ui.stack}><Alert tone="success" title="Send this to them safely">The password is not shown again. They can change it after signing in.</Alert><CodeBlock language="text" filename="Sign-in" code={`${origin}\nEmail: ${made.email}\nPassword: ${made.password}`} /></div>}
     {editable && <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); data.set("role", role); act(() => addMember(data), result => { setMade({ email: result.email, password: result.password }); form.reset(); }); }}>

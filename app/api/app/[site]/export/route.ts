@@ -1,8 +1,7 @@
 import { json } from "@/lib/api/http.ts";
-import { currentMember } from "@/lib/auth/session.ts";
 import { getRule, matches } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
-import { siteById, type Site } from "@/lib/core/sites.ts";
+import type { Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
@@ -16,6 +15,7 @@ import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from
 import { isoDate, resolveRange, type Range } from "@/lib/query/range.ts";
 import { KINDS, lossRate, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, isRecurringBy, recurringReport } from "@/lib/query/recurring.ts";
+import { forMember } from "../../access.ts";
 
 type Query = Record<string, string>;
 const names = Object.keys(MODELS) as Model[], kinds = Object.keys(KINDS) as Kind[];
@@ -90,14 +90,12 @@ const tables: Record<string, (site: Site, range: Range, query: Query) => Promise
   },
 };
 
-export async function GET(request: Request, { params }: { params: Promise<{ site: string }> }) {
-  if (!(await currentMember())) return json({ error: "Sign in again." }, 401);
-  const site = await siteById((await params).site), query: Query = Object.fromEntries(new URL(request.url).searchParams);
-  if (!site) return json({ error: "This site no longer exists." }, 404);
+export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async site => {
+  const query: Query = Object.fromEntries(new URL(request.url).searchParams);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
   const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone);
   try {
     const text = await tables[query.report](site, range, query);
     return new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) { if (error instanceof Missing) return json({ error: error.message }, 404); console.error("[frondsight] export failed:", error); return json({ error: "The table could not be made. The server log has the details." }, 500); }
-}
+});

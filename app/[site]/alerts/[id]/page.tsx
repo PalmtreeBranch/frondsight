@@ -16,7 +16,7 @@ import { known } from "@/lib/query/known.ts";
 type Params = Promise<{ site: string; id: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { site, id } = await params;
-  return itemTitle(async () => (await getRule(site, id))?.name, "Alert");
+  return itemTitle(site, async () => (await getRule(site, id))?.name, "Alert");
 }
 
 /** Who an alert is about right now, also those it was never sent for. */

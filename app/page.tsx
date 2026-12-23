@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import { sitesFor } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
-import { listSites } from "@/lib/core/sites.ts";
+import { standing } from "@/lib/workspace/standing.ts";
 
 export const dynamic = "force-dynamic";
 export default async function Home() {
-  await requireMember();
-  const [site] = await listSites();
-  redirect(site ? `/${site.id}` : "/new");
+  const sites = await sitesFor((await requireMember()).id);
+  for (const site of sites) if ((await standing(site.workspace_id)).reports) redirect(`/${site.id}`);
+  redirect(sites.length ? `/workspace/${sites[0].workspace_id}` : "/new");
 }

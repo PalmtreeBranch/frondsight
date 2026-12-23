@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { deleteSource, syncNow, toggleSource } from "@/app/actions/site";
+import { deleteSource, syncNow, toggleSource } from "@/app/actions/sources";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -25,7 +25,7 @@ export function SourceCard({ siteId, source, variables, ...words }: { siteId: st
   useEffect(() => { if (!source.reading) return; const timer = setInterval(() => router.refresh(), 2000); return () => clearInterval(timer); }, [source.reading, router]);
   const lines = listLines(source.mapping, words.nouns), sold = !!source.mapping.subscriptions?.length;
   const said = (found: { events: number; subscriptions: number; leads: number; accounts?: number }) => { const parts = [found.accounts && several(found.accounts, words.noun, words.nouns), found.subscriptions && several(found.subscriptions, "subscription"), found.events && several(found.events, "event"), found.leads && several(found.leads, "lead")].filter(part => !!part); return { text: listed(parts, "and"), one: parts.length === 1 && /^1 /.test(String(parts[0])) }; };
-  const run = () => act(() => syncNow(siteId, source.id), result => { const { text, one } = said(result); toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : text ? `${text} ${one ? "is" : "are"} new or changed.` : "Nothing new since the last read."); }, reason => { toast("The sync failed", reason); router.refresh(); });
+  const run = () => act(() => syncNow(siteId, source.id), result => { const { text, one } = said(result); if (result.later) toast("It is read in a moment"); else toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : text ? `${text} ${one ? "is" : "are"} new or changed.` : "Nothing new since the last read."); }, reason => { toast("The sync failed", reason); router.refresh(); });
   const disconnect = async () => { const result = await deleteSource(siteId, source.id, forget); if (result.ok) { const { text } = said(result); toast("Database disconnected", text ? `Removed ${text}.` : undefined); } return result; };
   return <div className={ui.stack}><div className={ui.group}>
       <div className={ui.item}><div className={ui.itemText}><strong>{source.name}</strong><span className={ui.hint}>{source.state}</span></div>

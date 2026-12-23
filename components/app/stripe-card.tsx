@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { askStripe, linkStripe, unlinkStripe } from "@/app/actions/site";
+import { askStripe, linkStripe, unlinkStripe } from "@/app/actions/payments";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -40,7 +40,7 @@ export function ConnectStripe({ siteId, keyPage, rights, again, onDone }: { site
 export function StripeCard({ siteId, state, keyPage, rights }: { siteId: string; state: StripeRow; keyPage: string; rights: string[] }) {
   const { busy, act } = useAct(), toast = useToast(), router = useRouter(), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), moving = state.reading && !state.error;
   useEffect(() => { if (!moving) return; const timer = setInterval(() => router.refresh(), 2000); return () => clearInterval(timer); }, [moving, router]);
-  const ask = () => act(() => askStripe(siteId), result => toast(result.busy ? "It is being read right now" : "Up to date"), reason => { toast("Stripe could not be read", reason); router.refresh(); });
+  const ask = () => act(() => askStripe(siteId), result => toast(result.later ? "Stripe is asked in a moment" : result.busy ? "It is being read right now" : "Up to date"), reason => { toast("Stripe could not be read", reason); router.refresh(); });
   return <div className={ui.stack}>
     <div className={ui.group}>
       <div className={ui.item}><div className={ui.itemText}><strong>{state.test ? "Stripe sandbox" : "Stripe"}</strong><span className={ui.hint}>{state.said}</span></div>

@@ -32,7 +32,7 @@ const LISTED = 200;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { site, id } = await params;
-  return itemTitle(async () => (await getFunnel(site, id))?.name, "Funnel");
+  return itemTitle(site, async () => (await getFunnel(site, id))?.name, "Funnel");
 }
 
 /** An alert for whoever stops at this step from now on. It watches accounts, so it needs both steps to be about one. */
