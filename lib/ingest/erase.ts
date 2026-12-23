@@ -1,6 +1,6 @@
 import { sha256 } from "../core/secret.ts";
 import { tx, type Queryable } from "../core/db.ts";
-import { forgetMessages } from "../alerts/forget.ts";
+import { forgetMessages, tellErased } from "../alerts/forget.ts";
 
 type Kind = "account" | "user" | "customer" | "lead";
 /** What is left of an erased id: enough to recognise it when it is sent again, and nothing that says whose it was. */
@@ -48,6 +48,7 @@ export async function eraseAccount(siteId: string, accountId: string): Promise<E
     for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
     await forgetMessages(db, siteId, [accountId], people);
     await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
+    await tellErased(db, siteId, accountId);
     return { found: true, events: events.rowCount ?? 0 };
   }, { slow: true });
 }
