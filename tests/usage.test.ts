@@ -322,12 +322,13 @@ describe("the script at the door of a hosted install", () => {
   });
   it("slows down one address while the month is beyond its plan, and nobody else", async () => {
     const workspace = await open("active"); await used(workspace, now, { events: M / 2 });
-    for (let i = 0; i < 20; i++) await post(view({ n: "$ping" })); for (let i = 0; i < 120; i++) expect(await post(view())).toBe("202 ok");
-    const { events } = await stored(); expect(events).toBeGreaterThanOrEqual(100); expect(events).toBeLessThan(105); expect(await seen(workspace)).toEqual({ events: M / 2 + events, refused: 0, slowed: 120 - events });
+    const begun = Date.now(); for (let i = 0; i < 20; i++) await post(view({ n: "$ping" })); for (let i = 0; i < 120; i++) expect(await post(view())).toBe("202 ok");
+    // Twenty more a minute, however long this takes here.
+    const { events } = await stored(); expect(events).toBeGreaterThanOrEqual(100); expect(events).toBeLessThanOrEqual(100 + Math.ceil((Date.now() - begun) / 3_000)); expect(await seen(workspace)).toEqual({ events: M / 2 + events, refused: 0, slowed: 120 - events });
     expect(await post(view(), ip(1))).toBe("202 ok"); expect((await stored()).events).toBe(events + 1); await sql("update frondsight.usage set events = 5"); forgetRooms(); await post(view()); expect((await stored()).events).toBe(events + 2);
   });
   it("says for a site with far too many a minute that there is a gap, and counts no robots for that", async () => {
-    const workspace = await open("active"), said = vi.spyOn(console, "warn").mockImplementation(() => {}); (limits.siteHits as any).buckets.set(workspace, { tokens: -1_000, at: Date.now() });
+    const workspace = await open("active"), said = vi.spyOn(console, "warn").mockImplementation(() => {}); (limits.siteHits as any).buckets.set(workspace, { tokens: -1_000_000, at: Date.now() });
     expect(await post(view())).toBe("429 site-full"); expect(await post(view(), from("1.2.3.4", "Googlebot/2.1"))).toBe("429 site-full"); expect(await post(view({ n: "$ping" }))).toBe("429 site-full"); expect(await post(view({ u: "https://elsewhere.example/" }))).toBe("429 site-full");
     expect(await seen(workspace)).toEqual({ events: 0, refused: 0, slowed: 1 }); expect(said).toHaveBeenCalledTimes(1);
     // The sites of one customer share it, and nobody else does.
