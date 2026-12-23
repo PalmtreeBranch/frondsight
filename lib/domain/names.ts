@@ -41,6 +41,8 @@ export const put = async (row: Pick<NameRow, "site_id" | "name">, values: Values
 
 /** Those that a site has, and for a week those that were taken away. */
 export const namesOf = (siteId: string) => sql<NameRow>(`${ROW} where n.site_id = $1 order by n.gone_at is not null, n.created_at, n.name`, [siteId]);
+/** All of these sites. */
+export const namesOfAll = (siteIds: string[]) => sql<NameRow>(`${ROW} where n.site_id = any($1) order by n.site_id, n.created_at, n.name`, [siteIds]);
 /** Those of these sites that lead here, or did so. */
 export const settledNames = (siteIds: string[]) => sql<{ site_id: string; name: string }>("select site_id, name from frondsight.site_names where site_id = any($1) and gone_at is null and state <> 'waiting' order by created_at, name", [siteIds]);
 export const nameOf = (siteId: string, name: string) => one<NameRow>(`${ROW} where n.site_id = $1 and n.name = $2 and n.gone_at is null`, [siteId, name]);
