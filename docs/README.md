@@ -18,9 +18,14 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 ## What you see
 
+- [What the figures mean](figures.md): How each one is counted, and what to look at when a number seems wrong.
+- [Periods, filters and lists](reports.md): What works the same way on every page with numbers.
 - [Single visits](visits.md): Who came, one visit at a time, under a made-up name.
 - [Live](live.md): Who is there right now, on a map or a globe.
+- [Accounts](accounts.md): Who uses your product, how much, and who has stopped.
+- [Events](events.md): What happened besides page views, and which events are worth sending.
 - [Funnels and alerts](funnels.md): How many get from one step to the next, and who stopped.
+- [Retention and journeys](retention.md): Who comes back after weeks, and what people do step by step.
 - [Who is likely to pay](score.md): What earlier customers did before they paid, as a sign for the accounts of today.
 - [Notes](notes.md): What happened on which day, on the chart.
 - [Messages](messages.md): Alerts and summaries in Slack, Discord, Teams, by mail, on a phone or in a program of yours.
@@ -31,6 +36,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 - [How do you sell?](selling.md): The lines that tie a payment to its visit, for a payment link, a checkout of your own, a shop or a site builder.
 - [Where customers come from](attribution.md): Channels, campaigns, leads and revenue, and which visit gets the credit.
+- [Payments and what led to them](revenue.md): First and later payments, the way to a first one, and why a sale has no source.
 - [Payments from other providers](payments.md): Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify beside Stripe.
 - [What ads cost](ads.md): Costs from Google, Microsoft, Meta, a file or a program, next to what they brought.
 - [What people type at Google](search-console.md): Search terms from Google Search Console, with what each one earned.

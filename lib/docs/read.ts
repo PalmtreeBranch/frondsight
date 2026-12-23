@@ -60,7 +60,8 @@ export const library = (): Library => (process.env.NODE_ENV === "development" ? 
 export const chapters = () => library().groups.flatMap(group => group.sheets);
 /** What stands before and after a page: chapters among chapters, and guides among guides. */
 export function beside(one: Sheet): { before?: Sheet; after?: Sheet } {
-  const row = one.above ? library().all.get(one.above)!.below : chapters(), at = row.indexOf(one);
+  // By their paths, because in development everything is read anew each time.
+  const row = one.above ? library().all.get(one.above)!.below : chapters(), at = row.findIndex(({ path }) => path === one.path);
   return { before: row[at - 1], after: row[at + 1] };
 }
 

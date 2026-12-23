@@ -13,7 +13,7 @@ import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
 import { placeOf } from "../lib/docs/places.ts";
-import { chapters, fill, leads, library, markdown, OWN } from "../lib/docs/read.ts";
+import { beside, chapters, fill, leads, library, markdown, OWN } from "../lib/docs/read.ts";
 import { sellingPrompt } from "../lib/install.ts";
 import { VERSION } from "../lib/version.ts";
 import config from "../next.config.ts";
@@ -45,6 +45,12 @@ describe("the files", () => {
     expect([...listed].sort()).toEqual(readdirSync(new URL("../docs", import.meta.url)).filter(name => name.endsWith(".md") && name !== "README.md").map(name => name.slice(0, -3)).sort());
     expect(new Set(listed).size).toBe(listed.length);
     for (const one of chapters()) { expect(one.name, one.path).toMatch(/^\p{Lu}/u); expect(one.about, one.path).toMatch(/^[\p{Lu}`].{10,110}\.$/u); }
+  });
+  it("lead from one to the next, also where each question reads them anew", () => {
+    const row = chapters().map(one => one.path), kind = process.env.NODE_ENV; let at: string | undefined = row[0], way: string[] = [];
+    try { (process.env as Record<string, string>).NODE_ENV = "development"; while (at && way.length <= row.length) { way.push(at); at = beside(library().all.get(at)!).after?.path; } expect(beside(library().all.get(row[0])!).before).toBeUndefined(); expect(beside(library().all.get(row[2])!).before?.path).toBe(row[1]); }
+    finally { (process.env as Record<string, string | undefined>).NODE_ENV = kind; }
+    expect(way).toEqual(row); const guides = library().all.get("install")!.below; expect(beside(guides[1])).toMatchObject({ before: { path: guides[0].path }, after: { path: guides[2].path } });
   });
   it("have titles and descriptions that search engines can tell apart", () => {
     const all = [...library().all.values()];
