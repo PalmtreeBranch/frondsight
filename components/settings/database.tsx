@@ -10,7 +10,8 @@ import { sourceNames } from "@/lib/sync/connection.ts";
 import { listSources, sourceStatus, type Doing, type Listed } from "@/lib/sync/status.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
-import { lockedText, standing } from "@/lib/workspace/standing.ts";
+import { standing } from "@/lib/workspace/standing.ts";
+import { Locked } from "./locked";
 
 const soon = (at: Date | null, now: number) => { const minutes = at ? Math.ceil((at.getTime() - now) / 60_000) : 0; return minutes < 2 ? "in a moment" : minutes < 90 ? `in ${minutes} minutes` : `in about ${Math.round(minutes / 60)} hours`; };
 /** A read that went down together with the server never says that it is over. A service takes it up again within minutes. */
@@ -28,32 +29,28 @@ function stateOf(doing: Doing, { last_ok_at: read, due_at }: Listed, timezone: s
     case "read": return last;
   }
 }
-/** What a service does not let this workspace do right now, in words. `closed` is why nobody can change anything, `still` why nothing is read, and `full` why no further database fits. */
-async function limits(site: Site): Promise<{ closed?: string; still?: string; full?: string }> {
-  if (!hosted()) return {};
-  const now = await standing(site.workspace_id), still = now.collects ? undefined : (await refusal(site, "database"))?.text;
-  if (!now.reports) return { closed: lockedText(now), still };
-  // Said before somebody has gone to look for an address.
-  try { await roomFor("databases", site.id); } catch (error) { if (error instanceof Error && !("code" in error)) return { full: error.message }; throw error; }
-  return {};
-}
+/** Why no further database fits. Said before somebody has gone to look for an address. */
+async function fullText(siteId: string): Promise<string | undefined> { try { await roomFor("databases", siteId); } catch (error) { if (error instanceof Error && !("code" in error)) return error.message; throw error; } }
 
 /** The tab Database in the settings of a site. Only admins get here. */
 export async function DatabaseSettings({ site }: { site: Site; member: Insider }) {
-  const { id: siteId, timezone, account_noun: noun } = site, now = Date.now(), service = hosted();
-  const [sources, streams, { closed, still, full }] = await Promise.all([listSources(siteId), sourceStatus(siteId), limits(site)]), variables = sourceNames(), shared = { siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: `/workspace/${site.workspace_id}` } : {}) };
+  const { id: siteId, workspace_id: home, timezone, account_noun: noun } = site, now = Date.now(), service = hosted(), place = await standing(home), locked = !place.reports;
+  const [sources, streams, still, full] = await Promise.all([listSources(siteId), sourceStatus(siteId), place.collects ? undefined : refusal(site, "database"), locked ? undefined : fullText(siteId)]), variables = sourceNames();
+  // Whoever is suspended is not helped by a plan.
+  const shared = { siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
   const rows = sources.map((source): SourceRow => {
-    const halted = !!still && source.enabled, doing = halted ? "stopped" : doingOf(source, now);
-    return { id: source.id, name: source.name, url_env: source.url_env, address: source.address, mapping: source.mapping, doing, state: halted ? "Waits until this workspace is open again" : stateOf(doing, source, timezone, now),
+    const halted = !!still && source.enabled, doing = halted ? "stopped" : doingOf(source, now), reading = doing === "waiting" || doing === "reading";
+    return { id: source.id, name: source.name, url_env: source.url_env, address: source.address, mapping: source.mapping, doing, state: halted ? "Waits until this workspace is open again" : stateOf(doing, source, timezone, now), watch: reading && (!service || !source.last_ok_at),
       // What failed before nothing was read any more is not tried again, so nobody has to do anything about it.
-      error: service && (halted || doing === "paused") ? null : source.last_error, warnings: halted ? [still, ...source.warnings] : source.warnings,
+      error: service && (halted || doing === "paused") ? null : source.last_error, warnings: halted ? [still.text, ...source.warnings] : source.warnings,
       rows: Object.fromEntries(streams.filter(row => row.source_id === source.id).map(row => [row.stream, row.rows_synced])) };
   });
-  const unused = variables.filter(name => !sources.some(source => source.url_env === name)), no = closed ?? full;
+  const unused = variables.filter(name => !sources.some(source => source.url_env === name));
   return <Section title="Read from your own Postgres" hint="What already happened in your product becomes history here, without changing your code. The connection only reads.">
-    {rows.map(source => <SourceCard key={source.id} {...shared} source={source} variables={variables} locked={!!closed} />)}
-    {no ? !(still && rows.some(row => row.doing === "stopped")) && <p className={ui.muted}>{no}</p>
-      : rows.length === 0 ? (service || variables.length ? <SourceBuilder {...shared} variables={variables} /> : <NoDatabase />)
-        : (service || unused.length > 0) && <AnotherSource key={rows.length} {...shared} variables={unused} />}
+    {rows.map(source => <SourceCard key={source.id} {...shared} source={source} variables={variables} locked={locked} />)}
+    {locked ? !(still && rows.some(row => row.doing === "stopped")) && <Locked standing={place} workspaceId={home} />
+      : full !== undefined ? <p className={ui.muted}>{full}</p>
+        : rows.length === 0 ? (service || variables.length ? <SourceBuilder {...shared} variables={variables} /> : <NoDatabase />)
+          : (service || unused.length > 0) && <AnotherSource key={rows.length} {...shared} variables={unused} />}
   </Section>;
 }

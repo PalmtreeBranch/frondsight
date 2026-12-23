@@ -36,8 +36,8 @@ async function onlyReads(place: Place, site: Site) {
   const { user, mighty } = await userOf(place, site);
   if (mighty) throw new Error(`${user} could also change your data, and an address is only kept here when its user can do nothing but read. Run the SQL from the preview in your database, and give the address with the user that it makes.`);
 }
-/** The same database twice would count everything twice. */
-async function onlyOnce(db: Queryable, siteId: string, place: Place, id: string | null) {
+/** The same database twice would count everything twice. A form asks this too, before somebody has filled it in. */
+export async function onlyOnce(siteId: string, place: Place, id: string | null, db?: Queryable) {
   const name = hosted() ? await connectedAs(siteId, place, id, db) : undefined;
   if (name !== undefined) throw new Error(`This database is connected to this site already, as "${name}". Add to what is read there instead.`);
 }
@@ -130,7 +130,7 @@ export async function addSource(siteId: string, next: Chosen, forget = false): P
   await onlyReads(place, site);
   return storing(site, async db => {
     await roomFor("databases", siteId, db);
-    await onlyOnce(db, siteId, place, null);
+    await onlyOnce(siteId, place, null, db);
     const found = await formerIn(siteId, place, db);
     // Two at once can both find it, and only one of them gets it.
     const former = found && (await db.query("delete from frondsight.former_sources where id = $1", [found.id])).rowCount ? found : undefined;
@@ -144,7 +144,7 @@ export async function addSource(siteId: string, next: Chosen, forget = false): P
 async function change(db: Queryable, siteId: string, id: string, next: Chosen, place: Place | undefined, forget: boolean): Promise<Removed> {
   const source = await held(db, siteId, id);
   if (!source) throw new Error(GONE);
-  if (place) await onlyOnce(db, siteId, place, id);
+  if (place) await onlyOnce(siteId, place, id, db);
   let before: Mapping = {};
   try { before = parseMapping(source.mapping); } catch { /* Written by hand and never valid. Then nothing was read either. */ }
   const { gone, again, other, props, stale } = compare(before, next.mapping), was = placeNow(source), elsewhere = !!place && !(was && samePlace(was, place)), known = new Set(linesOf(before).map(line => line.stream.name).filter(name => ![...gone, ...again, ...other].includes(name)));
