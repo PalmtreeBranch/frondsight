@@ -3,9 +3,9 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
-import { SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
+import { SiteTile } from "./site-tile";
 import { ui } from "./ui";
 import { usePolling } from "./use-polling";
 import { ROLES, type Role } from "@/lib/auth/roles.ts";
@@ -18,7 +18,7 @@ export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place,
     ...(adds && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, href: place ? `/new?workspace=${place.id}` : "/new" }] : []),
   ];
   return <MemberShell skip="Skip to the report" activeId={active}
-    workspace={{ name: site?.name ?? "FrondSight", mark: <SiteTile name={site?.name ?? "U"} />, panel: close => <SiteSwitcher sites={sites} siteId={siteId} to={id => `/${id}`} after={after} onClose={close} /> }}
+    workspace={{ name: site?.name ?? "FrondSight", mark: <SiteTile id={siteId} name={site?.name ?? "FrondSight"} icon={site?.icon} />, panel: close => <SiteSwitcher sites={sites} siteId={siteId} to={id => `/${id}`} after={after} onClose={close} /> }}
     nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "visits", label: "Visits", icon: icons.visits }, { id: "live", label: "Live", icon: icons.live }]}
     sections={[
       { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },

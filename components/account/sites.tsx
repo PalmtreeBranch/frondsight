@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { orderSites } from "@/app/actions/account";
 import { useAct } from "@/components/app/act";
-import { SiteTile } from "@/components/app/mark";
+import { SiteTile, type Tiled } from "@/components/app/site-tile";
 import { cx, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -13,7 +13,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import styles from "./sites.module.css";
 
 /** A site as somebody finds it among theirs. `place` is its workspace, where there are any. */
-export interface MySite { id: string; name: string; hosts: string[]; place?: string; role: string; clock: string; since: string }
+export interface MySite extends Tiled { hosts: string[]; place?: string; role: string; clock: string; since: string }
 
 /**
  * The sites of one person, in the order that every list of theirs has. A row is dragged by its handle. With the keyboard the
@@ -64,7 +64,7 @@ function Row({ site, movable, held, described, onTake, onPut, onKeyDown, onUp, o
     onDragStart={() => { pulled.current = true; onTake(false); }} onDragEnd={() => { pulled.current = false; onPut(); }}>
     {movable && <Button variant="ghost" size="sm" iconOnly className={cx(ui.handle, styles.handle)} aria-label={`Move ${name}`} aria-pressed={held} aria-describedby={described} onPointerDown={event => drag.start(event)} onKeyDown={onKeyDown}
       onClick={event => { if (event.detail === 0) { if (held) onPut(); else onTake(true); } }} onBlur={() => { if (!pulled.current) onPut(); }}><Icon icon={DragDropVerticalIcon} /></Button>}
-    <SiteTile name={name} />
+    <SiteTile {...site} />
     <div className={cx(ui.itemText, ui.grow)}><Link className={ui.rowLink} href={`/${site.id}`}>{name}</Link>
       <span className={ui.hint}>{hosts.length ? `${hosts[0]}${hosts.length > 1 ? ` and ${hosts.length - 1} more` : ""}` : "No domain yet"}</span>
       <span className={ui.hint}>{place && `${place}. `}Your role: {role}. {clock}. Added {since}.</span></div>

@@ -10,6 +10,6 @@ import { FrameShell } from "./frame-shell";
 export async function Frame({ member, workspace, children }: { member: Pick<Member, "id" | "email">; workspace?: string; children: ReactNode }) {
   const [workspaces, sites] = await Promise.all([workspacesFor(member.id), sitesFor(member.id)]);
   // Only what is shown goes to the browser. The row of a workspace also holds what the operator wrote down about it.
-  const places = await Promise.all(workspaces.map(async ({ id, name, role, all }) => ({ id, name, adds: mayAddSite({ role, all }), role: ROLES[role].label, open: (await standing(id)).reports, sites: sites.filter(site => site.workspace_id === id).map(site => ({ id: site.id, name: site.name, hosts: site.hostnames.map(domainToUnicode) })) })));
+  const places = await Promise.all(workspaces.map(async ({ id, name, role, all }) => ({ id, name, adds: mayAddSite({ role, all }), role: ROLES[role].label, open: (await standing(id)).reports, sites: sites.filter(site => site.workspace_id === id).map(site => ({ id: site.id, name: site.name, icon: site.icon, hosts: site.hostnames.map(domainToUnicode) })) })));
   return <FrameShell email={member.email} places={places} at={workspace}>{children}</FrameShell>;
 }

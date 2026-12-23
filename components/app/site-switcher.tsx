@@ -4,13 +4,13 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent
 import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import { useScreenShell, type ScreenShellIcon } from "@/components/arc-pro/screen-shell/screen-shell";
-import { SiteTile } from "./mark";
 import { useGo } from "./member-shell";
 import styles from "./site-switcher.module.css";
+import { SiteTile, type Tiled } from "./site-tile";
 import { ui } from "./ui";
 
 /** A site as the list at the top shows it. `place` is its workspace, for somebody who is in several. */
-export interface ListedSite { id: string; name: string; hosts: string[]; place?: { id: string; name: string } }
+export interface ListedSite extends Tiled { hosts: string[]; place?: { id: string; name: string } }
 export interface SwitcherLink { id: string; label: string; icon: ScreenShellIcon; href: string }
 
 /** From so many sites on there is a field to find one in. */
@@ -46,7 +46,7 @@ export function SiteSwitcher({ sites, siteId, to, after, onClose }: { sites: Lis
     onClick: (event: MouseEvent) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); open(paths[index]); },
   });
   const row = (site: ListedSite) => <a key={site.id} {...entry(shown.indexOf(site))} aria-selected={site.id === siteId}>
-    <SiteTile name={site.name} /><span className={styles.text}><strong>{site.name}</strong>{site.hosts[0] && <span>{site.hosts[0]}</span>}</span>{site.id === siteId && <Icon icon={Tick02Icon} size={14} />}
+    <SiteTile {...site} /><span className={styles.text}><strong>{site.name}</strong>{site.hosts[0] && <span>{site.hosts[0]}</span>}</span>{site.id === siteId && <Icon icon={Tick02Icon} size={14} />}
   </a>;
   const held = { "aria-controls": `${uid}-list`, "aria-activedescendant": active };
   return <div className={styles.box} onKeyDown={keys}>

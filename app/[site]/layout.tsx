@@ -23,7 +23,7 @@ export default async function SiteLayout({ children, params }: { children: React
   const places = [...new Set(theirs.map(item => item.workspace_id))], sites = places.flatMap(place => theirs.filter(item => item.workspace_id === place));
   const shell = {
     siteId: site.id, email: member.email, role, adds: mayAddSite({ role, all }), nouns: plural(site.account_noun), bots: !botSettings(site).hidden,
-    sites: sites.map(item => ({ id: item.id, name: item.name, hosts: item.hostnames.map(domainToUnicode), place: places.length > 1 ? { id: item.workspace_id, name: item.workspace } : undefined })),
+    sites: sites.map(item => ({ id: item.id, name: item.name, icon: item.icon, hosts: item.hostnames.map(domainToUnicode), place: places.length > 1 ? { id: item.workspace_id, name: item.workspace } : undefined })),
   };
   const device = <ThisDevice pushKey={pushKey()} person={member.id} sites={sites.map(item => item.id)} />;
   if (!hosted()) return <AppShell {...shell}>{device}{children}</AppShell>;

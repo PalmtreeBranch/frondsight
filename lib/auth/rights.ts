@@ -29,11 +29,12 @@ export async function siteFor(memberId: string, siteId: string, fresh = false): 
   return site && { site, ...place };
 }
 
-export interface SiteEntry extends Seat { id: string; name: string; hostnames: string[]; timezone: string; currency: string; created_at: Date; workspace_id: string; workspace: string }
+export interface SiteEntry extends Seat { id: string; name: string; hostnames: string[]; timezone: string; currency: string; created_at: Date; workspace_id: string; workspace: string; /** When its picture was fetched, which makes its address a new one. Null for a site without. */ icon: number | null }
 /** The ids of sites as somebody put them in order, see orderSites. Whatever else stands there is no order. */
 const ORDER = "(select case when jsonb_typeof(prefs->'order') = 'array' then array(select jsonb_array_elements_text(prefs->'order')) end from frondsight.members where id = $1)";
 /** All they may open, in the order they gave them. What came since stands at the end, the oldest first. */
-export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.timezone, s.currency, s.created_at, s.workspace_id, w.name as workspace, p.role, p.only_sites is null as "all" from frondsight.workspace_members p
+export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.timezone, s.currency, s.created_at, s.workspace_id, w.name as workspace, p.role, p.only_sites is null as "all",
+    (select extract(epoch from i.asked_at)::float8 from frondsight.site_icons i where i.site_id = s.id and i.host = s.hostnames[1] and i.type is not null) as icon from frondsight.workspace_members p
   join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id where p.member_id = $1 and ${REACHES} and w.closed_at is null and s.closed_at is null order by array_position(${ORDER}, s.id), s.created_at, s.id`, [memberId]);
 
 export async function workspaceFor(memberId: string, workspaceId: string): Promise<(Seat & { workspace: Workspace }) | undefined> {

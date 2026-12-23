@@ -3,10 +3,11 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { ScreenShellIcon } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
-import { Mark, SiteTile } from "./mark";
+import { Mark } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { useService } from "./providers";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
+import { SiteTile } from "./site-tile";
 
 /** A workspace with what the menu needs of it. While it is not `open`, all that is left of a site is its settings. */
 export interface FramePlace extends Place { /** They can add a site to it. */ adds: boolean; /** What their role is called. */ role: string; open: boolean; sites: ListedSite[] }
@@ -27,7 +28,7 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
   const sections = here ? [{ id: "sites", label: "Sites", items: sites(here) }].filter(section => section.items.length) : places.map(place => ({ id: place.id, label: place.name, items: [page(place), ...sites(place)] }));
   return <MemberShell skip="Skip to the page" activeId={pathname === "/new" ? `add:${here?.id}` : [...paths].find(([, path]) => path === pathname)?.[0] ?? ""}
     workspace={{
-      name: here?.name ?? "FrondSight", mark: here ? <SiteTile name={here.name} /> : <Mark />, options: places.map(({ id, name }) => ({ id, name, mark: <SiteTile name={name} /> })), activeId: here?.id ?? "", onSelect: id => go(`/workspace/${id}`),
+      name: here?.name ?? "FrondSight", mark: here ? <SiteTile id={here.id} name={here.name} /> : <Mark />, options: places.map(({ id, name }) => ({ id, name, mark: <SiteTile id={id} name={name} /> })), activeId: here?.id ?? "", onSelect: id => go(`/workspace/${id}`),
       actions: [{ id: "new", label: "New workspace", icon: icons.add, onSelect: () => go("/workspace/new") }],
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}

@@ -309,11 +309,12 @@ describe("a route of the dashboard", () => {
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
   const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
+  const pictures = () => sql("insert into frondsight.site_icons (site_id, host, type, body) select id, 'example.com', 'image/png', 'x' from frondsight.sites");
   beforeEach(service);
 
   it("answers whoever may see the site, and says to a stranger what it says about no site", async () => {
     expect(names.length).toBeGreaterThan(6);
-    const pat = await beside();
+    const pat = await beside(); await pictures();
     for (const name of names) {
       const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(pat, name, "ours")), name).toEqual(no); expect((await said(await ask(pat, name, "beside"))).status, name).toBe(200);
       expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
@@ -324,7 +325,7 @@ describe("a route of the dashboard", () => {
     for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
-    await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(name === "status" ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+    await pictures(); await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["icon", "status"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
   });
 });
 

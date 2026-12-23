@@ -5,7 +5,7 @@ import { mySites, ORDERED } from "@/components/account/my-sites.ts";
 import { MySites } from "@/components/account/sites";
 import { QueryTabs } from "@/components/app/controls";
 import { Frame } from "@/components/app/frame";
-import { SiteTile } from "@/components/app/mark";
+import { SiteTile } from "@/components/app/site-tile";
 import { cx, Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { sitesFor, type SiteEntry } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
@@ -44,7 +44,7 @@ export default async function Sites({ searchParams }: { searchParams: Search }) 
 function Card({ site, range, figures, closed }: { site: SiteEntry; range: CardRange; figures?: SiteFigures; closed: boolean }) {
   const host = site.hostnames[0] && domainToUnicode(site.hostnames[0]), most = Math.max(1, ...(figures?.bars.map(bar => bar.visitors) ?? [])), versus = { versus: "before" as const }, { before } = WORDS[range];
   return <article className={cx(ui.card, ui.siteCard)}>
-    <div className={ui.row}><SiteTile name={site.name} /><div className={cx(ui.itemText, ui.grow)}><Link className={ui.rowLink} href={closed ? `/${site.id}/settings` : `/${site.id}?range=${range}`}>{site.name}</Link>{host && <span className={ui.hint}>{host}</span>}</div>
+    <div className={ui.row}><SiteTile id={site.id} name={site.name} icon={site.icon} /><div className={cx(ui.itemText, ui.grow)}><Link className={ui.rowLink} href={closed ? `/${site.id}/settings` : `/${site.id}?range=${range}`}>{site.name}</Link>{host && <span className={ui.hint}>{host}</span>}</div>
       {!!figures?.here && <span className={ui.hint}>{count(figures.here)} here now</span>}</div>
     {closed ? <p className={ui.hint}>Its reports are closed at the moment. The settings are still open.</p> : !figures ? <p className={ui.hint}>These figures take a moment. Open this page again, or go to the site.</p>
       : !figures.started ? <p className={ui.hint}>Nothing has arrived here yet.</p> : <>
