@@ -13,7 +13,7 @@ import { inTurn } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
-import { parseMapping, startFrom, startOf } from "../lib/sync/mapping.ts";
+import { parseMapping, startFrom, startOf, type Mapping } from "../lib/sync/mapping.ts";
 import { Enough, fullDays } from "../lib/sync/reading.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
 import { askForRead, listSources, sourceStatus } from "../lib/sync/status.ts";
@@ -247,6 +247,17 @@ describe("the database of a customer", () => {
     await larger(1_000_000); expect(await test()).toBeUndefined();
   });
 
+  it("counts only what would be stored when it says whether all of it fits", async () => {
+    await begin(100, { retention_months: 12 }); vi.spyOn(limits.connect, "allow").mockReturnValue(true);
+    const test = async (mapping: Mapping) => (await checkSource({ address: ADDRESS }, mapping, site)).past;
+    // There is room for 2,400. The site keeps its events for a year, apart from money, and a date that stands for none is never stored.
+    await notesOn([inDays(-500)], 2_500); await admin("insert into turns.notes select 10000 + i, 'o1', 'new', case when i % 2 = 0 then '-infinity' else '1970-01-01' end::timestamptz, null from generate_series(1, 2500) i");
+    expect(await test(only("notes"))).toBeUndefined(); expect(await test(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] }))).toMatchObject({ room: 2_400 });
+    await admin("insert into turns.asks select i, 'size', 'o1', now() - interval '500 days', now() from generate_series(1, 2500) i"); expect(await test(only("asks"))).toMatchObject({ room: 2_400 });
+    // An install of your own has room for everything.
+    back(); expect(await checkSource({ env: "SOURCE_TURNS_URL" }, only("asks"), site)).toMatchObject({ ok: true, past: undefined });
+  });
+
   it("does not start over for a plan that is no larger, and does for one that came in the middle", async () => {
     await begin(100); await notesOn(LAST_YEAR, 1_000);
     const id = await give(only("notes"));
@@ -454,9 +465,14 @@ describe("the background work of a hosted install", () => {
     const a = await has("a", read(60)), b = await has("b", read(50), a.workspace);
     await shut(); await readDueSources(new Date()); await askForRead(a.site, a.id);
     const second = readDueSources(new Date()); await new Promise(resolve => setTimeout(resolve, 500)); expect(contacted()).toEqual(["a"]);
-    // The other one follows at once. Somebody asked for the first one while it ran, so it comes once more after that, also when the clock of this server is behind the one of the database.
-    await open(); await second; await readDueSources(new Date(Date.now() - 3_600_000)); expect(contacted()).toEqual(["a", "b", "a"]);
+    // The other one follows at once. Somebody asked for the first one while it ran, so it comes once more after that.
+    await open(); await second; await readDueSources(new Date()); expect(contacted()).toEqual(["a", "b", "a"]);
     expect([await at(a.id), await at(b.id)]).toEqual([expect.objectContaining({ doing: "read" }), expect.objectContaining({ doing: "read" })]);
+  });
+
+  it("reads what was asked for, also when the clock of this server is behind the one of the database", async () => {
+    const { id, site } = await has("a", read(3)); await askForRead(site, id);
+    await readDueSources(new Date(Date.now() - 3_600_000)); expect(contacted()).toEqual(["a"]);
   });
 
   it("leaves alone what is paused, closed, suspended or over", async () => {

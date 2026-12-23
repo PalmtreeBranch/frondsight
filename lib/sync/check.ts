@@ -114,8 +114,8 @@ async function pastOf(source: Reader, place: Place, mapping: Mapping, counts: So
   const made = dayOf((await one<{ created_at: Date }>("select created_at from frondsight.workspaces where id = $1", [site.workspace_id]))!.created_at), kept = keptSince(site, new Date()), params: unknown[] = [];
   const from = lines.map(({ kind, stream }) => {
     const time = q(stream.time), where = (stream.where ?? []).map(item => condition(item, params)), add = (value: string) => { params.push(value); return `$${params.length}::timestamptz`; };
-    // Money is kept for as long as the site is there, and so are leads.
-    return `select 1 from ${relationOf(stream.table).sql} where ${[...where, `isfinite(${time})`, `${time} < ${add(made)}`, ...(kept && kind === "events" && !stream.revenue ? [`${time} >= ${add(kept.toISOString())}`] : [])].join(" and ")}`;
+    // A date like 1970 stands for none, and `readTime` leaves it out. Money is kept for as long as the site is there, and so are leads.
+    return `select 1 from ${relationOf(stream.table).sql} where ${[...where, `${time} >= ${add("2000-01-01T00:00:00Z")}`, `${time} < ${add(made)}`, ...(kept && kind === "events" && !stream.revenue ? [`${time} >= ${add(kept.toISOString())}`] : [])].join(" and ")}`;
   });
   const old = await source.look(async read => {
     await read(`set local statement_timeout = ${TO_COUNT}`);

@@ -439,8 +439,14 @@ describe("looking at the database of a customer, and testing it", () => {
       [`grant truncate on ${SHOP}.orders to ${ROLE}`, `revoke truncate on ${SHOP}.orders from ${ROLE}`],
       [`alter table ${SHOP}.orders owner to ${ROLE}`, `alter table ${SHOP}.orders owner to ${username}; grant select on ${SHOP}.orders to ${ROLE}`],
       [`alter role ${ROLE} createrole`, `alter role ${ROLE} nocreaterole`],
+      // Whoever owns a table can give the right to themselves again, and a view can lead into a table.
+      [`alter table ${SHOP}.orders owner to ${ROLE}; revoke all on ${SHOP}.orders from ${ROLE}; grant select on ${SHOP}.orders to ${ROLE}`, `alter table ${SHOP}.orders owner to ${username}; grant select on ${SHOP}.orders to ${ROLE}`],
+      [`create view ${SHOP}.names as select id from ${SHOP}.orgs; grant insert on ${SHOP}.names to ${ROLE}`, `drop view ${SHOP}.names`],
     ]) { await admin(give); const said = await who(); await admin(take); expect([give, said.mighty]).toEqual([give, true]); }
     expect((await who()).mighty).toBe(false);
+    // One column that everybody may change is like a table that everybody may change.
+    await admin(`grant update (plan) on ${SHOP}.orgs to public`); const { mighty, warnings } = await checkSource({ address: READER }, mapping, site); await admin(`revoke update (plan) on ${SHOP}.orgs from public`);
+    expect([mighty, warnings.some(text => text.startsWith("Everybody who can sign in to this database may change rows in") && text.includes(`${SHOP}.orgs`))]).toEqual([false, true]);
     // An extension brings this along, or the user cannot even enter the schema.
     await admin(`create table ${SHOP}.brought (id int); grant delete on ${SHOP}.brought to ${ROLE}; alter extension plpgsql add table ${SHOP}.brought; create schema if not exists ${SHOP}_shut; create table ${SHOP}_shut.away (id int); grant insert on ${SHOP}_shut.away to ${ROLE}`);
     const said = await who();
