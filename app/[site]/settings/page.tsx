@@ -105,7 +105,7 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
         <li>In Claude, open <a className={ui.link} href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Connectors</a>, choose Add, then Add custom connector, and paste it. On a Team or Enterprise plan an owner does this for everybody, in the settings of the organization.</li>
         <li>Press Connect. You come back here and choose which sites Claude may read.</li>
       </ol>
-      <p className={ui.hint}>In Claude Code, run this, then type <span className={ui.code}>/mcp</span> to sign in. Other MCP apps take the same address.</p>
+      <p className={ui.hint}>In Claude Code, run this, then type <span className={ui.code}>/mcp</span> to sign in. The same address works in <a className={ui.link} href="/docs/claude#chatgpt">ChatGPT, Codex, Cursor and others</a>.</p>
       <CodeBlock language="bash" filename="Claude Code" code={`claude mcp add --transport http frondsight ${address}`} />
     </Section>
     <Section title="Connected apps" hint={editable ? "Everyone here can connect apps of their own. You see all of them." : "The apps that you connected."}>{rows.length ? <ConnectedApps apps={rows} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
