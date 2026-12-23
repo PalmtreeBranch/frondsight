@@ -1,3 +1,5 @@
+import { LIFECYCLE } from "../ingest/lifecycle.ts";
+
 /**
  * What stands behind the words for what happened to a customer: `paid`, `renewed`, `signed_up` and the others. The one list, so
  * that a filter, a goal, a message and a report never mean two things by one word.
@@ -29,17 +31,17 @@ export const MEANINGS = {
   subscription_downgraded: { label: "Downgraded", hint: "Changed to a subscription that costs less.", event: named("subscription_downgraded") },
   subscription_canceled: { label: "Cancelled", hint: "Said that a subscription should end.", event: named("subscription_canceled") },
   subscription_ended: { label: "Subscription ended", hint: "Had a subscription that is over.", event: named("subscription_ended") },
-} as const satisfies Record<string, Meaning>;
+} as const satisfies Record<string, Meaning> & Record<(typeof LIFECYCLE)[number], Meaning>;
 export type Word = keyof typeof MEANINGS;
 export const isWord = (name: string): name is Word => Object.hasOwn(MEANINGS, name);
 export const meaning = (name: string): Meaning | undefined => (isWord(name) ? MEANINGS[name] : undefined);
 
 /** What payment providers call the money that they tell of. */
 const PAYMENTS: readonly string[] = ["invoice_paid", "checkout_paid", "payment_received", "refund"];
-/** Events that are about money. In a visit an event goes by its own name, and never by what a word means. */
-export const MONEY_EVENTS: readonly string[] = [...PAYMENTS, ...Object.keys(MEANINGS).filter(name => /^(trial|subscription)_/.test(name))];
+/** Events that are about money, with everything that a subscription tells. In a visit an event goes by its own name, and never by what a word means. */
+export const MONEY_EVENTS: readonly string[] = [...PAYMENTS, ...LIFECYCLE];
 export const aboutMoney = (name: string): boolean => MONEY_EVENTS.includes(name);
 /** The same for a part of a name, such as "paid" in "invoice_paid". */
 export const maybeMoney = (part: string): boolean => MONEY_EVENTS.some(name => name.includes(part.toLowerCase()));
 /** Whether a name says something about a customer or what they paid. Only those who may see customers can ask who reached it. */
-export const aboutCustomers = (name: string): boolean => isWord(name) || PAYMENTS.includes(name);
+export const aboutCustomers = (name: string): boolean => isWord(name) || aboutMoney(name);

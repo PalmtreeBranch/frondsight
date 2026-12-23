@@ -4,6 +4,7 @@ import { threeVisitors } from "./three.ts";
 import { GET } from "../app/api/v1/reports/[name]/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import type { Site } from "../lib/core/sites.ts";
+import { LIFECYCLE } from "../lib/ingest/lifecycle.ts";
 import { FILTER_KEYS, NO_RIGHT, TOO_MANY } from "../lib/query/filters.ts";
 import { narrowedBy } from "../lib/reports/args.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
@@ -40,7 +41,7 @@ describe("a filter that cannot be followed", () => {
   });
   it("is refused to a key that may not see customers, when it asks about them", async () => {
     const few = keyView(["read"]);
-    for (const filters of [{ reached: "paid" }, { reached: "invoice_paid" }, { "reached.not": "signed_up" }, { "account:plan": "Pro" }, { event: "invoice_paid" }, { "event.has": "invoice" }]) { await expect(narrowedBy(site, { filters }, "visits", few), JSON.stringify(filters)).rejects.toThrow(`This report cannot follow ${Object.keys(filters)[0]}. ${NO_RIGHT}`); await expect(narrowedBy(site, { filters }, "visits", FULL)).resolves.toMatchObject({ any: true }); }
+    for (const filters of [{ reached: "paid" }, { reached: "invoice_paid" }, { "reached.not": "signed_up" }, { "account:plan": "Pro" }, { event: "invoice_paid" }, { "event.has": "invoice" }, ...LIFECYCLE.flatMap(name => [{ reached: name }, { event: name }])]) { await expect(narrowedBy(site, { filters }, "visits", few), JSON.stringify(filters)).rejects.toThrow(`This report cannot follow ${Object.keys(filters)[0]}. ${NO_RIGHT}`); await expect(narrowedBy(site, { filters }, "visits", FULL)).resolves.toMatchObject({ any: true }); }
     await expect(narrowedBy(site, { filters: { reached: "looked", "visits.least": 2, channel: "Email" } }, "visits", few)).resolves.toMatchObject({ filters: { reached: "looked", "visits.least": "2", channel: "Email" } });
   });
   it("is no filter when it is empty", async () => {
