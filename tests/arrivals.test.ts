@@ -4,22 +4,24 @@ import { form, signedIn } from "./signed-in.ts";
 import { event, session } from "./fake-stripe.ts";
 import { everything } from "./races.ts";
 import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
-import { saveSite } from "../app/actions/site.ts";
+import { joinHosts, saveSite } from "../app/actions/site.ts";
 import { POST as openErase } from "../app/api/v1/erase/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { conversionFile } from "../lib/ads/conversions.ts";
 import { alone, brought } from "../lib/chores/arrivals.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { tx } from "../lib/core/db.ts";
-import type { Site } from "../lib/core/sites.ts";
+import { siteById, type Site } from "../lib/core/sites.ts";
 import { takeList } from "../lib/ingest/batch.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { attributeAccounts, dropOldSalts } from "../lib/ingest/identity.ts";
+import { joinDomains } from "../lib/ingest/joined.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { inTurn } from "../lib/ingest/lines.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents, takeHit } from "../lib/ingest/record.ts";
 import { skippedWritten } from "../lib/ingest/skipped.ts";
+import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -605,6 +607,34 @@ describe("a click on a link that leads away", () => {
     expect((await clicks()).map(props => props.to)).toEqual(["notshop.example", "shop.example.net", "another.example"]);
     // Without a list of hosts every page is let in, and only the host of the page itself is the site.
     const open = browser({ ...site, hostnames: [], joined: [] }); await open("11:00", "outbound_link_clicked", click("shop.example")); await open("11:01", "outbound_link_clicked", click("app.shop.example")); expect(await clicks()).toHaveLength(4);
+  });
+});
+
+describe("domains whose visitors are one after a yes", () => {
+  it("are those that were asked for, and with a stranger among them the site's own as well", () => {
+    expect(joinDomains(["example.com"], ["example.org"])).toEqual({ joined: ["example.com", "example.org"], added: ["example.org"] });
+    expect(joinDomains(["example.com"], ["example.com", "example.org"])).toEqual({ joined: ["example.com", "example.org"], added: ["example.org"] });
+    // What was not named is not in the code, because the banner may not name it either.
+    expect(joinDomains(["example.com", "example.org"], ["example.com"])).toEqual({ joined: ["example.com"], added: [] });
+    expect(joinDomains(["app.example.com", "www.example.com"], ["example.com"])).toEqual({ joined: ["example.com"], added: [] }); expect(joinDomains(["example.com"], ["shop.example.com"])).toEqual({ joined: ["shop.example.com"], added: [] });
+    // A site without a list lets every domain in, and one name more would shut out all the others.
+    expect(joinDomains([], ["example.org"])).toEqual({ joined: ["example.org"], added: [] }); expect(joinDomains(["example.com"], [])).toEqual({ joined: [], added: [] });
+    const many = Array.from({ length: 20 }, (_, i) => `shop${i}.example`); expect(joinDomains(many, [many[0]]).joined).toEqual([many[0]]); expect(() => joinDomains(many, ["example.org"])).toThrow("20 domains at most");
+  });
+  it("are never a name under which anybody can have a site", () => {
+    for (const host of ["com", "localhost", "co.uk", "com.au", "co.jp", "or.jp", "github.io", "myshopify.com", "up.railway.app", "vercel.app", ".com", "example..com", "example.com."]) expect(() => joinDomains(["example.com"], ["example.com", host]), host).toThrow(`"${host}" is not a domain of your own.`);
+    for (const host of ["example.co.uk", "acme.github.io", "acme.myshopify.com", "ne.se", "com.example", "t.co"]) expect(joinDomains([], [host]).joined).toEqual([host]);
+  });
+  it("are named by an admin, let in, and in the code of every guide", async () => {
+    await makeSite("s1", { hostnames: ["shop.example"] }); const jo = await signedIn(await makeMember()), save = (text: string) => jo.run(() => joinHosts("s1", text)), now = async () => (await siteById("s1", true))!, visit = async () => browser(await now())("10:00", "$pageview", { u: "https://blog.other.example/" });
+    expect(await visit()).toBe("host");
+    expect(await save(" https://www.Other.example/about ")).toEqual({ ok: true, joined: ["shop.example", "other.example"], added: ["other.example"] }); expect(await now()).toMatchObject({ hostnames: ["shop.example", "other.example"], joined: ["shop.example", "other.example"] }); expect(await visit()).toBe("ok");
+    expect(await save("shop.example, åre.example")).toEqual({ ok: true, joined: ["shop.example", "åre.example"], added: ["åre.example"] }); expect((await now()).joined).toEqual(["shop.example", "xn--re-xia.example"]);
+    expect(await save("shop.example, com")).toMatchObject({ ok: false, error: expect.stringContaining('"com" is not a domain of your own') }); expect((await now()).joined).toHaveLength(2);
+    const hosts = (await now()).joined, all = { ...Object.fromEntries(EXTRAS.map(({ key }) => [key, true])), hosts }, code = GUIDES.map(guide => [guide.key, guide.code("https://stats.example", "s1", all)] as const);
+    for (const [key, text] of [...code, ["prompt", assistantPrompt({ origin: "https://stats.example", siteId: "s1", noun: "account", signup: "signup_completed", extras: all })]]) expect(text, key).toMatch(/"?data-hosts"?(?:=|: |, )"shop\.example xn--re-xia\.example"/);
+    // Nothing of it stands in the code of a site that did not ask for it, because the script then needs its second file on every page.
+    expect(await save("  ")).toEqual({ ok: true, joined: [], added: [] }); expect(await now()).toMatchObject({ joined: [], hostnames: ["shop.example", "other.example", "xn--re-xia.example"] }); for (const guide of GUIDES) expect(guide.code("https://stats.example", "s1", { hosts: [] })).not.toContain("data-hosts");
   });
 });
 

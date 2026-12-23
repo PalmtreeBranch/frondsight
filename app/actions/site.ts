@@ -3,7 +3,7 @@ import { forgetKept } from "@/lib/core/kept.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
-import { domainToASCII } from "node:url";
+import { domainToASCII, domainToUnicode } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
@@ -17,6 +17,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
+import { joinDomains } from "@/lib/ingest/joined.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
@@ -116,6 +117,13 @@ export const leaveOutShort = async (id: string, days: number) => run(async () =>
   const { site } = await openSite(id, "admin");
   await sql("update frondsight.sites set short_days = $2 where id = $1", [site.id, shortDays(days)]);
   forgetSite(site.id); refresh();
+});
+
+/** The domains between which the id of a visitor who agreed goes along. Visits on all of them are let in. */
+export const joinHosts = async (siteId: string, value: string) => run(async () => {
+  const { site } = await openSite(siteId, "admin"), { joined, added } = joinDomains(site.hostnames, hostnames(value));
+  await sql("update frondsight.sites set joined = $2, hostnames = hostnames || $3::text[] where id = $1", [site.id, joined, added]);
+  forgetSite(site.id); refresh(); return { joined: joined.map(domainToUnicode), added: added.map(domainToUnicode) };
 });
 
 /** Lets a domain in that already sends visits. Everything on its subdomains counts too. */

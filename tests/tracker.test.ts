@@ -262,6 +262,10 @@ describe("one person on two hosts", () => {
     for (const to of ["https://example.org/", "https://blog.example.org/a"]) { const other = link(to); page.fire("auxclick", { ...other.event, button: 1 }); expect(other.a.href).toMatch(/#fs=s1\./); }
     for (const to of ["https://www.example.com/b", "https://badexample.com/", "https://example.com.evil.example/", "mailto:a@example.com"]) { const other = link(to); page.fire("click", other.event); expect(other.a.href).toBe(to); }
   });
+  it("knows the domains however somebody writes them into the tag, and no name that is less than a domain", () => {
+    const page = open("https://www.example.com/", { data: { hosts: " https://Example.com/shop, .example.org *.example.net åre.example com localhost" }, storage: agreed() }), goes = (to: string) => page.api("link", to) !== to;
+    for (const to of ["https://app.example.com/", "https://example.org/", "https://a.example.net/", "https://xn--re-xia.example/", "https://blog.åre.example/"]) expect(goes(to), to).toBe(true); for (const to of ["https://other.com/", "http://localhost/", "https://example/"]) expect(goes(to), to).toBe(false);
+  });
   it("leaves every address as it is without a yes", () => {
     const page = open("https://www.example.com/", { data: hosts }), app = link("https://app.example.com/signup"); page.fire("click", app.event); expect(app.a.href).toBe("https://app.example.com/signup"); expect(page.api("link", "https://app.example.com/signup")).toBe("https://app.example.com/signup");
     const other = open("https://www.example.com/", { storage: agreed() }); expect(other.api("link", "https://app.example.com/")).toBe("https://app.example.com/");

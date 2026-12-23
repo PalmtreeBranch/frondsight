@@ -1,0 +1,20 @@
+/**
+ * The domains whose visitors are one after a yes: `sites.joined`. The tag names them in `data-hosts`, and a click from one to
+ * another brings the id of the visitor along. So all of them have to belong to the site.
+ */
+const MOST = 20;
+/** Names under which anybody can have a site. With one of them in the tag, the ids of visitors would go to strangers. */
+const SHARED = new RegExp(`^(?:(?:com?|org|net|gov|edu|ac)\\.[a-z]{2}|(?:or|ne|go)\\.(?:jp|kr)|${`azurewebsites.net blogspot.com bubbleapps.io carrd.co cloudfront.net firebaseapp.com fly.dev framer.app framer.website
+  ghost.io github.io gitlab.io herokuapp.com lovable.app myshopify.com netlify.app notion.site onrender.com pages.dev replit.app squarespace.com up.railway.app vercel.app web.app webflow.io wixsite.com
+  wixstudio.com wordpress.com workers.dev`.trim().split(/\s+/).join("|").replaceAll(".", "\\.")})$`);
+const within = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/** What becomes of the domains that somebody asked for: the whole list, and those that the site did not let in until now. `own` is its list, and an empty one lets every domain in. */
+export function joinDomains(own: string[], asked: string[]): { joined: string[]; added: string[] } {
+  for (const host of asked) if (!/^[^.]+(?:\.[^.]+)+$/.test(host) || SHARED.test(host)) throw new Error(`"${host}" is not a domain of your own. Write it like example.com.`);
+  const known = (host: string) => own.some(one => within(one, host) || within(host, one));
+  // Whoever names only the other domain means the one that is there already as well.
+  const joined = asked.length && !asked.some(known) ? [...own, ...asked] : asked, added = own.length ? asked.filter(host => !known(host)) : [];
+  if (joined.length > MOST || own.length + added.length > MOST) throw new Error(`A site can have ${MOST} domains at most.`);
+  return { joined, added };
+}

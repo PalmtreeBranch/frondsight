@@ -18,19 +18,19 @@ import { toTop } from "./to-top";
 import { cx, ui } from "./ui";
 import { usePolling } from "./use-polling";
 
-export interface InstallProps { siteId: string; origin: string; noun: string; signup: string }
+export interface InstallProps { siteId: string; origin: string; noun: string; signup: string; /** The domains whose visitors are one after a yes. */ hosts?: string[] }
 const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]*\.(local|localhost)(:|$))/;
 
 /** The code to paste, for the way the site was built. */
-export function InstallGuide({ siteId, origin, noun, signup }: InstallProps) {
-  const [key, setKey] = useState("html"), [extras, setExtras] = useState<Extras>({}), guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
+export function InstallGuide({ siteId, origin, noun, signup, hosts }: InstallProps) {
+  const [key, setKey] = useState("html"), [chosen, setExtras] = useState<Extras>({}), extras = { ...chosen, hosts }, guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
   return <div className={ui.stack}>
     {LOCAL.test(origin) ? <Alert tone="info" title="This address only works on this computer">That is fine for trying it out: switch on "Visits on localhost" below.{!hosted && " Once FrondSight is online, set PUBLIC_URL to its address and the code here follows."}</Alert>
       : origin.startsWith("http:") && <Alert tone="warning" title="This address is not on https">Browsers do not let a site on https load anything from it. {hosted ? support && `Write to ${support}.` : "Put FrondSight behind https first."}</Alert>}
     <div className={ui.fields}><Select label="What is your site built with?" value={key} onValueChange={setKey} options={GUIDES.map(item => ({ value: item.key, label: item.label }))} description={guide.where} /></div>
     <CodeBlock language={guide.language} filename={guide.file} code={guide.code(origin, siteId, extras)} />
     {guide.note && <p className={ui.hint}>{guide.note}</p>}
-    <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...extras, [item.key]: on === true })} />)}</div></details>
+    <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...chosen, [item.key]: on === true })} />)}</div></details>
     <div className={cx(ui.card, ui.row, ui.between)}><div className={ui.itemText}><strong>Rather let your coding assistant do it?</strong><span className={ui.hint}>This prompt covers the script, sign-in, server events and the rules about personal data.</span></div><CopyButton label="Copy the prompt" value={assistantPrompt({ origin, siteId, noun, signup, extras, hosted })} /></div>
   </div>;
 }
@@ -62,7 +62,7 @@ export function InstallStatus({ siteId, origin, editable = true, stopped: known 
       <li>Open your site in a new tab. A visit shows up here within seconds.</li>
       <li>Open <a className={ui.link} href={`${origin}/f.js`} target="_blank" rel="noreferrer">{origin}/f.js</a> on the same device as your site. If no code shows up, that device cannot reach this server.</li>
       <li>Ad blockers can stop the script. Try a private window without them.</li>
-      <li>Look in the browser console on your site. The script says there when it leaves a visit out, for example on localhost.</li>
+      <li>Put <span className={ui.code}>data-debug="true"</span> on the script tag and look in the browser console on your site. It says there what was sent, and what was left out and why.</li>
       <li>A content security policy has to allow {origin} in script-src and connect-src.</li>
       <li>If you once left your own visits out, open your site with <span className={ui.code}>?frondsight=count</span> after the address.</li>
     </ul></details>}

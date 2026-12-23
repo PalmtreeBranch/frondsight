@@ -2,8 +2,8 @@ import { an } from "./format.ts";
 import { QUEUE, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
-export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean }
-export const EXTRAS: { key: keyof Extras; label: string; description: string }[] = [
+export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[] }
+export const EXTRAS: { key: Exclude<keyof Extras, "hosts">; label: string; description: string }[] = [
   { key: "leads", label: "Leads", description: "Taps on phone numbers and email links, and what is booked or sent through Calendly, Cal.com, HubSpot, Typeform and Tally." },
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
@@ -16,7 +16,7 @@ export const EXTRAS: { key: keyof Extras; label: string; description: string }[]
 /** The attributes for the chosen extras, as pairs. */
 export function attributes(extras: Extras): [string, string][] {
   const track = (["leads", "outbound", "downloads", "forms"] as const).filter(key => extras[key]).join(" ");
-  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"])] as [string, string][];
+  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"]), ...(extras.hosts?.length ? [["data-hosts", extras.hosts.join(" ")]] : [])] as [string, string][];
 }
 const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, value]) => `${gap}${name}="${value}"`).join("");
 

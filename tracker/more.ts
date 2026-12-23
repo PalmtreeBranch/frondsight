@@ -68,7 +68,7 @@ export default function second(send: Send, data: Record<string, string | undefin
   }
 
   // One person on several hosts. Each of them keeps an id of its own, so a click from one to the other brings it along.
-  const hosts = (data.hosts || "").toLowerCase().split(/[\s,]+/).filter(Boolean), ours = (host: string | undefined) => !!host && hosts.some(one => host === one || host.endsWith(`.${one}`));
+  const hosts = (data.hosts || "").split(/[\s,]+/).map(one => tried(() => new URL(one.replace(/^(https?:\/\/)?(\*?\.)?/, "http://")).hostname) || "").filter(one => /\../.test(one)), ours = (host: string | undefined) => !!host && hosts.some(one => host === one || host.endsWith(`.${one}`));
   const lent = (address: string) => {
     const url = tried(() => new URL(address, location.href)), id = kept("id");
     return url && id && /^http/.test(url.protocol) && url.hostname !== location.hostname && ours(url.hostname) ? `${url.href.replace(HANDED, "")}#fs=${data.site}.${id}.${Date.now().toString(36)}` : address;
