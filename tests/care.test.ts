@@ -716,21 +716,23 @@ describe("deleting", () => {
 });
 
 describe("what is old", () => {
+  /** As a process holds something, however that looks. */
+  const holder = async () => (await withLease("x", () => sql("select holder from frondsight.leases where name = 'x'")))![0].holder as string;
   it("goes when its time is over, and not before", async () => {
     const member = (await makeMember("jo@example.com", "admin", await workspaceIn("open"))).id, id = (await sql("select id from frondsight.workspaces"))[0].id, year = (n: number, days = 0) => { const at = after(days); at.setUTCFullYear(at.getUTCFullYear() - n); return at; };
     for (const [name, days] of [["gone", -0.01], ["stays", 0.01]] as const) {
       await insert("mail_links", { kind: "reset", email: name, member_id: member, token_hash: name, expires_at: after(days) }); await insert("invitations", { workspace_id: id, email: name, role: "viewer", token_hash: name, invited_by: member, expires_at: after(days) });
       await insert("trials", { address_hash: name, used_at: year(2, days) }); await insert("operator_notes", { key: name, text: "x", noted_at: before(500), sent_at: after(days - 90) }); await insert("removed", { kind: "site", id: name, at: after(days - 42) });
-      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); for (const what of ["billing", "source"]) await insert("leases", { name: `${what}:${name}`, holder: "x", until: after(days - 1) });
+      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); for (const what of ["billing", "stripe-key"]) await insert("leases", { name: `${what}:${name}`, holder: await holder(), until: after(days - 1) });
     }
     // An agreement of a workspace that is still there, however old, and dates that others keep in the same table.
-    await insert("agreements", { workspace_id: id, company: "runs", country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30) }); for (const name of ["backup", "round:ticks"]) await insert("leases", { name, holder: "x", until: before(400) });
+    await insert("agreements", { workspace_id: id, company: "runs", country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30) }); for (const [name, holder] of [["backup", "full"], ["round:care", "0f1e2d3c4b5a"]]) await insert("leases", { name, holder, until: before(400) });
     await care(); const kept = async (table: string, column: string) => (await sql(`select ${column} as name from frondsight.${table} order by 1`)).map(row => row.name);
     for (const [table, column] of [["mail_links", "email"], ["invitations", "email"], ["trials", "address_hash"], ["operator_notes", "key"], ["removed", "id"]]) expect(await kept(table, column), table).toEqual(["stays"]);
-    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:ticks", "source:stays"]);
+    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:care", "stripe-key:stays"]);
   });
   it("goes also when something before it cannot", async () => {
-    await insert("trials", { address_hash: "x", used_at: before(900) }); await insert("leases", { name: "billing:x", holder: "x", until: before(9) }); const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>;
+    await insert("trials", { address_hash: "x", used_at: before(900) }); await insert("leases", { name: "billing:x", holder: await holder(), until: before(9) }); const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>;
     vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).startsWith("delete from frondsight.trials")) throw new Error("canceling statement due to lock timeout"); return real(...args); }) as never);
     await care(); expect([await count("trials"), await count("leases", "name = 'billing:x'")]).toEqual([1, 0]);
   });
