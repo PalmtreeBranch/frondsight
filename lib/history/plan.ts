@@ -19,6 +19,7 @@ export interface Plan {
   own: number; full: number; held: { id: number; source: Source; days: Days }[];
   /** What other imports lose, because they were told to give way. */
   taken: { id: number; source: Source; days: Days }[];
+  /** Nobody knows yet how many rows come, but it may be more than there is room for. */ tight?: true;
 }
 
 /** The last day that something may be brought in for. The day of the first visit belongs to FrondSight, and today is not over. */
@@ -35,7 +36,7 @@ export function allowed(wanted: Days, there: Pick<There, "today" | "own" | "impo
 export const brokenOff = (look: Pick<Look, "mark">, there: Pick<There, "imports">): Held | undefined => there.imports.find(({ ready, mark, rows }) => !ready && mark === look.mark && rows > 0);
 
 /** What would come in, without storing anything. The newest days come first, so it is the oldest ones that find no room. */
-export function planOf(look: Pick<Look, "days" | "stretches" | "mark">, there: There, { from, to, take = [] }: Choice = {}): Plan {
+export function planOf(look: Pick<Look, "days" | "stretches" | "mark" | "about">, there: There, { from, to, take = [] }: Choice = {}): Plan {
   const wanted = shared(look.stretches, [[from || "1900-01-01", to || "9999-12-31"]]), { days, late, held, taken } = allowed(wanted, there, take), open = each(days);
   const plan: Plan = { days, visitors: 0, visits: 0, pageviews: 0, rows: 0, own: howMany(late), full: 0, held, taken };
   // What arrived of the same file before makes room, because it either counts here or goes.
@@ -43,10 +44,10 @@ export function planOf(look: Pick<Look, "days" | "stretches" | "mark">, there: T
   let first = "";
   for (const [day, visitors, visits, pageviews, rows] of [...look.days].reverse()) {
     if (!open.has(day)) continue;
-    if (plan.rows + rows > left) { first = moveDay(day, 1); break; }
+    if (plan.rows + rows > left && !look.about) { first = moveDay(day, 1); break; }
     plan.visitors += visitors; plan.visits += visits; plan.pageviews += pageviews; plan.rows += rows;
   }
-  if (!first) return plan;
+  if (!first) return plan.rows > left ? { ...plan, tight: true } : plan;
   plan.days = shared(days, [[first, "9999-12-31"]]);
   plan.full = howMany(days) - howMany(plan.days);
   plan.taken = taken.map(one => ({ ...one, days: shared(one.days, plan.days) })).filter(one => one.days.length);
@@ -68,8 +69,10 @@ export function planText(source: Source, look: Look, there: There, plan: Plan): 
   for (const { source, days } of plan.held) said.push(`${SOURCES[source]} has ${daysText(days)} already, so ${howMany(days) === 1 ? "that day stays" : "those days stay"} as ${howMany(days) === 1 ? "it is" : "they are"}.`);
   for (const { source, days } of plan.taken) said.push(`${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]} now, and from this import then.`);
   if (plan.full) said.push(plan.days.length ? `There is room from ${dayText(plan.days[0][0])} on.${left(plan.full)}` : "There is no room left for an import. Take another one back, or leave out some of its days.");
+  if (plan.tight) said.push(there.room!.left ? "There may be more in it than there is room for. Then the oldest days stay out, and this page says from which day on." : "There is no room left for an import. Take another one back first.");
   if (look.without) said.push(`${n(look.without, "day")} ${look.without === 1 ? "has" : "have"} lists but no total, and ${look.without === 1 ? "stays" : "stay"} out.`);
   if (look.bad) said.push(`${n(look.bad, "row")} could not be read and ${look.bad === 1 ? "stays" : "stay"} out.`);
+  said.push(...(look.notes ?? []));
   if (plan.days.length) said.push(`${n(howMany(plan.days), "day")} will come in, ${daysText(plan.days)}: ${n(plan.pageviews, "page view")} and ${n(plan.visits, "visit")}.`);
   else if (!plan.full) said.push("There is no day left to bring in.");
   return said;

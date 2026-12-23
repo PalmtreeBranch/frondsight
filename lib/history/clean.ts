@@ -45,7 +45,8 @@ function namesOfCountries(): Map<string, string> {
   for (const [name, code] of Object.entries({ "united states of america": "US", usa: "US", uk: "GB", "great britain": "GB", turkey: "TR", "czech republic": "CZ", "ivory coast": "CI", "hong kong": "HK", macau: "MO", macao: "MO", "bosnia and herzegovina": "BA", "trinidad and tobago": "TT", "antigua and barbuda": "AG", burma: "MM", myanmar: "MM", palestine: "PS", swaziland: "SZ", congo: "CG", "democratic republic of the congo": "CD", "south korea": "KR", "north korea": "KP", russia: "RU", macedonia: "MK", "cape verde": "CV" })) found.set(name, code);
   return found;
 }
-const countryOf = remembered((text: string): string | null => {
+/** The two letters of a country, from its code or its English name. */
+export const countryCode = remembered((text: string): string | null => {
   const code = text.toUpperCase();
   return /^(ZZ|XX)$/.test(code) ? null : code !== "UK" && /^[A-Z]{2}$/.test(code) ? code : (countries ??= namesOfCountries()).get(text.toLowerCase()) ?? null;
 });
@@ -59,8 +60,8 @@ const clickOf = (medium: string | null | undefined): string | null => (medium &&
 const path = remembered(scrubPath), campaign = remembered(cleanCampaign), event = remembered(cleanName);
 const system = (kind: Kind) => remembered((text: string) => OURS[kind]!.get(text.toLowerCase()) ?? (kind === "os" && /^windows\b/i.test(text) ? "Windows" : cleanTag(text)?.slice(0, 40) ?? null));
 const device = system("device"), browser = system("browser"), os = system("os");
-/** The host somebody came from. Undefined for a text that is none, null for one that says nothing. */
-const host = remembered((text: string): string | null | undefined => {
+/** The host somebody came from, also when a tool wrote its name. Undefined for a text that is neither, null for one that says nothing. */
+export const senderOf = remembered((text: string): string | null | undefined => {
   if (/^direct( ?\/ ?none)?$/i.test(text)) return null;
   const found = text.includes(".") || text.includes("://") ? hostOf(text.includes("://") ? text : `https://${text}`) : SENT_BY.get(text.toLowerCase());
   return found && passedThrough(found) ? null : found ?? undefined;
@@ -76,14 +77,14 @@ export function tidy(line: Line): Line | null {
   if (kind === "source") {
     const tags = Object.fromEntries(TAGS.map(tag => [tag, tag === "utm_medium" && clickOf(line[tag]) ? line[tag] : campaign(said(line[tag]) ?? "")])) as Record<Tag, string | null>;
     if (rest) return { day, kind, value: null, channel: cleanTag(line.channel)?.slice(0, 40) ?? "Other campaign", rest, ...counts };
-    const from = text ? host(text) : null;
+    const from = text ? senderOf(text) : null;
     // A name that is no host, such as "Newsletter", says as much as a tag.
     return { day, kind, value: from ?? null, ...tags, utm_source: tags.utm_source ?? (from === undefined ? campaign(text!) : null), ...counts };
   }
   if (rest) return { day, kind, value: null, rest, ...counts };
   if (kind === "all") return { day, kind, value: null, ...counts };
   if (kind === "event") { const name = text && !text.startsWith("$") ? event(text) : null; return name ? { day, kind, value: name, ...counts } : null; }
-  const value = !text ? null : kind === "page" || kind === "entry" || kind === "exit" ? path(text) : kind === "country" ? countryOf(text) : kind === "device" ? device(text) : kind === "browser" ? browser(text) : kind === "os" ? os(text) : hostOf(text.includes("://") ? text : `https://${text}`);
+  const value = !text ? null : kind === "page" || kind === "entry" || kind === "exit" ? path(text) : kind === "country" ? countryCode(text) : kind === "device" ? device(text) : kind === "browser" ? browser(text) : kind === "os" ? os(text) : hostOf(text.includes("://") ? text : `https://${text}`);
   return { day, kind, value, ...counts };
 }
 

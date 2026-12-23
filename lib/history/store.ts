@@ -33,12 +33,13 @@ export interface Progress {
   cursor?: unknown; done?: number; of?: number; step?: number; wait?: string; tries?: number;
   /** From this day on everything is there, except the lists that it is reading just now. So it can count as it is when the key ends. */ whole?: string; open?: Kind[];
   /** What it left out, in sentences, and the day from which on there was room. */ notes?: string[]; room?: string;
+  /** What the website is called over there. */ name?: string;
 }
-interface Stored { id: number; site_id: string; source: Source; first_day: string; last_day: string; days: string | null; ready: boolean; pieces: number[]; rows: number; timezone: string | null; secret_enc: string | null; state: Progress; error: string | null; created_at: Date }
+export interface Stored { id: number; site_id: string; source: Source; first_day: string; last_day: string; days: string | null; ready: boolean; pieces: number[]; rows: number; timezone: string | null; secret_enc: string | null; state: Progress; error: string | null; created_at: Date }
 
 /** Postgres gives the days back with the end not counted. */
 const rangesOf = (days: Days) => `{${days.map(([first, last]) => `[${first},${last}]`).join(",")}}`;
-const daysOf = ({ days, first_day, last_day }: Pick<Stored, "days" | "first_day" | "last_day">): Days => (days === null ? [[first_day, last_day]] : [...days.matchAll(/\[([\d-]{10}),([\d-]{10})\)/g)].map(([, first, end]) => [first, moveDay(end, -1)]));
+export const daysOf = ({ days, first_day, last_day }: Pick<Stored, "days" | "first_day" | "last_day">): Days => (days === null ? [[first_day, last_day]] : [...days.matchAll(/\[([\d-]{10}),([\d-]{10})\)/g)].map(([, first, end]) => [first, moveDay(end, -1)]));
 
 /** The first and the last day go along, for whoever only wants to know about when it was. */
 const setDays = (db: Queryable, id: number, days: Days) => db.query("update frondsight.imports set days = x.days, first_day = coalesce(lower(x.days), first_day), last_day = coalesce(upper(x.days) - 1, last_day) from (select $2::datemultirange as days) x where id = $1", [id, rangesOf(days)]);
@@ -86,7 +87,7 @@ export async function whatIsThere(site: Site, now = new Date()): Promise<There> 
 }
 
 export interface Import {
-  id: number; source: Source; /** What it calls itself on the page. */ name: string;
+  id: number; source: Source; /** Who counted, as the page calls them, and which website or property it was over there. */ name: string; about: string | null;
   /** "arriving" as long as pieces or answers come in, "settling" while the last sums are made, "leaving" while it is being taken back. */
   status: "arriving" | "settling" | "ready" | "leaving";
   days: Days; rows: number; timezone: string | null;
@@ -100,7 +101,7 @@ export async function listImports(site: Site): Promise<Import[]> {
   return (await importsOf(site, (text, values) => ask(site.id, text, values))).filter(({ source }) => source !== "own").map(one => {
     const { state } = one, status = state.leaving ? "leaving" : one.ready ? "ready" : state.all === undefined ? "arriving" : "settling";
     return {
-      id: one.id, source: one.source, name: SOURCES[one.source], status, days: daysOf(one), rows: one.rows, timezone: one.timezone,
+      id: one.id, source: one.source, name: SOURCES[one.source], about: state.name ?? null, status, days: daysOf(one), rows: one.rows, timezone: one.timezone,
       byKey: !!one.secret_enc, done: status === "arriving" && state.of ? Math.min(1, (state.done ?? 0) / state.of) : null, waits: state.wait ?? null, error: one.error,
       notes: [...(state.notes ?? []), ...(state.room ? [`There was room from ${dayText(state.room)} on.`] : [])], enough: status === "arriving" && !!state.whole, at: one.created_at,
     };
@@ -209,10 +210,12 @@ export async function keepAnswer(site: Site, id: number, lines: Line[], { cursor
     return true;
   });
 }
-/** Notes why a reader stopped: until a moment, or until somebody does something about it. */
-export const noteTrouble = (site: Site, id: number, error: string, wait?: Date) => tx(db => db.query("update frondsight.imports set error = $3, state = (state - 'wait') || jsonb_build_object('tries', coalesce((state->>'tries')::integer, 0) + 1) || $4 where id = $1 and site_id = $2 and not ready", [id, site.id, error.slice(0, 500), JSON.stringify(wait ? { wait: wait.toISOString() } : {})]));
+/** Notes why a reader stopped: until a moment, or until somebody does something about it. Without a text nothing is wrong, and it only waits. */
+export const noteTrouble = (site: Site, id: number, error: string | null, wait?: Date) => tx(db => db.query("update frondsight.imports set error = $3, state = (state - 'wait') || $4 || case when $3::text is null then '{}' else jsonb_build_object('tries', coalesce((state->>'tries')::integer, 0) + 1) end where id = $1 and site_id = $2 and not ready and not state ? 'leaving'", [id, site.id, error?.slice(0, 500) ?? null, JSON.stringify(wait ? { wait: wait.toISOString() } : {})]));
 /** Asks again at once, after somebody changed something at the other end. */
 export const tryAgain = (site: Site, id: number) => tx(db => db.query("update frondsight.imports set error = null, state = state - '{wait,tries}'::text[] where id = $1 and site_id = $2 and not ready", [id, site.id]));
+/** Another key in place of the first one, sealed. `newKey` asks before whether it is for the same website. */
+export const giveKey = (site: Site, id: number, secret: string) => tx(db => db.query("update frondsight.imports set secret_enc = $3, error = null, state = state - '{wait,tries}'::text[] where id = $1 and site_id = $2 and not ready and secret_enc is not null", [id, site.id, secret]));
 
 /**
  * Lets an import count with what a reader has brought so far, for when the key ended in the middle. Days and lists that are not
