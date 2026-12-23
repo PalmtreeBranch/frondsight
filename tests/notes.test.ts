@@ -84,7 +84,9 @@ describe("texts from outside", () => {
     expect(line("  two\n lines\t and \u202Ea trick\0 ")).toBe("two lines and a trick");
     expect(line("a".repeat(600))).toHaveLength(500);
     expect(line(5)).toBe("");
-    expect(plain("<p>One &amp; two</p><p>it&#x27;s <b>bold</b> &#8364;5 &nope; &#99999999;</p>")).toBe("One & two it's bold €5 &nope; &#99999999; ");
+    expect(line(plain("<p>One &amp; two</p><p>it&#x27;s <b>bold</b> &#8364;5 &nope; &#99999999;<br/>"))).toBe("One & two it's bold €5 &nope; &#99999999;");
+    // Hacker News writes only where a paragraph begins.
+    expect(line(plain("One.<p>Two<i>s</i>.<p>Three."))).toBe("One. Twos. Three.");
   });
   it("of a commit are its first line, and of a merge the next one that says something", () => {
     for (const [message, words] of [

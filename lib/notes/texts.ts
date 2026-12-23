@@ -8,8 +8,8 @@ import { READ, TEXT } from "./types.ts";
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", hellip: "…", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”" };
 const letter = (code: number) => (code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : "");
 export const decode = (text: string) => text.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));/gi, (all, hex, dec, name) => (hex ? letter(parseInt(hex, 16)) : dec ? letter(Number(dec)) : NAMED[name.toLowerCase()] ?? all));
-/** What a page with these tags would show as text. */
-export const plain = (html: string) => decode(html.replace(/<(?:br|\/p|\/div|\/li|\/h\d|hr)\b[^<>]*>/gi, " ").replace(/<[^<>]*>/g, ""));
+/** What a page with these tags would show as text. Some write only where a paragraph begins, and others only where it ends. */
+export const plain = (html: string) => decode(html.replace(/<\/?(?:br|p|div|li|h\d|hr)\b[^<>]*>/gi, " ").replace(/<[^<>]*>/g, ""));
 /** One line without marks that nobody sees. Counted as the database and the form count, so an emoji is two. */
 export const line = (text: unknown, most: number = TEXT.other): string => (typeof text === "string" ? cleanText(cleanText(text, READ).replace(/\s+/g, " ").trim(), most).trim() : "");
 

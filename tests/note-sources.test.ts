@@ -478,7 +478,7 @@ describe("the addresses that others send to", () => {
   });
   it("put the number of an account in place of its name, and keep the rest when Bluesky is silent", async () => {
     const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", { id } = await addSource(site, "posts", {}, person), { secret } = await connectionOf(site, id), named = (n: string) => ({ link: `https://bsky.app/profile/someuser.example.org/post/3n4q5acz3h22${n}` });
-    const page = (n: string) => `<blockquote data-bluesky-uri="at://${DID}/app.bsky.feed.post/3n4q5acz3h22${n}"><p lang="en">Words</p>&mdash; Some User <a href="#">December 20, 2026 at 9:00 AM</a></blockquote>`;
+    const page = (n: string) => `<blockquote data-bluesky-uri="at://${DID}/app.bsky.feed.post/3n4q5acz3h22${n}"><p lang="en">Words</p>&mdash; Some User <a href="#">2026-12-20T09:00:00.000Z</a></blockquote>`;
     hosts["embed.bsky.app"] = url => { const n = new URL(url.searchParams.get("url")!).pathname.at(-1)!; return n === "b" ? { status: 404 } : n === "c" ? { status: 403 } : { body: { html: page(n) } }; };
     expect(await tell(await answerHook("posts", secret!, post(JSON.stringify([named("a"), named("b"), named("c"), { text: "By hand" }]))))).toEqual([200, { notes: 2 }]);
     expect((await written()).map(([, text, link]) => text || link).sort()).toEqual(["By hand", `https://bsky.app/profile/${DID}/post/3n4q5acz3h22a`]);
