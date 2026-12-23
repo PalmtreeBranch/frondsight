@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import * as ads from "../app/actions/ads.ts";
 import * as apps from "../app/actions/apps.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
@@ -14,6 +15,7 @@ import * as notes from "../app/actions/notes.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
+import * as shares from "../app/actions/shares.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
 import * as care from "../app/actions/workspace.ts";
@@ -94,6 +96,9 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   lookAtFeed: site => notes.lookAtFeed(site, "https://example.com/feed"), lookForWords: site => notes.lookForWords(site, "bluesky", "Taken", ""), switchNewSites: site => notes.switchNewSites(site, false),
   makeBotKey: site => bots.makeBotKey(site), saveBots: site => bots.saveBots(site, { off: ["gptbot"], hidden: true }),
   askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
+  makeCostKey: site => ads.makeCostKey(site, "google"), connectMetaAds: site => ads.connectMetaAds(site, "x", "never"), chooseMetaAds: site => ads.chooseMetaAds(site, ["1"], false), readMetaAds: site => ads.readMetaAds(site, ""), endMetaAds: site => ads.endMetaAds(site, true), forgetCosts: site => ads.forgetCosts(site, "google"),
+  joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
+  shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 
@@ -103,7 +108,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -132,7 +137,7 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite"];
+    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));

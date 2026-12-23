@@ -16,6 +16,7 @@ import { Keys, type KeyRow } from "@/components/settings/keys";
 import { NotificationSettings } from "@/components/settings/notifications";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
 import { OtherPayments } from "@/components/settings/payments";
+import { Sharing } from "@/components/settings/sharing";
 import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
@@ -26,15 +27,17 @@ import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural } from "@/lib/core/sites.ts";
-import { ago, count } from "@/lib/format.ts";
+import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
 import { known } from "@/lib/query/known.ts";
+import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "bots", label: "Bots" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
 const FOR_VIEWERS = ["team", "install", "claude"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
@@ -53,6 +56,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
+    {tab === "sharing" && <Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <NotificationSettings site={site} member={member} />}
     {tab === "team" && <TeamSettings site={site} member={member} />}

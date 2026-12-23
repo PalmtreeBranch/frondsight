@@ -1,0 +1,4 @@
+/* A shared page scrolls as a whole. Its container has the name that the pages of the app react to. */
+.page { display: grid; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; background: var(--background); }
+.main { box-sizing: border-box; width: 100%; max-width: 1240px; margin: 0 auto; padding: clamp(16px, 3vw, 32px) clamp(16px, 3vw, 32px) 32px; container: screen-main / inline-size; }
+.foot { padding: 16px 16px 24px; color: var(--text-secondary); font-size: var(--text-sm); text-align: center; }

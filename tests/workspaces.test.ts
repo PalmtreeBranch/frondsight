@@ -17,6 +17,7 @@ import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe } from "../lib/stripe/connect.ts";
 import { readStripe } from "../lib/stripe/run.ts";
+import { shareSite } from "../app/actions/shares.ts";
 import { roomFor } from "../lib/workspace/caps.ts";
 import { addSource } from "../lib/sync/change.ts";
 import { listSources } from "../lib/sync/status.ts";
@@ -284,7 +285,8 @@ describe("the sites of a service", () => {
     await fill("api_keys", "site_id, name, kind, prefix, hash", "$1, n, 'read', 'x', n", 20); expect(await jo.run(() => makeKey("s1", "x", "read"))).toEqual(full("20 keys"));
     await fill("funnels", "site_id, name, steps", "$1, n, '[]'", 100); expect(await jo.run(() => saveFunnel("s1", null, { name: "x", entity: "account", window_hours: 24, steps }))).toEqual(full("100 funnels"));
     await fill("alert_rules", "site_id, name, kind, config", "$1, n, 'quiet', '{}'", 50); expect(await jo.run(() => saveRule("s1", { name: "x", kind: "quiet", config: { event: { event: "a" }, days: 3 } }))).toEqual(full("50 alerts"));
-    await fill("campaigns", "site_id, id, name", "$1, n, n", 500); expect(await jo.run(() => nameCampaign("s1", "1200000001", "x"))).toEqual(full("500 campaigns with a name")); expect(await jo.run(() => importSpend("s1", spend, { channel: "Paid search", source: "google" } as never))).toEqual(full("500 campaigns with a name")); expect(await count("spend")).toBe(0);
+    await fill("campaigns", "site_id, id, name", "$1, n, n", 500); expect(await jo.run(() => nameCampaign("s1", "1200000001", "x"))).toEqual(full("500 campaigns with a name")); expect(await jo.run(() => importSpend("s1", spend, { channel: "Paid search", source: "google" } as never))).toMatchObject({ ok: true, saved: 1, notes: [expect.stringMatching(/^A site has room for 500 campaigns with a name\..*All costs were saved\./)] }); expect(await count("spend")).toBe(1);
+    await fill("shares", "site_id, id, name, shows", "$1, n, n, '{web}'", 50); expect(await jo.run(() => shareSite("s1", { name: "x", money: false, password: "", ends: "never" }))).toEqual(full("50 shared links"));
     // One that has its name already can get another one.
     expect(await jo.run(() => nameCampaign("s1", "7", "Seven"))).toEqual({ ok: true });
     await fill("sources", "site_id, name, url_env, mapping", "$1, n, 'SOURCE_X_URL', '{}'", 5); await expect(addSource("s1", { name: "x", place: { address: "postgres://reader:secret@db.example.com/shop" }, mapping: {} })).rejects.toThrow(/^A site has room for 5 databases\./);

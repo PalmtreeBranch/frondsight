@@ -263,6 +263,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   sent: ["dpa", "The words of a message to a channel, a program or a device, until it has arrived", "id site_id rule_id kind key place account_id event_id about at delivered_at attempts try_at last_error"],
   push_devices: ["privacy", "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message", "id member_id endpoint_hash address_enc name short created_at ok_at failed_since"],
   mail_stops: ["privacy", "When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind", "site_id kind address_hash at"],
+  shares: ["privacy", "which links to the numbers of a site you made", "id site_id kind name shows settings password_hash expires_at created_by created_at seen_at views"],
   hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at"],
   members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
   workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
@@ -382,6 +383,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("fbab2f27e1ba7f0b0b694767e218c125826d4ad5dd1eb2d8391bf4f3ab425550");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c21829f96c23d7a069b54f5b1f894e87e076fc22bf611594193bbcc4a2b54ae0");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

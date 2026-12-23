@@ -2,21 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
-import type { BoardMetric, BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
+import { LinkButton } from "@/components/app/link-button";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
-import { count, money, pointLabels } from "@/lib/format.ts";
+import { count, money } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { productTotals } from "@/lib/query/accounts.ts";
 import { readFilters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
-import { blank, listRows, outcomes, type Outcomes } from "@/lib/query/outcomes.ts";
+import { boardOf, METRICS } from "@/lib/query/board.ts";
+import { listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -35,11 +36,6 @@ import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
 export const metadata: Metadata = { title: "Overview" };
 
-const METRICS: BoardMetric[] = [
-  { key: "visitors", label: "Visitors", unit: "count" }, { key: "visits", label: "Visits", unit: "count" }, { key: "pageviews", label: "Page views", unit: "count" },
-  { key: "bounceRate", label: "Bounce rate", unit: "percent", lowerIsBetter: true }, { key: "duration", label: "Visit time", unit: "seconds" },
-];
-const values = (point?: SeriesPoint) => Object.fromEntries([...METRICS.map(({ key }) => key), "imported"].map(key => [key, Number(point?.[key as "visitors"] ?? 0)]));
 /** Marks with the number of their point. In the night of a year that has an hour twice, two points have the same time, and the marks stand in their order. */
 const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return noted.flatMap(mark => { const point = series.findIndex(({ at }, i) => i >= from && at === mark.at); if (point < 0) return []; from = point + 1; return [{ ...mark, point }]; }); };
 /** The lists that come with the page. Those behind a tab are asked for when somebody opens it. */
@@ -57,14 +53,12 @@ export default async function Overview({ params, searchParams }: { params: Promi
     productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id), whoCounted(site, range), marks(site, range, memberView(member.role)),
     ...LISTS.map(async key => listRows(site, range, key, { filters, limit: 6, brought: (await brought)?.by.get(key) })),
   ]);
-  const at = (found: Outcomes | null, label: string) => (found ? { ...(found.points.get(label) ?? blank()) } : {});
-  const points: BoardPoint[] = web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...at(came, point.at) }, previous: was ? { ...values(was), ...at(past, was.at) } : {} }; });
   const board = {
-    totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals }, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals }, points, period: chartPeriod(range, site.timezone), currency: site.currency,
+    ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, card = { siteId: site.id, results, aim, currency: site.currency };
-  return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
     {sorting && <Sorting siteId={site.id} text={sorting} />}

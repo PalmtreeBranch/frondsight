@@ -35,6 +35,9 @@ const all = () => ({
   signInAddress: new Limiter(10, 20), signInEmail: new Limiter(30, 60), setup: new Limiter(10, 20), password: new Limiter(5, 10), preview: new Limiter(120, 120),
   register: new Limiter(10, 30), get registerAll() { return hosted() ? registerMany : registerFew; }, token: new Limiter(60, 120),
 
+  /** Pages that somebody shared: numbers that have to be worked out anew, by link, and tries at a password, by address and by link. */
+  shared: new Limiter(20, 40), shareTry: new Limiter(10 / HOUR, 10), shareTries: new Limiter(300 / HOUR, 300),
+
   // Only a hosted install asks these.
   /** What one address sends with the script while the month of its site is over the plan. By site and address. */
   overPlan: new Limiter(20, 100),
