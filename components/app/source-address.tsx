@@ -34,7 +34,7 @@ const PLACES = [
   ["DigitalOcean", "On the Overview page, under Connection Details, choose Public network and then Connection string."],
   ["Heroku", "The command heroku pg:credentials:url DATABASE shows it. A user that can only read takes a Standard plan or a larger one."],
   ["Amazon RDS", "Put it together yourself. The endpoint and the port stand under Connectivity & security, and the name of the database under Configuration. The database has to be publicly accessible."],
-  ["Google Cloud SQL", "Put it together yourself, from the public IP address of the instance, a user and the name of the database."],
+  ["Google Cloud SQL, Azure", "Put it together yourself, from the public address of the server, a user and the name of the database."],
   ["Your own server", "Put it together yourself. Postgres has to offer SSL and take connections from outside."],
 ];
 
