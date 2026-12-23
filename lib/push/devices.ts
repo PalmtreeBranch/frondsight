@@ -78,7 +78,7 @@ export async function changeDevice(memberId: string, id: string, { name, short }
 export async function removeDevice(memberId: string, id: string): Promise<void> { if (isUuid(id)) await sql("delete from frondsight.push_devices where member_id = $1 and id = $2", [memberId, id]); }
 /** For signing out: the browser somebody sits at. Without a member it goes whoever it belongs to, because whoever knows the address sits there. */
 export async function forgetDevice(endpoint: unknown): Promise<void> { if (typeof endpoint === "string") await sql("delete from frondsight.push_devices where endpoint_hash = $1", [hashOf(endpoint)]); }
-/** All devices of a person: for a new password, a new address, and "Sign out everywhere". Give it the transaction that does the rest. */
+/** All devices of a person: for a new password, and for "Sign out everywhere". Give it the transaction that does the rest. */
 export async function forgetDevices(memberId: string, db: { query(text: string, values: unknown[]): Promise<unknown> } = { query: sql }): Promise<void> { await db.query("delete from frondsight.push_devices where member_id = $1", [memberId]); }
 
 interface Row { id: string; address_enc: string; short: boolean; created_at: Date; failed_since: Date | null }
