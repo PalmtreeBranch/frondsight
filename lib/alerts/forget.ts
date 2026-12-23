@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../core/db.ts";
+import { asStored } from "./words.ts";
 
+/** Out of a text of its own a zero byte is taken by itself, see core/db.ts, and out of a list it is not. */
+const plain = (ids: string[]) => ids.map(id => id.replaceAll("\0", ""));
 /**
  * Takes along every message that says something about these accounts, users or visitors, whether it waits or went out, and
  * whatever still stands on the list of what just happened. Their events have to be gone already.
  */
 export async function forgetMessages(db: Queryable, siteId: string, accounts: string[], users: string[], visitors: string[] = []): Promise<void> {
-  await db.query("delete from frondsight.sent where site_id = $1 and (account_id = any($2) or about -> 'accounts' ?| $2 or about -> 'ids' ->> 'user' = any($3) or about -> 'ids' ->> 'visitor' = any($4))", [siteId, accounts, users, visitors]);
+  await db.query("delete from frondsight.sent where site_id = $1 and (account_id = any($2) or about -> 'accounts' ?| $2 or about -> 'ids' ->> 'user' = any($3) or about -> 'ids' ->> 'visitor' = any($4))", [siteId, ...[accounts, users, visitors].map(plain)]);
   await db.query("delete from frondsight.alert_queue q where q.site_id = $1 and not exists (select 1 from frondsight.events e where e.id = q.event_id)", [siteId]);
 }
 
@@ -18,7 +21,7 @@ export const ERASED = "erased";
  */
 export async function tellErased(db: Queryable, siteId: string, accountId: string): Promise<void> {
   await db.query("insert into frondsight.sent (site_id, kind, key, place, about) select $1, $2, $3, 'hook:' || id, $4::jsonb from frondsight.hooks where site_id = $1 and erased and enabled and last_at is not null",
-    [siteId, ERASED, `${ERASED}:${randomUUID()}`, JSON.stringify({ type: "account.erased", path: `/${encodeURIComponent(siteId)}/accounts`, message: { subject: "An account was erased", intro: "", lines: [] }, facts: { account: accountId } })]);
+    [siteId, ERASED, `${ERASED}:${randomUUID()}`, asStored({ type: "account.erased", path: `/${encodeURIComponent(siteId)}/accounts`, message: { subject: "An account was erased", intro: "", lines: [] }, facts: { account: accountId } })]);
 }
 
 /** A site that is deleted is in nobody's message of the morning any more, and a message about no site ends. */

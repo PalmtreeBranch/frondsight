@@ -16,7 +16,7 @@ import { ERASED } from "./forget.ts";
 import { raiseOff } from "./raise.ts";
 import { STOPPABLE, stillWant, stopLink, type StopKind } from "./stops.ts";
 import { addressBehind, type Way } from "./where.ts";
-import { forPhone, LATE, type Said, type Went, type Words } from "./words.ts";
+import { asStored, forPhone, LATE, type Said, type Went, type Words } from "./words.ts";
 
 /** One message to one place. `subject` and `body` are the customer's own words, as they stand in the rule now. */
 interface Row { id: string; rule_id: string | null; rule: string | null; kind: string; key: string; place: string; at: Date; attempts: number; events: number; about: Said | null; subject: string | null; body: string | null }
@@ -63,7 +63,7 @@ async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
 /** Sends a row that somebody holds, and writes down how it went. The words as they went out stay for whoever wants to read them later, and a second try says the same as the first. */
 async function attempt(site: Site, row: Row, named: boolean): Promise<Delivered> {
   const { sent, went } = await sendOne(site, row, { named }), next = nextTry(sent, row.attempts);
-  await sql("update frondsight.sent set delivered_at = case when $2 then now() else delivered_at end, try_at = $3, last_error = $4, about = case when kind = $6 and $3::timestamptz is null then null when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? JSON.stringify(went) : null, ERASED]);
+  await sql("update frondsight.sent set delivered_at = case when $2 then now() else delivered_at end, try_at = $3, last_error = $4, about = case when kind = $6 and $3::timestamptz is null then null when $5::jsonb is null or about is null then about else about || jsonb_build_object('went', $5::jsonb) end where id = $1", [row.id, sent.state === "sent", next, sent.state === "sent" ? null : sent.why, went ? asStored(went) : null, ERASED]);
   return sent;
 }
 /** One message to one place once more, right now. Undefined when there is no such row, when its words are gone, or when it is being sent at this moment. */

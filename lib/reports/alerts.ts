@@ -170,7 +170,9 @@ function whereOf(given: unknown, ways: Way[], before?: Rule): string[] | null | 
   if (given === undefined || given === null) return given;
   if (!Array.isArray(given) || !given.length) throw new Error('where must be a list such as ["anna@example.com"], or null for where all alerts of the site go.');
   const places = given.map(one => {
-    const said = String((one as { place?: unknown } | null)?.place ?? one).trim(); if (!said.includes("@")) return said;
+    const place = typeof one === "object" ? (one as { place?: unknown } | null)?.place : one;
+    // Anything else gets the answer for a place that is not there.
+    const said = typeof place === "string" ? place.trim() : ""; if (!said.includes("@")) return said;
     const way = ways.find(({ kind, name }) => kind === "mail" && name.toLowerCase() === said.toLowerCase()); if (!way) throw new Error(`Nobody who can open this site has the address ${said.slice(0, 200)}.`);
     return way.place;
   }), now = before ? ticked(before.to_whom, ways) : null;

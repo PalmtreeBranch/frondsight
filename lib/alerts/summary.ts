@@ -5,6 +5,7 @@ import { count, duration, money, percent, several } from "../format.ts";
 import { withQuery } from "../href.ts";
 import { valueLabel } from "../labels.ts";
 import type { Line, Message } from "../mail.ts";
+import { startOf } from "../names.ts";
 import { listNotes } from "../notes/store.ts";
 import { productTotals } from "../query/accounts.ts";
 import { askOne } from "../query/ask.ts";
@@ -134,7 +135,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   for (const [key, name] of LISTS) {
     const rows = (lists.get(key) ?? []).slice(0, BEST).filter(row => row.visitors || (result && amount(row)));
     if (!rows.length) continue;
-    const called = (row: ListRow) => { const label = valueLabel(key, row.value); return label.length > 80 ? `${label.slice(0, 79)}…` : label; };
+    const called = (row: ListRow) => { const label = valueLabel(key, row.value); return label.length > 80 ? `${startOf(label, 79)}…` : label; };
     lines.push({
       text: `${name}: ${rows.map(row => `${called(row)} (${[several(row.visitors, "visitor"), ...(result && amount(row) ? [result.unit === "money" ? write(amount(row)) : `${result.label}: ${write(amount(row))}`] : [])].join(", ")})`).join(", ")}`,
       head: [name, "Visitors", ...(result ? [result.label] : [])], rows: rows.map(row => ({ cells: [called(row), count(row.visitors), ...(result ? [write(amount(row))] : [])] })),

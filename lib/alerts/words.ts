@@ -34,6 +34,9 @@ export interface Said extends Values {
   /** It only says how many were held back, or how often something happened. */ held?: true; counted?: true; /** They were held back because the workspace had no mail left for that day. */ mails?: true;
 }
 
+/** What is known about a message, the way Postgres takes it. One sign that it refuses, out of a name that a stranger chose, would lose the message, and with it all that is written down together. */
+export const asStored = (what: Partial<Said> | Went): string => JSON.stringify(what, (_, value) => (typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value));
+
 const day = (at: Date, timeZone: string, now: Date) => { const year = (when: Date) => new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }).format(when); return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", ...(year(at) === year(now) ? {} : { year: "numeric" }) }).format(at); };
 /** "23 December, 14:05", as the field {{time}} says it. */
 export const moment = (at: Date, timeZone: string, now = new Date()) => `${day(at, timeZone, now)}, ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at)}`;

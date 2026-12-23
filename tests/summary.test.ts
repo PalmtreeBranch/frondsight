@@ -71,6 +71,11 @@ describe("what a summary says", () => {
     ]);
     const { html, text } = renderEmail(message); expect(html).toContain(">Last week</th>"); expect(html.match(/<table/g)).toHaveLength(6); expect(html).toMatch(/>Norway<\/td><td[^>]*>6<\/td><td[^>]*>SEK\s500<\/td>/); expect(text).toContain("- 27 visitors, 11 the week before\n");
   });
+  it("cuts a long name between two signs, or Postgres would refuse the whole summary", async () => {
+    const slack = chats.slack(), site = await makeSite("s1", { name: "Shop", slack_webhook_enc: encrypt(slack.url), weekly_summary: true }); await come(noon(15), 2, { channel: "Email", source: "letter", campaign: `${"c".repeat(78)}\u{1f600} and more` });
+    expect(texts(await said(site)).find(text => text.startsWith("Campaigns"))).toBe(`Campaigns: ${"c".repeat(78)}… (2 visitors)`);
+    expect(await sendWeeklyIfDue(site, MONDAY)).toBe(true); expect((await sql("select kind from frondsight.sent"))).toEqual([{ kind: "weekly" }]);
+  });
   it("tells a program the same in numbers", async () => {
     const site = await makeSite(); await come(noon(1), 1); await come(noon(8), 4); await come(noon(15), 3); await join(site, "ann", noon(17), { channel: "Email" }, 90);
     expect((await summaryOf(site, "week", MONDAY)).facts).toMatchObject({

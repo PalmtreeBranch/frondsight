@@ -78,6 +78,16 @@ describe("where messages go besides Slack and mail", () => {
     const { site } = await shop(); await wentQuiet("acme", "globex"); await evaluateAlerts((await siteById("s1", true))!); expect(await waiting()).toHaveLength(3);
     await eraseAccount(site.id, "acme"); expect(JSON.stringify(await sql("select * from frondsight.sent"))).not.toContain("acme"); expect(await waiting()).toEqual([]);
   });
+  it("is silenced by no name that a stranger chose, however it is cut", async () => {
+    // The name of an account is the start of its id, and here that ends in the middle of a sign.
+    const { site, discord } = await shop(), odd = `${"a".repeat(7)}\u{1f600}${"b".repeat(9)}`; await wentQuiet("acme", odd);
+    expect(await evaluateAlerts((await siteById("s1", true))!)).toMatchObject({ fired: 2, delivered: 2 }); await sendDue(async () => {}); expect(discord.seen).toHaveLength(1); expect(discord.seen[0].text).toContain("aaaaaaa"); expect(discord.seen[0].text).toContain("acme");
+    // Whatever else gets into a message, from another company or from a program, is written down as well as it can be.
+    expect(await tellSite(pool(), site, await waysOf(site), { kind: "import", key: "odd", about: { type: "message", path: "/s1", message: { subject: "Half \ud83d and\0 none", intro: "", lines: [] } } })).toBe(3);
+    expect((await sql("select distinct about->'message'->>'subject' as subject from frondsight.sent where key = 'odd'")).map(row => row.subject)).toEqual(["Half \ufffd and none"]);
+    // Postgres reads "acme" where a program wrote a zero byte behind it, so that account is erased, and those who want to hear it do.
+    await sql("update frondsight.hooks set erased = true where name = 'Robot'"); expect(await eraseAccount("s1", "acme\0")).toMatchObject({ found: true }); expect((await sql("select about->'facts'->>'account' as account from frondsight.sent where kind = 'erased'"))).toEqual([{ account: "acme" }]);
+  });
   it("tells the others when an address is switched off because it is gone for good", async () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });

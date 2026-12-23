@@ -2,7 +2,7 @@ import type { Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import type { Way } from "./where.ts";
-import type { Head, Said } from "./words.ts";
+import { asStored, type Head, type Said } from "./words.ts";
 
 /**
  * Turns what a rule found into rows of `sent`, one for each place. It never becomes a flood: the first message goes at once,
@@ -32,7 +32,7 @@ async function count(db: Queryable, site: Pick<Site, "id">, rule: Head, n: numbe
   await db.query(`insert into frondsight.sent as s (site_id, rule_id, rule, kind, key, place, about, events, try_at, last_error)
     select $1, $2::uuid, $3, $4, coalesce($2::uuid::text || ':', '') || $5::text || ':' || to_char(now() at time zone 'UTC', ${whole ? "'YYYY-MM-DD'" : `'YYYY-MM-DD"T"HH24'`}), p, $6::jsonb, $7, case when p <> 'none' then (date_trunc($8::text, now() at time zone 'UTC') + ('1 ' || $8::text)::interval) at time zone 'UTC' end, $9
     from unnest($10::text[]) as p on conflict (site_id, key, place) do update set events = s.events + excluded.events`,
-    [site.id, whole ? null : rule.id, whole ? null : rule.name, whole ? "alerts" : rule.kind, what, JSON.stringify({ [what]: true, ...(mails ? { mails } : {}), type: `alert.${what}`, path, ...(event ? { event } : {}), facts: whole ? {} : { rule: { id: rule.id, name: rule.name } } }), n, unit, why, to]);
+    [site.id, whole ? null : rule.id, whole ? null : rule.name, whole ? "alerts" : rule.kind, what, asStored({ [what]: true, ...(mails ? { mails } : {}), type: `alert.${what}`, path, ...(event ? { event } : {}), facts: whole ? {} : { rule: { id: rule.id, name: rule.name } } }), n, unit, why, to]);
 }
 const isMail = ({ place }: { place: string }) => place.startsWith("mail:");
 /** How many mails the alerts of the workspace can still send today. Nobody else has a limit. */
@@ -69,7 +69,7 @@ export async function put(db: Queryable, site: Pick<Site, "id">, rule: Head, pie
     if (hour >= HOURLY) return count(db, site, rule, n, now, "held");
     const { to, why } = placesOf(now), { rowCount } = await db.query(`insert into frondsight.sent (site_id, rule_id, rule, kind, key, place, account_id, event_id, about, events, try_at, last_error)
       select $1, $2::uuid, $3, $4, $2::uuid::text || ':' || $5::text, p, $6, $7, $8::jsonb, $9, case when p <> 'none' then now() + $10::int * interval '1 millisecond' end, $11 from unnest($12::text[]) as p on conflict do nothing`,
-      [site.id, rule.id, rule.name, rule.kind, key, account ?? null, event ?? null, JSON.stringify(said), n, Math.round(wait), why, to]);
+      [site.id, rule.id, rule.name, rule.kind, key, account ?? null, event ?? null, asStored(said), n, Math.round(wait), why, to]);
     if (rowCount) { messages++; hour++; day++; left -= now.places.filter(isMail).length; }
   };
   if (alone) { for (const piece of pieces) await add(piece, 1, 0); return messages; }
