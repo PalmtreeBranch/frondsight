@@ -3,7 +3,7 @@ import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
 import { facts, NO_BACKUPS, word } from "@/lib/legal/facts.ts";
-import { billingReady, operator } from "@/lib/operator.ts";
+import { billingReady, exampleLink, operator } from "@/lib/operator.ts";
 import { MODELS } from "@/lib/query/attribution-math.ts";
 import { PublicFrame } from "./frame";
 import page from "./page.module.css";
@@ -22,11 +22,12 @@ export const frontMetadata = (): Metadata => publicMetadata("/", { absolute: `Fr
 /** What visitors of a hosted install see at "/": the way of one customer down the page, and at each station what FrondSight shows about all of them. */
 export function FrontPage() {
   const fact = facts(), where = [fact.region, fact.companies, operator()?.backupDays === 0 && NO_BACKUPS].filter(Boolean).join(" "), [before, after] = where.split(AGREEMENT);
+  const example = exampleLink();
   return <PublicFrame>
     <div className={page.page} data-arc-density="comfortable">
       <section className={page.field} aria-labelledby="title"><div className={cx(page.inside, styles.hero)}>
         <h1 id="title">{TITLE}</h1>
-        <div className={styles.what}><p>{WHAT}</p><Start /></div>
+        <div className={styles.what}><p>{WHAT}</p><Start />{example && <a className={styles.example} href={example}>See a live example</a>}</div>
         <figure className={styles.way}>
           <ol>{way.map((mark, i) => <li key={i} data-mark={i < way.length - 2 ? undefined : ""}><span>Day {mark.day}</span><p><strong>{mark.title}</strong>{mark.detail}</p></li>)}</ol>
           <figcaption>One customer of our demo, a made-up answering service for restaurants. A visitor is recognised on another day only if they agreed.</figcaption>

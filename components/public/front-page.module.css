@@ -6,6 +6,7 @@
 .hero > h1 { grid-column: 1 / -1; margin-bottom: clamp(32px, 5vw, 64px); }
 .what { display: grid; grid-column: 2; grid-row: 2; align-content: start; gap: 28px; padding-bottom: clamp(56px, 7vw, 88px); font-size: var(--text-lg); }
 .what > p { font-size: var(--text-xl); letter-spacing: -.015em; line-height: 1.4; }
+.example { justify-self: start; color: inherit; text-decoration: underline; text-underline-offset: .2em; }
 
 .way { position: relative; grid-column: 1; grid-row: 2; padding-bottom: clamp(56px, 7vw, 88px); }
 .way::before { position: absolute; top: .9rem; bottom: 0; left: calc((var(--dot) - var(--stem)) / 2); width: var(--stem); background: var(--brand-field-ink); content: ""; }

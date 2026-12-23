@@ -184,6 +184,11 @@ describe("the prices", () => {
   });
 });
 
+it("leads to a live example when the operator shares one, and never away from here", async () => {
+  service(); expect(await show("/")).not.toContain("live example");
+  for (const link of ["https://analytics.example.com/share/abcDEF123456_-", " /share/abcDEF123456_-?range=30d "]) { service({ EXAMPLE_LINK: link }); expect(await show("/")).toContain('href="/share/abcDEF123456_-">See a live example</a>'); }
+  for (const link of ["", "https://elsewhere.example/", "/share/", "/share/abc", "javascript:alert(1)//share/abcDEF123456/x"]) { service({ EXAMPLE_LINK: link }); expect(await show("/"), link).not.toContain("live example"); }
+});
 it("says before anybody signs up where the data is, and that there are no backups when there are none", async () => {
   service();
   expect(words(await show("/"))).toContain("Your data and its backups are kept in Germany."); expect(words(await show("/"))).not.toContain(NO_BACKUPS);

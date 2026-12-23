@@ -46,7 +46,7 @@ A few of the settings go straight into the terms and the data processing agreeme
 - `SUBPROCESSORS` names at least the company of the server, that of the storage and that of the mail server. For one outside the European Economic Area, the fourth part names the ground for handing data there. Before another company gets to handle customers' data, or the data goes to another country, write to all customers with `./service.sh announce` at least 30 days before, and change the setting on the day that you named. The agreement promises that.
 - `BACKUP_DAYS` is how long deleted data can live on in the backups, and the backups here follow it. It is 9 or more. `0` tells customers that there are no backups, so never write that while there are some.
 
-Whoever is not signed in now sees a front page. It is public like `/pricing`, `/terms`, `/privacy` and `/dpa`, and these five are all that search engines may list, once nothing is missing. To count the visits to them with FrondSight itself, add a site for your own domain and put its id into `OWN_SITE`.
+Whoever is not signed in now sees a front page. It is public like `/pricing`, `/terms`, `/privacy` and `/dpa`, and these five are all that search engines may list, once nothing is missing. To count the visits to them with FrondSight itself, add a site for your own domain and put its id into `OWN_SITE`. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
 
 ## Mail
 

@@ -19,6 +19,8 @@ const known = (value: string | undefined) => (isNone(value) ? undefined : given(
 export function supportEmail(): string | undefined {
   try { return hosted() ? checkEmail(process.env.SUPPORT_EMAIL) : undefined; } catch { return undefined; }
 }
+/** The page that the operator shared so everybody can see what the reports look like. Only the path counts, so nobody is led away from here. */
+export const exampleLink = (): string | undefined => (hosted() ? given(process.env.EXAMPLE_LINK)?.match(/\/share\/[\w-]{8,100}(?=$|[?#])/)?.[0] : undefined);
 /** What follows a sentence about something that went wrong here: where the reason stands, or on a service whom to write to. */
 export function whereToTurn(): string {
   const support = supportEmail();
