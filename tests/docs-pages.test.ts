@@ -92,18 +92,22 @@ describe("a place that a guide names", () => {
   it("is where the app has it", () => {
     const tabs = [...read("app/[site]/settings/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)].map(match => [match[2], match[1]]);
     expect(tabs.length).toBeGreaterThan(8);
-    for (const [label, tab] of tabs) expect(placeOf(`Settings → ${label}`, { hosted: false, editor: true })).toBe(`settings?tab=${tab}`);
-    for (const page of ["sources", "leads", "revenue"]) for (const [, value, label] of read(`app/[site]/${page}/page.tsx`).match(/const VIEWS = .*?;/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)) expect([undefined, `${page}?view=${value}`]).toContain(placeOf(`${page[0].toUpperCase()}${page.slice(1)} → ${label}`, { hosted: false, editor: true }));
-    expect(placeOf("Settings, Sharing, \"Make the link\"", { hosted: true, editor: true })).toBe("settings?tab=sharing"); expect(placeOf("Settings > Notifications", { hosted: true, editor: true })).toBe("settings?tab=notifications");
+    for (const [label, tab] of tabs) expect(placeOf(`Settings → ${label}`, { hosted: false, edits: true, runs: true })).toBe(`settings?tab=${tab}`);
+    for (const page of ["sources", "leads", "revenue"]) for (const [, value, label] of read(`app/[site]/${page}/page.tsx`).match(/const VIEWS = .*?;/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)) expect([undefined, `${page}?view=${value}`]).toContain(placeOf(`${page[0].toUpperCase()}${page.slice(1)} → ${label}`, { hosted: false, edits: true, runs: true }));
+    expect(placeOf("Settings, Sharing, \"Make the link\"", { hosted: true, edits: true, runs: true })).toBe("settings?tab=sharing"); expect(placeOf("Settings > Notifications", { hosted: true, edits: true, runs: true })).toBe("settings?tab=notifications");
   });
   it("is left as words for somebody who does not have it", () => {
-    for (const said of ["Settings → Team", "Settings → Server"]) expect(placeOf(said, { hosted: true, editor: true }), said).toBeUndefined();
-    expect(placeOf("Settings → Sharing", { hosted: false, editor: false })).toBeUndefined(); expect(placeOf("Settings → Tracking", { hosted: false, editor: false })).toBe("settings?tab=install");
-    for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, editor: true }), said).toBeUndefined();
+    for (const said of ["Settings → Team", "Settings → Server"]) expect(placeOf(said, { hosted: true, edits: true, runs: true }), said).toBeUndefined();
+    expect(placeOf("Settings → Sharing", { hosted: false, edits: false, runs: false })).toBeUndefined(); expect(placeOf("Settings → Tracking", { hosted: false, edits: false, runs: false })).toBe("settings?tab=install");
+    // Somebody who may change a site and is no admin sees nothing of the server.
+    expect(placeOf("Settings → Server", { hosted: false, edits: true, runs: false })).toBeUndefined(); expect(placeOf("Settings → Sharing", { hosted: false, edits: true, runs: false })).toBe("settings?tab=sharing");
+    for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, edits: true, runs: true }), said).toBeUndefined();
   });
   it("can be one of a service, and is one for whoever has it", () => {
-    const here = { hosted: true, member: true, workspace: "7f" }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
+    const here = { hosted: true, member: true, workspace: "7f", runs: true }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
     for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
+    // Only an admin has the tab with the data.
+    expect(["Plan", "People", "Data"].map(label => pageOf(`Workspace → ${label}`, { ...here, runs: false }))).toEqual(["/workspace/7f?tab=plan", "/workspace/7f?tab=people", undefined]);
     expect(pageOf("Your account", here)).toBe("/account"); expect(pageOf("Your account", { hosted: true, member: false })).toBeUndefined(); expect(pageOf("Pricing", { hosted: true, member: false })).toBe("/pricing"); expect(pageOf("Pricing", { ...here, hosted: false })).toBeUndefined();
     for (const said of ["Workspace", "Workspace → constructor", "Plan", ""]) expect(pageOf(said, here), said).toBeUndefined();
   });
@@ -197,6 +201,11 @@ describe("the examples", () => {
     for (const asked of ["theirs1", "no-such-1", "<script>"]) { html = await open(`/docs/tracking?site=${encodeURIComponent(asked)}`, browser); expect(tag(html), asked).toBe("your-site-id"); expect(html).not.toContain("Theirs"); expect(html).not.toContain(asked); }
     // The sign-in leads back to the address that somebody opened. Nothing else says that there is such a site.
     const back = `/login?next=${encodeURIComponent("/docs/tracking?site=one1")}`; html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).toContain(back); expect(html.replaceAll(back, "")).not.toMatch(/one1|One </);
+  });
+  it("lead to a tab of the app only for whoever has it", async () => {
+    off = hostedOn(); await reset(); const admin = await makeMember(), viewer = await makeMember("viewer@example.com", "viewer", admin.workspace); await makeSite("one1", { workspace_id: admin.workspace });
+    const tabs = async (who: typeof admin) => [...new Set([...(await open("/docs/settings", await signedIn(who))).matchAll(/href="\/(?:one1\/settings|workspace\/[\w-]+)\?tab=(\w+)"/g)].map(([, tab]) => tab))].sort();
+    expect(await tabs(viewer)).toEqual(["people", "plan"]); expect(await tabs(admin)).toEqual(["data", "people", "plan"]);
   });
   it("lead to other files of the repository at GitHub, and to what the install hands out itself here", () => {
     expect(leads("server.md#answers", "tracking")).toBe("/docs/server#answers"); expect(leads("../tracking.md#events", "install/next")).toBe("/docs/tracking#events"); expect(leads("../sdk/frondsight.mjs", "server")).toBe("/sdk/frondsight.mjs");

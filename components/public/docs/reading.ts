@@ -22,10 +22,10 @@ export const reading = cache(async (): Promise<Reading> => {
   try { if (member) sites = await sitesFor(member.id); } catch (error) { unstable_rethrow(error); }
   const chosen = sites.find(site => site.id === wanted), site = chosen ?? (sites.length === 1 ? sites[0] : undefined);
   // Several sites can still belong to a single workspace.
-  const workspaces = new Set(sites.map(one => one.workspace_id)), workspace = site?.workspace_id ?? (workspaces.size === 1 ? sites[0].workspace_id : undefined);
+  const own = site ?? (new Set(sites.map(one => one.workspace_id)).size === 1 ? sites[0] : undefined), edits = !!own && own.role !== "viewer", runs = own?.role === "admin";
   return {
     member, sites, site, here: asked.pathname, asked: asked.searchParams.get("q") ?? "", filling: { address: await requestOrigin(), site: site?.id },
     way: to => { if (!chosen || sites.length < 2 || !to.startsWith("/docs")) return to; const [path, hash] = to.split("#"); return `${path}${path.includes("?") ? "&" : "?"}site=${chosen.id}${hash ? `#${hash}` : ""}`; },
-    place: said => { const to = site && placeOf(said, { hosted: hosted(), editor: site.role !== "viewer" }); return to ? `/${site.id}/${to}` : pageOf(said, { hosted: hosted(), member: !!member, workspace }); },
+    place: said => { const to = site && placeOf(said, { hosted: hosted(), edits, runs }); return to ? `/${site.id}/${to}` : pageOf(said, { hosted: hosted(), member: !!member, workspace: own?.workspace_id, runs }); },
   };
 });

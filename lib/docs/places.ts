@@ -8,21 +8,23 @@ const PLACES: Record<string, Record<string, string>> = {
 const FOR_VIEWERS = ["Tracking", "Claude", "Team"];
 /** What is not in the settings of a service: its people stand on the page of the workspace, and its server is not theirs. */
 const OWN_INSTALL = ["Team", "Server"];
+/** Tabs of a site and of a workspace that only an admin has. */
+const FOR_ADMINS = ["Server", "Data"];
 
 /** The tabs of a workspace, which only a service has. */
 const OF_WORKSPACE: Record<string, string> = { Plan: "plan", People: "people", Data: "data" };
 
 const partsOf = (said: string) => said.split(/\s*(?:→|>|,)\s*/);
-/** Where it is, for whoever reads. Nothing when the words name no such place, or one that this reader does not have. */
-export function placeOf(said: string, { hosted, editor }: { hosted: boolean; editor: boolean }): string | undefined {
+/** Where it is, for whoever reads: `edits` for somebody who may change a site, and `runs` for an admin. Nothing when the words name no such place, or one that this reader does not have. */
+export function placeOf(said: string, { hosted, edits, runs }: { hosted: boolean; edits: boolean; runs: boolean }): string | undefined {
   const [page, part] = partsOf(said), place = Object.hasOwn(PLACES, page) && Object.hasOwn(PLACES[page], part ?? "") ? PLACES[page][part] : undefined;
-  return page === "Settings" && ((hosted && OWN_INSTALL.includes(part)) || (!editor && !FOR_VIEWERS.includes(part))) ? undefined : place;
+  return page === "Settings" && ((hosted && OWN_INSTALL.includes(part)) || (!edits && !FOR_VIEWERS.includes(part)) || (!runs && FOR_ADMINS.includes(part))) ? undefined : place;
 }
 /** The same for the pages of a service that belong to no site, as whole addresses: the prices for everybody, and the rest for whoever is signed in. */
-export function pageOf(said: string, { hosted, member, workspace }: { hosted: boolean; member: boolean; workspace?: string }): string | undefined {
+export function pageOf(said: string, { hosted, member, workspace, runs = false }: { hosted: boolean; member: boolean; workspace?: string; runs?: boolean }): string | undefined {
   const [page, part] = partsOf(said);
   if (!hosted) return undefined;
   if (said === "Pricing") return "/pricing";
   if (said === "Your account") return member ? "/account" : undefined;
-  return page === "Workspace" && workspace && Object.hasOwn(OF_WORKSPACE, part ?? "") ? `/workspace/${workspace}?tab=${OF_WORKSPACE[part]}` : undefined;
+  return page === "Workspace" && workspace && Object.hasOwn(OF_WORKSPACE, part ?? "") && (runs || !FOR_ADMINS.includes(part)) ? `/workspace/${workspace}?tab=${OF_WORKSPACE[part]}` : undefined;
 }
