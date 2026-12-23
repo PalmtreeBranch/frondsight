@@ -102,7 +102,10 @@ https:// {
 	import names
 }
 
-# The same without https, and without sending anybody there: a name that goes through the proxy of Cloudflare can need it.
+# Without https there is only the way to it. The proxy of Cloudflare can be set to go on without https, and would lead in a
+# circle then, so whoever put it in front of their name gets the script and visits through this way as well.
 http:// {
+	@direct not header Cf-Ray *
+	redir @direct https://{host}{uri} 308
 	import names
 }
