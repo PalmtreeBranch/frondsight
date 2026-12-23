@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, makeSite, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { notify } from "../lib/alerts/notify.ts";
 import { mailProblem, mailReady, renderEmail, sendMail, type Mail } from "../lib/mail.ts";
@@ -57,7 +57,8 @@ describe("a message on a hosted install", () => {
   });
   it("tells people of an alert why they get it", async () => {
     service();
-    await notify(await makeSite("s1", { name: "Shop", alert_emails: ["jo@example.com"] }), message);
+    const { workspace } = await makeMember("jo@example.com");
+    await notify(await makeSite("s1", { workspace_id: workspace, name: "Shop", alert_emails: ["jo@example.com"] }), message);
     expect(box.letters[0].text).toContain("because your address is on the list for messages about Shop.");
   });
 });
