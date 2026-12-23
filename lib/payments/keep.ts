@@ -62,8 +62,8 @@ export interface Kept {
   visits: number; marks: number;
   /** Paid with a test card, taken by the shop's own Stripe that is connected here as well, from before `since`, for a product that does not count, erased or ignored, in a full month. */
   tests: number; through: number; early: number; others: number; gone: number; left: number;
-  /** Refunds of payments that are not here. */
-  lone: number;
+  /** The payments, by their ids at the provider, that are not here although money went back from them. */
+  lone: string[];
   /** What was sold, to choose from. A payment without a name is counted. */
   products: Product[]; nameless: number;
 }
@@ -85,7 +85,6 @@ const STORED = `s.id, s.account_id, s.customer_id, s.plan, s.status, coalesce(s.
 const later = (a: Date, b: Date | null | undefined) => (b && b > a ? b : a), unique = <T>(list: T[]) => [...new Set(list)];
 const same = (a: Date | null | undefined, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
 const partsOf = (line: Line) => (typeof line.props.subscription === "string" ? line.props.subscription.split(" ") : []);
-const soldAs = (products: Product[]) => products.map(({ id, name }) => id ?? name).find(Boolean) ?? null;
 
 class Keeper {
   private readonly db: Queryable; private readonly site: Site; private readonly provider: Other; private readonly told: Told; private readonly options: Keeping;
@@ -99,9 +98,11 @@ class Keeper {
   private readonly accounts = new Set<string>();
   /** Payments that were left out just now. */
   private readonly out = new Set<string>();
+  /** Subscriptions that are new or not as they were. */
+  private readonly changed = new Set<string>();
   private owners!: Owners;
   private readonly whose = new Map<object, Paid>(); private readonly found = new Map<object, Owner | null>();
-  readonly kept: Kept = { payments: 0, refunds: 0, subscriptions: 0, visits: 0, marks: 0, tests: 0, through: 0, early: 0, others: 0, gone: 0, left: 0, lone: 0, products: [], nameless: 0 };
+  readonly kept: Kept = { payments: 0, refunds: 0, subscriptions: 0, visits: 0, marks: 0, tests: 0, through: 0, early: 0, others: 0, gone: 0, left: 0, lone: [], products: [], nameless: 0 };
 
   constructor(db: Queryable, site: Site, provider: Other, told: Told, options: Keeping) {
     this.db = db; this.site = site; this.provider = provider; this.told = told; this.options = options;
@@ -110,7 +111,10 @@ class Keeper {
   private key(id: string) { return keyOf(this.provider, id); }
   /** A guest of a shop has no number. The order stands for them, as the plugin for WordPress says it too. */
   private customer(who: Whose, order?: string): string | null { return who.customer ? customerOf(this.provider, who.customer) : this.provider === "woocommerce" && order ? customerOf(this.provider, `order_${order}`) : null; }
+  /** What was sold, as far as it says nothing about a person. */
   private nameOf(products: Product[]): string | null { const { name } = cleanProps({ name: products[0]?.name }, this.site.privacy_guard).props; return typeof name === "string" ? name : null; }
+  /** What stands for a product in `Only`: its id, or its name where there is none. */
+  private markOf(product: Product | undefined): string | null { return product ? product.id ?? this.nameOf([product]) : null; }
 
   async run(): Promise<Kept> {
     // One after the other. Otherwise a message and a reading would not see what the other is just writing down, and both would count it.
@@ -123,7 +127,7 @@ class Keeper {
     await this.findOwners(payments, news.filter(payment => payment.through === "stripe" && this.out.has(this.key(payment.id))), subscriptions, keys);
     await this.keepSubscriptions(subscriptions);
 
-    await this.byKey([...keys, ...refunds.map(refund => this.key(refund.id)), ...disputes.map(dispute => this.disputed(dispute)), ...[...this.starts.keys()].map(order => this.key(order)), ...this.dropped]);
+    await this.byKey([...keys, ...this.out, ...refunds.map(refund => this.key(refund.id)), ...disputes.map(dispute => this.disputed(dispute)), ...[...this.starts.keys()].map(order => this.key(order))]);
     // A refund can have been here before its payment.
     await this.by("payment", [...keys, ...this.out]);
     for (const key of this.out) if (this.sure && this.lines.has(key)) for (const line of [this.lines.get(key)!, ...this.backOf(key)]) this.drop(line.key);
@@ -160,18 +164,18 @@ class Keeper {
   // ---- What counts ----
 
   /** Whether something is one of the products that count here. A payment that names none follows its subscription. */
-  private counts(products: Product[], subscription: Product | string | null): boolean {
-    const { only } = this.options, sold = products.flatMap(({ id, name }) => id ?? name ?? []);
+  private counts(products: Product[], subscription: string | null): boolean {
+    const { only } = this.options, sold = products.flatMap(product => this.markOf(product) ?? []);
     if (!only) return true;
-    if (sold.length) return sold.some(name => only.products.includes(name));
-    return subscription ? only.products.includes(String(subscription)) : only.nameless;
+    if (sold.length) return sold.some(mark => only.products.includes(mark));
+    return subscription ? only.products.includes(subscription) : only.nameless;
   }
   private async choose(payments: Payment[], subscriptions: Subscribed[]): Promise<Payment[]> {
-    const { kept } = this, plans = new Map(subscriptions.map(({ id, products }) => [this.key(id), soldAs(products)])), products = new Map<string, Product>();
+    const { kept } = this, plans = new Map(subscriptions.map(({ id, products }) => [this.key(id), this.markOf(products[0])])), products = new Map<string, Product>();
     const plan = (subscription: string | null) => { const id = subscription && this.key(subscription); return id ? plans.get(id) ?? (this.subs.get(id)?.props.product as string | undefined) ?? null : null; };
-    for (const product of [...payments, ...subscriptions].flatMap(item => item.products)) if (product.id ?? product.name) products.set(product.id ?? product.name!, { id: product.id, name: this.nameOf([product]) ?? products.get(product.id ?? product.name!)?.name ?? null });
+    for (const product of [...payments, ...subscriptions].flatMap(item => item.products)) { const mark = this.markOf(product); if (mark) products.set(mark, { id: product.id, name: this.nameOf([product]) ?? products.get(mark)?.name ?? null }); }
     kept.products = [...products.values()];
-    kept.nameless = payments.filter(payment => !soldAs(payment.products) && !plan(payment.subscription)).length;
+    kept.nameless = payments.filter(payment => !payment.products.some(product => this.markOf(product)) && !plan(payment.subscription)).length;
     const stripe = payments.some(({ through }) => through === "stripe") && !!(await this.db.query("select 1 from frondsight.stripe_connections where site_id = $1", [this.site.id])).rowCount;
     return payments.filter(payment => {
       const why = payment.through === "stripe" && stripe ? "through" : this.since && payment.at < this.since ? "early" : !this.counts(payment.products, plan(payment.subscription)) ? "others" : null;
@@ -191,7 +195,7 @@ class Keeper {
     const visits = numbers.length ? await this.options.checkouts?.(this.db, numbers) : undefined;
     this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, visits);
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
-    // Whoever pays gets an account. Somebody who has only begun a trial, or paid elsewhere, gets none from that alone.
+    // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
     // The older ones first, so that the newest word about a customer is the last.
     for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) this.found.set(item, await this.owners.find(entry, (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, maybe.has(item)));
@@ -215,6 +219,7 @@ class Keeper {
       const next = this.shape(item, id, old), row: Stored = { id, account_id: next.accountId ?? old?.account_id ?? null, customer_id: next.customerId ?? null, plan: next.plan, status: next.status, currency: next.currency, monthly: next.monthly, started_at: next.startedAt, trial_ends_at: next.trialEndsAt ?? null, canceled_at: next.canceledAt ?? null, ends_at: next.endsAt ?? null, ended_at: next.endedAt ?? null, props: next.props ?? {}, lasting: next.lasting ?? [], told_at: item.at, last: old?.last ?? null };
       seen.set(id, item.at); this.subs.set(id, row);
       if (old && facts(old) === facts(row)) continue;
+      this.changed.add(id);
       if (!old) kept.subscriptions++;
       // An amount in another currency cannot be compared with the one before it, so it begins anew.
       if (old && old.currency !== row.currency) await dropSubscriptions(db, site.id, [id]);
@@ -227,13 +232,14 @@ class Keeper {
   }
   /** What the provider says, with what only we know from before. */
   private shape(item: Subscribed, id: string, old: Stored | undefined): Subscription {
-    const plan = this.nameOf(item.products), product = soldAs(item.products), quantity = item.quantity && item.quantity > 1 ? item.quantity : null, monthly = Math.min(round(item.monthly, 4), MOST), began = item.began ?? null;
+    const plan = this.nameOf(item.products), product = this.markOf(item.products[0]), quantity = item.quantity && item.quantity > 1 ? item.quantity : null, monthly = Math.min(round(item.monthly, 4), MOST), began = item.began ?? null;
     const alike = old && old.currency === item.currency && old.props.product === (product ?? undefined) && old.props.quantity === (quantity ?? undefined) && old.props.interval === (item.interval ?? undefined);
     const rough = item.rough ? !alike || old.props.rough === true : false;
     // Some never say when it was called off or ended, only that it is. Then the first time that this was seen stays.
     const since = (at: Date | null, before: Date | null | undefined) => (at && before && same(at, item.at) ? before : at);
-    // Nor do all of them say afterwards that there was a trial. One that was cut short ended when it was first seen without.
-    const trial = item.trialEndsAt ?? old?.trial_ends_at ?? null, trialEndsAt = trial && item.status !== "trial" && trial > item.at && !item.byDates ? item.at : trial;
+    // Nor do all of them say afterwards that there was a trial. One that was cut short ended when it was first seen without, whatever its dates say.
+    const trial = item.trialEndsAt ?? old?.trial_ends_at ?? null, over = old && old.status !== "trial" ? old.trial_ends_at : null;
+    const trialEndsAt = !trial || item.byDates || item.status === "trial" || item.status === "ended" ? trial : over && over < trial ? over : trial > item.at ? item.at : trial;
     return {
       id, source: this.provider as "stripe", accountId: this.accountOf(item), customerId: this.customer(item) ?? old?.customer_id ?? null, plan: plan ?? (alike ? old.plan : null), status: item.status, currency: item.currency, monthly: item.rough && alike ? old.monthly : monthly,
       startedAt: later(item.startedAt, item.before?.at), trialEndsAt, canceledAt: since(item.canceledAt, old?.canceled_at), endsAt: item.endsAt, endedAt: since(item.endedAt, old?.ended_at), pausedAt: item.pausedAt, byDates: item.byDates, lasting: item.lasting,
@@ -279,7 +285,7 @@ class Keeper {
   /** A line for money that went back. Without its payment it can only wait here for that one where nobody reads with a key. Otherwise the payment was left out, and there is nothing to take off. */
   private back(key: string, paid: string, item: Refund | Dispute, amount: number, dispute: boolean) {
     const line = this.lines.get(paid), there = this.lines.get(key), currency = item.currency ?? line?.currency, customer = item.customer ? customerOf(this.provider, item.customer) : null;
-    if (!line && !there && (this.whole || this.since || this.out.has(paid))) { this.kept.lone++; return; }
+    if (!line && !there && (this.whole || this.since || this.out.has(paid))) { this.kept.lone.push(item.payment); return; }
     if (!currency || amount <= 0) { if (there && this.sure && amount <= 0) this.drop(key); return; }
     if (there) {
       if (!item.rough) there.at = item.at;
@@ -294,9 +300,9 @@ class Keeper {
     const paid = this.key(refund.payment), key = this.key(refund.id);
     if (refund.state === "open" || this.owners.gone("payment", paid)) return;
     if (refund.state === "off") { this.drop(key); return; }
-    // A provider that only knows what has gone back in all: what is new is the difference to what is here.
-    const before = refund.sum ? -total(this.backOf(paid).filter(line => line.key !== key && !line.props.dispute)) : 0;
-    this.back(key, paid, refund, round(refund.amount - before), false);
+    // A provider that only knows what has gone back in all: what is new is the difference to what is here. A step that is here stays as it was.
+    const there = refund.sum ? this.lines.get(key) : undefined, before = refund.sum ? -total(this.backOf(paid).filter(line => !line.props.dispute)) : 0;
+    this.back(key, paid, refund, there ? -there.amount : round(refund.amount - before), false);
   }
   private takeBack(dispute: Dispute) {
     const paid = this.key(dispute.payment), key = this.disputed(dispute), line = this.lines.get(paid);
@@ -313,7 +319,7 @@ class Keeper {
     const news = [...this.said.keys()].flatMap(key => { const line = this.lines.get(key); return line ? [line] : []; });
     // An order that a subscription began with is here already, and only now somebody says so.
     for (const [order, ids] of this.starts) { const line = this.lines.get(this.key(order)); if (line && line.name !== "refund") { line.props = { ...line.props, subscription: unique([...partsOf(line), ...ids]).join(" ") }; news.push(line); } }
-    const touched = new Set([...news.flatMap(partsOf), ...subscriptions.map(({ id }) => this.key(id)).filter(id => this.subs.has(id) && this.borrows())]);
+    const touched = new Set([...news.flatMap(partsOf), ...this.changed, ...(this.borrows() ? subscriptions.map(({ id }) => this.key(id)).filter(id => this.subs.has(id)) : [])]);
     await this.by("customer", unique([...news.filter(line => partsOf(line).length).map(line => line.props.customer), ...[...touched].map(id => this.subs.get(id)?.customer_id)]).filter((id): id is string => typeof id === "string"), "and e.revenue > 0 and e.props ->> 'subscription' is not null");
     for (const id of touched) this.judge(id, [...this.lines.values()].filter(line => line.name !== "refund" && partsOf(line).includes(id)).sort(byTime));
     for (const line of this.lines.values()) if (line.name !== "refund") {
@@ -338,16 +344,16 @@ class Keeper {
     const first = (line: Line) => (this.since && (!began || began < this.since) ? false : this.whole ? true : !!began && line.at.getTime() - began.getTime() < .9 * length + DAY);
     let until = -Infinity;
     lines.forEach((line, index) => {
-      const said = this.said.get(line.key), word = (said ? said.reason : line.props.reason) as Reason | null | undefined ?? null;
-      // Creem never says which it is. A payment for a period that begins before the last one is over was made for a change.
+      // Creem never says which it is, so what stands there was worked out here. A payment for a period that begins before the last one is over was made for a change.
+      const said = this.said.get(line.key), word = (said ? said.reason : line.props.until ? null : line.props.reason) as Reason | null | undefined ?? null;
       const from = said?.period?.from ?? line.at, again: Reason = word && word !== "new" ? word : from.getTime() < until - DAY ? "change" : "renewal";
       const reason = index === 0 && !moved && !said?.goesOn && (word === "new" || first(line)) ? "new" : again;
       if (partsOf(line)[0] === id) line.props = { ...line.props, reason };
       if (reason === "change") change.at = index;
       until = Math.max(until, typeof line.props.until === "string" ? Date.parse(line.props.until) : -Infinity);
     });
-    // Before the last change it was for another plan, and nobody says for which.
-    if (sub?.plan) for (const line of lines.slice(Math.max(0, change.at))) if (!line.props.plan || (this.borrows() && !this.said.get(line.key)?.products[0]?.name)) line.props = { ...line.props, plan: sub.plan };
+    // The plan is the one that the subscription had when somebody last told about it. Before the last change it was another one, and nobody says which.
+    if (sub?.plan) for (const line of lines.slice(Math.max(0, change.at))) if (!line.props.plan && (!this.borrows() || (sub.told_at && sub.told_at.getTime() > line.at.getTime() - 60_000))) line.props = { ...line.props, plan: sub.plan };
   }
 
   /** What went back follows its payment: the same account, reason, subscription and plan. */
