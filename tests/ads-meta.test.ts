@@ -28,7 +28,7 @@ const ran = (day: string, spend: string, id = SPRING, name = "Spring launch", ov
 const ours = () => meta.accounts.get("1234567890")!, on = (from: string, days: number) => new Date(Date.parse(from) + days * 86_400_000).toISOString().slice(0, 10);
 const stored = () => sql<Record<string, any>>("select id, first_day as day, utm_source as source, utm_campaign as campaign, campaign_id as number, amount, was, was_currency, impressions, clicks, external_id as external from frondsight.spend where site_id = 's1' and first_day = last_day order by first_day, amount desc");
 const brief = async () => (await stored()).map(row => [row.day, row.campaign, row.amount]);
-const connect = (token = TOKEN) => connectMeta(site, jo, token, { now: NOW });
+const ME = { get id() { return jo; }, all: true }, connect = (token = TOKEN) => connectMeta(site, jo, token, { now: NOW });
 /** Goes on until there is nothing left to do, as the chore does, and lets the time pass that Meta wants. */
 async function readAll(options: ReadOptions = {}) {
   let reading: Reading | null = null, now = options.now ?? NOW;
@@ -152,8 +152,8 @@ describe("what Meta says no to", () => {
   });
   it("names the account that it may not read, and reads the others", async () => {
     meta.accounts.set("99999", { name: "Second", currency: "SEK", zone: "America/Los_Angeles", ran: [ran("2026-12-21", "3", "120000000000000002", "Second one")] }); meta.tokens.set(TOKEN, ["99999", "1234567890"]);
-    await connect(); expect((await metaState("s1")).problem).toEqual({ why: "choose", text: META_SAID.choose }); expect(await readAll()).toMatchObject({ problem: "choose" }); await expect(setMetaAccounts(site, ["1"])).rejects.toThrow(META_SAID.choose);
-    await setMetaAccounts(site, ["1234567890", "99999", "5"]); meta.instead.push(({ path }) => (path === "act_99999/insights" ? wrong(200, 0, "Ad account owner has NOT grant ads_management or ads_read permission") : undefined));
+    await connect(); expect((await metaState("s1", ME)).problem).toEqual({ why: "choose", text: META_SAID.choose }); expect(await readAll()).toMatchObject({ problem: "choose" }); await expect(setMetaAccounts(site, ME, ["1"])).rejects.toThrow(META_SAID.choose);
+    await setMetaAccounts(site, ME, ["1234567890", "99999", "5"]); meta.instead.push(({ path }) => (path === "act_99999/insights" ? wrong(200, 0, "Ad account owner has NOT grant ads_management or ads_read permission") : undefined));
     expect(await readAll()).toMatchObject({ problem: "right" }); expect(await stored()).toHaveLength(4); expect((await metaState("s1")).problem?.text).toMatch(/View performance, as in step 6/);
     meta.instead.length = 0; expect(await readAll({ now: new Date("2026-12-24T12:00:00Z") })).toMatchObject({ problem: null }); expect(await stored()).toHaveLength(5); expect((await metaState("s1")).accounts.map(({ id, last }) => [id, last])).toEqual([["99999", "2026-12-23"], ["1234567890", "2026-12-23"]]);
   });
@@ -223,11 +223,11 @@ describe("answers that are too large, late or broken", () => {
 
 describe("the connection", () => {
   it("begins anew when somebody chooses other accounts in the middle of it", async () => {
-    meta.accounts.set("99999", { name: "Second", currency: "SEK", zone: "UTC", ran: [ran("2026-12-21", "3", "120000000000000002", "Second one")] }); meta.tokens.set(TOKEN, ["1234567890", "99999"]); await connect(); await setMetaAccounts(site, ["1234567890"]);
-    let done = false; meta.instead.push(({ path }) => { if (path.endsWith("insights") && !done) { done = true; void setMetaAccounts(site, ["1234567890", "99999"]); return { body: { data: [] }, after: 200 }; } return undefined; });
+    meta.accounts.set("99999", { name: "Second", currency: "SEK", zone: "UTC", ran: [ran("2026-12-21", "3", "120000000000000002", "Second one")] }); meta.tokens.set(TOKEN, ["1234567890", "99999"]); await connect(); await setMetaAccounts(site, ME, ["1234567890"]);
+    let done = false; meta.instead.push(({ path }) => { if (path.endsWith("insights") && !done) { done = true; void setMetaAccounts(site, ME, ["1234567890", "99999"]); return { body: { data: [] }, after: 200 }; } return undefined; });
     const first = await readMeta(site, { now: NOW }); expect(first).toMatchObject({ reading: null, minutes: 0 }); expect((await settings()).next).toBeUndefined(); await readAll(); expect(await stored()).toHaveLength(5);
     // The costs of an account that was chosen by mistake can go with it.
-    await setMetaAccounts(site, ["1234567890"], { amounts: true }); expect(await stored()).toHaveLength(4); expect(Object.keys((await settings()).campaigns)).toEqual(["1234567890"]);
+    await setMetaAccounts(site, ME, ["1234567890"], { amounts: true }); expect(await stored()).toHaveLength(4); expect(Object.keys((await settings()).campaigns)).toEqual(["1234567890"]);
   });
   it("saves nothing more once it was taken away, or got another token", async () => {
     await connect(); let done = false; meta.instead.push(({ path, params }) => { if (params.get("level") === "campaign" && !done) { done = true; void disconnectMeta(site); return { body: { data: [{ account_currency: "SEK", campaign_id: SPRING, campaign_name: "Spring launch", spend: "1", date_start: "2026-12-22", date_stop: "2026-12-22" }] }, after: 200 }; } return undefined; });
@@ -249,7 +249,7 @@ describe("the connection", () => {
   it("sees an account that the user of the token got later, and when a token will end", async () => {
     await connectMeta(site, jo, ` ${TOKEN}\n`, { days: 60, now: NOW }); expect((await metaState("s1")).until).toEqual(new Date("2027-02-21T03:30:00Z")); await readAll();
     meta.accounts.set("99999", { name: "jo@example.com", currency: "NOK", zone: "Nowhere/Land", ran: [] }); meta.tokens.set(TOKEN, ["1234567890", "99999"]); await readAll();
-    expect((await metaState("s1")).accounts).toMatchObject([{ id: "1234567890", chosen: true }, { id: "99999", name: "Account 99999", currency: "NOK", zone: "UTC", chosen: false }]);
+    expect((await metaState("s1", ME)).accounts).toMatchObject([{ id: "1234567890", chosen: true }, { id: "99999", name: "Account 99999", currency: "NOK", zone: "UTC", chosen: false }]);
   });
   it("reads in the night, after the day is over where the account is", () => {
     for (const [zone, id] of [["Europe/Stockholm", "s1"], ["America/Los_Angeles", "another"], ["Asia/Kolkata", "x"], ["UTC", "s1"]] as const) {

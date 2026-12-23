@@ -4,12 +4,14 @@
  */
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { fakeGoogle, type FakeGoogle, type Hit } from "./fake-google.ts";
+import { fakeMeta, type FakeMeta } from "./fake-meta.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { called, closeWorld, freshWorld, hosts, openWorld } from "./note-servers.ts";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { createElement, type ComponentType } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { chooseMetaAds, connectMetaAds, endMetaAds, readMetaAds } from "../app/actions/ads.ts";
 import { addNoteSource, lookAtFeed } from "../app/actions/notes.ts";
 import { linkProvider } from "../app/actions/payments.ts";
 import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices, takeInSearch } from "../app/actions/search.ts";
@@ -19,7 +21,9 @@ import Settings from "../app/[site]/settings/page.tsx";
 import Sources from "../app/[site]/sources/page.tsx";
 import { GET as begin } from "../app/api/app/[site]/search/connect/route.ts";
 import { GET as back } from "../app/api/google/search/callback/route.ts";
+import { MetaAds, type MetaRow } from "../components/app/ad-sources.tsx";
 import { Providers } from "../components/app/providers.tsx";
+import { metaState } from "../lib/ads/meta.ts";
 import { noteChores } from "../lib/chores/notes.ts";
 import { searchChores } from "../lib/chores/search.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -30,6 +34,7 @@ import { readOf } from "../lib/search/property.ts";
 const { given, watched } = vi.hoisted(() => { const given: unknown[] = []; return { given, watched: (parts: Record<string, any>) => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, (props: object) => { given.push([name, props]); return part(props); }])) }; });
 vi.mock("@/components/app/source-card", async real => watched(await real<object>()));
 vi.mock("@/components/app/source-builder", async real => watched(await real<object>()));
+vi.mock("@/components/app/ad-sources", async real => watched(await real<object>()));
 const plain = (html: string) => html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 beforeEach(reset);
@@ -204,5 +209,44 @@ describe("the Google account of whoever connected Search Console", () => {
     // Whoever agreed to all of it agreed to every part of it.
     for (const agreed of [["agency.test"], [], ["elsewhere.test"]]) { expect(cut(["shop.agency.test"], agreed)).toEqual([["shop.agency.test"], true, []]); expect(cut(["agency.test", "shop.agency.test"], agreed)).toEqual([["agency.test"], false, []]); }
     expect(cut(["anything.test"], ["shop.agency.test"], "https://www.agency.test/")).toEqual([["agency.test"], false, []]);
+  });
+});
+
+describe("the ad accounts behind a token of Meta", () => {
+  const TOKEN = ["EAAB", "made-up-token-for-tests"].join(""), REFUSED = "Only whoever connected Meta, or an editor or an admin who is in for every site, can choose the ad accounts. Ask kim@example.com.", ON_PAGE = REFUSED.replace(/\.$/, " .");
+  const holder = globalThis as unknown as { __frondsightOutside?: Outside };
+  let meta: FakeMeta, ivy: Browser, eve: Browser, max: Browser, kim: Browser;
+  beforeAll(async () => { meta = await fakeMeta(); });
+  afterAll(() => meta.close());
+  beforeEach(async () => {
+    given.length = 0; holder.__frondsightOutside = { instead: url => (url.hostname === "graph.facebook.com" ? `http://127.0.0.1:${meta.port}` : undefined), wait: async () => {} };
+    for (const [id, name] of [["11111", "Acme"], ["22222", "Strange customer"], ["33333", "Another strange one"]]) meta.accounts.set(id, { name, currency: "EUR", zone: "UTC", ran: [] }); meta.tokens.set(TOKEN, ["11111", "22222", "33333"]);
+    await makeSite("s1"); await makeSite("s2"); kim = await signedIn(await makeMember("kim@example.com")); max = await signedIn(await makeMember("max@example.com", "editor"));
+    ivy = await signedIn(await makeMember("ivy@example.com", "editor", undefined, ["s1"])); eve = await signedIn(await makeMember("eve@example.com", "editor", undefined, ["s1"]));
+    expect(await ivy.run(() => connectMetaAds("s1", TOKEN, "never"))).toEqual({ ok: true });
+  });
+  afterEach(() => { delete holder.__frondsightOutside; });
+  /** What the page gives to the browser of somebody, and what stands there when they open it. */
+  const costs = async (who: Browser) => {
+    given.length = 0; await who.show(Sources, { site: "s1" }, { view: "spend" }); const parts: { row: MetaRow }[] = [], find = (value: any): void => { if (Array.isArray(value)) value.forEach(find); else if (value?.props) { if (value.props.row?.accounts) parts.push(value.props); find(value.props.children); } }; for (const [, props] of given as [string, any][]) find(props.children);
+    expect(parts).toHaveLength(1); return { sent: JSON.stringify(parts[0].row), seen: plain(await who.show(() => createElement(Providers, { service: { hosted: false, support: undefined }, children: createElement(MetaAds, parts[0] as any) } as any))) };
+  };
+
+  it("are named and chosen by whoever connected it, and by somebody who is in for every site", async () => {
+    for (const who of [ivy, max, kim]) { const { sent, seen } = await costs(who); for (const name of ["Acme", "Strange customer", "Another strange one"]) { expect(sent).toContain(name); expect(seen).toContain(name); } expect(seen).toContain("Save accounts"); expect(seen).toContain("Choose the ad accounts to read."); }
+    const before = await costs(eve); expect(before.sent).not.toMatch(/trange|Acme|\d{5}/); expect(before.seen).toContain("No ad account is chosen yet, so no costs come."); expect(before.seen).toContain(ON_PAGE); for (const word of ["Save accounts", "Choose the ad accounts to read."]) expect(before.seen).not.toContain(word);
+    for (const ids of [["22222"], ["99999"], []]) expect(await eve.run(() => chooseMetaAds("s1", ids, false))).toEqual({ ok: false, error: REFUSED }); expect((await metaState("s1")).problem?.why).toBe("choose");
+    expect(await ivy.run(() => chooseMetaAds("s1", ["11111"], false))).toEqual({ ok: true });
+    const after = await costs(eve); expect(after.sent).toContain("Acme"); expect(after.sent).not.toMatch(/trange|22222|33333/); expect(after.seen).toContain("Acme"); expect(after.seen).toContain(ON_PAGE); expect(after.seen).not.toContain("Save accounts");
+    // Whoever is asked without saying for whom hears no more than that either.
+    expect((await metaState("s1")).accounts.map(({ name }) => name)).toEqual(["Acme"]);
+    for (const who of [max, kim]) expect(await who.run(() => chooseMetaAds("s1", ["11111", "22222"], false))).toEqual({ ok: true }); expect((await costs(eve)).sent).not.toContain("33333");
+  });
+  it("leave everything else to whoever may connect, and a token of their own is theirs", async () => {
+    await ivy.run(() => chooseMetaAds("s1", ["11111"], false)); expect(await eve.run(() => readMetaAds("s1", ""))).toEqual({ ok: true }); const { seen } = await costs(eve); for (const word of ["Read again now", "New token", "Disconnect"]) expect(seen).toContain(word);
+    const HERS = ["EAAB", "another-made-up-token"].join(""); meta.accounts.set("44444", { name: "Eve's own", currency: "EUR", zone: "UTC", ran: [] }); meta.tokens.set(HERS, ["11111", "44444"]);
+    expect(await eve.run(() => connectMetaAds("s1", HERS, "never"))).toEqual({ ok: true }); expect((await costs(eve)).sent).toContain("Eve's own"); expect(await eve.run(() => chooseMetaAds("s1", ["44444"], false))).toEqual({ ok: true });
+    const other = await costs(ivy); expect(other.sent).toContain("Eve's own"); expect(other.sent).not.toContain("Acme"); expect(await ivy.run(() => chooseMetaAds("s1", ["11111"], false))).toEqual({ ok: false, error: REFUSED });
+    expect(await ivy.run(() => endMetaAds("s1", false))).toMatchObject({ ok: true });
   });
 });

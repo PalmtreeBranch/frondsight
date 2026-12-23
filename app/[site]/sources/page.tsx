@@ -1,3 +1,4 @@
+import { AskAdmin } from "@/components/app/ask-admin";
 import { SearchTerms } from "@/components/search/terms";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import { Sorting } from "@/components/app/sorting";
 import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { sortingText } from "@/lib/core/rules.ts";
@@ -34,7 +36,7 @@ import { humanEvent } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, readFilters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { before, isoDate, type Range } from "@/lib/query/range.ts";
-import { countMetaCosts, metaState } from "@/lib/ads/meta.ts";
+import { CHOOSES, countMetaCosts, metaState } from "@/lib/ads/meta.ts";
 import { differentNames, joinedNames, WHY } from "@/lib/ads/names.ts";
 import { costSources, type CostSource } from "@/lib/ads/quiet.ts";
 import { dayText } from "@/lib/history/plan.ts";
@@ -50,7 +52,7 @@ export default async function Sources({ params, searchParams }: { params: Promis
   return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{(view === "sources" || view === "search") && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
+    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 
@@ -127,15 +129,15 @@ async function Links({ site, range, editable }: { site: Site; range: Range; edit
 
 /** The three whose costs can come by themselves, and what stands there before the first ones came. */
 const BY_ITSELF = [["google", "Google Ads", "A script in your ad account can send its costs every day."], ["microsoft", "Microsoft Advertising", "A script in your ad account can send its costs every day."], ["meta", "Meta (Facebook and Instagram)", "Its costs can come every night, with a token that you make at Meta."]] as const;
-async function Spend({ site, editable, connects, joins }: { site: Site; /** Costs are theirs to write down. */ editable: boolean; /** They may connect an ad account. */ connects: boolean; /** They say which names mean the same. */ joins: boolean }) {
-  const [groups, origin, sources, meta, amounts, { offers }, joined] = await Promise.all([listSpend(site.id), requestOrigin(), costSources(site), metaState(site.id), countMetaCosts(site.id), differentNames(site.id), joinedNames(site.id)]);
+async function Spend({ site, member, editable, connects, joins }: { site: Site; member: Insider; /** Costs are theirs to write down. */ editable: boolean; /** They may connect an ad account. */ connects: boolean; /** They say which names mean the same. */ joins: boolean }) {
+  const [groups, origin, sources, meta, amounts, { offers }, joined] = await Promise.all([listSpend(site.id), requestOrigin(), costSources(site), metaState(site.id, member), countMetaCosts(site.id), differentNames(site.id), joinedNames(site.id)]);
   const today = isoDate(new Date(), site.timezone), channels = [...new Set(["Paid search", "Paid social", ...CHANNELS.filter(name => name !== "Direct"), ...site.channel_rules.map(rule => rule.channel)])], write = (amount: number) => money(amount, site.currency);
   const how = (one: CostSource | undefined, never: string) => (!one ? never : one.last ? `Costs until ${dayText(one.last)}. ${write(one.amount)} in the last 30 days${one.campaigns ? `, for ${several(one.campaigns, "campaign")}` : ""}.` : "Nothing was spent so far."), others = sources.filter(one => one.by === "program" && !BY_ITSELF.some(([platform]) => platform === one.platform)), together = joined.filter(({ kept }) => !kept), seen = groups.some(group => group.clicks !== null || group.impressions !== null);
   const row: MetaRow = { label: meta.label, connected: meta.connected, accounts: meta.accounts.map(({ id, name, currency, chosen, last }) => ({ id, name, currency, chosen, last: last && dayText(last) })), problem: meta.problem?.text ?? null, reading: meta.reading, rest: meta.rest && `The campaigns add up to less than the account on ${several(meta.rest.days, "day")}. The rest, ${write(meta.rest.amount)}, stands as a cost without a campaign.`, doubled: meta.doubled.map(one => `${[one.channel, one.source, one.campaign].filter(Boolean).join(", ")}: ${one.amount === null ? "" : `${write(one.amount)}, `}${one.from === one.to ? dayText(one.from) : `${dayText(one.from)} to ${dayText(one.to)}`}`), costs: amounts };
   return <>
     <Section title="Costs that come by themselves" hint="What ads cost stands beside what they brought when both have the same campaign." action={<Link className={ui.link} href={`/${site.id}/sources?view=links`}>The line for your ads</Link>}><div className={ui.group}>
       {BY_ITSELF.map(([platform, name, never]) => { const one = sources.find(source => source.platform === platform), on = platform === "meta" && meta.connected; return <AdSource key={platform} siteId={site.id} name={name} source={one?.source ?? null} said={on && meta.reading ? "Reading the costs. This takes a few minutes." : how(one, on ? "Connected. Nothing was spent so far." : never)} quiet={one?.quiet ?? null} waited={joins && one?.by === "program"} open={(platform === "meta" ? connects : editable) ? (on ? "Manage" : "Set up") : undefined}>
-        {(platform === "meta" ? connects : editable) && (platform === "meta" ? <MetaAds key={row.accounts.map(({ id, chosen }) => `${id}${chosen}`).join()} siteId={site.id} row={row} /> : <CostScript siteId={site.id} platform={platform} name={name} origin={origin} />)}</AdSource>; })}
+        {(platform === "meta" ? connects : editable) && (platform === "meta" ? <MetaAds key={row.accounts.map(({ id, chosen }) => `${id}${chosen}`).join()} siteId={site.id} row={row} ask={!meta.connected || meta.chooses ? null : <>{CHOOSES} <AskAdmin workspace={site.workspace_id} /></>} /> : <CostScript siteId={site.id} platform={platform} name={name} origin={origin} />)}</AdSource>; })}
       {others.map(one => <AdSource key={one.source ?? ""} siteId={site.id} name={one.label} source={one.source} said={how(one, "")} quiet={one.quiet} waited={joins} />)}
     </div></Section>
     {joins && offers.length > 0 && <Section title="Costs and visits with different names" hint="What an ad cost stands in one line, and what it brought in another. Nothing is joined before you say so.">
