@@ -61,7 +61,7 @@ export default function Pricing() {
         {paid && <>
           <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom} It has room for fewer databases and alerts than a plan.</p><p>{fact.trialOnce}</p></Answer>
           <Answer to="What happens after the trial?"><p>{fact.trialEnds}</p><p>{fact.ended}</p></Answer>
-          <Answer to="When do I pay, and to whom?"><p>If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose.</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
+          <Answer to="When do I pay, and to whom?"><p>If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged.</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
           <Answer to="Can I change my plan?"><p>{fact.change}</p></Answer>
           <Answer to="Can I cancel?"><p>{fact.cancel}</p><p>{fact.refund}</p></Answer>
           <Answer to="What if a payment fails?"><p>{fact.failed}</p></Answer>

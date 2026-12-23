@@ -163,7 +163,7 @@ describe("the prices", () => {
   it("say about the trial what the terms say, where the two do not share a fact", async () => {
     service();
     const text = words(await show("/pricing")), { terms } = legalTexts();
-    for (const sentence of ["It has room for fewer databases and alerts than a plan.", "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose."]) { expect(text).toContain(sentence); expect(terms).toContain(sentence); }
+    for (const sentence of ["It has room for fewer databases and alerts than a plan.", "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."]) { expect(text).toContain(sentence); expect(terms).toContain(sentence); }
   });
   it("are none without billing, and the page says so", async () => {
     service(NO_BILLING);
