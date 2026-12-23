@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { form, signedIn } from "./signed-in.ts";
 import { event, session } from "./fake-stripe.ts";
+import { everything } from "./races.ts";
 import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { saveSite } from "../app/actions/site.ts";
 import { POST as openErase } from "../app/api/v1/erase/route.ts";
@@ -10,12 +12,14 @@ import { alone, brought } from "../lib/chores/arrivals.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
+import { takeList } from "../lib/ingest/batch.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
-import { attributeAccounts } from "../lib/ingest/identity.ts";
+import { attributeAccounts, dropOldSalts } from "../lib/ingest/identity.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { inTurn } from "../lib/ingest/lines.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents, takeHit } from "../lib/ingest/record.ts";
+import { skippedWritten } from "../lib/ingest/skipped.ts";
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -720,6 +724,35 @@ describe("signing out", () => {
     // One of them signs out, and that is not the one who was active last.
     await office("10:10", "$reset", { uid: "u1", aid: "a1" }); expect(await visits("user_id, ended")).toEqual([{ user_id: "u1", ended: true }, { user_id: "u2", ended: false }]);
     await office("10:11", "$pageview", { uid: "u2", aid: "a1" }); expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 4 }, { user_id: "u2", pageviews: 5 }]);
+  });
+
+  it("keeps them apart across midnight too, when both get another id", async () => {
+    const site = await makeSite(), office = browser(site), day = (time: string, who: string) => office(`2026-12-0${time}:00`, "$pageview", { uid: who });
+    for (const [time, who] of [["1T23:50", "u1"], ["1T23:55", "u2"], ["2T00:05", "u1"], ["2T00:06", "u2"], ["2T00:07", "u1"], ["2T00:08", "u2"]]) await day(time, who);
+    expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 3 }, { user_id: "u2", pageviews: 3 }]);
+    expect((await sql("select count(distinct visitor_id)::int as ids, count(distinct session_id)::int as visits from frondsight.events"))[0]).toEqual({ ids: 1, visits: 2 });
+    // And whoever comes after midnight for the first time is nobody of the two.
+    await day("2T00:10", "u3"); expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 3 }, { user_id: "u2", pageviews: 3 }, { user_id: "u3", pageviews: 1 }]);
+  });
+});
+
+describe("the address of a visitor", () => {
+  it("is nowhere in the database, whatever a page, an app or a server sends from it", async () => {
+    const site = await makeSite("s1", { hostnames: ["shop.example", "com.acme.app"], keep_click_ids: true }), six = "2a02:1234:5678:9abc:def0:1234:5678:9abc";
+    for (const ip of ["198.51.100.77", six]) {
+      const one = browser(site, { ip }), page = { vid: "11111111-2222-4333-8444-555555555555", vn: 1, k: `key-of-page-${ip.length}` };
+      await one("10:00", "$pageview", { us: "google", um: "cpc", tz: "Europe/Stockholm" }); await one("10:01", "opened", { p: { plan: "pro", ip, address: ip } }); await one("10:02", "$identify", { uid: `u${ip.length}`, aid: "a1", p: { ip } });
+      await one("10:03", "lead", { p: { type: "form" } }); await one("10:04", "outbound_link_clicked", { p: { to: "https://other.example/" } }); await one("10:05", "$ping"); await one("10:06", "$reset", { uid: `u${ip.length}` });
+      await one("11:00", "$pageview", { ...page, ids: { gclid: "Cj0KCQiA-click-id" } }); await one("11:01", "$pageview", { u: "https://elsewhere.example/" }); await one("11:02", "$sneaky");
+      expect(await takeList(JSON.stringify([{ s: "s1", n: "app_opened", u: "app://com.acme.app/home", vid: "77777777-2222-4333-8444-555555555555", k: `key-of-app-${ip.length}` }]), from(ip, "okhttp/4.12.0"))).toEqual({ answer: "ok", answers: [{ answer: "ok" }] });
+      await recordServerEvents(site, [{ event: "signup", userId: `u${ip.length}`, props: { ip, plan: "pro" }, visit: `fs_visit_${page.k}` }], at("2026-12-01T11:05:00Z"));
+      await eraseVisitor("s1", page.vid);
+    }
+    await skippedWritten(); await dropOldSalts(at("2026-12-04T00:00:00Z").getTime());
+    const all = JSON.stringify(await everything()).toLowerCase(), hidden = (text: string) => ["sha1", "sha256", "md5"].flatMap(how => { const hash = createHash(how).update(text).digest(); return [hash.toString("hex"), hash.toString("base64url").slice(0, 21).toLowerCase()]; });
+    expect(all).toContain("opened"); expect(all).toContain("elsewhere.example");
+    // Neither as it is, nor its network, nor what anybody could find it by who tries all the addresses there are.
+    for (const trace of ["198.51.100", "c633644d", "2a02:1234", "2a0212345678", ...["198.51.100.77", six, `s1|198.51.100.77`, `198.51.100.77|${PHONE}`, `s1|198.51.100.77|${PHONE}`].flatMap(hidden)]) expect(all.includes(trace), trace).toBe(false);
   });
 });
 
