@@ -54,11 +54,13 @@ const COMMON: Record<string, (schema: Schema) => string> = {
   per: ({ enum: all }) => `How much time one entry of \`series\` stands for: ${codes(all!)}. Left out, it is what fits the period.`,
   credit: ({ enum: all }) => `[Which visit gets the credit](../attribution.md#which-visit-gets-the-credit) when several led to one signup or payment: ${codes(all!)}. Left out, it is \`first\`.`,
   goal: () => "The name of an event. Everybody who did it is counted beside signups and payments, as `goals`.",
+  conditions: () => "What has to be true, as an object. What stands in it depends on `kind`, and [the guide has a table](../alerts.md#from-a-program).",
 };
 const NARROW = "Only visits that match, such as `filter.channel=Email` or `filter.country=SE`. [All names, and how to leave something out](../reports.md#filters).";
 function settingOf(name: string, schema: Schema, names: string[], ours = ""): [string, string] {
   if (name === "filters") return ["filter.<name>", NARROW];
-  if (COMMON[name] && (!schema.enum || schema.enum.length > 2)) return [name, COMMON[name](schema)];
+  // Without a period to choose, the first and the last day stand on their own, and the report says so itself.
+  if (COMMON[name] && (!schema.enum || schema.enum.length > 2) && (!["from", "to"].includes(name) || names.includes("range"))) return [name, COMMON[name](schema)];
   const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, said = description === ours ? ours : marked(description, names);
   if (type === "array" && items) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
   // Some descriptions name their values themselves.

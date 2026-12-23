@@ -9,7 +9,7 @@ export interface Changing { /** For the list of all addresses. */ about: string;
 const DRY = sometimes(yes("True when it was only tried, with `dry`.")), GUIDE = "[Alerts and summaries](../alerts.md#from-a-program)", ID = "6f22e18d-5ecb-4574-b065-12a7159ee084";
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
-    about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} lists the conditions of each kind.`,
+    about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
     send: { name: "Large payments", kind: "payment", conditions: { from: 500 }, text: "{{account}} paid {{amount}}." },
     answer: {
       id: maybe(text("The alert. Null for a new one that was only tried.")), added: sometimes(yes("True for a new one, false for one that was changed.")), name: text("Its name."), rule: text("What it looks for, in words."), enabled: yes("Whether it is switched on."),
