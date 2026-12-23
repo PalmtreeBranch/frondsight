@@ -302,18 +302,18 @@ const next: Reader["next"] = async (key, at) => {
   return cursor.part === "lengths" ? lengthsOf(key, at, cursor) : cursor.part === "visits" ? visitsOf(key, at, cursor) : cursor.part === "source" ? sourcesOf(key, at, cursor) : listOf(key, at, cursor);
 };
 
-/** What they know about a website: its domain, its time zone and its currency. */
-async function website(key: string, at: Asking): Promise<{ domain: string; timezone: string | undefined }> {
-  const { data } = await askDatafast(key, "/analytics/metadata", {}, at), about = listIn(data)[0] ?? data ?? {}, domain = String(about.domain ?? "").trim().toLowerCase();
-  return { domain: /^[\w.-]{1,100}$/.test(domain) ? domain : "", timezone: typeof about.timezone === "string" ? about.timezone.slice(0, 60) : undefined };
+/** The domain that a key is about. */
+async function domainOf(key: string, at: Asking): Promise<string> {
+  const { data } = await askDatafast(key, "/analytics/metadata", {}, at), domain = String((listIn(data)[0] ?? data)?.domain ?? "").trim().toLowerCase();
+  return /^[\w.-]{1,100}$/.test(domain) ? domain : "";
 }
 const markFor = (domain: string) => `datafast.${domain}`;
-const markOf: Reader["markOf"] = async (key, at) => markFor((await website(key, at)).domain);
+const markOf: Reader["markOf"] = async (key, at) => markFor(await domainOf(key, at));
 
 /** Long before DataFast began, because its customers can have brought their history there as well. */
 const FIRST = "2015-01-01";
 async function look(key: string, at: Asking): Promise<Look> {
-  const yesterday = moveDay(isoDate(at.now, at.timezone), -1), { domain, timezone } = await website(key, at), nothing = () => new Error("There is nothing at DataFast yet for this website.");
+  const yesterday = moveDay(isoDate(at.now, at.timezone), -1), domain = await domainOf(key, at), nothing = () => new Error("There is nothing at DataFast yet for this website.");
   // By months first, because nobody knows when it began, and a day takes a row of the answer.
   const said = await askDatafast(key, "/analytics/timeseries", { fields: "visitors", interval: "month", ...within({ first: FIRST, last: yesterday }, at.timezone), limit: MOST }, at), months = listIn(said.data).filter(row => countOf(row?.visitors)).flatMap(row => dayOf(row.timestamp, at.timezone) ?? []).sort();
   if (!months.length) throw nothing();
@@ -322,7 +322,7 @@ async function look(key: string, at: Asking): Promise<Look> {
   const over = { first: all[0], last: all.at(-1)! }, long = await lengths(key, at, over) as Lengths, few = (list: List, n: number) => Math.min(VALUES[list], long[list], n);
   const month = span(shared([[over.first, over.last]], [[moveDay(over.last, -29), over.last]])), people = countOf(listIn((await askDatafast(key, "/analytics/overview", { ...within(month, at.timezone), fields: "visitors" }, at)).data)[0]?.visitors), sum = [...days].reduce((sum, [day, [visitors]]) => (day >= month.first ? sum + visitors : sum), 0);
   return lookOf([...days].map(([day, [visitors, visits, pageviews]]): DayLook => [day, visitors, visits, pageviews, 1 + ORDER.reduce((rows, list) => rows + few(list, isSeen(list) ? pageviews : visits), 0) + Math.min(long.goals, visits)]), {
-    lists: ["all", ...ORDER.filter(list => long[list]), ...(long.goals ? ["event" as const] : [])], crowded: {}, bad: 0, problems: [], without: 0, about: true, mark: markFor(domain), name: domain, timezone,
+    lists: ["all", ...ORDER.filter(list => long[list]), ...(long.goals ? ["event" as const] : [])], crowded: {}, bad: 0, problems: [], without: 0, about: true, mark: markFor(domain), name: domain, timezone: at.timezone,
     minutes: Math.ceil(Object.values(questions(long, [[over.first, over.last]])).reduce((sum, n) => sum + n, 0) / 55),
     notes: people && people < sum ? [`DataFast says ${people.toLocaleString("en")} visitors for the last ${month.first === over.first ? "days" : "30 days"} that it has. The sum of its days is ${sum.toLocaleString("en")}, and that is how we count.`] : [],
   });

@@ -43,11 +43,11 @@ export async function lookByKey(site: Site, source: ByKey, given: Given, { now =
 
 /** From an address or a form nobody knows, so a mark is only taken when it looks like one. */
 const isMark = (value: unknown): value is string => typeof value === "string" && /^[\w.-]{1,140}$/.test(value);
-/** Seals the key and lets the background work begin. `days`, `mark` and `take` are the ones of the plan that the page showed. */
-export async function startReading(site: Site, { source, given, days, mark, take, by }: { source: ByKey; given: Given; days: Days; mark: string; take?: number[]; by?: string | null }, now = new Date()): Promise<{ id: number; days: Days }> {
+/** Seals the key and lets the background work begin. `days` and `take` are the ones of the plan that the page showed, `mark` and `timezone` those of the look. */
+export async function startReading(site: Site, { source, given, days, mark, timezone, take, by }: { source: ByKey; given: Given; days: Days; mark: string; timezone?: string | null; take?: number[]; by?: string | null }, now = new Date()): Promise<{ id: number; days: Days }> {
   const reader: Reader = READERS[source], key = reader.keyOf(given);
   if (reader.isOpen(key) || !isMark(mark) || !mark.startsWith(`${source}.`)) throw new Error("Look at what there is first, and then bring it in.");
-  const { id, days: mine } = await beginImport(site, { source, days, mark, take, by, secret: encrypt(key), state: { name: mark.slice(source.length + 1) } }, now);
+  const { id, days: mine } = await beginImport(site, { source, days, mark, timezone, take, by, secret: encrypt(key), state: { name: mark.slice(source.length + 1) } }, now);
   return { id, days: mine };
 }
 /** Another key for an import that has stopped, because the first one was deleted or had too few rights. It has to be for the same website. */

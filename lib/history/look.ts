@@ -51,7 +51,7 @@ export interface Look {
   bad: number; problems: string[]; without: number;
   /** Tells whether it is the same file as before, so that an upload that broke off goes on where it was. */
   mark: string;
-  /** From a service that is asked with a key: what the website is called there, its time zone, about how many minutes it takes, and what has to be said about it. With `about`, `rows` is only a guess, so nothing is left out for want of room before it is read. */
+  /** From a service that is asked with a key: what the website is called there, the time zone that its days are counted in, about how many minutes it takes, and what has to be said about it. With `about`, `rows` is only a guess, so nothing is left out for want of room before it is read. */
   name?: string; timezone?: string; minutes?: number; notes?: string[]; about?: true;
 }
 /** From this many days without anything on, a hole is one. */

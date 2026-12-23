@@ -76,7 +76,7 @@ export function tidy(line: Line): Line | null {
   if (!COUNTS.some(name => counts[name] > 0)) return null;
   if (kind === "source") {
     const tags = Object.fromEntries(TAGS.map(tag => [tag, tag === "utm_medium" && clickOf(line[tag]) ? line[tag] : campaign(said(line[tag]) ?? "")])) as Record<Tag, string | null>;
-    if (rest) return { day, kind, value: null, channel: cleanTag(line.channel)?.slice(0, 40) ?? "Other campaign", rest, ...counts };
+    if (rest) return { day, kind, value: null, channel: cleanTag(line.channel)?.slice(0, 40) ?? null, rest, ...counts };
     const from = text ? senderOf(text) : null;
     // A name that is no host, such as "Newsletter", says as much as a tag.
     return { day, kind, value: from ?? null, ...tags, utm_source: tags.utm_source ?? (from === undefined ? campaign(text!) : null), ...counts };
