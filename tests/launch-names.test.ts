@@ -57,6 +57,12 @@ describe("the address of the service", () => {
   it("belongs to a domain that is not there", async () => {
     const found = await leads("stats.exampel.com");
     expect(found.fine).toBe(false); expect(found.said).toMatch(/^There is no domain called exampel\.com in the DNS\. Is it written right\?/); expect(found.text).toContain("  Name   stats");
+    // The ending co.uk has servers too, but nobody can add a line there.
+    add({ "co.uk": { NS: ["ns.example.net"] } });
+    expect((await leads("stats.exampel.co.uk")).text).toEqual(expect.arrayContaining([expect.stringMatching(/^There is no domain called exampel\.co\.uk in the DNS\./), "  Name   stats"]));
+    expect((await mail(false, "hello@exampel.co.uk")).said).toBe("There is no domain called exampel.co.uk in the DNS, so nobody takes mails from it.");
+    add({ "example.co.uk": { NS: ["ns.example.net"] } });
+    expect((await leads("stats.example.co.uk")).text).toEqual(expect.arrayContaining(["stats.example.co.uk does not lead to this server yet. Add this line where example.co.uk is managed:", "  Name   stats"]));
   });
   it("cannot be looked up while nobody answers, and that is not the same as missing", async () => {
     dns.silent = true;

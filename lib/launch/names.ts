@@ -21,6 +21,8 @@ async function ask<T>(resolver: Resolver, kind: Kind, name: string): Promise<Loo
     return { lines: lines as T[], state: lines.length ? "there" : "empty" };
   } catch (error) { const { code } = error as { code?: string }; return { lines: [], state: code === "ENOTFOUND" ? "none" : code === "ENODATA" ? "empty" : "silent" }; }
 }
+/** What somebody buys: the last two parts of a name, or three below an ending such as co.uk, where nobody can add a line. */
+const bought = (name: string) => name.split(".").slice(/(^|\.)(ac|co|com|edu|go|gob|gov|ne|net|or|org)\.[a-z]{2}$/.test(name) ? -3 : -2).join(".");
 export async function homeOf(name: string, { servers, port }: Where = {}): Promise<Home> {
   const make = (list?: string[]) => { const made = new Resolver({ timeout: 2_000, tries: 2 }); if (list) made.setServers(list); return made; }, system = make(servers), labels = name.split(".");
   let zone: string | undefined, own = system;
@@ -31,7 +33,7 @@ export async function homeOf(name: string, { servers, port }: Where = {}): Promi
     // Some networks let nobody ask but their own server. Then that one has to do.
     if (all.length && (await ask(next, "NS", part)).state !== "silent") own = next;
   };
-  for (let at = labels.length - 2; at >= 0; at--) {
+  for (let at = labels.length - bought(name).split(".").length; at >= 0; at--) {
     const part = labels.slice(at).join(".");
     let found = zone ? await ask<string>(own, "NS", part) : await ask<string>(system, "NS", part);
     // Their servers only say that the next ones are elsewhere, which looks like nothing. But then the name is there, and may be asked for everywhere.
@@ -43,7 +45,7 @@ export async function homeOf(name: string, { servers, port }: Where = {}): Promi
 }
 
 /** A line as it is typed in where a domain is managed. Two spaces in front keep it together on a narrow screen. */
-function line(kind: string, name: string, value: string, zone = name.split(".").slice(-2).join(".")): string[] {
+function line(kind: string, name: string, value: string, zone = bought(name)): string[] {
   const short = name === zone ? "@" : name.slice(0, -zone.length - 1);
   return [`  Type   ${kind}`, `  Name   ${short}`, `  Value  ${value}`, short === "@" ? `Some companies want ${name} as the name, and not the @.` : `Some companies want the whole name, ${name}.`];
 }
@@ -51,7 +53,7 @@ const caught = (name: string) => `The DNS did not answer for ${name}. Try again 
 
 /** Whether the address of the service leads to this server, and whether a certificate can be had for it. `own` are the addresses of this server, the first one that of IPv4. */
 export async function leadsHere(name: string, own: string[], where?: Where): Promise<Found> {
-  const home = await homeOf(name, where), [ip] = own, zone = home.zone ?? name.split(".").slice(-2).join("."), text: string[] = [];
+  const home = await homeOf(name, where), [ip] = own, zone = home.zone ?? bought(name), text: string[] = [];
   if (!home.zone) {
     const { state } = await home.others("NS", zone);
     if (state === "silent") return { fine: false, text: [caught(name)] };
