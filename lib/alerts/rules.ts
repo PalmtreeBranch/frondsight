@@ -98,7 +98,7 @@ export async function countMatches(siteId: string, rule: Looks): Promise<number>
   return (await ask<{ n: number }>(siteId, `select count(*) as n from (${query}) m`, params.values))[0].n;
 }
 
-/** A failing sync makes every account look stalled, so its site is skipped until the data is fresh again. */
+/** A failing sync makes every account look stalled, so nobody looks for them until the data is fresh again. */
 export async function staleSource(siteId: string): Promise<string | null> {
   const [row] = await sql("select name from frondsight.sources where site_id = $1 and enabled and (last_ok_at is null or last_ok_at < now() - interval '2 hours') limit 1", [siteId]);
   return row?.name ?? null;
@@ -132,13 +132,13 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
   const all = (await listRules(site.id)).filter(rule => rule.enabled), rules = all.filter(looksAtAccounts), ending = all.filter(rule => rule.kind === "trial" && rule.config.what === "ends");
   // A message about a locked workspace would link to pages that nobody can open.
   if (!rules.length && !ending.length || !(await standing(site.workspace_id)).reports) return { fired: 0, delivered: 0 };
-  const stale = await staleSource(site.id);
-  if (stale) return { fired: 0, delivered: 0, skipped: `"${stale}" has not synced in two hours` };
-  const gaps = await turnedAway(site), able = rules.filter(rule => !waitsFor(rule, gaps).length), ways = await waysOf(site), naming = { titles: await titlesOf(site.id) };
-  let fired = 0, delivered = 0, messages = 0;
+  const stale = await staleSource(site.id), gaps = rules.length ? await turnedAway(site) : [], able = stale ? [] : rules.filter(rule => !waitsFor(rule, gaps).length), ways = await waysOf(site), naming = { titles: await titlesOf(site.id) };
+  let fired = 0, delivered = 0, messages = 0, wrong: unknown;
+  // An alert that cannot be worked out holds up none of the others.
+  const each = async <R>(some: R[], look: (rule: R) => Promise<void>) => { for (const rule of some) try { await look(rule); } catch (error) { wrong ??= error; } };
   try {
-    for (const rule of ending) { const n = await trialsEnding(site, rule as Common & Happens, placesFor(ways, rule.to_whom)); fired += n; delivered += n; messages += n; }
-    for (const rule of able) {
+    await each(ending, async rule => { const n = await trialsEnding(site, rule as Common & Happens, placesFor(ways, rule.to_whom), !!stale); fired += n; delivered += n; messages += n; });
+    await each(able, async rule => {
       // When its last sign of life was deleted for its age, an account seems to be quiet since the one before. That is told already.
       // Accounts that were already stalled when the rule was made are listed in the interface and never sent. Nor are those that may have got on, with something that was turned away.
       const due = (await matches(site.id, rule, 2_000)).filter(match => match.due >= rule.created_at && !(rule.kind === "stuck" && gapsIn(gaps, [match.since, match.due]).length));
@@ -149,9 +149,10 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
         [rule.id, site.id, due.map(match => match.account_id), due.map(match => (rule.kind === "stuck" ? "once" : match.since.toISOString())), due.map(match => match.since)])).length;
       const what = describeRule(rule, site.account_noun, naming), told = await handOver(site, rule, rows => sayAccounts(site, rule, what, rows), placesFor(ways, rule.to_whom));
       delivered += told; messages += told;
-    }
+    });
   } finally { if (messages) await runSoon("messages", null); }
-  return { fired, delivered, ...(able.length < rules.length ? { skipped: `${rules.length - able.length} of ${rules.length} alerts wait, because events were turned away` } : {}) };
+  if (wrong) throw wrong;
+  return { fired, delivered, ...(stale && rules.length ? { skipped: `"${stale}" has not synced in two hours` } : able.length < rules.length ? { skipped: `${rules.length - able.length} of ${rules.length} alerts wait, because events were turned away` } : {}) };
 }
 
 /** One message about all accounts that were found and not told yet. What was found when the round broke off is told in the next one, for a day. */

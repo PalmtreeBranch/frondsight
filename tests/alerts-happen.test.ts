@@ -127,6 +127,10 @@ describe("somebody pays", () => {
     expect(await send({ which: "refund" }, pays("a", 10), pays("a", -10))).toEqual(["Refund: EUR 10 to a"]);
     expect(await send({ which: "all", from: "100,50" }, pays("a", 100), pays("a", 100.5))).toEqual(["Payment: EUR 100.50 from a"]);
   });
+  it("calls nobody a new customer whom it does not know", async () => {
+    // A payment link that anybody can open names no customer.
+    for (const which of ["all", "first"]) { await reset(); const { slack } = await shop(); await rule("payment", { which }); await insert("alert_queue", { site_id: "s1", event_id: (await insert("events", { site_id: "s1", name: "invoice", source: "server", ts: new Date(), revenue: 5, currency: "EUR" })).id }); await go(); expect(heads(slack)).toEqual(["Payment: EUR 5"]); }
+  });
   it("adds what a day has when a site sends more than it", async () => {
     back.push(hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" })); await reset(); const { site } = await shop(), jo = await makeMember("jo@example.com", "admin", site.workspace_id), { row } = await rule("payment", { which: "all" }, { to_whom: JSON.stringify({ members: [jo.id] }) });
     // Half of them came from an alert that somebody has deleted since, which leaves its name.
@@ -163,6 +167,20 @@ describe("somebody who is erased", () => {
   });
 });
 
+describe("an alert that cannot be worked out", () => {
+  // Such as one that a newer version wrote before somebody went back to this one.
+  const broken = () => rule("event", EVERY, { config: JSON.stringify({ event: { event: "signup" }, only: null }), created_at: ago(120) }), left = () => sql("select done_at is null as open, cardinality(told) as told from frondsight.alert_queue order by id");
+  it("silences none of the others, and is tried again until its events are given up", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {}), { slack } = await shop(), { row } = await broken(); await rule("event", EVERY); await happen({ event: "signup", accountId: "org_1", id: "a" }, { event: "signup", accountId: "org_2" }); await go();
+    expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: org_1"]); expect(await left()).toEqual([{ open: true, told: 1 }, { open: true, told: 1 }]); expect(said.mock.calls.map(([text]) => text)).toEqual([`[frondsight] the alert ${row.id} of s1 could not look at what happened:`]);
+    // Nobody hears of anything twice in the meantime, and once it is right again it tells what it missed.
+    await go(); expect((await rows()).map(one => one.events)).toEqual([1, 1]); await sql("update frondsight.alert_rules set config = $2 where id = $1", [row.id, JSON.stringify(EVERY)]); await go(); expect((await sql("select sum(events)::int as n from frondsight.sent group by rule_id")).map(one => one.n)).toEqual([2, 2]); expect(await left()).toEqual([{ open: false, told: 2 }]);
+    await sql("update frondsight.alert_rules set config = jsonb_set(config, '{only}', 'null') where id = $1", [row.id]); await happen({ event: "signup", accountId: "org_3" }, { event: "signup", accountId: "org_4", id: "b" }); await sql("update frondsight.alert_queue set at = now() - interval '11 minutes'"); await go(); expect(await left()).toEqual([{ open: false, told: 2 }, { open: false, told: 1 }]); said.mockRestore();
+  });
+  it("does not go round and round when more waits than fits into one look", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {}); await shop(); await broken(); await happen(...Array.from({ length: 501 }, (_, n) => ({ event: "signup", accountId: `org_${n}` }))); await tellWhatHappened(); expect(said).toHaveBeenCalledTimes(1); expect(await left()).toHaveLength(501); said.mockRestore();
+  });
+});
 describe("a trial", () => {
   const sub = (over: Record<string, unknown>) => insert("subscriptions", { site_id: "s1", id: "sub_1", source: "server", account_id: "org_1", plan: "Growth", status: "trial", currency: "EUR", monthly: 49, started_at: ago(60 * 24 * 11), trial_ends_at: new Date(Date.now() + 3 * 86_400_000 - 60_000), ...over });
   it("that ends in three days is told once for that end", async () => {
@@ -171,5 +189,17 @@ describe("a trial", () => {
     expect(slack.seen).toHaveLength(1); expect(slack.seen[0].text).toMatch(/^Trial ends in three days: org_1\nPlan: Growth, EUR 49 a month\. It ends on \d+ \w+( \d{4})?\.\nOpen it in FrondSight$/);
     // Somebody made it longer: the new end is news again when it comes near.
     await sql("update frondsight.subscriptions set trial_ends_at = trial_ends_at + interval '10 seconds' where id = 'sub_1'"); expect(await evaluateAlerts(site)).toMatchObject({ fired: 1 });
+  });
+  it("is told while a database cannot be read, unless it stands in that one, and then says how long is really left", async () => {
+    const { slack } = await shop(), ends = (days: number) => new Date(Date.now() + days * 86_400_000), heads = () => slack.seen.map(message => message.text.split("\n")[0]); await rule("trial", { what: "ends" }, { created_at: ago(60 * 24 * 9) });
+    await rule("stuck", { after: "created", until: { event: "done" }, hours: 1 }); await insert("accounts", { site_id: "s1", id: "org_9", created_at: ago(90) });
+    await insert("sources", { site_id: "s1", name: "Our database", url_env: "SOURCE_X_URL", mapping: "{}", last_ok_at: ago(60 * 30) }); await sub({}); await sub({ id: "mapped", source: "sync", account_id: "org_2", trial_ends_at: ends(1.9) });
+    const site = (await siteById("s1"))!; expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1, skipped: '"Our database" has not synced in two hours' }); await sendDue(quiet); expect(heads()).toEqual(["Trial ends in three days: org_1"]);
+    await sql("update frondsight.sources set last_ok_at = now()"); expect(await evaluateAlerts(site)).toMatchObject({ fired: 2 }); await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet); expect(heads().slice(1).sort()).toEqual(["Rule: 1 account", "Trial ends in two days: org_2"]);
+    for (const [days, words] of [[1.2, "in one day"], [.3, "in a few hours"], [2.6, "in three days"]] as const) { await sql("delete from frondsight.sent"); await sub({ id: `in ${days}`, account_id: "org_3", trial_ends_at: ends(days) }); await evaluateAlerts(site); await sendDue(quiet); expect(heads().at(-1)).toBe(`Trial ends ${words}: org_3`); }
+  });
+  it("is told although another alert cannot be worked out, and the page of the work in the background hears of that one", async () => {
+    const { slack, site } = await shop(); await rule("trial", { what: "ends" }, { config: JSON.stringify({ what: "ends", only: null }), created_at: ago(90) }); await rule("trial", { what: "ends" }); await sub({});
+    await expect(evaluateAlerts(site)).rejects.toThrow(); await sendDue(quiet); expect(slack.seen).toHaveLength(1);
   });
 });

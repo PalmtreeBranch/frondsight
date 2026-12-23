@@ -48,7 +48,9 @@ export const LATE = 15 * 60_000;
 const harmless = (name: string) => /^[\p{L}\p{N}_ -]{1,40}$/u.test(name);
 const IDS = new Set(["customer", "payment", "subscription", "reason"]);
 
-const PAID = { first: "New customer", again: "Payment", back: "Refund" }, TRIAL: Record<TrialConfig["what"], string> = { begins: "Trial started", ends: "Trial ends in three days", won: "New customer after a trial", canceled: "Canceled" };
+const PAID = { first: "New customer", again: "Payment", back: "Refund" }, TRIAL: Record<TrialConfig["what"], string> = { begins: "Trial started", ends: "Trial ends", won: "New customer after a trial", canceled: "Canceled" };
+/** It is told three days before, unless a connection was down or a trial was made shorter. One that is over is an example, and says what it said then. */
+const inDays = (end: Date | null, now: Date) => { const left = end ? Math.round((end.getTime() - now.getTime()) / 86_400_000) : 3; return end && end > now && left < 3 ? ["in a few hours", "in one day", "in two days"][left] : "in three days"; };
 
 /** The overview, for those who saw this page, or one of those that begin like it. */
 const viewsOf = (page: string) => { const start = page.replace(/\*$/, ""); return start.length < 2 ? "" : page.endsWith("*") ? `?page.has=${encodeURIComponent(start)}` : `?page=${encodeURIComponent(bare(page))}`; };
@@ -57,7 +59,7 @@ export function sayHappened(site: Site, rule: Pick<Head, "id" | "name" | "kind" 
   // Where visits may not be looked at one by one, a message about nobody in particular says what happened and nothing else.
   const open = site.single_visits || !!it.account_id, zone = site.timezone, props = it.props ?? {}, paid = rule.kind === "payment" || (rule.kind === "event" && !!it.revenue), trial = rule.kind === "trial";
   const place = placeOf(open ? it : {}), raw = it.utm_source ?? it.referrer_host, amount = trial ? it.monthly : it.revenue || null, currency = trial ? it.monthly_currency : it.currency;
-  const what = rule.kind === "payment" ? PAID[(it.revenue ?? 0) < 0 ? "back" : it.first ? "first" : "again"] : trial ? TRIAL[(rule.config as TrialConfig).what] : it.name === "$pageview" ? `Viewed ${it.path ?? "a page"}` : it.title ?? humanEvent(it.name);
+  const what = rule.kind === "payment" ? PAID[(it.revenue ?? 0) < 0 ? "back" : it.first ? "first" : "again"] : trial ? `${TRIAL[(rule.config as TrialConfig).what]}${(rule.config as TrialConfig).what === "ends" ? ` ${inDays(it.trial_ends_at, now)}` : ""}` : it.name === "$pageview" ? `Viewed ${it.path ?? "a page"}` : it.title ?? humanEvent(it.name);
   const values: Values = {
     event: what, account: it.account_id && (site.account_label_prop && it.account_props?.[site.account_label_prop] ? accountName(site, it.account_id, it.account_props) : it.account_id),
     amount: amount !== null && currency ? money(Math.abs(amount), currency) : null, plan: it.plan, time: moment(it.ts, zone, now),

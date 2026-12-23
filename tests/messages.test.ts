@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
+import { testRule } from "../lib/alerts/preview.ts";
 import { raise } from "../lib/alerts/raise.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
+import { sendAgain } from "../lib/alerts/sent.ts";
 import { tellSite } from "../lib/alerts/tell.ts";
+import { summaryNow } from "../lib/alerts/weekly.ts";
 import { placesFor, waysOf } from "../lib/alerts/where.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { pool } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
-import { siteById } from "../lib/core/sites.ts";
+import { siteById, type Site } from "../lib/core/sites.ts";
 import { addHook, listHooks, testHook } from "../lib/hooks/hooks.ts";
 import { eraseAccount } from "../lib/ingest/erase.ts";
 import { addDevice } from "../lib/push/devices.ts";
@@ -79,6 +82,17 @@ describe("where messages go besides Slack and mail", () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });
     expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Went quiet: 1 account", 'Messages to "Robot" are switched off']); expect(box.letters[1].text).toContain("https://stats.example.com/s1/settings?tab=notifications"); vi.restoreAllMocks();
+  });
+  it("tells them also when somebody found it out with a test, a summary or another try", async () => {
+    const quiet = vi.spyOn(console, "warn").mockImplementation(() => {}), off = 'Messages to "Robot" are switched off', heads = async () => { box.letters.length = 0; await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(async () => {}); return box.letters.map(letter => letter.headers.subject); };
+    for (const send of [
+      async (site: Site, place: string) => testRule(site, { kind: "event", config: { event: { event: "signup" } }, where: [place] }), async (site: Site) => summaryNow(site),
+      async (site: Site, place: string) => { const { id } = await insert("sent", { site_id: "s1", kind: "event", rule: "Signups", key: "x", place, about: JSON.stringify({ type: "alert.event", path: "/s1", event: "Signup" }), last_error: "No", try_at: null }); return sendAgain(site, id); },
+    ]) {
+      await reset(); await keepInside(); const { program, own } = await shop(); program.answer = response => response.writeHead(410).end();
+      await send((await siteById("s1", true))!, `hook:${own.id}`); expect((await listHooks("s1")).find(hook => hook.id === own.id)!.enabled).toBe(false); expect(await heads()).toEqual([off]); expect(await heads()).toEqual([]);
+    }
+    quiet.mockRestore();
   });
   it("says once that something stopped working, and nothing about what nobody asked for", async () => {
     const { site, discord } = await shop(), told = { key: "name:stats.example.com:1", subject: "stats.example.com does not lead here any more", lines: ["Visits are missing.", "Put the record back."], path: "/s1/settings?tab=install" };

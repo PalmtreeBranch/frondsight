@@ -4,6 +4,7 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { creditFor, hasOthers, lay, sendNow } from "./due.ts";
 import type { Part } from "./fill.ts";
 import { holdAlerts } from "./put.ts";
+import { raiseOff } from "./raise.ts";
 import { placesFor, waysOf, type Way } from "./where.ts";
 import { LATE, type Said } from "./words.ts";
 
@@ -80,6 +81,7 @@ export async function sendAgain(site: Site, given: unknown): Promise<{ ok: boole
     });
   }
   const outcomes = await Promise.all(ids.map(one => sendNow(site, one))), failed = outcomes.find(one => one && one.state !== "sent");
+  for (const one of outcomes) if (one?.off) await raiseOff(site, one.off);
   if (outcomes.every(one => !one)) throw new Error("This message is being sent right now. Load the page again in a moment.");
   return failed && failed.state !== "sent" ? { ok: false, why: failed.why } : { ok: true };
 }

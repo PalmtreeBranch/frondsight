@@ -1,6 +1,7 @@
 import { runSoon } from "../chores/soon.ts";
 import { sql, tx } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import type { Delivered } from "../hooks/hooks.ts";
 import type { Rule } from "./rules.ts";
 import { holdAlerts, put } from "./put.ts";
 import { placesFor, waysOf } from "./where.ts";
@@ -36,3 +37,6 @@ export async function raise(site: Site, kind: Raised, { key, subject, lines, pat
   });
   if (told) await runSoon("messages", null);
 }
+
+/** An address was switched off for good, whoever sent the message that found it out. Switched off, put right and switched off again is news every time, so the hour stands in the key. */
+export const raiseOff = (site: Site, { key, subject, lines }: NonNullable<Delivered["off"]>): Promise<void> => raise(site, "broken", { key: `${key} ${new Date().toISOString().slice(0, 13)}`, subject, lines, path: `/${encodeURIComponent(site.id)}/settings?tab=notifications` });

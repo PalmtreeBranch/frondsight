@@ -16,6 +16,8 @@ import { sayHappened, type Head } from "./words.ts";
 type HappensRule = Omit<Head, "kind" | "config"> & Happens & { created_at: Date };
 type Row = { id: number; account_id: string | null; ts: Date; dedupe_key: string | null };
 const AT_ONCE = 500;
+/** An alert that cannot be worked out is tried again for so long. After that its events are given up, or they would stand in the way of all that come after them. */
+const PATIENCE = 10 * 60_000;
 /** What a subscription tells stands there once for each of them, also when its dates are put right later and the event is another one. */
 const keyOf = (rule: HappensRule, { id, dedupe_key }: Row) => (rule.kind === "trial" && dedupe_key ? `${rule.config.what}:${dedupe_key.replace(/@[^@]*$/, "")}` : `e:${id}`);
 
@@ -57,23 +59,33 @@ async function lookAt(site: Site): Promise<Looked> {
   const waiting = await sql("select 1 from frondsight.alert_rules where site_id = $1 and enabled and awaits <> '{}' limit 1", [site.id]), ways: Way[] = waiting.length ? await waysOf(site) : [];
   return tx(async db => {
     if (!(await tryAlerts(db, site.id))) return { left: false, messages: 0 };
-    const rows = (await db.query("select id, event_id, key, told from frondsight.alert_queue where site_id = $1 and done_at is null order by id limit $2 for update skip locked", [site.id, AT_ONCE])).rows as { id: number; event_id: number; key: string | null; told: string[] }[];
+    const rows = (await db.query("select id, event_id, key, told, at from frondsight.alert_queue where site_id = $1 and done_at is null order by id limit $2 for update skip locked", [site.id, AT_ONCE])).rows as { id: number; event_id: number; key: string | null; told: string[]; at: Date }[];
     if (!rows.length) return { left: false, messages: 0 };
     const rules = (await db.query("select * from frondsight.alert_rules where site_id = $1 and enabled and awaits <> '{}' order by created_at, id", [site.id])).rows as unknown as HappensRule[], told = new Map(rows.map(row => [row.id, new Set(row.told)]));
+    const again = new Set<number>();
     let messages = 0;
     for (const rule of rules) {
       // An event that is stored anew, such as a lead that gets its account, is told by those that did not tell it yet.
       const asked = rows.filter(row => !told.get(row.id)!.has(rule.id));
       if (!asked.length) continue;
-      const { matched, messages: more } = await tell(db, site, rule, placesFor(ways, rule.to_whom), asked.map(row => row.event_id)), hit = new Set(matched);
-      messages += more;
-      for (const row of asked) if (hit.has(row.event_id)) told.get(row.id)!.add(rule.id);
+      // What goes wrong with one alert silences none of the others.
+      await db.query("savepoint one_rule");
+      try {
+        const { matched, messages: more } = await tell(db, site, rule, placesFor(ways, rule.to_whom), asked.map(row => row.event_id)), hit = new Set(matched);
+        messages += more;
+        for (const row of asked) if (hit.has(row.event_id)) told.get(row.id)!.add(rule.id);
+        await db.query("release savepoint one_rule");
+      } catch (error) {
+        await db.query("rollback to savepoint one_rule");
+        console.error(`[frondsight] the alert ${rule.id} of ${site.id} could not look at what happened:`, (error as Error).message);
+        for (const row of asked) if (Date.now() - row.at.getTime() < PATIENCE) again.add(row.id);
+      }
     }
     // Only what can come again under the same key has to be remembered, and only when somebody heard of it.
-    const kept = rows.filter(row => row.key !== null && told.get(row.id)!.size), gone = rows.filter(row => !kept.includes(row));
-    if (kept.length) await db.query("update frondsight.alert_queue q set done_at = now(), told = t.told from jsonb_to_recordset($1::jsonb) as t (id bigint, told uuid[]) where q.id = t.id", [JSON.stringify(kept.map(row => ({ id: row.id, told: [...told.get(row.id)!] })))]);
+    const kept = rows.filter(row => again.has(row.id) || (row.key !== null && told.get(row.id)!.size)), gone = rows.filter(row => !kept.includes(row));
+    if (kept.length) await db.query("update frondsight.alert_queue q set done_at = case when not t.again then now() end, told = t.told from jsonb_to_recordset($1::jsonb) as t (id bigint, told uuid[], again boolean) where q.id = t.id", [JSON.stringify(kept.map(row => ({ id: row.id, told: [...told.get(row.id)!], again: again.has(row.id) })))]);
     if (gone.length) await db.query("delete from frondsight.alert_queue where id = any($1::bigint[])", [gone.map(row => row.id)]);
-    return { left: rows.length === AT_ONCE, messages };
+    return { left: rows.length === AT_ONCE && !again.size, messages };
   });
 }
 
@@ -94,9 +106,9 @@ export async function tellWhatHappened(signal?: AbortSignal): Promise<boolean> {
   return over;
 }
 
-/** Trials that end within three days, once for every end. Those that somebody has cancelled end anyway. Returns how many there are. */
-export async function trialsEnding(site: Site, rule: HappensRule, target: Target): Promise<number> {
-  const params = new Params(), text = happenedSql(params, site, rule, "e.dedupe_key, coalesce(e.account_id, '') as account_id, e.ts", params => isNews(params, rule.created_at));
+/** Trials that end within three days, once for every end. Those that somebody has cancelled end anyway. `stale`: a connected database was not read for hours, so nobody knows what became of the trials in it. Returns how many there are. */
+export async function trialsEnding(site: Site, rule: HappensRule, target: Target, stale = false): Promise<number> {
+  const params = new Params(), text = happenedSql(params, site, rule, "e.dedupe_key, coalesce(e.account_id, '') as account_id, e.ts", params => `${isNews(params, rule.created_at)}${stale ? " and e.source <> 'sync'" : ""}`);
   if (!(await sql(`select 1 from (${text}) x limit 1`, params.values)).length) return 0;
   return tx(async db => {
     await holdAlerts(db, site.id);

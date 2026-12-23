@@ -13,13 +13,14 @@ import { tellPhones } from "../push/devices.ts";
 import { standing } from "../workspace/standing.ts";
 import { asJson, fill, fillLine, type Values } from "./fill.ts";
 import { ERASED } from "./forget.ts";
+import { raiseOff } from "./raise.ts";
 import { STOPPABLE, stillWant, stopLink, type StopKind } from "./stops.ts";
 import { addressBehind, type Way } from "./where.ts";
 import { forPhone, LATE, type Said, type Went, type Words } from "./words.ts";
 
 /** One message to one place. `subject` and `body` are the customer's own words, as they stand in the rule now. */
 interface Row { id: string; rule_id: string | null; rule: string | null; kind: string; key: string; place: string; at: Date; attempts: number; events: number; about: Said | null; subject: string | null; body: string | null }
-type Tell = (site: Site, key: string, what: { subject: string; lines: string[]; go: string }) => Promise<unknown>;
+type Tell = (site: Site, off: NonNullable<Delivered["off"]>) => Promise<unknown>;
 
 /** Messages that come by themselves can wait a little when something has just happened somewhere. */
 const SUMMARIES = ["weekly", "monthly", "morning"];
@@ -55,7 +56,7 @@ async function sendFor(site: Site, tellAdmins: Tell): Promise<boolean> {
   // The places at the same time, and what goes to one of them one after the other.
   await Promise.all([...places.values()].map(async all => { for (const row of all) {
     const sent = await attempt(site, row, named);
-    if (sent.off) await tellAdmins(site, sent.off.key, { subject: sent.off.subject, lines: sent.off.lines, go: `/${encodeURIComponent(site.id)}/settings?tab=notifications` });
+    if (sent.off) await tellAdmins(site, sent.off);
   } }));
   return rows.length === TURN;
 }
@@ -119,6 +120,7 @@ export async function sendOnce(site: Site, places: Way[], row: Pick<Row, "rule" 
   const id = `test_${randomBytes(12).toString("hex")}`, named = await hasOthers(site), about = row.about && { ...row.about, facts: { ...row.about.facts, test: true } };
   return Promise.all(places.map(async ({ place, name }) => {
     const { sent } = await sendOne(site, { ...row, about, id, rule_id: null, key: id, place, at: new Date(), attempts: 1, events: 1 }, { named, test: !real });
+    if (sent.off) await raiseOff(site, sent.off);
     return sent.state === "sent" ? { name, ok: true } : { name, ok: false, why: sent.why };
   }));
 }
