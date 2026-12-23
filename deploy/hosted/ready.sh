@@ -2,8 +2,8 @@
 # What somebody has confirmed, the copy of .env, and what is missing before the first customer. service.sh reads this file. It does
 # nothing by itself.
 
-# One line in the file "confirmed" for each thing: its name, the day, and a sum of the settings that it was about. Once these change it
-# no longer counts. Nobody can read a setting from its sum.
+# One line in the file "confirmed" for each thing: its name, the day, and a sum of the settings that it was about, or of the files. Once
+# these change it no longer counts. Nobody can read a setting from its sum.
 sum() { sha256sum | cut -c1-64; }
 noted() { [ ! -f confirmed ] || NAME=$1 SUM=${2:-} awk '$1 == ENVIRON["NAME"] && (ENVIRON["SUM"] == "" || $3 == ENVIRON["SUM"]) {day = $2} END {if (day) print day}' confirmed; }
 mark() { { [ ! -f confirmed ] || NAME=$1 awk '$1 != ENVIRON["NAME"]' confirmed; printf '%s %s %s\n' "$1" "$(date -u +%F)" "${2:--}"; } > "confirmed.$$.new" && mv -f "confirmed.$$.new" confirmed; }
@@ -177,7 +177,7 @@ prepare() {
   tools; settings; stand_in; project; alone
   # Then the newest version lies here already, or waits for an update.
   if runs; then say "The service runs, so there is nothing to build beforehand."; return; fi
-  docker compose build db web
+  built db web
   docker compose pull caddy
   say "" "Everything is built. This asks for what the service needs, and starts it: ./service.sh setup"
 }

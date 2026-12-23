@@ -513,8 +513,7 @@ setup() {
       "You can stop at any time with Ctrl-C. Every answer is kept in $PWD/.env, and the same command goes on from there."
     [ -n "$(value DOMAIN)" ] || tell "" "Has the service run before, on another server? Then stop here, and put your copy of .env in the place of this one. docs/service.md says how it goes on, under \"When the server is gone\"."
   fi
-  [ -n "$(image "")" ] || tell "" "First the service is built, because the answers are tried from inside of it. That takes some minutes, and only this time."
-  docker compose --progress quiet build web || fail "" "The service could not be built. The lines above say why."
+  fresh web || { tell "" "First the service is built, because the answers are tried from inside of it. That takes some minutes."; build web; }
   for one in "${parts[@]}"; do
     number=$((number + 1))
     if [ ${#parts[@]} = 1 ]; then tell "" "${TITLES[$one]}"; else tell "" "" "$number of ${#parts[@]}. ${TITLES[$one]}"; fi

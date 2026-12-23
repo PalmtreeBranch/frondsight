@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { hostedOn, reset, sql } from "./helpers.ts";
@@ -92,17 +92,39 @@ describe("whether strangers can sign up", () => {
   }, 120_000);
 });
 
+describe("start", () => {
+  it("builds only what has changed since it was built, so that it does not need Docker's registry for a change in .env", async () => {
+    // Every plain line there is left out as a whole. One that lets something in again would have to be understood first.
+    expect(readFileSync(join(import.meta.dirname, "../.dockerignore"), "utf8")).not.toMatch(/^\s*!/m);
+    const app = join(pad.folder, "../../lib/legal/texts.ts"), database = join(pad.folder, "postgres/init.sh"), built = () => pad.rig.built.splice(0), more = (file: string) => writeFileSync(file, `${readFileSync(file, "utf8")}\n`);
+    expect((await pad.run(["prepare"])).said).toMatch(/Everything is built\./); expect(built()).toEqual(["db", "web"]);
+    // The registry does not answer from here on. Nobody notices it, whatever changes in the settings or next to what goes into an image.
+    pad.rig.broken = "build"; mkdirSync(join(pad.folder, "../../docs")); writeFileSync(join(pad.folder, "../../docs/new.md"), "");
+    for (const words of [["start"], ["signup", "off"], ["prepare"], ["start"]]) { pad.rig.front = true; const { code, said } = await pad.run(words); expect(code, said).toBe(0); }
+    expect(built()).toEqual([]); expect(pad.value("SIGNUP")).toBe("off");
+    // What is new cannot be put in without it, and then everything stays as it was.
+    const before = JSON.stringify(pad.rig.containers); more(app); const { code, said } = await pad.run(["start"]);
+    expect(code).toBe(1); expect(said).toMatch(/failed to solve[\s\S]*\n\nThis could not be built, so nothing was changed\. The lines above say why\./); expect(built()).toEqual(["web"]); expect(JSON.stringify(pad.rig.containers)).toBe(before);
+    delete pad.rig.broken; expect((await pad.run(["start"])).code).toBe(0); expect(built()).toEqual(["web"]); more(database); await pad.run(["start"]); expect(built()).toEqual(["db"]);
+    // An image that somebody has deleted or changed is built again, and an update looks for new versions of what it is built on.
+    delete pad.rig.images["frondsight-service-app"]; await pad.run(["start"]); expect(built()).toEqual(["web"]);
+    await pad.run(["update"]); expect(built()).toEqual(["--pull web"]); await pad.run(["update", "all"]); expect(built()).toEqual(["--pull web", "--pull db"]); await pad.run(["start"]); expect(built()).toEqual([]);
+  }, 120_000);
+});
+
 describe("the copy of .env", () => {
+  /** What was confirmed, without what is remembered about building. */
+  const said = () => readFileSync(join(pad.folder, "confirmed"), "utf8").replace(/^built-.*\n/gm, "");
   it("is asked for at every start until it is there, and again when a setting has changed", async () => {
     const first = await pad.run(["start"]);
     expect(first.said).toMatch(/Without \.env nobody can read the backups, and it lies only on this server\. Get a copy of it, on your own computer:\n {2}scp \S+@203\.0\.113\.7:\/\S+\/\.env frondsight-settings\.txt\nPut it where your passwords are, and then say so here: \.\/service\.sh copy\n$/);
     const right = sign()!; expect(right).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}$/); expect(pad.env.trimEnd().split("\n").at(-1)).toContain(right); expect(pad.env).toMatch(/^# A remark\n/);
     // The sign of another copy is not taken, nor is silence.
-    const wrong = await pad.run(["copy"], [[/^Which sign/, "0000-0000"], [/^Which sign/, "yes"], [/^Which sign/, ""]]); expect(wrong.code).toBe(1); expect(wrong.said).toContain("This is the sign of another copy."); expect(wrong.said).toContain("The sign has eight letters and digits"); expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toBe(`start ${day} -\n`);
+    const wrong = await pad.run(["copy"], [[/^Which sign/, "0000-0000"], [/^Which sign/, "yes"], [/^Which sign/, ""]]); expect(wrong.code).toBe(1); expect(wrong.said).toContain("This is the sign of another copy."); expect(wrong.said).toContain("The sign has eight letters and digits"); expect(said()).toBe(`start ${day} -\n`);
     expect((await pad.run(["copy"])).said).toMatch(/Later: \.\/service\.sh copy\n$/);
     const taken = await pad.run(["copy"], [[/^Which sign/, `# The sign of this copy is ${right.toUpperCase()}.`]]); expect(taken.code).toBe(0); expect(taken.said).toContain("That is the right one.");
     // Neither the sign itself nor anything of .env is remembered.
-    expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toMatch(new RegExp(`^start ${day} -\\ncopy ${day} [0-9a-f]{64}\\n$`));
+    expect(said()).toMatch(new RegExp(`^start ${day} -\\ncopy ${day} [0-9a-f]{64}\\n$`));
     expect((await pad.run(["start"])).said).not.toContain("copy"); expect((await pad.run(["copy"])).said).toBe(`You confirmed on ${day} that you have a copy of these settings. Its last line has the sign ${right}.\n`);
     // A remark changes nothing, and a setting does.
     pad.env = `# Another remark\n${pad.env}`; expect((await pad.run(["start"])).said).not.toContain("copy");

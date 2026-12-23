@@ -32,9 +32,9 @@ if [ "\${said[0]}" = run ]; then cd "$PAD_ROOT"; exec env -i "\${said[@]:1}"; fi
 [ -z "\${said[1]}" ] || printf '%s\\n' "\${said[1]}"; [ -z "\${said[2]}" ] || printf '%s\\n' "\${said[2]}" >&2; exit "\${said[0]}"`;
 /** A server on this computer with nothing on it but the real service.sh, and a Docker that only remembers what it was told. `own` is the address that it finds on itself. */
 export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<Pad> {
-  const base = mkdtempSync(join(tmpdir(), "frondsight-pad-")), folder = join(base, "deploy/hosted"), bin = join(base, "bin"), log = join(base, "programs"), names = await openNames(lines);
-  mkdirSync(bin); mkdirSync(join(base, "lib/legal"), { recursive: true }); cpSync(join(hosted, "../../lib/legal/texts.ts"), join(base, "lib/legal/texts.ts"));
-  for (const name of ["service.sh", "setup.sh", "ready.sh", "compose.yml", ".env.example", "views.mjs"]) cpSync(join(hosted, name), join(folder, name));
+  const base = mkdtempSync(join(tmpdir(), "frondsight-pad-")), folder = join(base, "frondsight/deploy/hosted"), bin = join(base, "bin"), log = join(base, "programs"), names = await openNames(lines);
+  mkdirSync(bin);
+  for (const name of ["service.sh", "setup.sh", "ready.sh", "compose.yml", ".env.example", "views.mjs", "postgres", "../../.dockerignore", "../../lib/legal/texts.ts"]) cpSync(join(hosted, name), join(folder, name), { recursive: true });
   const program = (name: string, text: string) => { writeFileSync(join(bin, name), `#!/bin/bash\n{ printf '%s ' ${name} "$@"; printf '\\n'; } >> "$PAD_PROGRAMS"\n${text}\n`); chmodSync(join(bin, name), 0o755); };
   for (const name of OUTSIDE) { const real = ["/usr/bin", "/bin", "/usr/sbin"].map(part => join(part, name)).find(existsSync); if (real) program(name, `exec ${real} "$@"`); }
   // To write a file down for good takes long on a busy disk.
@@ -42,7 +42,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
   program("ip", `case "$*" in *route*) echo "1.1.1.1 via 203.0.113.1 dev eth0 src ${own} uid 0" ;; *) echo "2: eth0    inet ${own}/32 brd ${own} scope global eth0" ;; esac`);
   mkdirSync(join(base, "server")); for (const [name, text] of Object.entries(SERVER)) { writeFileSync(join(base, "server", name), `${text}\n`); program(name, `exec cat "${join(base, "server", name)}"`); }
   writeFileSync(log, "");
-  const rig: Rig = { images: {}, containers: [], count: 0, database: false, backups: [], billing: 0, front: false, published: "", app: {} }, settings = join(folder, ".env"), env = () => readFileSync(settings, "utf8");
+  const rig: Rig = { images: {}, built: [], containers: [], count: 0, database: false, backups: [], billing: 0, front: false, published: "", app: {} }, settings = join(folder, ".env"), env = () => readFileSync(settings, "utf8");
   const engine = createServer(socket => {
     let heard = "";
     socket.setEncoding("utf8").on("error", () => {}).on("data", chunk => {

@@ -108,10 +108,30 @@ alone() {
   [ "${1:-}" = restore ] || [ ! -f $BEGUN ] || fail "A restore was begun and has not come to its end, so the service stays closed. This goes on with it: ./service.sh restore"
 }
 
+# What a part is built from, and which image came out of it. For the app that is all that .dockerignore lets through.
+made_of() {
+  local name from=postgres skip=()
+  if [ "$1" = web ]; then
+    from=../..
+    while read -r name; do case "$name" in "" | \#* | *\**) ;; *) skip+=(-path "../../$name" -prune -o) ;; esac; done < ../../.dockerignore
+  fi
+  { find "$from" "${skip[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; cat compose.yml compose.override.yml 2>/dev/null || true
+    docker image inspect -f '{{.Id}}' "$COMPOSE_PROJECT_NAME-$([ "$1" = web ] && echo app || echo db)" 2>/dev/null || true; } | sum
+}
+fresh() { [ -n "$(noted "built-$1" "$(made_of "$1")")" ]; }
+# Builds the part that comes last.
+build() {
+  docker compose build "$@" || fail "" "This could not be built, so nothing was changed. The lines above say why. When they speak of a name that does not answer, or of too many requests, try it again in an hour."
+  mark "built-${!#}" "$(made_of "${!#}")"
+}
+# Builds only what has changed since it was built. Docker asks its registry each time. So a change in .env would wait until all is built
+# anew as soon as there is a newer Node, and would have to wait for as long as the registry does not answer.
+built() { local part; for part; do fresh "$part" || build "$part"; done; }
+
 start() {
   local missing
   settings; begin; alone
-  docker compose build db
+  built db
   if ! answers; then
     # A new database must not take the place of one that only has to be brought back.
     once --entrypoint test db -s /var/lib/postgresql/data/PG_VERSION || case "$(backups info --output=json | grep -o '"status":{"code":[0-9]*' | tail -1 | grep -o '[0-9]*$')" in
@@ -122,7 +142,7 @@ start() {
     esac
     up db || fail "" "The database does not start."
   fi
-  docker compose build web
+  built web
   put
   say "" "The service runs."
   check || say "" "But what the database writes does not reach the storage for the backups. docs/service.md says what the errors mean. Without backups, let no customer in."
@@ -141,9 +161,8 @@ update() {
   [ "${1:-}" != all ] || all=1
   begin; alone
   [ -n "$(compose ps -q web)" ] || fail "The service does not run. This starts it, with what lies here: ./service.sh start"
-  docker compose build --pull web
-  docker compose build ${all:+--pull} db
-  [ -z "$all" ] || docker compose pull caddy
+  build --pull web
+  if [ -z "$all" ]; then built db; else build --pull db; docker compose pull caddy; fi
   check || sure "What the database writes does not reach the storage for the backups, so there would be no way back to now." || fail "Nothing was changed."
   before=$(date -u '+%F %T')
   put
@@ -289,7 +308,7 @@ restore() {
   fi
   # The version stays the same, also when an update was begun and not done.
   [ -z "$(image :runs)" ] || call :runs ""
-  docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || docker compose build
+  docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || { build db; build web; }
   call "" :runs
   if [ -z "$there" ] || ! answers; then
     reach "$at"; [ -z "$newest" ] || reach "$newest"

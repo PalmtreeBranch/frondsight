@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 /** What the made-up Docker knows, and what else a test can say about its server. */
 export interface Rig {
-  images: Record<string, string>; containers: { id: string; part: string; hash: string; image: string; env: Record<string, string> }[]; count: number;
+  images: Record<string, string>; /** What stood behind each "build". */ built: string[]; containers: { id: string; part: string; hash: string; image: string; env: Record<string, string> }[]; count: number;
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
   /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
@@ -71,7 +71,7 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (rest[0] === "--format") return end(0, JSON.stringify({ name: "frondsight-service", services: { backup: { environment: Object.fromEntries(Object.entries(backups()).map(([name, value]) => [name, value.replaceAll("$", "$$$$")])) } } }));
     return end(0, "name: frondsight-service");
   }
-  if (what === "build") { if (rig.broken === "build") return end(17, "", "failed to solve: no such file"); for (const part of rest.filter(word => PARTS[word])) rig.images[`frondsight-service-${part === "db" ? "db" : "app"}`] ??= `sha256:${part}`; return end(); }
+  if (what === "build") { rig.built.push(rest.join(" ")); if (rig.broken === "build") return end(17, "", "failed to solve: no such file"); for (const part of rest.filter(word => PARTS[word])) rig.images[`frondsight-service-${part === "db" ? "db" : "app"}`] ??= `sha256:${part}`; return end(); }
   if (what === "ps") return end(0, rig.containers.filter(({ part }) => rest.includes(part) || !rest.some(word => PARTS[word])).map(({ id }) => id).join("\n"));
   // It takes away only those that have ended, and here they are gone at once.
   if (what === "rm") return end();
