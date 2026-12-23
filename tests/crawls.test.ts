@@ -183,9 +183,10 @@ describe("who may send", () => {
     expect((await ask(key)).status).toBe(402); expect(read).toBe(0);
   });
   it("may send 1,200 bodies a minute, after a start of 2,400", async () => {
-    let last = 200, sent = 0;
-    while (last === 200 && sent < 3_000) { last = (await send("")).status; sent++; }
-    expect(last).toBe(429); expect(sent).toBeGreaterThan(2_400); expect(sent).toBeLessThan(2_700);
+    let last = 200, sent = 0; const start = Date.now();
+    while (last === 200 && sent < 6_000) { last = (await send("")).status; sent++; }
+    // While they are sent another 20 a second become free, so how many get through depends on how fast this machine is.
+    expect(last).toBe(429); expect(sent).toBeGreaterThan(2_400); expect(sent).toBeLessThan(2_405 + (Date.now() - start) / 50);
   });
   it("names the site for logs that do not, and only its own", async () => {
     const log = `${REAL} - - [${new Date().toUTCString().replace(/^\w+, (\d+) (\w+) (\d+) (.*) GMT$/, "$1/$2/$3:$4 +0000")}] "GET /a?b=1 HTTP/1.1" 200 5 "https://example.org/x" "${GOOD.ua}"`;
