@@ -122,7 +122,10 @@ export async function changeSource(siteId: string, id: string, next: Chosen, for
 
 /** Connects a database. One that was there before carries on as the same one, so what it left behind follows the new choices and never stands there twice. */
 export async function addSource(siteId: string, next: Chosen, forget = false): Promise<string> {
-  const place = chosen(next), site = await siteOf(siteId);
+  const site = await siteOf(siteId);
+  // Whoever has no room left hears that first, and nobody knocks at the database for it.
+  await roomFor("databases", siteId);
+  const place = chosen(next);
   if (!place) throw new Error(hosted() ? "Paste the address of your database." : "Choose the setting that holds the address of your database.");
   await onlyReads(place, site);
   return storing(site, async db => {

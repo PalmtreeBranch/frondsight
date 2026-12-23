@@ -262,7 +262,9 @@ describe("a database that a customer gave the address of", () => {
   it("has only so many places", async () => {
     freely(); await makeSite("s2", { workspace_id: await workspaceIn("trial") });
     const hosts = ["db.example.com", "two.example.com", "three.example.com"], tries = await Promise.all(hosts.map(host => refusedBy(add({ place: place(host) }, false, "s2"))));
-    expect(tries.sort()).toEqual(["During the trial a workspace has room for 2 databases. Choose a plan to add more.", "nobody", "nobody"]);
+    const full = "During the trial a workspace has room for 2 databases. Choose a plan to add more."; expect(tries.sort()).toEqual([full, "nobody", "nobody"]);
+    // Nobody knocks at one more, whatever was typed in.
+    const { opened } = seen, times = opened.length; for (const where of [place("three.example.com"), { address: "nonsense" }, { env: "SOURCE_CRM_URL" }]) expect(await refusedBy(add({ place: where }, false, "s2"))).toBe(full); expect(opened).toHaveLength(times);
   });
 
   it("stays where it is when only what is read changes, and nobody knocks there for that", async () => {
