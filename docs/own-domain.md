@@ -145,7 +145,7 @@ When a name has no certificate after a few minutes, `docker compose ps` says whe
 
 ### With a proxy of your own
 
-Make a `CNAME` record for `stats.example.com` that leads to your server, and let the proxy answer to that name. The script and the way in for visits are enough, and then nobody finds your page for signing in there. `/f-*.js` stands for parts that the script loads by itself when a page needs them.
+Make a `CNAME` record for `stats.example.com` that leads to your server, and let the proxy answer to that name. The script and the way in for visits are enough, and then nobody finds your page for signing in there. The script loads a second file when a page needs it, so the lines let `/f-*.js` through too.
 
 Caddy gets the certificate by itself:
 
@@ -183,10 +183,11 @@ Then change the address in the tag to `https://stats.example.com/f.js` and add `
 
 ### On the server of the site itself
 
-When your site and FrondSight run on the same server, the proxy in front of the site can pass the script and the visits on without a key. For Nginx, in the `server` block of the site:
+When your site and FrondSight run on the same server, the proxy in front of the site can pass the script and the visits on without a key. The script loads `f-more.js` by itself when a page needs it. For Nginx, in the `server` block of the site:
 
 ```nginx
-location ~ ^/stats/(f(-[a-z]+)?\.js)$ { proxy_pass http://127.0.0.1:3000/$1; proxy_set_header Cookie ""; }
+location = /stats/f.js { proxy_pass http://127.0.0.1:3000/f.js; proxy_set_header Cookie ""; }
+location = /stats/f-more.js { proxy_pass http://127.0.0.1:3000/f-more.js; proxy_set_header Cookie ""; }
 location = /stats/e {
   proxy_pass http://127.0.0.1:3000/api/e;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -197,8 +198,7 @@ location = /stats/e {
 For Caddy, in the block of the site:
 
 ```
-@script path /stats/f.js /stats/f-*.js
-handle @script {
+handle /stats/f*.js {
 	uri strip_prefix /stats
 	request_header -Cookie
 	reverse_proxy 127.0.0.1:3000
