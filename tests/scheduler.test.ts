@@ -9,6 +9,7 @@ import { Gate } from "../lib/core/gate.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { saveRules } from "../lib/core/rules.ts";
 import { dropOldData, lastRound, startScheduler, tick } from "../lib/core/scheduler.ts";
+import { tooOld } from "../lib/ingest/event.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
 import { settlePlanned } from "../lib/ingest/subscriptions.ts";
 import { ask } from "../lib/query/ask.ts";
@@ -305,9 +306,13 @@ describe("what a site no longer keeps", () => {
     expect(await dropOldData(site, NOW)).toBe(1); expect(await sql("select channel, landing_path, session_id from frondsight.leads")).toEqual([{ channel: "Friends", landing_path: "/p", session_id: null }]);
   });
 
-  it("does not take a day too many at the end of a month", async () => {
-    const days = async (months: number, now: string) => { await sql("delete from frondsight.events"); for (const day of ["2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04"]) await event("x", `${day}T12:00:00Z`); await dropOldData({ id: "s1", retention_months: months }, at(now)); return (await sql("select to_char(min(ts), 'MM-DD') as first from frondsight.events"))[0].first; };
-    await makeSite("s1");
+  it("does not take a day too many at the end of a month, and what comes in is turned away by the same day", async () => {
+    const all = ["02-27", "02-28", "03-01", "03-02", "03-03", "03-04"], noon = (day: string) => `2026-${day}T12:00:00Z`;
+    const days = async (months: number, now: string) => {
+      await sql("delete from frondsight.events"); for (const day of all) await event("x", noon(day)); await dropOldData({ id: "s1", retention_months: months }, at(now));
+      const [{ first }] = await sql("select to_char(min(ts), 'MM-DD') as first from frondsight.events"); expect(all.find(day => !tooOld({ retention_months: months }, { ts: at(noon(day)), name: "x" }, at(now)))).toBe(first); return first;
+    };
+    undo.push(hostedOn()); await makeSite("s1");
     expect(await days(1, "2026-03-31T00:00:00Z")).toBe("02-28"); expect(await days(1, "2026-04-02T00:00:00Z")).toBe("03-02"); expect(await days(24, "2028-02-29T13:00:00Z")).toBe("03-01"); expect(await days(1, "2026-03-28T13:00:00Z")).toBe("03-01");
   });
 

@@ -1,6 +1,7 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
 import { dropOldApps } from "../auth/oauth.ts";
+import { keptSince } from "../ingest/event.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
 import { LEAD } from "../ingest/leads.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
@@ -66,11 +67,8 @@ const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] 
  * so new events never wait for a long delete, and for about `forMs`. What is left then goes the next time.
  */
 export async function dropOldData(site: Pick<Site, "id" | "retention_months">, now = new Date(), forMs = Infinity): Promise<number> {
-  if (!site.retention_months) return 0;
-  const began = performance.now(), before = new Date(now);
-  before.setUTCMonth(before.getUTCMonth() - site.retention_months);
-  // A month before the 31st can be a day that does not exist. It would come out later, and take a few days too many.
-  if (before.getUTCDate() !== now.getUTCDate()) before.setUTCDate(0);
+  const began = performance.now(), before = keptSince(site, now);
+  if (!before) return 0;
   let dropped = 0;
   for (const { size, visits, people, text } of OLD) {
     if (people && !hosted()) continue;

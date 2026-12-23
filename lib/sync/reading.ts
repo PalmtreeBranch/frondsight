@@ -3,7 +3,7 @@ import { gatherStatistics, one, quoteIdent as q, sql, tx, type Queryable } from 
 import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
-import { dedupeId } from "../ingest/event.ts";
+import { dedupeId, keptSince as kept } from "../ingest/event.ts";
 import { linkCustomers } from "../stripe/owner.ts";
 import { refusal, storing, tally } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
@@ -53,12 +53,7 @@ const settled = ({ cursor_ts, updated_at }: Reached) => { const ago = updated_at
 export async function room(site: Site, kind: Kind) { if (await noRoom(site, kind)) throw new Enough(); }
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 /** Before this day, a hosted site keeps nothing of what `dropOldData` would take away again. */
-export function keptSince(site: Site, now: Date): Date | null {
-  if (!hosted() || !site.retention_months) return null;
-  const since = new Date(now);
-  since.setUTCMonth(since.getUTCMonth() - site.retention_months);
-  return since;
-}
+export const keptSince = (site: Site, now: Date): Date | null => (hosted() ? kept(site, now) : null);
 /** The days among these for which there is no room any more, though there is some for today. */
 export async function fullDays(site: Site, dates: Date[]): Promise<Set<string>> {
   const full = new Set<string>();
