@@ -77,7 +77,7 @@ it("names the file below every list of places, and says nothing below another on
   for (const by of ["channel", "page", "device", "prop:country", "account:city", "sub:region", "plan"]) expect(await below({ by }), by).toBe("");
 });
 it("is on every page of the app with a list that can be by country, or with a timeline", () => {
-  const pages = globSync("{app,components}/**/*.tsx").filter(file => /\b(SOURCE_BY|SPLITS)\b|\bsplitsOf\(|<Timeline\b|<LiveView\b|"region" as const/.test(readFileSync(file, "utf8")));
+  const pages = globSync("{app,components}/**/*.tsx").filter(file => /\b(SOURCE_BY|SPLITS)\b|\bsplitsOf\(|<Timeline\b|<LiveView\b|key: "region"/.test(readFileSync(file, "utf8")));
   expect(pages.length).toBeGreaterThanOrEqual(9);
   expect(pages.filter(file => !readFileSync(file, "utf8").includes("<PlacesCredit"))).toEqual([]);
 });
