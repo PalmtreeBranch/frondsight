@@ -610,15 +610,15 @@ describe("deleting", () => {
     await removeClosed(inDays(8), 60_000); expect(deletes).toBe(2); expect(await count("events", "site_id = 's1'")).toBe(2_345); expect(await count("sites")).toBe(2); expect(await count("removed")).toBe(0);
     clock.mockRestore(); asked.mockRestore(); await removeClosed(inDays(8), 60_000); expect([await count("events"), await count("accounts"), await count("sites"), await count("workspaces"), await count("removed")]).toEqual(what === "a site" ? [50, 0, 1, 1, 1] : [0, 0, 0, 0, 3]);
   });
-  it("goes on with the others when one cannot go, and throws at the end, so no command calls itself done", async () => {
+  it("goes on with the others when one cannot go, and leaves that one closed with its date, so a command can say so", async () => {
     const { sites: [bad, fine] } = await full({ ended_at: before(3) }), real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>; await closeSite(bad); await closeSite(fine);
     vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).includes("delete from") && (args[1] as unknown[])[0] === bad) throw new Error("canceling statement due to lock timeout"); return real(...args); }) as never);
-    await expect(removeClosed(inDays(7.01))).rejects.toThrow("canceling statement due to lock timeout"); expect(await sql("select id from frondsight.sites")).toEqual([{ id: bad }]);
+    await removeClosed(inDays(7.01)); expect(await sql("select id, delete_after from frondsight.sites")).toEqual([{ id: bad, delete_after: expect.any(Date) }]); expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("canceling statement due to lock timeout");
   });
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
     const stuck = await full(), fine = await full(); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
     await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything() }); expect(await count("events")).toBe(2);
-    await expect(removeClosed(NOW)).rejects.toThrow("Stripe does not answer right now.");
+    expect(await count("workspaces", `id = '${stuck.workspace}' and delete_after <= '${NOW.toISOString()}'`)).toBe(1);
     // After a day somebody has to look.
     expect(await count("operator_notes", "key like 'undeleted%'")).toBe(0); await care(after(1)); expect((await sql("select text from frondsight.operator_notes where key like 'undeleted%'")).map(note => note.text)).toEqual([`The workspace ${stuck.workspace} should have been deleted on 2027-03-05, and that does not work. The log says why.`]);
     stripe.before = async () => {}; await care(after(2)); expect(await traces(stuck.ids)).toEqual(["operator_notes"]); expect(await count("operator_notes", `text ~ '${stuck.ids.slice(2).join("|")}'`)).toBe(0);
