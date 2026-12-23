@@ -21,7 +21,8 @@ Add `data-payments="true"` to the script tag. That is all.
 
 ```html
 <script defer src="https://analytics.example.com/f.js"
-  data-site="your-site-id" data-payments="true"></script>
+  data-site="your-site-id"
+  data-payments="true"></script>
 ```
 
 A click on a link to `buy.stripe.com` or `buy.polar.sh` then takes the visit along. If somebody is signed in, it takes the id of their account. A link that already carries an id of yours keeps it.
