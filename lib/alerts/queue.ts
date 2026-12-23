@@ -1,5 +1,6 @@
 import type { Queryable } from "../core/db.ts";
 import { lastKnown } from "../core/sites.ts";
+import { PAYMENT } from "./kinds.ts";
 
 /**
  * The way from an event to a message begins here. Whoever stores an event calls `waits` in the same transaction, and when a
@@ -7,8 +8,6 @@ import { lastKnown } from "../core/sites.ts";
  * told that was not stored, and nothing is missed, also when a slow transaction ends after a quick one that began later.
  */
 
-/** Stands among the names for whatever has an amount. An event of a customer can never be called that, because "$" is ours. */
-export const PAYMENT = "$payment";
 /** What is older has lost its news: a history that is read, an import, a server that sends last week again. */
 export const FRESH = 86_400_000;
 

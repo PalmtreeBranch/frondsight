@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { names, PAYMENT, waits } from "../lib/alerts/queue.ts";
+import { PAYMENT } from "../lib/alerts/kinds.ts";
+import { names, waits } from "../lib/alerts/queue.ts";
 import { tx } from "../lib/core/db.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { insertEvent } from "../lib/ingest/event.ts";

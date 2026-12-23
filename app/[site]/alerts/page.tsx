@@ -11,7 +11,7 @@ import { AskAdmin } from "@/components/app/ask-admin";
 import { Part } from "@/components/app/part";
 import { Page, Section, Table, ui } from "@/components/app/ui";
 import { canReach, nowhere, readers } from "@/lib/alerts/notify.ts";
-import { countMatches, describeRule, listRules, matchText, staleSource, waitingRules, type Rule } from "@/lib/alerts/rules.ts";
+import { countMatches, describeRule, listRules, looksAtAccounts, matchText, staleSource, waitingRules, type Rule } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural } from "@/lib/core/sites.ts";
@@ -26,7 +26,7 @@ const NOTHING: Known = { events: [], pages: [], counts: {} };
 /** An alert that is turned on or changed starts afresh, with a new time. In the order of those times it would jump away from the pointer. */
 const byName = (a: Rule, b: Rule) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id);
 export default async function Alerts({ params }: { params: Promise<{ site: string }> }) {
-  const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = (await listRules(site.id)).sort(byName), admin = member.role === "admin";
+  const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = (await listRules(site.id)).filter(looksAtAccounts).sort(byName), admin = member.role === "admin";
   const [names, stale, waiting, people, fired] = await Promise.all([admin ? known(site.id) : NOTHING, staleSource(site.id), waitingRules(site, rules), hosted() ? readers(site) : null,
     sql(`select f.id, f.account_id, f.fired_at, f.delivered_at, f.last_error, f.fired_at < now() - interval '1 day' as given_up, r.id as rule, r.name, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id
       left join frondsight.accounts a on a.site_id = r.site_id and a.id = f.account_id where r.site_id = $1 order by f.fired_at desc limit 50`, [site.id])]);

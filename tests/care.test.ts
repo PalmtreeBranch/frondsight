@@ -588,6 +588,7 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   event_names: ({ site }) => ({ site_id: site, name: "x" }), segments: ({ site, member }) => ({ site_id: site, name: "x", filters: "{}", created_by: member }), shares: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", shows: ["web"], created_by: member }),
   sent: ({ site, uuid }) => ({ site_id: site, rule_id: uuid, kind: "event", key: "x", place: "slack", account_id: "a1" }), alert_queue: ({ site }) => ({ site_id: site, event_id: 1 }), hooks: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", url_enc: "x", secret_enc: "x", created_by: member }),
   mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
+  mornings: ({ member, site }) => ({ member_id: member, hour: 8, timezone: "Europe/Stockholm", sites: [site], way: "mail", next_at: NOW }),
   changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
 };
 /** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */
@@ -604,7 +605,7 @@ describe("deleting", () => {
     await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('c1', 'x', '{}') on conflict do nothing");
     for (const [i, site] of sites.entries()) {
       await makeSite(site, { workspace_id: workspace }); const ids = { workspace, member, site, n, uuid: `${n}000${i}-0000-4000-8000-000000000000` };
-      for (const [table, fill] of Object.entries(FILLED)) { const values = fill(ids); if (values && !(i && ["billing", "notices", "usage", "agreements", "invitations"].includes(table))) await insert(table, values); }
+      for (const [table, fill] of Object.entries(FILLED)) { const values = fill(ids); if (values && !(i && ["billing", "notices", "usage", "agreements", "invitations", "mornings"].includes(table))) await insert(table, values); }
       await sql("insert into frondsight.imported (import_id, site_id, day, kind) select id, site_id, first_day, 'all' from frondsight.imports where site_id = $1", [site]);
     }
     await insert("notices", { workspace_id: workspace, kind: "deleting", period: day(before(60)), sent_at: before(14) }); box.letters.length = 0;

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, makeSite, reset, sql, stop } from "./helpers.ts";
-import { countMatches, describeRule, getRule, matches, parseRule } from "../lib/alerts/rules.ts";
+import { countMatches, describeRule, getRule, matches, parseRule, type AccountRule } from "../lib/alerts/rules.ts";
 import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { Params } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
@@ -56,7 +56,7 @@ describe("what a step or an alert looks for", () => {
 
 describe("the accounts behind an alert", () => {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-  const rule = parseRule({ name: "No first call", kind: "stuck", config: { after: { event: "signup" }, until: { event: "call" }, hours: 24 } });
+  const rule = parseRule({ name: "No first call", kind: "stuck", config: { after: { event: "signup" }, until: { event: "call" }, hours: 24 } }) as AccountRule;
   it("come a page at a time, newest first, and none twice", async () => {
     const site = await makeSite();
     await recordServerEvents(site, events(Array.from({ length: 23 }, (_, i) => [`org${String(i).padStart(2, "0")}`, "signup", ago(30 + i)])));

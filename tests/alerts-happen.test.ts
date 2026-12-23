@@ -1,0 +1,145 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sendDue } from "../lib/alerts/due.ts";
+import { tellWhatHappened } from "../lib/alerts/happen.ts";
+import { awaitsOf, type Only } from "../lib/alerts/kinds.ts";
+import { evaluateAlerts, parseRule } from "../lib/alerts/rules.ts";
+import type { Outside } from "../lib/core/outside.ts";
+import { encrypt } from "../lib/core/secret.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
+import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
+import { recordServerEvents } from "../lib/ingest/record.ts";
+import { openChats } from "./chat-services.ts";
+import { hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { openMailbox } from "./mailbox.ts";
+
+const holder = globalThis as unknown as { __frondsightOutside?: Outside };
+let chats: Awaited<ReturnType<typeof openChats>>, box: Awaited<ReturnType<typeof openMailbox>>, back: (() => void)[] = [];
+beforeAll(async () => { chats = await openChats(); box = await openMailbox(); });
+beforeEach(async () => { for (const undo of back.splice(0)) undo(); await reset(); box.letters.length = 0; vi.stubEnv("PUBLIC_URL", "https://stats.example.com"); vi.stubEnv("SMTP_URL", box.url); vi.stubEnv("MAIL_FROM", "stats@example.com"); holder.__frondsightOutside = { instead: to => chats.instead(to) }; });
+afterAll(async () => { for (const undo of back) undo(); vi.unstubAllEnvs(); delete holder.__frondsightOutside; await chats.close(); await box.close(); await stop(); });
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000), quiet = async () => {};
+/** A site with a channel in Slack, and a rule that was made an hour ago. */
+async function shop(extra = {}) { const slack = chats.slack(), site = await makeSite("s1", { name: "Shop", currency: "EUR", slack_webhook_enc: encrypt(slack.url), ...extra }); return { site, slack }; }
+async function rule(kind: string, config: object, over: Record<string, unknown> = {}) {
+  const parsed = parseRule({ name: "Rule", kind, config }), row = await insert("alert_rules", { site_id: "s1", name: parsed.name, kind, config: JSON.stringify(parsed.config), awaits: awaitsOf(parsed), created_at: ago(60), ...over });
+  forgetSite("s1"); return { row, site: (await siteById("s1", true))! };
+}
+const happen = async (...events: Record<string, unknown>[]) => recordServerEvents((await siteById("s1"))!, events.map(event => ({ timestamp: new Date().toISOString(), ...event })) as never);
+const go = async () => { await tellWhatHappened(); await sendDue(quiet); };
+const rows = () => sql("select key, place, events, attempts, delivered_at is not null as sent, last_error, extract(epoch from try_at - now())::int as wait, about, account_id from frondsight.sent order by id");
+const EVERY = { event: { event: "signup" }, once: false, only: [] as Only[] };
+
+describe("something happens", () => {
+  it("is told once, with what is known about it and nothing that is not", async () => {
+    const { slack } = await shop(); await rule("event", EVERY);
+    await happen({ event: "signup", accountId: "org_1042", id: "e1", props: { seats: 5, plan: "Growth" } }); await go(); await go();
+    expect(slack.seen.map(message => message.text)).toEqual(["Signup: org_1042\nPlan: Growth.\nSeats: 5\nOpen it in FrondSight"]);
+    expect(await rows()).toMatchObject([{ place: "slack", events: 1, sent: true, last_error: null, wait: null, account_id: "org_1042", about: { type: "alert.event", path: "/s1/accounts/org_1042", went: { subject: "Signup: org_1042" }, facts: { event: "signup", account: "org_1042", plan: "Growth", properties: { seats: 5, plan: "Growth" } } } }]);
+    // The same event sent again is stored once and told once.
+    await happen({ event: "signup", accountId: "org_1042", id: "e1" }); await go(); expect(slack.seen).toHaveLength(1);
+    await eraseAccount("s1", "org_1042"); expect(await rows()).toEqual([]);
+  });
+  it("knows where somebody came from, and names no small town", async () => {
+    const { slack } = await shop(); await rule("event", EVERY);
+    const visit = { site_id: "s1", visitor_id: "v1", account_id: "org_1", started_at: ago(60 * 24 * 40), last_at: ago(5), channel: "Organic search", referrer_host: "www.google.com", country: "SE", region: "Skåne", city: "Smalltown", device: "Desktop", browser: "Chrome", os: "Windows", entry_path: "/pricing", utm_campaign: null };
+    await insert("accounts", { site_id: "s1", id: "org_1", first_seen_at: ago(60 * 24 * 40), channel: "Organic search", referrer_host: "www.google.com" }); await insert("sessions", { id: "10000000-0000-4000-8000-000000000001", ...visit });
+    await happen({ event: "signup", accountId: "org_1" }); await go();
+    expect(slack.seen[0].text).toMatch(/^Signup: org_1\nCame from Google, first visit on \d+ \w+( \d{4})?\. Sweden, desktop\.\nOpen it in FrondSight$/); expect(JSON.stringify(await rows())).not.toContain("Smalltown");
+  });
+  it("sends the first at once and what follows within the minute as one", async () => {
+    const { slack } = await shop(); await rule("event", EVERY);
+    await happen(...Array.from({ length: 15 }, (_, i) => ({ event: "signup", accountId: `a${i}`, timestamp: ago(1 - i / 100).toISOString() }))); await go();
+    expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: a0"]); expect((await rows()).map(row => [row.events, row.sent, row.wait === null || row.wait > 50])).toEqual([[1, true, true], [14, false, true]]);
+    // More of them go into the one that waits.
+    await happen({ event: "signup", accountId: "late" }); await go(); expect((await rows()).map(row => row.events)).toEqual([1, 15]);
+    await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet);
+    expect(slack.seen.at(-1)!.text).toBe("Signup: a1, and 14 more\n14 more came within the minute\nOpen it in FrondSight");
+    // The next one within a minute of that is collected again, and one that comes later goes at once.
+    await happen({ event: "signup", accountId: "next" }); await go(); expect(slack.seen).toHaveLength(2); await sql("update frondsight.sent set at = at - interval '2 minutes', delivered_at = delivered_at - interval '2 minutes', try_at = null");
+    await happen({ event: "signup", accountId: "later" }); await go(); expect(slack.seen.at(-1)!.text).toMatch(/^Signup: later\n/);
+  });
+  it("counts after twenty messages in an hour, and says how many at its end", async () => {
+    const { slack } = await shop(); const { row } = await rule("event", EVERY);
+    for (let n = 0; n < 23; n++) { await happen({ event: "signup", accountId: `a${n}` }); await go(); await sql("update frondsight.sent set at = at - interval '2 minutes', delivered_at = delivered_at - interval '2 minutes'"); }
+    expect(slack.seen).toHaveLength(20); const [held] = (await rows()).filter(row => row.about.held); expect(held).toMatchObject({ events: 3, sent: false }); expect(held.wait).toBeGreaterThan(0); expect(held.wait).toBeLessThanOrEqual(3_600);
+    await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet);
+    expect(slack.seen.at(-1)!.text).toBe('3 alerts were held back\nMore came from "Rule" in an hour than anybody can read, so this is one message for the rest of them.\nSee all of them'); expect((await rows()).at(-1)!.about.path).toBe(`/s1/alerts?tab=sent&rule=${row.id}`);
+  });
+  it("tells nothing about before: not what is old, not what came before the rule, not what a new connection brings", async () => {
+    const { slack } = await shop(); await rule("event", EVERY, { created_at: ago(10) });
+    await happen({ event: "signup", accountId: "before", timestamp: ago(11).toISOString() }, { event: "signup", accountId: "old", timestamp: ago(60 * 25).toISOString() }, { event: "signup", accountId: "now" }); await go();
+    expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: now"]); expect(await sql("select * from frondsight.alert_queue where done_at is null")).toEqual([]);
+  });
+  it("tells of an account once when that is what somebody asked for", async () => {
+    const { slack } = await shop(); await rule("event", { ...EVERY, once: true });
+    await happen({ event: "signup", accountId: "seen", timestamp: ago(60 * 24 * 9).toISOString() }); await sql("delete from frondsight.alert_queue");
+    await happen({ event: "signup", accountId: "seen" }, { event: "signup", accountId: "new" }, { event: "signup", accountId: "new" }); await go(); expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: new"]);
+    // Also when its history was deleted for its age.
+    await sql("delete from frondsight.events"); await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour'"); await happen({ event: "signup", accountId: "new" }, { event: "signup", accountId: "other" }); await go();
+    expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: new", "Signup: other"]);
+  });
+  it("asks for conditions, and what is not known passes none but one that leaves something out", async () => {
+    const check = async (only: Only[], ...events: Record<string, unknown>[]) => {
+      await reset(); await shop(); await rule("event", { ...EVERY, only }); await happen(...events.map((event, i) => ({ event: "signup", accountId: `a${i}`, ...event }))); await tellWhatHappened();
+      for (let more = true; more;) { await sql("update frondsight.sent set try_at = now() where try_at is not null"); more = (await rows()).some(row => row.wait !== null); await sendDue(quiet); }
+      return (await rows()).reduce((sum, row) => sum + row.events, 0);
+    };
+    const props = (props: object) => ({ props });
+    expect(await check([{ field: "property:seats", op: "at_least", value: "10" }], props({ seats: 9 }), props({ seats: 10 }), props({ seats: "12" }), props({ seats: "many" }), {})).toBe(2);
+    expect(await check([{ field: "property:kind", op: "is", value: "demo" }], props({ kind: "Demo" }), props({ kind: "demos" }), {})).toBe(1);
+    expect(await check([{ field: "property:kind", op: "is_not", value: "demo" }], props({ kind: "Demo" }), props({ kind: "other" }), {})).toBe(2);
+    expect(await check([{ field: "property:kind", op: "contains", value: "em" }, { field: "plan", op: "is", value: "PRO" }], props({ kind: "Demo", plan: "pro" }), props({ kind: "demo", plan: "free" }))).toBe(1);
+    expect(await check([{ field: "amount", op: "at_least", value: "100" }], { revenue: 99.99, currency: "EUR" }, { revenue: 100, currency: "EUR" }, {})).toBe(1);
+  });
+});
+
+describe("a message that comes late", () => {
+  it("says when it happened, and is left out after two days", async () => {
+    const { slack } = await shop(); await rule("event", EVERY); slack.answer = (response, nth) => { if (nth === 1) response.writeHead(503).end(); };
+    await happen({ event: "signup", accountId: "a" }); await go(); expect(slack.seen).toEqual([]); await sql("update frondsight.sent set at = at - interval '1 hour', try_at = now()"); await go();
+    expect(slack.seen.map(message => message.text)).toEqual([expect.stringMatching(/^Signup: a\nIt happened on \d+ \w+( \d{4})?, \d\d:\d\d, and could not be sent before\.\nOpen it in FrondSight$/)]);
+    await happen({ event: "signup", accountId: "b" }); await tellWhatHappened(); await sql("update frondsight.sent set at = at - interval '49 hours' where delivered_at is null"); await go(); expect(slack.seen).toHaveLength(1); expect((await rows()).at(-1)).toMatchObject({ sent: false, wait: null, last_error: "It could not be sent within two days, so it was left out." });
+  });
+  it("is told by its event, however long the server slept", async () => {
+    const { slack } = await shop(); await rule("event", EVERY, { created_at: ago(600) }); await happen({ event: "signup", accountId: "a", timestamp: ago(180).toISOString() }); await go(); expect(slack.seen[0].text).toMatch(/^Signup: a\nIt happened on \d+ \w+/);
+  });
+});
+
+describe("somebody pays", () => {
+  const pays = (accountId: string | undefined, revenue: number, over = {}) => ({ event: "invoice", accountId, revenue, currency: "EUR", ...over }), heads = (slack: { seen: { text: string }[] }) => slack.seen.map(message => message.text.split("\n")[0]);
+  it("tells every payment, and the first one of somebody as a new customer", async () => {
+    const { slack } = await shop(); await rule("payment", { which: "all" }); await happen(pays("org_1", 49)); await go(); await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour'"); await happen(pays("org_1", 49.5)); await go();
+    expect(heads(slack)).toEqual(["New customer: EUR 49 from org_1", "Payment: EUR 49.50 from org_1"]);
+  });
+  it("tells only first payments, only refunds, or only from an amount on", async () => {
+    const send = async (config: object, ...events: Record<string, unknown>[]) => { await reset(); const { slack } = await shop(); await rule("payment", config); for (const event of events) { await happen(event); await go(); await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour'"); } return heads(slack); };
+    expect(await send({ which: "first" }, pays("a", 10), pays("a", 10), pays("b", 20), pays(undefined, 5, { userId: "u1" }), pays(undefined, 5, { userId: "u1" }))).toEqual(["New customer: EUR 10 from a", "New customer: EUR 20 from b", "New customer: EUR 5"]);
+    expect(await send({ which: "refund" }, pays("a", 10), pays("a", -10))).toEqual(["Refund: EUR 10 to a"]);
+    expect(await send({ which: "all", from: "100,50" }, pays("a", 100), pays("a", 100.5))).toEqual(["Payment: EUR 100.50 from a"]);
+  });
+  it("adds what a day has when a site sends more than it", async () => {
+    back.push(hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" })); await reset(); const { site } = await shop(), jo = await makeMember("jo@example.com", "admin", site.workspace_id), { row } = await rule("payment", { which: "all" }, { to_whom: JSON.stringify({ members: [jo.id] }) });
+    for (let n = 0; n < 200; n++) await insert("sent", { site_id: "s1", rule_id: row.id, kind: "payment", key: `x${n}`, place: "slack", at: ago(120), delivered_at: ago(120), about: "{}", try_at: null });
+    await happen(pays("a", 10), pays("b", 20)); await tellWhatHappened(); const [held] = (await rows()).filter(row => row.about.held); expect(held).toMatchObject({ events: 2, place: `mail:${jo.id}`, account_id: null }); expect(held.key).toMatch(/^held:\d{4}-\d\d-\d\d$/);
+    await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet); expect(box.letters.at(-1)!.headers.subject).toBe("2 alerts were held back"); expect(box.letters.at(-1)!.text).toContain("Shop has sent as many messages as fit into a day");
+  });
+});
+
+describe("somebody who is erased", () => {
+  it("takes along what was said, also where only the user is known, and what is still on the list", async () => {
+    const { slack } = await shop(); await rule("event", EVERY); await happen({ event: "signup", userId: "u1", accountId: "org_1", id: "x" }, { event: "signup", userId: "u2" }); await go(); expect(slack.seen).toHaveLength(1); expect(await rows()).toHaveLength(2);
+    expect((await sql("select key from frondsight.alert_queue")).length).toBe(1); await eraseUser("s1", "u2"); expect(JSON.stringify(await rows())).not.toContain("u2"); await eraseAccount("s1", "org_1"); expect(await rows()).toEqual([]); expect(await sql("select * from frondsight.alert_queue")).toEqual([]);
+  });
+});
+
+describe("a trial", () => {
+  const sub = (over: Record<string, unknown>) => insert("subscriptions", { site_id: "s1", id: "sub_1", source: "server", account_id: "org_1", plan: "Growth", status: "trial", currency: "EUR", monthly: 49, started_at: ago(60 * 24 * 11), trial_ends_at: new Date(Date.now() + 3 * 86_400_000 - 60_000), ...over });
+  it("that ends in three days is told once for that end", async () => {
+    const { slack, site } = await shop(); await rule("trial", { what: "ends" }); await sub({}); await sub({ id: "gone", canceled_at: ago(5) }); await sub({ id: "short", started_at: new Date() }); await sub({ id: "before", account_id: "org_2", trial_ends_at: new Date(Date.now() + 2 * 86_400_000) });
+    expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 }); await sendDue(quiet);
+    expect(slack.seen).toHaveLength(1); expect(slack.seen[0].text).toMatch(/^Trial ends in three days: org_1\nPlan: Growth, EUR 49 a month\. It ends on \d+ \w+( \d{4})?\.\nOpen it in FrondSight$/);
+    // Somebody made it longer: the new end is news again when it comes near.
+    await sql("update frondsight.subscriptions set trial_ends_at = trial_ends_at + interval '10 seconds' where id = 'sub_1'"); expect(await evaluateAlerts(site)).toMatchObject({ fired: 1 });
+  });
+});

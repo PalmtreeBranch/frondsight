@@ -1,0 +1,122 @@
+import { country, money } from "../format.ts";
+import { COUNTRIES } from "../search/countries.ts";
+import { bare, conditionLabel, parseCondition, type Condition } from "../query/conditions.ts";
+
+/**
+ * What an alert can be about, besides accounts that are stuck or went quiet: something that happens, money, a trial, and what
+ * other parts of FrondSight notice by themselves. Used in the form and on the server, so it asks no database.
+ */
+export const KINDS = {
+  event: { label: "Something happens", hint: "Someone signs up, sends a form, opens a page, or anything else that you count." },
+  payment: { label: "Somebody pays", hint: "Every payment, only the first of each customer, or money that goes back." },
+  trial: { label: "A trial or a subscription", hint: "A trial begins, ends soon or becomes a customer, or somebody cancels." },
+  traffic: { label: "Traffic jumps or stops", hint: "Many more visitors than usual at this time, or none at all." },
+  stuck: { label: "Stuck on a step", hint: "An account did the first thing and not the next." },
+  quiet: { label: "Gone quiet", hint: "An account that did something regularly has stopped." },
+  likely: { label: "An account is likely to pay", hint: "An account begins to look like those that became customers." },
+  shield: { label: "Fake visits arrive in a rush", hint: "Something sends made-up visits to this site." },
+  broken: { label: "Something stopped working", hint: "A connection, a source of ad costs or a web address needs you." },
+} as const satisfies Record<string, { label: string; hint: string }>;
+export type Kind = keyof typeof KINDS;
+/** Stands among the names that rules wait for, for whatever has an amount. An event of a customer can never be called that, because "$" is ours. */
+export const PAYMENT = "$payment";
+/** These look at what waits in `alert_queue`. */
+export const ON_EVENTS = ["event", "payment", "trial"] as const satisfies readonly Kind[];
+
+export const PAYMENTS = { all: "Every payment", first: "First payments only", refund: "Refunds" } as const;
+export const TRIALS = { begins: "A trial begins", ends: "A trial ends in three days", won: "A trial becomes a customer", canceled: "Somebody cancels" } as const;
+/** The event that each of them is, where there is one. That a trial ends soon is read from its date. */
+export const TRIAL_EVENTS = { begins: "trial_started", ends: null, won: "subscription_started", canceled: "subscription_canceled" } as const satisfies Record<keyof typeof TRIALS, string | null>;
+
+/** Something that has to hold as well before a message goes out. */
+export type OnlyField = "country" | "source" | "device" | "page" | "plan" | "amount" | `property:${string}`;
+export const OPS = { is: "is", is_not: "is not", contains: "contains", at_least: "is at least" } as const;
+export type OnlyOp = keyof typeof OPS;
+export interface Only { field: OnlyField; op: OnlyOp; value: string }
+const TEXT: OnlyOp[] = ["is", "is_not", "contains"];
+export const ONLY = {
+  country: { label: "Country", ops: ["is", "is_not"] }, source: { label: "Source", ops: TEXT }, device: { label: "Device", ops: ["is", "is_not"] }, page: { label: "Page", ops: TEXT },
+  plan: { label: "Plan", ops: TEXT }, amount: { label: "Amount", ops: ["at_least", "is"] },
+} as const satisfies Record<string, { label: string; ops: readonly OnlyOp[] }>;
+const PROPERTY_OPS: OnlyOp[] = [...TEXT, "at_least"];
+export const DEVICES = ["Desktop", "Mobile", "Tablet"];
+export const MOST = 5;
+
+export interface EventConfig { event: Condition; /** Only the first time for each account. */ once: boolean; only: Only[] }
+export interface PaymentConfig { which: keyof typeof PAYMENTS; /** In the currency of the site. */ from: number | null; only: Only[] }
+export interface TrialConfig { what: keyof typeof TRIALS; only: Only[] }
+export interface TrafficConfig { jump: boolean; stop: boolean }
+export type Happens = { kind: "event"; config: EventConfig } | { kind: "payment"; config: PaymentConfig } | { kind: "trial"; config: TrialConfig };
+export type Noticed = { kind: "traffic"; config: TrafficConfig } | { kind: "likely" | "shield" | "broken"; config: Record<string, never> };
+
+/** What stands before the operator: the name of the property, or of the field. */
+export const propertyOf = (field: string): string | null => /^property:(.{1,64})$/su.exec(field)?.[1] ?? null;
+export const fieldLabel = (field: OnlyField): string => propertyOf(field) ?? ONLY[field as keyof typeof ONLY].label;
+export const opsFor = (field: OnlyField): readonly OnlyOp[] => (propertyOf(field) ? PROPERTY_OPS : ONLY[field as keyof typeof ONLY].ops);
+/** Which of them can be known. A payment happens on no page, and what a trial costs is not asked for. */
+export const FIELDS_FOR = { event: ["country", "source", "device", "page", "plan", "amount"], payment: ["plan", "country", "source", "device"], trial: ["plan", "country", "source", "device"] } as const satisfies Record<(typeof ON_EVENTS)[number], (keyof typeof ONLY)[]>;
+
+const CODES = new Set(COUNTRIES.values()), object = (value: unknown): Record<string, any> => (value && typeof value === "object" ? value as Record<string, any> : {});
+const numberIn = (text: string) => (/^\d{1,12}(?:[.,]\d{1,4})?$/.test(text) ? Number(text.replace(",", ".")) : NaN);
+
+function parseOnly(input: unknown): Only[] {
+  if (!Array.isArray(input)) return [];
+  if (input.length > MOST) throw new Error(`${MOST} conditions are the most.`);
+  return input.map(entry => {
+    const { field, op } = object(entry), property = typeof field === "string" ? propertyOf(field)?.trim() : null, value = String(object(entry).value ?? "").trim().slice(0, 200);
+    if (typeof field !== "string" || !(property || Object.hasOwn(ONLY, field)) || !opsFor(field as OnlyField).includes(op)) throw new Error("Choose what the condition looks at, or take it away.");
+    const only = { field: (property ? `property:${property}` : field) as OnlyField, op: op as OnlyOp }, label = fieldLabel(only.field);
+    if (!value) throw new Error(property ? `Write a value for "${label}", or take the condition away.` : `Choose a ${label.toLowerCase()}, or take the condition away.`);
+    if (field === "amount" || op === "at_least") { if (Number.isNaN(numberIn(value))) throw new Error(`"${value}" is not a number.`); return { ...only, value: String(numberIn(value)) }; }
+    if (field === "country") { if (!CODES.has(value.toUpperCase())) throw new Error("Choose a country from the list."); return { ...only, value: value.toUpperCase() }; }
+    if (field === "device") { if (!DEVICES.includes(value)) throw new Error("Choose a device from the list."); }
+    return { ...only, value: field === "page" && op !== "contains" ? bare(value.startsWith("/") ? value : `/${value}`) : value };
+  });
+}
+const oneOf = <T extends object>(list: T, value: unknown, what: string): keyof T => { if (typeof value !== "string" || !Object.hasOwn(list, value)) throw new Error(what); return value as keyof T; };
+
+/** What the form says, checked. Null for a kind that is not one of these. */
+export function parseKind(kind: unknown, given: unknown): Happens | Noticed | null {
+  const config = object(given);
+  switch (kind) {
+    case "event": { const { event, page } = parseCondition(config.event); return { kind, config: { event: page ? { page } : { event }, once: config.once === true, only: parseOnly(config.only) } }; }
+    case "payment": {
+      const text = String(config.from ?? "").trim(), from = text ? numberIn(text) : null;
+      if (Number.isNaN(from)) throw new Error(`"${text}" is not an amount. Write a number such as 100.`);
+      return { kind, config: { which: oneOf(PAYMENTS, config.which, "Choose which payments it is about."), from: from || null, only: parseOnly(config.only) } };
+    }
+    case "trial": return { kind, config: { what: oneOf(TRIALS, config.what, "Choose what it is about."), only: parseOnly(config.only) } };
+    case "traffic": { const jump = config.jump === true, stop = config.stop === true; if (!jump && !stop) throw new Error("Choose at least one of the two: when many more come, or when nobody comes."); return { kind, config: { jump, stop } }; }
+    case "likely": case "shield": case "broken": return { kind, config: {} };
+    default: return null;
+  }
+}
+
+/** The names that this rule waits for, for `awaits`. Empty for what is worked out every few minutes. */
+export function awaitsOf(rule: { kind: string; config: unknown }): string[] {
+  if (rule.kind === "payment") return [PAYMENT];
+  if (rule.kind === "trial") return [TRIAL_EVENTS[(rule.config as TrialConfig).what] ?? []].flat();
+  if (rule.kind !== "event") return [];
+  const { event, page } = (rule.config as EventConfig).event;
+  return page ? [page.endsWith("*") ? page : bare(page)] : [event!];
+}
+
+/** What the customer calls their events and how they count money, for sentences. */
+export interface Naming { titles?: Record<string, string>; currency?: string }
+export const titled = (condition: Condition, { titles }: Naming = {}) => (condition.event && titles?.[condition.event]) || conditionLabel(condition);
+export function onlyText({ field, op, value }: Only, { currency = "USD" }: Naming = {}): string {
+  const shown = field === "country" ? country(value) : field === "amount" ? money(Number(value), currency) : propertyOf(field) || field === "plan" ? `"${value}"` : value;
+  return `${propertyOf(field) ? `"${fieldLabel(field)}"` : fieldLabel(field).toLowerCase()} ${OPS[op]} ${shown}`;
+}
+const only = (list: Only[], naming: Naming) => (list.length ? `, only if ${new Intl.ListFormat("en", { type: "conjunction" }).format(list.map(one => onlyText(one, naming)))}` : "");
+
+/** What it is about, as a sentence without its full stop. */
+export function describeKind(rule: Happens | Noticed, noun: string, naming: Naming = {}): string {
+  switch (rule.kind) {
+    case "event": { const { event, once, only: list } = rule.config; return `${once ? `The first time for each ${noun}` : "Every time"}: ${titled(event, naming)}${only(list, naming)}`; }
+    case "payment": { const { which, from, only: list } = rule.config; return `${PAYMENTS[which]}${from ? ` from ${money(from, naming.currency ?? "USD")}` : ""}${only(list, naming)}`; }
+    case "trial": return `${TRIALS[rule.config.what]}${only(rule.config.only, naming)}`;
+    case "traffic": return rule.config.jump && rule.config.stop ? "Many more visitors than usual, or none at all" : rule.config.jump ? "Many more visitors than usual" : "No visitors at a time when there are always some";
+    default: return KINDS[rule.kind].hint.replace(/\.$/, "");
+  }
+}

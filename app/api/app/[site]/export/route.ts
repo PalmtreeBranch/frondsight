@@ -1,10 +1,10 @@
 import { goalIn } from "@/lib/aim.ts";
 import { json } from "@/lib/api/http.ts";
-import { getRule, matches } from "@/lib/alerts/rules.ts";
+import { getRule, looksAtAccounts, matches } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { Gate, isBusy } from "@/lib/core/gate.ts";
-import type { Site } from "@/lib/core/sites.ts";
+import { plural, type Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
@@ -75,6 +75,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async alert(site, _, query) {
     const rule = await getRule(site.id, query.id);
     if (!rule) throw new Missing("This alert no longer exists.");
+    if (!looksAtAccounts(rule)) throw new Missing(`This alert is about what happens, so there is no list of ${plural(site.account_noun)} that match.`);
     const rows = await matches(site.id, rule, 50_000), keys = keysOf(rows);
     return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...keys.map(key => row.props[key])]));
   },

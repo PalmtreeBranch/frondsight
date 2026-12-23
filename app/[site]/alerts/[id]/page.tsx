@@ -6,7 +6,7 @@ import { Button } from "@/components/arc/button/button";
 import { RuleDialog } from "@/components/app/alert-rules";
 import { Pager } from "@/components/app/pager";
 import { Download, Page, Section, Table, ui } from "@/components/app/ui";
-import { countMatches, describeRule, getRule, matches, matchText, waitingRules, type StuckConfig } from "@/lib/alerts/rules.ts";
+import { countMatches, describeRule, getRule, looksAtAccounts, matches, matchText, waitingRules, type StuckConfig } from "@/lib/alerts/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, dateTime } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 /** Who an alert is about right now, also those it was never sent for. */
 export default async function AlertPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), rule = await getRule(site.id, (await params).id), perPage = 50, page = pageNumber(query.p), now = Date.now();
-  if (!rule) notFound();
+  if (!rule || !looksAtAccounts(rule)) notFound();
   const [total, rows, names, waiting] = await Promise.all([countMatches(site.id, rule), matches(site.id, rule, perPage, (page - 1) * perPage), member.role === "admin" ? known(site.id) : null, waitingRules(site, [rule])]), noun = site.account_noun, nouns = plural(noun), waits = waiting.get(rule.id);
   const since = rule.kind === "quiet" ? "Last seen doing it" : (rule.config as StuckConfig).after === "created" ? "Created" : "Started";
   return <Page title={rule.name} back={{ href: `/${site.id}/alerts`, label: "Alerts" }} lead={`${describeRule(rule, noun)}. ${matchText(site, total)}`}

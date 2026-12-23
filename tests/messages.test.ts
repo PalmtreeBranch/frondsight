@@ -40,22 +40,22 @@ const later = () => sql("update frondsight.sent set try_at = now() where try_at 
 describe("where messages go besides Slack and mail", () => {
   it("brings an alert to a chat, a program and a phone, and names no account on the phone", async () => {
     const { site, jo, discord, program } = await shop(), browser = push.browser(); await addDevice(jo.id, { address: browser.address, userAgent: UA }); await wentQuiet("acme", "globex");
-    expect(await evaluateAlerts((await siteById("s1", true))!)).toMatchObject({ fired: 2, delivered: 2 }); expect(box.letters).toHaveLength(1);
+    expect(await evaluateAlerts((await siteById("s1", true))!)).toMatchObject({ fired: 2, delivered: 2 });
     // Nobody waits for them: they stand in a list, and the small work in the background takes them from there.
-    expect((await waiting()).map(row => [row.place.split(":")[0], row.sent, row.about.accounts.sort()])).toEqual([["hook", false, ["acme", "globex"]], ["hook", false, ["acme", "globex"]], ["phone", false, ["acme", "globex"]]]);
+    expect((await waiting()).map(row => [row.place.split(":")[0], row.sent, row.about.accounts.sort()])).toEqual(["mail", "hook", "hook", "phone"].map(place => [place, false, ["acme", "globex"]])); expect(box.letters).toEqual([]);
     await runChores("outside", { fresh: true });
     expect(discord.seen).toHaveLength(1); expect(discord.seen[0].text).toContain("Went quiet: 2 accounts"); expect(discord.seen[0].text).toContain("acme");
     const told = JSON.parse(program.came[0].body); expect(told).toMatchObject({ type: "alert.accounts", data: { site: { id: "s1", name: "Shop" }, alerts: [{ name: "Went quiet", kind: "quiet" }] } }); expect(told.data.alerts[0].accounts.map((account: { id: string }) => account.id).sort()).toEqual(["acme", "globex"]);
     expect(browser.shown).toMatchObject([{ title: "Went quiet: 2 accounts" }]); expect(JSON.stringify(browser.shown)).not.toMatch(/acme|globex/); expect(browser.shown[0].navigate).toMatch(/\/s1\/alerts\/[0-9a-f-]{36}$/);
-    // What named the accounts is gone as soon as it has arrived, and nothing comes twice.
-    expect((await waiting()).map(row => [row.sent, row.again, row.about])).toEqual(Array(3).fill([true, false, null]));
+    // The words stay for whoever wants to read them later, and nothing comes twice.
+    expect((await waiting()).map(row => [row.sent, row.again, row.about.went.subject])).toEqual(Array(4).fill([true, false, "Went quiet: 2 accounts"]));
     await evaluateAlerts(site); await runChores("outside", { fresh: true }); expect([discord.seen.length, program.came.length, browser.shown.length, box.letters.length]).toEqual([1, 1, 1, 1]);
   });
   it("tries again where nothing arrived, and holds up nobody else", async () => {
     const { discord, program, own } = await shop(); await wentQuiet("acme"); program.answer = (response, nth) => { if (nth <= 1) response.writeHead(503).end(); };
     await evaluateAlerts((await siteById("s1", true))!); await sendDue(async () => {}); expect(discord.seen).toHaveLength(1);
-    expect((await waiting()).map(row => [row.sent, row.again, !!row.about])).toEqual([[true, false, false], [false, true, true]]); expect((await listHooks("s1")).find(hook => hook.id === own.id)).toMatchObject({ error: "hooks.example.com answered 503. Something broke over there." });
-    await later(); await sendDue(async () => {}); expect(program.seen).toHaveLength(1); expect((await waiting()).map(row => row.sent)).toEqual([true, true]);
+    expect((await waiting()).map(row => [row.place.split(":")[0], row.sent, row.again])).toEqual([["mail", true, false], ["hook", true, false], ["hook", false, true]]); expect((await listHooks("s1")).find(hook => hook.id === own.id)).toMatchObject({ error: "hooks.example.com answered 503. Something broke over there." });
+    await later(); await sendDue(async () => {}); expect(program.seen).toHaveLength(1); expect((await waiting()).map(row => row.sent)).toEqual([true, true, true]); expect([discord.seen.length, box.letters.length]).toEqual([1, 1]);
     // Both tries carry the same id, so the program can tell that it is one message.
     expect(new Set(program.came.map(({ headers }) => headers["webhook-id"])).size).toBe(1);
   });
@@ -70,21 +70,21 @@ describe("where messages go besides Slack and mail", () => {
     expect(discord.seen).toHaveLength(1); expect(JSON.parse(program.came[0].body).type).toBe("summary.week"); expect(browser.shown).toEqual([]);
   });
   it("takes a message along that waits when an account in it is erased", async () => {
-    const { site } = await shop(); await wentQuiet("acme", "globex"); await evaluateAlerts((await siteById("s1", true))!); expect(await waiting()).toHaveLength(2);
+    const { site } = await shop(); await wentQuiet("acme", "globex"); await evaluateAlerts((await siteById("s1", true))!); expect(await waiting()).toHaveLength(3);
     await eraseAccount(site.id, "acme"); expect(JSON.stringify(await sql("select * from frondsight.sent"))).not.toContain("acme"); expect(await waiting()).toEqual([]);
   });
   it("tells the others when an address is switched off because it is gone for good", async () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });
-    expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(['Messages to "Robot" are switched off']); vi.restoreAllMocks();
+    expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Went quiet: 1 account", 'Messages to "Robot" are switched off']); vi.restoreAllMocks();
   });
   it("says once that something stopped working, and nothing about what nobody asked for", async () => {
     const { site, discord } = await shop(), told = { key: "name:stats.example.com:1", subject: "stats.example.com does not lead here any more", lines: ["Visits are missing.", "Put the record back."], path: "/s1/settings?tab=install" };
     await Promise.all([raise(site, "broken", told), raise(site, "broken", told)]); await raise(site, "shield", { ...told, key: "rush" }); await sendDue(async () => {});
     expect(box.letters.map(letter => letter.headers.subject)).toEqual([told.subject]); expect(box.letters[0].text).toContain("Visits are missing. Put the record back."); expect(discord.seen).toHaveLength(1);
-    await raise(site, "broken", { ...told, key: "name:stats.example.com:2" }); expect(box.letters).toHaveLength(2);
-    // Nowhere to send it to is nothing that the part that noticed it can do something about.
-    const other = await makeSite("s2", { alert_emails: [] }), log = vi.spyOn(console, "error").mockImplementation(() => {}); await raise(other, "broken", told); expect(log).toHaveBeenCalledOnce(); vi.restoreAllMocks();
+    await raise(site, "broken", { ...told, key: "name:stats.example.com:2" }); await sendDue(async () => {}); expect(box.letters).toHaveLength(2);
+    // Nowhere to send it to is nothing that the part that noticed it can do something about. The list of messages says it.
+    const other = await makeSite("s2", { alert_emails: [] }); await raise(other, "broken", told); expect(await sql("select place, last_error, try_at from frondsight.sent where site_id = 's2' and place <> 'raised'")).toEqual([{ place: "none", last_error: "No place is set up under Settings, Notifications.", try_at: null }]);
   });
 });
 

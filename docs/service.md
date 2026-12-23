@@ -229,7 +229,8 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `bot-lists` | Fetches the addresses and keys that makers of bots publish, once a day. | The lists that came with the release go on, and fewer visits of bots can be confirmed. |
 | `bot-months` | Adds up what is older than 90 days by the month. | The table of visits of bots grows. |
 | `imports` | Reads the history of a site from DataFast or Google Analytics with the customer's key, makes the last sums of files that a page has sent, and deletes what was taken back. | Imports by key stand still. They go on where they stopped. |
-| `messages` | Sends alerts and summaries to chats, to programs of customers and to phones, and tries again what did not arrive. | They arrive by mail and in the one Slack channel only. |
+| `alerts` | Looks every ten seconds at what has just happened, for the alerts that somebody made about it, and writes the messages down. | Alerts about events, payments and trials do not go out. The ones of the last day follow when it is back. |
+| `messages` | Sends every alert and summary to its places, by mail, to chats, to programs of customers and to phones, and tries again what did not arrive. | Nothing goes out. What waits stands in the list of messages of each site. |
 | `notes-feeds` | Asks the feeds that customers follow for something new, every hour, and those at GitHub and GitLab once a day. | No new releases or posts from feeds. |
 | `notes-gone` | Asks once a day whether the posts behind the notes of the last 30 days are still there. | A post that was deleted keeps its note until somebody opens it. |
 | `notes-new-sites` | Notes when another site sent visitors for the first time, once a day. | Those notes are missing. |

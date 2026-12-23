@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { admin, at, from, makeSite, reset, sql, stop } from "./helpers.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { runFunnel, stoppedAt, type Funnel } from "../lib/query/funnels.ts";
@@ -8,14 +8,20 @@ import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { moneyReport } from "../lib/query/attribution.ts";
 import { breakdown, webOverview } from "../lib/query/web.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { sendDue } from "../lib/alerts/due.ts";
 import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
+import type { Outside } from "../lib/core/outside.ts";
 import { reports } from "../lib/reports/registry.ts";
+import { openChats } from "./chat-services.ts";
 
+const holder = globalThis as unknown as { __frondsightOutside?: Outside };
+let chats: Awaited<ReturnType<typeof openChats>>;
+beforeAll(async () => { chats = await openChats(); holder.__frondsightOutside = { instead: to => chats.instead(to) }; });
 beforeEach(reset);
-afterAll(stop);
+afterAll(async () => { delete holder.__frondsightOutside; await chats.close(); await stop(); });
 const range = resolveRange({ from: "2026-12-01", to: "2026-12-10" }, "Europe/Stockholm", at("2026-12-15T12:00:00Z"));
 const now = at("2026-12-15T12:00:00Z");
 const ev = (accountId: string, event: string, timestamp: string, extra = {}) => ({ accountId, event, timestamp, ...extra });
@@ -95,7 +101,8 @@ it("splits revenue by first channel, keeps currencies apart and leaves out exclu
 
 it("alerts once per stalled account, never for old ones, and waits while a sync is broken", async () => {
   const hour = 3_600_000, ago = (hours: number) => new Date(Date.now() - hours * hour).toISOString();
-  await makeSite("s1", { slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret") });
+  const slack = chats.slack();
+  await makeSite("s1", { slack_webhook_enc: encrypt(slack.url) });
   const site = (await siteById("s1", true))!;
   await recordServerEvents(site, [ev("old", "signup", ago(300)), ev("new", "signup", ago(30)), ev("fine", "signup", ago(30)), ev("fine", "live", ago(20)), ev("fresh", "signup", ago(1))]);
   const config = { after: { event: "signup" }, until: { event: "live" }, hours: 24 };
@@ -104,18 +111,17 @@ it("alerts once per stalled account, never for old ones, and waits while a sync 
   await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_ok_at) values ('s1', 'DB', 'SOURCE_X_URL', '{}', now() - interval '3 hours')");
   expect((await evaluateAlerts(site)).skipped).toMatch(/DB/);
   await sql("update frondsight.sources set last_ok_at = now()");
-  const calls: any[] = [];
-  const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => { calls.push(JSON.parse(String(init!.body))); return new Response("ok", { status: calls.length === 1 ? 500 : 200 }); });
-  expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 0 });
-  // It is tried again after ten minutes, not at once, and the page can say why it is late.
+  slack.answer = (response, nth) => { if (nth === 1) response.writeHead(500).end(); };
+  expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 });
   expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
-  expect(await sql("select attempts, last_error, delivered_at from frondsight.alert_firings")).toEqual([{ attempts: 1, last_error: expect.stringMatching(/500/), delivered_at: null }]);
-  await sql("update frondsight.alert_firings set tried_at = now() - interval '10 minutes'");
-  expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 1 });
+  // It is tried again after five minutes, not at once, and the page can say why it is late.
+  for (let i = 0; i < 2; i++) await sendDue(async () => {});
+  expect(await sql("select attempts, last_error, delivered_at from frondsight.sent")).toEqual([{ attempts: 1, last_error: expect.stringMatching(/500/), delivered_at: null }]);
+  await sql("update frondsight.sent set try_at = now()");
+  for (let i = 0; i < 2; i++) await sendDue(async () => {});
   expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
-  expect(calls).toHaveLength(2);
-  expect(calls[1].text).toMatch(/Not live: 1 account[\s\S]*new, since/);
-  mock.mockRestore();
+  expect(slack.came).toHaveLength(2);
+  expect(slack.seen.map(message => message.text)).toEqual([expect.stringMatching(/^Not live: 1 account[\s\S]*new, since/)]);
 });
 
 it("alerts again when an account goes quiet a second time", async () => {
@@ -141,18 +147,19 @@ it("does not alert again when the last sign of life was deleted, and an older on
 });
 
 it("sends one weekly summary, on Monday morning local time", async () => {
-  await makeSite("s1", { slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret"), weekly_summary: true });
+  const slack = chats.slack();
+  await makeSite("s1", { slack_webhook_enc: encrypt(slack.url), weekly_summary: true });
   const site = (await siteById("s1", true))!;
   await recordServerEvents(site, [ev("a", "signup", "2026-12-16T10:00:00Z", { revenue: 500 })], at("2026-12-20T10:00:00Z"));
   const message = await weeklyMessage(site, at("2026-12-21T08:00:00Z"));
   expect(message.subject).toBe("Test, week of 2026-12-14");
   expect(message.lines.map(line => line.text).join("\n")).toMatch(/1 active account, 0 the week before[\s\S]*SEK\s500/);
-  const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("ok"));
   expect(await sendWeeklyIfDue(site, at("2026-12-21T06:30:00Z"))).toBe(false);
   expect(await sendWeeklyIfDue(site, at("2026-12-22T08:00:00Z"))).toBe(false);
   expect(await sendWeeklyIfDue(site, at("2026-12-21T07:30:00Z"))).toBe(true);
   expect(await sendWeeklyIfDue(site, at("2026-12-21T07:35:00Z"))).toBe(false);
-  mock.mockRestore();
+  await sendDue(async () => {});
+  expect(slack.seen).toHaveLength(1);
 });
 
 it("answers every report on an empty site and on one with data", async () => {

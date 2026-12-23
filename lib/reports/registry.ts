@@ -5,7 +5,7 @@ import { publicUrl } from "../core/env.ts";
 import { sortingText } from "../core/rules.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
-import { countMatches, describeRule, listRules, matches, waitingRules } from "../alerts/rules.ts";
+import { countMatches, describeRule, listRules, looksAtAccounts, matches, waitingRules } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
@@ -252,7 +252,7 @@ const every: Report[] = [
       const rules = await listRules(site.id), waiting = await waitingRules(site, rules);
       return Promise.all(rules.map(async rule => ({
         id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), ...(waiting.has(rule.id) ? { waits: waiting.get(rule.id) } : {}),
-        matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })),
+        ...(looksAtAccounts(rule) ? { matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })) } : {}),
       })));
     },
   },

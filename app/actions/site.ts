@@ -7,7 +7,7 @@ import { domainToASCII } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
-import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
+import { countMatches, looksAtAccounts, parseRule } from "@/lib/alerts/rules.ts";
 import { openSite, openWorkspace, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
@@ -176,8 +176,8 @@ export async function eraseAccount(siteId: string, accountId: string) {
 /* Alerts */
 
 export const previewRule = async (siteId: string, input: unknown) => run(async () => {
-  const { site } = await openSite(siteId);
-  return { count: await countMatches(site.id, parseRule(input) as Rule) };
+  const { site } = await openSite(siteId), rule = parseRule(input);
+  return { count: looksAtAccounts(rule) ? await countMatches(site.id, rule) : 0 };
 });
 export const saveRule = async (siteId: string, input: unknown, id?: string) => run(async () => {
   const { site } = await openSite(siteId, "admin"), rule = parseRule(input), values = [site.id, rule.name, rule.kind, JSON.stringify(rule.config)];
