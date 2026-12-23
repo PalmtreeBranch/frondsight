@@ -616,7 +616,8 @@ describe("deleting", () => {
     await removeClosed(inDays(7.01)); expect(await sql("select id, delete_after from frondsight.sites")).toEqual([{ id: bad, delete_after: expect.any(Date) }]); expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("canceling statement due to lock timeout");
   });
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
-    const stuck = await full(), fine = await full(); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
+    // They go by their ids, so the one that cannot go is the first of the two.
+    const [stuck, fine] = [await full(), await full()].sort((a, b) => (a.workspace < b.workspace ? -1 : 1)); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
     await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything() }); expect(await count("events")).toBe(2);
     expect(await count("workspaces", `id = '${stuck.workspace}' and delete_after <= '${NOW.toISOString()}'`)).toBe(1);
     // After a day somebody has to look.
