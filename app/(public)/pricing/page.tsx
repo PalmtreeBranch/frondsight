@@ -1,23 +1,23 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { cx, ui } from "@/components/app/ui";
+import { cx } from "@/components/app/ui";
 import { publicMetadata } from "@/components/public/metadata.ts";
-import { Offer, Start } from "@/components/public/offer";
+import { Figures, Offer, Start } from "@/components/public/offer";
 import page from "@/components/public/page.module.css";
 import styles from "@/components/public/pricing.module.css";
 import { CEILING, plans } from "@/lib/billing/plans.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { count } from "@/lib/format.ts";
 import { facts, word } from "@/lib/legal/facts.ts";
-import { billingReady, supportEmail } from "@/lib/operator.ts";
+import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 
 export const dynamic = "force-dynamic";
 export function generateMetadata() {
   if (!hosted()) return {};
-  const { price, trial } = facts();
-  return publicMetadata("/pricing", "Pricing", billingReady() ? `${plans.map(plan => `${count(plan.events)} events a month for €${plan.month}`).join(", ")}. ${trial}` : price);
+  return publicMetadata("/pricing", "Pricing", billingReady() ? `${plans.map(plan => `${count(plan.events)} events a month for €${plan.month}`).join(", ")}. ${facts().trial}` : `${NOTHING}.`);
 }
 
+const NOTHING = "Nothing can be bought here yet";
 /** Made up, to show how to count. */
 const EXAMPLE = [["10,000 visits with four pages each", 40_000], ["500 people who do 100 things that you track", 50_000], ["200 leads and payments", 200]] as const;
 
@@ -27,7 +27,7 @@ export default function Pricing() {
   const fact = facts(), paid = billingReady(), email = supportEmail(), [smallest] = plans;
   const together = EXAMPLE.reduce((sum, [, events]) => sum + events, 0), fits = plans.find(plan => plan.events >= together)!;
   return <div className={page.page} data-arc-density="comfortable">
-    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : "Nothing can be bought here yet"} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : fact.over} />
+    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : NOTHING} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : signupOpen() ? fact.over : undefined} />
 
     {paid && <section className={cx(page.inside, styles.events)} aria-labelledby="events">
       <h2 id="events">What an event is, and how many you need</h2>
@@ -36,14 +36,14 @@ export default function Pricing() {
         <p>{fact.free}</p>
         <p>Not sure how many you have? The trial shows it after a few days.</p>
       </div>
-      <div className={cx(ui.card, ui.flush, ui.tableScroll)}><table className={page.figures}>
+      <Figures label="An example">
         <thead><tr><th scope="col">For example, in one month</th><th scope="col">Events</th></tr></thead>
         <tbody>
           {EXAMPLE.map(([what, events]) => <tr key={what}><th scope="row">{what}</th><td>{count(events)}</td></tr>)}
           <tr data-total=""><th scope="row">Together</th><td>{count(together)}</td></tr>
           <tr><th scope="row">{fits.name} has room for</th><td>{count(fits.events)}</td></tr>
         </tbody>
-      </table></div>
+      </Figures>
     </section>}
 
     {paid && <section className={cx(page.inside, styles.more)} aria-labelledby="more">

@@ -6,8 +6,9 @@
 .own { display: grid; grid-column: 1 / -1; gap: 8px; padding-top: 32px; border-top: 1px solid color-mix(in oklab, var(--brand-field-ink) 24%, var(--brand-field)); }
 .offer > .own > :is(h2, h3) { font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }
 
-/* The button is the one thing to press here, so it takes the largest size of Arc's. */
-.start { --control-height-md: var(--control-height-lg); --text-sm: var(--text-lg); --space-4: 1.5rem; display: grid; justify-items: start; gap: 16px; }
+/* The button is the one thing to press here, so it takes the largest size of Arc's. With large letters its words may take two lines. */
+.start { --control-height-md: var(--control-height-lg); --text-sm: var(--text-lg); --space-4: 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 16px; }
+.start > a { text-align: center; white-space: normal; }
 .note { max-width: 46ch; }
 
 .prices tbody th { font-weight: 500; }

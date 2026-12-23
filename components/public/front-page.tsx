@@ -100,7 +100,7 @@ export function FrontPage() {
         </dl>
       </section>
 
-      <Offer heading="h2" id="cost" title={billingReady() ? "Every plan has everything. You choose by how many events you send" : "Everything is in it. Start with your first site"} lead="Everything is what you have seen above, and also events, retention, journeys, a timeline for each account and a live view." more={<a href="/pricing#events">What an event is, and what happens when you send more</a>} />
+      <Offer heading="h2" id="cost" title={billingReady() ? "Every plan has everything. You choose by how many events you send" : "There is more in it than this page shows"} lead="Besides what you have seen above, there are events, retention, journeys, a timeline for each account and a live view." more={<a href="/pricing#events">What an event is, and what happens when you send more</a>} />
     </div>
     <StructuredData />
   </PublicFrame>;
