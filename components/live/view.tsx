@@ -78,7 +78,7 @@ export function LiveView({ siteId, siteName, timezone, noun, signup }: { siteId:
     </div> : <div className={ui.split}>
       <div className={ui.stack}>
         {data.people && <People people={data.people} visitors={data.visitors} at={data.at} onPick={only} />}
-        {data.events && <Log siteId={siteId} events={data.events} at={data.at} timezone={timezone} one={false} onPick={only} />}
+        {data.events && <Log siteId={siteId} events={data.events} paid={data.paid} at={data.at} timezone={timezone} one={false} onPick={only} />}
       </div>
       <div className={ui.stack}>{lists}</div>
     </div>}

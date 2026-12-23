@@ -28,6 +28,10 @@ The strip below the map has one bar for every quarter of an hour. Choose one, dr
 
 **Full screen** is made for a screen that everybody in the room can read. It shows how many are there, what today has brought, and what happens as it happens: "Somebody from Sweden signed up". It never shows accounts, pages or made-up names. **Sound** plays a short tone for a signup and another for a payment that is not a renewal, and **Amounts** adds what was paid. Both are off until you switch them on, on that screen.
 
+## Payments
+
+What people pay comes from Stripe or another [payment provider](payments.md), which is asked for the newest ones once a minute while somebody looks at this page, and every 30 minutes otherwise. Above the latest events stands until when the payments are known: "Payments as of 14:02". With a webhook a payment is there within seconds.
+
 ## From outside
 
 `get_live` and `get_live_history` give [Claude](claude.md) and your own code the same figures, with the same filters.

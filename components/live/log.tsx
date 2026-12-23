@@ -7,19 +7,21 @@ import { ui, cx } from "@/components/app/ui";
 import { clock, country, date, money } from "@/lib/format.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { PROVIDERS, isProvider } from "@/lib/payments/names.ts";
+import type { PaidUntil } from "@/lib/payments/soon.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import type { LiveEvent } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
+import { Paid } from "./paid";
 
 const FIRST = 15;
 const origin = (source: string) => (isProvider(source) ? PROVIDERS[source] : ORIGINS[source as Origin] ?? source);
 
 /** What happened last, from the website, from servers, from a database and from payments. */
-export function Log({ siteId, events, at, timezone, one, onPick }: { siteId: string; events: LiveEvent[]; at: string; timezone: string; /** Only one visitor is shown, so nobody has to be named. */ one: boolean; onPick: (visit: string) => void }) {
+export function Log({ siteId, events, paid, at, timezone, one, onPick }: { siteId: string; events: LiveEvent[]; /** How fresh the payments are. */ paid?: PaidUntil | null; at: string; timezone: string; /** Only one visitor is shown, so nobody has to be named. */ one: boolean; onPick: (visit: string) => void }) {
   const [all, setAll] = useState(false), shown = all ? events : events.slice(0, FIRST);
   let day = date(at, timezone);
   return <section className={cx(ui.card, ui.stack)} aria-label="Latest events">
-    <h2 className={ui.cardTitle}>{one ? "What they did" : "Latest events"}</h2>
+    <div className={ui.head}><h2 className={ui.cardTitle}>{one ? "What they did" : "Latest events"}</h2>{paid && <Paid paid={paid} now={at} timezone={timezone} />}</div>
     {!events.length ? <p className={ui.hint}>{one ? "Nothing in the last 24 hours." : "No events in the last 24 hours."}</p> : <ul className={styles.log} data-one={one ? "" : undefined}>{shown.flatMap(event => {
       const on = date(event.ts, timezone), head = on !== day, props = Object.entries(event.props); day = on;
       return [head && <li key={`day ${on}`} className={ui.day}>{on}</li>, <li key={event.id} className={styles.entry}>

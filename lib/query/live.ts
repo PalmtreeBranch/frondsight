@@ -4,6 +4,7 @@ import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { accountName } from "../names.ts";
 import { isProvider } from "../payments/names.ts";
+import type { PaidUntil } from "../payments/soon.ts";
 import { mayName, placeName, placeOf } from "../places/show.ts";
 import { setupState } from "../setup.ts";
 import type { Viewer } from "../share/view.ts";
@@ -44,6 +45,7 @@ export interface LiveEvent {
 }
 export interface LiveNow extends LiveMoment {
   /** Visitors in each of the last 30 minutes, the oldest first. */ minutes: number[];
+  /** How fresh the payments are, where a provider is connected and whoever looks may see money. Only the page has it. */ paid?: PaidUntil | null;
   /** Null where visits may not be looked at one by one. */ people: LivePerson[] | null; events: LiveEvent[] | null;
   /** The visit that everything is narrowed to, also when it is over. */ visit?: LivePerson | null;
 }

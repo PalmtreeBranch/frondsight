@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { isUuid } from "@/lib/core/db.ts";
+import { askPaymentsSoon } from "@/lib/payments/soon.ts";
 import { readFilters } from "@/lib/query/filters.ts";
 import { liveBrief, liveHistory, liveNow, liveToday } from "@/lib/query/live.ts";
 import { memberView } from "@/lib/share/view.ts";
@@ -10,5 +12,7 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   if (search.has("brief")) return liveBrief(site);
   if (search.has("history")) return liveHistory(site, { filters });
   if (search.has("today")) return liveToday(site, viewer);
-  return liveNow(site, viewer, { filters, visit: isUuid(visit) ? visit : null });
+  // Whoever looks, here or at the screen on the wall, wants to hear of a payment when it comes, and not half an hour later. The page never fails with that.
+  const paid = askPaymentsSoon(site.id, after).catch(error => { console.error("[frondsight] payments were not asked for:", error); return null; });
+  return liveNow(site, viewer, { filters, visit: isUuid(visit) ? visit : null }).then(async now => ({ ...now, paid: viewer.money ? await paid : null }));
 }, { free: true });
