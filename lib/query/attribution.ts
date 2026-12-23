@@ -316,7 +316,7 @@ export interface MoneyReport {
   paths: { steps: string[]; customers: number; revenue: number; days: number | null }[];
   timing: { days: number | null; visits: number | null; known: number; byVisits: { label: string; customers: number }[]; byDays: { label: string; customers: number }[] };
   otherCurrencies: { currency: string; revenue: number }[];
-  recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; source: string; channel: string | null; props: Record<string, unknown> | null }[];
+  recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; source: string; channel: string | null; /** Whether any visit of the account is known. */ visited: boolean; props: Record<string, unknown> | null }[];
   truncated: boolean;
 }
 
@@ -331,7 +331,7 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
     load(site, range, { by }), spendIn(site, range, by), spendIn(site, range, "channel"), moneyTotals(site, range), moneyTotals(site, { ...range, from: range.previousFrom, to: range.previousTo }),
     ask<{ at: string }>(site.id, `select to_char(slot, 'YYYY-MM-DD"T"HH24:MI') as at from generate_series(date_trunc('${range.bucket}', $1::timestamptz at time zone $3), date_trunc('${range.bucket}', ($2::timestamptz - interval '1 second') at time zone $3), interval '1 ${range.bucket}') as slot order by slot`, [range.from, range.to, site.timezone]),
     ask<{ currency: string; revenue: number }>(site.id, `select e.currency, sum(e.revenue)::float8 as revenue from ${joined} and e.currency <> $4 group by 1 order by 1`, values),
-    ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, a.props from ${joined} and e.currency = $4 order by e.ts desc, e.id desc limit 25`, values),
+    ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, exists (select 1 from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) as visited, a.props from ${joined} and e.currency = $4 order by e.ts desc, e.id desc limit 25`, values),
   ]);
   const names = Object.keys(MODELS) as Model[], rows = new Map<string, MoneyReport["rows"][number]>(), byPath = new Map<string, { steps: string[]; customers: number; revenue: number; days: number[] }>();
   const series = new Map(slots.map(({ at }) => [at, { at, revenue: 0, fresh: 0, repeat: 0 }]));

@@ -64,7 +64,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
       </div>}
     </Section>}
     {report.recent.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
-      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
+      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
     </Table></Section>}
   </>;
 }

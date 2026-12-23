@@ -6,7 +6,7 @@ import { settleSources } from "../lib/payments/owner.ts";
 import type { Payment, Subscribed, Told } from "../lib/payments/types.ts";
 import { valueLabel } from "../lib/labels.ts";
 import { listAccounts } from "../lib/query/accounts.ts";
-import { moneyTotals, sourceReport } from "../lib/query/attribution.ts";
+import { moneyReport, moneyTotals, sourceReport } from "../lib/query/attribution.ts";
 import { splitEvent, splitLabel } from "../lib/query/events.ts";
 import { runFunnel, stoppedAt } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -142,6 +142,7 @@ describe("where a buyer came from", () => {
     const range = month(), who = ["old", "polar:c1", "polar:c2"], list = (rows: { id?: string; accountId?: string | null; channel: string | null; visited: boolean }[]) => Object.fromEntries(rows.map(row => [row.id ?? row.accountId, [row.channel, row.visited]]));
     const known = { old: [null, true], "polar:c1": ["Paid search", true], "polar:c2": [null, false] };
     expect(list((await listAccounts(site)).rows)).toEqual(known);
+    expect(list((await moneyReport(site, range)).recent.map(row => ({ ...row, id: row.account_id! })))).toEqual(known);
     // A word for each of them on the page of the event, and in a funnel. What is asked of a visit that nobody knows is not "no campaign".
     const words = async (by: string) => (await splitEvent(site, range, "checkout_paid", by, "account")).rows.map(row => [splitLabel(by, row.value), row.count]);
     expect(await words("channel")).toEqual([["No known visit", 2], ["Paid search", 1]]);
