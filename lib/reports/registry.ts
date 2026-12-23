@@ -15,13 +15,14 @@ import { journeys } from "../query/journeys.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
+import { blank, listRows, outcomes, type OutcomePoint } from "../query/outcomes.ts";
 import { periodOf } from "../query/period.ts";
-import { BUCKETS, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
+import { before, BUCKETS, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
-import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
+import { isBreakdownKey, live, webOverview } from "../query/web.ts";
 import { parseCondition } from "../query/conditions.ts";
 
 /**
@@ -70,6 +71,8 @@ const percent = (value: number) => Math.round(value * 1000) / 10;
 
 const modelOf = (value: unknown): Model => { if (value === undefined || value === "") return "first"; if (!isModel(value)) throw new Error(`credit must be one of ${Object.keys(MODELS).join(", ")}.`); return value; };
 const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), description: `Which visit gets the credit when several led to one signup or payment. Default first. ${Object.entries(MODELS).map(([key, { hint }]) => `${key}: ${hint}`).join(" ")}` } };
+const GOAL = { goal: { type: "string", description: "An event name from list_events, to count everybody who did it next to signups and payments." } }, goalOf = (value: unknown) => (value ? String(value).slice(0, 80) : null);
+const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
 const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
@@ -111,21 +114,27 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
 
 export const reports: Report[] = [
   {
-    name: "get_overview", title: "Overview", input: object({ ...CHARTED, ...FILTERS }),
-    description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, leads, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
+    name: "get_overview", title: "Overview", input: object({ ...CREDIT, ...GOAL, ...CHARTED, ...FILTERS }),
+    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active, and knows no filters. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.`,
     async run(site, args) {
-      const range = await rangeOf(site, args), web = await webOverview(site, range, filtersOf(args));
-      const [product, before] = await Promise.all([productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
-      return { site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, ...held(range, { webBefore: web.previous }), product, ...held(range, { productBefore: before }), per: range.bucket, series: web.series };
+      const range = await rangeOf(site, args), filters = filtersOf(args), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
+      const [web, came, past, product, earlier] = await Promise.all([webOverview(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
+      const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint) => tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat });
+      return {
+        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, ...held(range, { webBefore: web.previous }), results: figures(came.totals), ...(past ? { resultsBefore: figures(past.totals) } : {}), product, ...held(range, { productBefore: earlier }),
+        ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map(point => ({ ...point, ...figures(came.points.get(point.at) ?? blank()) })),
+      };
     },
   },
   {
-    name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }, ["by"]),
-    description: "Visitors split by page, event, channel, referrer, campaign, country, device, browser or system. For page and event, extra is the number of views or events.",
+    name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CREDIT, ...GOAL, ...RANGE, ...FILTERS }, ["by"]),
+    description: `Visitors split by page, event, channel, referrer, campaign, country, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit.`,
     async run(site, args) {
-      if (!["page", "event", ...Object.keys(DIMENSIONS)].includes(args.by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
-      const range = await rangeOf(site, args);
-      return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, filtersOf(args), limitOf(args.limit, 25, 200)) };
+      const { by } = args;
+      if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
+      const range = await rangeOf(site, args), filters = filtersOf(args), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
+      const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by) });
+      return { currency: site.currency, period: said(range), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
     },
   },
   { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: site => live(site) },
@@ -217,12 +226,12 @@ export const reports: Report[] = [
     },
   },
   {
-    name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, goal: { type: "string", description: "An event name from list_events, to count next to signups and payments." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }),
+    name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, ...GOAL, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }),
     description: "Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
     async run(site, args) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
-      const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : {}]);
+      const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, currency: site.currency, period: said(range), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
     },
   },

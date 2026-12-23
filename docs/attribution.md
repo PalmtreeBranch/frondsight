@@ -1,6 +1,6 @@
 # Where customers come from
 
-Three pages answer this. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Leads** starts with those who [asked for something](#leads) and shows what became of them. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
+Four pages answer this. The **Overview** is the short answer: under the visitors of each day stands what they brought, and so it does next to every channel, page, country and device, all of it credited to the first visit. A click on a figure changes which one that is, such as revenue, new customers, leads, or an event of yours under **Goal**. **Settings → Site** says which one it begins with. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Leads** starts with those who [asked for something](#leads) and shows what became of them. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
 
 ## What it needs
 
