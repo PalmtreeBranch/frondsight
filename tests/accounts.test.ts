@@ -505,7 +505,8 @@ describe("what can go wrong around it", () => {
     // Each of them has several statements that could have been the last one.
     expect(breaks.every(n => n > 5)).toBe(true);
     expect([await count("members"), (await siteById("s1"))!.alert_emails]).toEqual([1, []]);
-  });
+    // Whoever goes hands over what they made in each workspace. That is some fifty statements, and every try hashes the password again.
+  }, 120_000);
   it("writes to the very address that it looks up, without the signs in it that nobody sees", async () => {
     const workspace = await workspaceIn("active"), boss = await member("boss@example.com", "admin", workspace), jo = await member();
     // The database leaves the zero byte out and finds Jo. The mail server might not read on after it, and the link for Jo's account would be with somebody else.
