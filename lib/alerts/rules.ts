@@ -97,11 +97,12 @@ const waitsFor = (rule: Pick<Rule, "kind" | "config">, gaps: Gap[]) => gapsIn(ga
  * The alerts that wait, by their id, and why. An alert is about what did not happen, and what was turned away may be that
  * very thing. It goes on once those days lie further back than it looks.
  */
-export async function waitingRules<R extends Pick<Rule, "id" | "kind" | "config">>(site: Pick<Site, "workspace_id" | "account_noun" | "timezone">, rules: R[]): Promise<Map<string, string>> {
+export async function waitingRules<R extends Pick<Rule, "id" | "kind" | "config" | "enabled">>(site: Pick<Site, "workspace_id" | "account_noun" | "timezone">, rules: R[]): Promise<Map<string, string>> {
   const gaps = rules.length ? await turnedAway(site) : [], waiting = new Map<string, string>();
   for (const rule of rules) {
     const days = waitsFor(rule, gaps);
-    if (days.length) waiting.set(rule.id, `${whatIsMissing(days)}, so any ${site.account_noun} could look ${rule.kind}. This alert waits until ${when(new Date(Date.parse(days.at(-1)!.day) + 86_400_000 + reach(rule)), site.timezone)}, or longer if more is turned away.`);
+    // One that is off waits for nothing, but its list can be just as wrong.
+    if (days.length) waiting.set(rule.id, `${whatIsMissing(days)}, so any ${site.account_noun} could look ${rule.kind}.${rule.enabled ? ` This alert waits until ${when(new Date(Date.parse(days.at(-1)!.day) + 86_400_000 + reach(rule)), site.timezone)}, or longer if more is turned away.` : ""}`);
   }
   return waiting;
 }
