@@ -6,7 +6,7 @@
 .env.*
 node_modules
 deploy
-docs
+docs/*.png
 packages
 tests
 *.tsbuildinfo
