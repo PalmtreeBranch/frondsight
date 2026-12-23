@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BOTS } from "../lib/bots/data.ts";
 import { cleanId, cleanProps, looksLikePhone, scrubPath } from "../lib/ingest/privacy.ts";
 import { classify } from "../lib/ingest/channel.ts";
 import { isBot, parseUa } from "../lib/ingest/client.ts";
@@ -91,10 +93,16 @@ describe("client", () => {
     const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
     expect(parseUa(iphone)).toEqual({ os: "iOS", browser: "Safari", device: "Mobile" });
     expect(isBot("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")).toBe(true);
-    expect(isBot(iphone)).toBe(false);
+    expect(isBot(iphone)).toBe(false); expect(isBot("")).toBe(true); expect(isBot("Mozilla/5.0")).toBe(true);
     expect(countryOfZone("Europe/Stockholm")).toBe("SE");
     expect(countryOfZone("Asia/Tokyo")).toBe("JP");
     expect(countryOfZone("Nowhere/None")).toBe(null);
+  });
+  it("knows every bot of the list that has a name, and takes no person and no app for one", () => {
+    const people: string[] = JSON.parse(readFileSync(new URL("bots/people.json", import.meta.url), "utf8")); expect(people.length).toBeGreaterThan(50); expect(people.filter(isBot)).toEqual([]);
+    expect(BOTS.filter(bot => bot.agent && bot.match.length && !isBot(bot.agent)).map(bot => bot.id)).toEqual([]);
+    for (const [agent, os] of [["okhttp/4.12.0", "Android"], ["okhttp/5.0.0-alpha.14", "Android"], ["Dart/3.5 (dart:io)", "Other"], ["ktor-client", "Other"]]) { expect(isBot(agent), agent).toBe(false); expect(parseUa(agent), agent).toEqual({ os, browser: "App", device: "Mobile" }); }
+    for (const agent of ["okhttpbot/1.0 (+https://example.com/bot)", "Dartmouth/1.0", "python-requests/2.32.0 okhttp"]) expect(isBot(agent), agent).toBe(true);
   });
 });
 
