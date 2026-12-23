@@ -13,13 +13,13 @@ const analytics = createFrondSight({ url: "https://analytics.example.com", key: 
 
 analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit });
 analytics.track("onboarding_completed", { accountId: org.id, userId: user.id, props: { template: "blank" } });
-analytics.track("invoice_paid", { accountId: org.id, revenue: 49, currency: "EUR", id: `invoice:${invoice.id}` });
+analytics.track("seat_added", { accountId: org.id, props: { seats: 5 }, id: `seat:${seat.id}` });
 
 await analytics.identify({ accountId: org.id, accountProps: { plan: "pro" }, accountCreatedAt: org.createdAt });
 await analytics.flush(); // before a serverless function returns
 ```
 
-`url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
+`url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Payments come from [Stripe](#stripe) or [another provider](payments.md), so leave them out here, or they count twice.
 
 `track` returns at once and sends in the background, 20 events at a time or every two seconds. If FrondSight is down, your app carries on, up to 10,000 events wait, and `onError` is called. Without a key every call does nothing, which suits tests and local work.
 
@@ -34,14 +34,14 @@ curl https://analytics.example.com/api/v1/events \
 | Field | |
 | --- | --- |
 | `event` | Required. Lowercase words with underscores work best. |
-| `accountId`, `userId` | Ids from your database. One of them is required. |
+| `accountId`, `userId` | [Ids from your database](#accounts-and-users). One of accountId, userId and visit is required. |
 | `props` | Text, numbers, true or false. |
-| `revenue`, `currency` | An amount in whole units, so 49 and not 4900. Refunds are negative. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). |
+| `revenue`, `currency` | Only for money that no provider tells about. An amount in whole units, so 49 and not 4900. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). A refund is an event of its own with a negative amount. Properties such as `refunded` or `renewal` change nothing. |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
-| `visit` | `frondsight.visit` from the page. |
+| `visit` | `frondsight.visit` from the page. The event then belongs to that visit, also in filters and funnels. The visit gets neither longer nor another source by it. |
 
-Up to 100 events and 1 MB per call. The answer counts what was accepted and what was a duplicate, and says what was wrong with the rest.
+Up to 100 events and 1 MB per call. The answer counts what was accepted and what was a duplicate, and says what was wrong with the rest. `unknownVisits` is how many named a visit that is not here, for example because an ad blocker stopped the script. Such an event is stored all the same when it has an accountId or a userId.
 
 | Answer | What it means | What to do |
 | --- | --- | --- |
@@ -65,6 +65,23 @@ The other calls on this page answer in the same way.
   "attribution": { "utm_source": "newsletter", "utm_medium": "email", "referrer": "https://example.org" }
 }
 ```
+
+The answer says what it was about:
+
+| Field | |
+| --- | --- |
+| `account`, `user` | The ids it was stored under. `account` is null when only a user was named and nobody has said yet which account they are in. What you sent about the account is not kept then, so send it again with the `accountId`. |
+| `visit` | `joined` when the visit is theirs now. `unknown` when it is not here. `taken` when it belongs to somebody else already, and stays theirs. Null when you named none. |
+| `created` | Whether the account is new here. |
+| `droppedProps` | Properties that were left out, because they can name a person or are too long. |
+
+### Accounts and users
+
+An account is whatever pays you, such as a company, and a user is one person in it. Where every person pays for themselves, a user id alone is enough: on the page, on your server and in the metadata of a payment. The user is the account then, under the same id.
+
+When your server or your database names an account for a user, people do share accounts. What that user did and paid before moves into the account they are in, and from then on a user alone makes no account any more. A page cannot decide this, because anybody can write anything there. **Settings → Site** says which of the two holds, and an admin can settle it.
+
+The names `account_id` and `user_id` work as well, and a number is as good as a text. An email address is refused as an id. No id of your own to give? Make one on your server: `hmac_sha256(a secret of yours, the address in small letters)`.
 
 ### On a service
 
@@ -135,7 +152,7 @@ These are the permissions: Charges and refunds, Checkout Sessions, Customers, Ev
 
 ### How a payment finds its account
 
-- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`. If the customer already carries an id that FrondSight knows, under any name, that works too. An id you add later also counts for the payments before it.
+- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`, or as `user_id` for the account that this user is in. If the customer already carries an id that FrondSight knows, under any name, that works too. An id you add later also counts for the payments before it.
 - **The visit.** With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Somebody who buys without an account in your product then becomes one, under their Stripe customer id.
 
 Payments of which nobody knows whose they are still count as revenue. The settings page says how many there are.

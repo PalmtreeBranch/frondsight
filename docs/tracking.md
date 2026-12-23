@@ -18,7 +18,7 @@ frondsight("identify", { accountId: org.id, userId: user.id });
 frondsight("reset"); // on sign-out
 ```
 
-This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, use the same id for both.
+This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, `userId` alone is enough. [How the two belong together](server.md#accounts-and-users).
 
 ## Tie a signup or a payment to its visit
 

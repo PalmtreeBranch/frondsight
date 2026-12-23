@@ -7,6 +7,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 ## Next
 
 - **Counted differently from now on.** Without consent, an account gets the source of the first visit of its day from the same browser and network. Until now it got the visit in which somebody signed in, so the ad of the morning went without credit for the signup of the afternoon. Accounts that have a source keep it. [Read the numbers right](docs/attribution.md#read-the-numbers-right) says when this can be wrong.
+- **Counted differently from now on, too.** Where people do not share accounts, a user id alone is enough: each user is an account. So a site that only ever named users gets its new accounts, their source and their payments, and those who come back are not counted as new. A site that already had accounts goes on as before. Two people who sign in one after the other in the same browser are two visits. [Accounts and users](docs/server.md#accounts-and-users) has the rules, and **Settings → Site** the choice.
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
 - Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
 - More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
@@ -22,6 +23,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - `data-frondsight-seen="pricing_seen"` on any part of a page counts an event when somebody has scrolled to it.
 - FrondSight can say how likely each account is to pay, learned from what your own customers did before they paid. It says how good that is, and gives no figure when it is no better than chance. Switch it on in Settings.
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
+- Your server hears more: `identify` answers which account, user and visit it was about, and whether the account is new. An event can name a visit and nothing else. `user_id` and `account_id` are read like `userId` and `accountId`.
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
 - Connecting the same assistant for a second site no longer ends its connection to the first one.
 - A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
