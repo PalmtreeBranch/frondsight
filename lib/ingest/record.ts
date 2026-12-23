@@ -15,7 +15,7 @@ import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
 import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
-import { inHitLine, isGone, once, type Patience } from "./lines.ts";
+import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
 import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
@@ -27,9 +27,11 @@ import { whyApp, whyHost, whyInvalid, whyLeft } from "./why.ts";
 import { claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
+/** So much earlier than the visit itself a message can have been sent that belongs to it. Where several processes take them in, one can overtake the other. */
+const CROSSED = "5 seconds";
 /** What brought a visit. */
 const CAME = ["referrer_host", "utm_source", "utm_medium", "utm_campaign", "click_id"] as const, COLUMNS = `id, visitor_id, user_id, account_id, ${CAME.join(", ")}, ended`;
-const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3`, /** One message can end a visit and begin the next. */ LAST = "order by last_at desc, started_at desc limit 1";
+const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3::timestamptz + interval '${CROSSED}'`, /** One message can end a visit and begin the next. */ LAST = "order by last_at desc, started_at desc limit 1";
 /** The last visit under these ids. */
 const RUNNING = `select ${COLUMNS} ${VISITS} ${LAST}`;
 /** Whether a visit is that of the user or the account who is signed in, $4 and $5. */
@@ -43,7 +45,7 @@ const ERASED = (hash: string) => `exists (select 1 from frondsight.erased where 
 const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${RUNNING}) v on true`, SIGNED_IN_ERASED = SIGNED_IN.replace(" from (values", `, ${ERASED("$6")} from (values`);
 /** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing. */
 const SIGN_OUT = `update frondsight.sessions set ended = true, last_at = greatest(last_at, $3) where site_id = $1 and id = (
-       select id ${VISITS} and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
+       select id ${VISITS} and started_at <= $3 and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
 type Running = Record<"id" | "visitor_id", string> & Record<"user_id" | "account_id" | (typeof CAME)[number], string | null> & { ended: boolean };
 /** About how many bytes a visit takes. The room of its events is large enough for it, so it counts only where no event comes along. */
 const VISIT = 500;
@@ -68,8 +70,9 @@ const withPath = (given: unknown) => { const path = (given as Record<string, unk
  * is wrong with the message, in sentences for whoever is trying it out.
  */
 export async function takeHit(text: string, headers: Headers, told: string[] = []): Promise<HitAnswer> {
-  if (!hosted()) { const hit = hitOf(text); return hit ? take(hit, headers, told) : "invalid"; }
-  const from = senderOf(text, headers), now = new Date();
+  const now = new Date();
+  if (!hosted()) { const hit = hitOf(text); return hit ? inTurn(whoSends(hit, headers), () => take(hit, headers, told, now)) : "invalid"; }
+  const from = senderOf(text, headers);
   if (!from) return "invalid";
   try { return await inHitLine(from.site, from.visitor, patient => take(hitOf(text)!, headers, told, now, patient)); }
   catch (error) {
@@ -257,7 +260,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
       await db.query(
-        `update frondsight.sessions set ended = false, last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = case when last_at <= $3 then $6 else exit_path end,
+        `update frondsight.sessions set ended = false, started_at = least(started_at, $3), last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = case when last_at <= $3 then $6 else exit_path end,
            user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }

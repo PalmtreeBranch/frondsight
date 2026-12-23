@@ -14,7 +14,8 @@ import { visitorBehind } from "../lib/ingest/client.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { attributeAccounts } from "../lib/ingest/identity.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
-import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
+import { inTurn } from "../lib/ingest/lines.ts";
+import { recordBrowserHit, recordIdentify, recordServerEvents, takeHit } from "../lib/ingest/record.ts";
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -621,6 +622,39 @@ describe("ids of clicks on ads", () => {
     await visitor("10:05", "$pageview", { ...AD, vid: VID, ids: { gclid: `${G}-2`, wbraid: M } }); expect(await kept()).toEqual([["p", { gclid: `${G}-2`, wbraid: M }]]);
     await visitor("10:06", "$identify", { vid: VID, uid: "u1", aid: "a1" }); await recordServerEvents(site, [{ event: "signup_completed", accountId: "a1", timestamp: "2026-12-01T10:06:00Z" }], LATER);
     expect((await conversionFile(site, { platform: "google", from: "2026-12-01", to: "2026-12-02", now: LATER })).text).toContain(`${G}-2`);
+  });
+});
+
+describe("messages that arrive together", () => {
+  const visits = () => sql("select user_id, started_at, last_at, pageviews, utm_source from frondsight.sessions order by started_at");
+  const entry = { us: "news", um: "email" };
+
+  it("are taken in the order in which they came, so a page and who is there are one visit", async () => {
+    await makeSite("s1");
+    for (const [how, on] of [["an install of one's own", () => () => {}], ["the service", hostedOn]] as const) {
+      const off = on(); await sql("delete from frondsight.sessions");
+      const page = (address: string) => { const say = (more: object) => takeHit(JSON.stringify({ s: "s1", u: "https://shop.example/", ...entry, ...more }), from(address)); return async () => { const first = say({ n: "$pageview" }); await new Promise(go => setTimeout(go, 2)); return Promise.all([first, say({ n: "$identify", uid: `u-${address}` }), say({ n: "opened", uid: `u-${address}` })]); }; };
+      const said = await Promise.all(Array.from({ length: 40 }, (_, n) => page(`5.6.7.${n}`)()));
+      expect(new Set(said.flat()), how).toEqual(new Set(["ok"])); const rows = await visits();
+      expect([rows.length, rows.filter(row => row.user_id).length, rows.filter(row => row.pageviews === 1).length], how).toEqual([40, 40, 40]);
+      off();
+    }
+  });
+
+  it("are one visit too when another process was faster with the second, which then began with the first", async () => {
+    const laptop = browser(await makeSite());
+    await laptop("2026-12-01T10:00:02", "$identify", { uid: "u1", ...entry }); await laptop("2026-12-01T10:00:00", "$pageview", entry);
+    expect(await visits()).toEqual([{ user_id: "u1", started_at: at("2026-12-01T10:00:00Z"), last_at: at("2026-12-01T10:00:02Z"), pageviews: 1, utm_source: "news" }]);
+    // Somebody signs out, and the next one is faster than that message. Only what was before it ends.
+    await laptop("2026-12-01T10:05:03", "$pageview", { uid: "u2" }); await laptop("2026-12-01T10:05:02", "$reset"); await laptop("2026-12-01T10:06:00", "$pageview", { uid: "u2" });
+    expect((await visits()).map(row => [row.user_id, row.pageviews])).toEqual([["u1", 1], ["u2", 2]]);
+  });
+
+  it("do not wait for each other when they are of two visitors", async () => {
+    let go = () => {}; const slow = inTurn("one", () => new Promise<string>(resolve => { go = () => resolve("one"); })), after = inTurn("one", async () => "after"), other = await inTurn("two", async () => "two");
+    expect(other).toBe("two"); go(); expect(await Promise.all([slow, after])).toEqual(["one", "after"]);
+    // Whoever fails holds up nobody.
+    const bad = inTurn("one", async () => { throw new Error("no"); }), next = inTurn("one", async () => "next"); await expect(bad).rejects.toThrow("no"); expect(await next).toBe("next");
   });
 });
 

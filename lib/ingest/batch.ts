@@ -3,7 +3,7 @@ import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, siteById } from "../core/sites.ts";
 import { clientIp } from "./client.ts";
-import { inHitLine, isGone, once, type Patience } from "./lines.ts";
+import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import type { BrowserHit } from "./names.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { isApp, recordBrowserHit, whoSends, type HitAnswer, type HitResult } from "./record.ts";
@@ -32,14 +32,14 @@ export async function takeList(text: string, headers: Headers): Promise<ListAnsw
   const list = listOf(text);
   if (!list) return NO_LIST;
   if (!limits.hits.allow(addressGroup(clientIp(headers)), list.length - 1)) return { answer: "rate-limited" };
-  if (!hosted()) return take(list, headers);
-  // Only the text waits for its turn, as with a single message.
   const now = new Date(), [first] = list;
+  if (!hosted()) return inTurn(whoSends(first, headers), () => take(list, headers, now));
+  // Only the text waits for its turn, as with a single message.
   try { return await inHitLine(first.s, whoSends(first, headers), patient => take(listOf(text)!, headers, now, patient), Math.ceil(text.length / SINGLE_BYTES)); }
   catch (error) { if (!isBusy(error)) throw error; return { answer: "busy" }; }
 }
 
-async function take(list: Message[], headers: Headers, now = new Date(), patient: Patience = once): Promise<ListAnswer> {
+async function take(list: Message[], headers: Headers, now: Date, patient: Patience = once): Promise<ListAnswer> {
   const site = await patient(() => siteById(list[0].s));
   if (!site) return { answer: "unknown-site" };
   if (!limits.siteHits.allow(limitKey(site), list.length)) { warnFull(site.id); return { answer: "site-full" }; }

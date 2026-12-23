@@ -49,26 +49,33 @@ const patiently = (until: number): Patience => async run => {
   }
 };
 
-// Only the route of the script has this line, so there is one of it.
-const PER_SITE = 1_000, IN_ALL = 5_000, hits = { gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 };
+// The script has two addresses, one of them for sites that pass the visits on. This is one line for both.
+const PER_SITE = 1_000, IN_ALL = 5_000, open = () => ({ gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 });
+const hits = ((globalThis as unknown as { __frondsightHits?: ReturnType<typeof open> }).__frondsightHits ??= open());
+/**
+ * The messages of one visitor go one after the other, as they came. A page says at the same moment that it was opened and who
+ * is there. The second would often overtake the first at the database, and then the page looked like the visit of a stranger.
+ * Besides, they would only wait for the lock on the visit, each with a connection in its hand.
+ */
+export function inTurn<T>(visitor: string, work: () => Promise<T>): Promise<T> {
+  const mine = (hits.visitors.get(visitor) ?? Promise.resolve()).then(work), over: Promise<void> = mine.then(() => {}, () => {}).then(() => { if (hits.visitors.get(visitor) === over) hits.visitors.delete(visitor); });
+  hits.visitors.set(visitor, over);
+  return mine;
+}
 /**
  * A page view is sent once and never again, so one that is turned away is lost. It waits for its turn for up to a minute, and
  * just as long for a database that is away. Four of a site are at the database at once, so the traffic of one customer leaves
- * connections to the others. Those of one visitor go one after the other: they would only wait for the lock on the visit, each
- * with a connection in its hand. Whoever finds the line full gets `Busy`. A list of messages takes the room of as many as its text is long for.
+ * connections to the others. Whoever finds the line full gets `Busy`. A list of messages takes the room of as many as its text is long for.
  */
 export async function inHitLine<T>(site: string, visitor: string, work: (patient: Patience) => Promise<T>, room = 1): Promise<T> {
   const until = Date.now() + MINUTE, inside = hits.sites.get(site) ?? 0;
   if (inside + room > PER_SITE || hits.all + room > IN_ALL) throw new Busy();
   hits.sites.set(site, inside + room); hits.all += room;
   const turn = () => { if (Date.now() > until) throw new Busy(); return hits.gate.run(site, () => work(patiently(until))); };
-  const mine = (hits.visitors.get(visitor) ?? Promise.resolve()).then(turn), over = mine.then(() => {}, () => {});
-  hits.visitors.set(visitor, over);
-  try { return await mine; }
+  try { return await inTurn(visitor, turn); }
   finally {
     const left = hits.sites.get(site)! - room;
     if (left) hits.sites.set(site, left); else hits.sites.delete(site);
-    if (hits.visitors.get(visitor) === over) hits.visitors.delete(visitor);
     hits.all -= room;
   }
 }
