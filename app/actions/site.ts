@@ -16,6 +16,7 @@ import { sql, tx } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
+import { carry } from "@/lib/href.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
@@ -138,7 +139,8 @@ export async function deleteSite(id: string, typed: string) {
 
 /* Funnels */
 
-export async function saveFunnel(siteId: string, id: string | null, input: unknown) {
+/** `along` is the search part of the page that it is done on, so the period and the filters stay as they are. */
+export async function saveFunnel(siteId: string, id: string | null, input: unknown, along?: string) {
   let saved = id;
   const result = await run(async () => {
     const { site } = await openSite(siteId, "admin"), f = parseFunnel(input), values = [site.id, f.name, f.entity, f.ordering, f.window_hours, JSON.stringify(f.steps)];
@@ -151,12 +153,12 @@ export async function saveFunnel(siteId: string, id: string | null, input: unkno
     if (!row) throw new Error("This funnel no longer exists.");
     saved = row.id;
   });
-  if (result.ok) redirect(`/${siteId}/funnels/${saved}`);
+  if (result.ok) redirect(carry(`/${siteId}/funnels/${saved}`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
-export async function deleteFunnel(siteId: string, id: string) {
+export async function deleteFunnel(siteId: string, id: string, along?: string) {
   const result = await run(async () => { const { site } = await openSite(siteId, "admin"); await sql("delete from frondsight.funnels where site_id = $1 and id = $2", [site.id, idOf(id)]); });
-  if (result.ok) redirect(`/${siteId}/funnels`);
+  if (result.ok) redirect(carry(`/${siteId}/funnels`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
 
