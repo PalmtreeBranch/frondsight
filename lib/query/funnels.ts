@@ -1,6 +1,7 @@
 import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask, askOne, workOut } from "./ask.ts";
+import { UNKNOWN } from "./attribution-math.ts";
 import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow } from "./funnel-math.ts";
 import { columnOf, DIMENSIONS, notExcluded, type Dimension } from "./filters.ts";
@@ -124,7 +125,8 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
   const prefix = entity === "mixed" ? "a:" : "";
   if (entity !== "visitor") {
     if (prop || kept) await read(prefix, params => {
-      const field = prop ? `a.props ->> ${params.add(prop)}` : `a.${kept}`;
+      // Whoever has no channel has none of the rest either, and that is not the same as a visit without a campaign.
+      const field = prop ? `a.props ->> ${params.add(prop)}` : `case when a.channel is null then '${UNKNOWN}' else a.${kept} end`;
       return entity === "user" ? `select u.id, ${field} as value from frondsight.users u join frondsight.accounts a on a.site_id = u.site_id and a.id = u.account_id where u.site_id = ${params.add(site.id)}` : `select a.id, ${field} as value from frondsight.accounts a where a.site_id = ${params.add(site.id)}`;
     });
     else await read(prefix, visits(entity === "user" ? "user_id" : "account_id"));
@@ -133,7 +135,7 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
   return found;
 }
 
-export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null }
+export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null; /** Whether any visit of theirs is known. */ visited: boolean }
 
 /** Who stopped after a step, the latest first, with what we know about each account. */
 export async function stoppedAt(site: Site, funnel: FunnelShape, progress: FunnelProgress[], step: number, now = new Date(), limit = 200): Promise<StuckRow[]> {
@@ -141,13 +143,13 @@ export async function stoppedAt(site: Site, funnel: FunnelShape, progress: Funne
   const accountOf = (entity: string) => funnel.entity === "account" ? entity : funnel.entity === "mixed" && entity.startsWith("a:") ? entity.slice(2) : null;
   const users = funnel.entity === "user" ? new Map((await ask(site.id, "select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, stopped.map(entry => entry.entity)])).map(row => [row.id, row.account_id])) : undefined;
   const ids = stopped.map(entry => users?.get(entry.entity) ?? accountOf(entry.entity)).filter(Boolean);
-  const accounts = new Map((await ask(site.id, "select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).map(row => [row.id, row]));
+  const accounts = new Map((await ask(site.id, "select id, props, channel, last_seen_at, exists (select 1 from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id) as visited from frondsight.accounts a where site_id = $1 and id = any($2)", [site.id, ids])).map(row => [row.id, row]));
   return stopped.map(entry => {
     const accountId = users?.get(entry.entity) ?? accountOf(entry.entity), account = accountId ? accounts.get(accountId) : undefined;
     const deadline = entry.entered + funnel.window_hours * 3_600_000;
     return {
       entity: funnel.entity === "mixed" ? entry.entity.slice(2) : entry.entity, accountId: accountId ?? null, since: new Date(entry.times[step]).toISOString(), deadline: new Date(deadline).toISOString(), waiting: deadline > now.getTime(),
-      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: account?.channel ?? null,
+      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: account?.channel ?? null, visited: account?.visited ?? false,
     };
   });
 }

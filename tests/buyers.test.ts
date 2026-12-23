@@ -4,7 +4,11 @@ import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ing
 import { save } from "../lib/payments/keep.ts";
 import { settleSources } from "../lib/payments/owner.ts";
 import type { Payment, Subscribed, Told } from "../lib/payments/types.ts";
+import { valueLabel } from "../lib/labels.ts";
+import { listAccounts } from "../lib/query/accounts.ts";
 import { moneyTotals, sourceReport } from "../lib/query/attribution.ts";
+import { splitEvent, splitLabel } from "../lib/query/events.ts";
+import { runFunnel, stoppedAt } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe } from "../lib/stripe/connect.ts";
@@ -128,6 +132,24 @@ describe("when the real account becomes known", () => {
     await save(site, "polar", told({ payments: [paid("p1", 5, { customer: "c1" })] }), {}); await save(site, "paddle", told({ payments: [paid("t1", 4, { customer: "ctm_1" })] }), {}); expect(await accounts()).toHaveLength(2);
     await save(site, "polar", told({ payments: [paid("p2", 3, { customer: "c1", account: "org_a" })] }), {}); await save(site, "paddle", told({ payments: [paid("t2", 2, { customer: "ctm_1", account: "org_a" })] }), {});
     expect((await accounts()).map(row => row.id)).toEqual(["org_a"]); expect(await owners()).toEqual(["org_a", "org_a", "org_a", "org_a"]); expect((await moneyTotals(site, month())).customers).toBe(1);
+  });
+});
+
+describe("where a buyer came from", () => {
+  it("stands wherever accounts are listed, and whoever has no known visit is not called unknown", async () => {
+    await look("visit-0001", 0.05, AD); await look("visit-0002", 0.04, { ip: "8.8.8.8" }); await recordIdentify(site, { accountId: "old", userId: "u1", accountCreatedAt: iso(400), visit: "fs_visit_visit-0002" });
+    await save(site, "polar", told({ payments: [paid("a", 0.03, { customer: "c1", visit: "visit-0001" }), paid("b", 0.02, { customer: "c2" }), paid("c", 0.01, { customer: "c3", account: "old" })] }), {});
+    const range = month(), who = ["old", "polar:c1", "polar:c2"], list = (rows: { id?: string; accountId?: string | null; channel: string | null; visited: boolean }[]) => Object.fromEntries(rows.map(row => [row.id ?? row.accountId, [row.channel, row.visited]]));
+    const known = { old: [null, true], "polar:c1": ["Paid search", true], "polar:c2": [null, false] };
+    expect(list((await listAccounts(site)).rows)).toEqual(known);
+    // A word for each of them on the page of the event, and in a funnel. What is asked of a visit that nobody knows is not "no campaign".
+    const words = async (by: string) => (await splitEvent(site, range, "checkout_paid", by, "account")).rows.map(row => [splitLabel(by, row.value), row.count]);
+    expect(await words("channel")).toEqual([["No known visit", 2], ["Paid search", 1]]);
+    const funnel = { entity: "account" as const, ordering: "sequential" as const, window_hours: 24, steps: [{ event: "checkout_paid" }, { event: "came_back" }] };
+    for (const [by, name] of [["channel", "Paid search"], ["utm_medium", "cpc"], ["utm_campaign", "No campaign"], ["referrer", "No referring site"], ["entry", "/"]] as const) {
+      const { segments, progress } = await runFunnel(site, funnel, range, by, NOW); expect(Object.fromEntries(segments.map(row => [valueLabel(by, row.value), row.counts[0]])), by).toEqual({ [name]: 1, "No known visit": 2 });
+      expect(progress.map(row => row.entity).sort()).toEqual(who); expect(list(await stoppedAt(site, funnel, progress, 0, NOW))).toEqual(known);
+    }
   });
 });
 

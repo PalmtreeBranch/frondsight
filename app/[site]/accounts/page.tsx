@@ -37,7 +37,7 @@ export default async function Accounts({ params, searchParams }: { params: Promi
       {rows.map(row => <tr key={row.id}>
         <td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.id)}`}>{accountName(site, row.id, row.props)}</Link></td>{known && <td>{row.score !== null && <LikelyStep score={row.score} />}</td>}
         <td className={ui.nowrap}>{ago(row.last_seen_at, now)}</td><td className={ui.nowrap}>{row.created_at ? date(row.created_at, site.timezone) : <span className={ui.muted}>Unknown</span>}</td>
-        <td className={ui.num}>{count(row.activeDays)}</td><td className={ui.num}>{count(row.events)}</td><td className={ui.num}>{count(row.users)}</td><td className={ui.num}>{row.revenue ? money(row.revenue, site.currency) : ""}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td>
+        <td className={ui.num}>{count(row.activeDays)}</td><td className={ui.num}>{count(row.events)}</td><td className={ui.num}>{count(row.users)}</td><td className={ui.num}>{row.revenue ? money(row.revenue, site.currency) : ""}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td>
       </tr>)}
     </Table> : <EmptyState title={`No ${nouns} match`} description={q ? "Try a shorter search, or another status." : "Try another status."} />}
     <Pager page={page} perPage={50} total={total} />

@@ -199,7 +199,7 @@ describe("funnels for an assistant", () => {
     const steps = [{ event: "a" }, { event: "b" }], result = await run("run_funnel", site, { steps, window_hours: 24 });
     expect(result).toMatchObject({ counts: "account", window_hours: 24, entered: 2, completed: 1, steps: [{ count: 2, dropped: 1 }, { count: 1, fromPrevious: 50, before: 0 }] });
     expect(result.progress).toBeUndefined();
-    expect(await run("run_funnel", site, { steps: JSON.stringify(steps), window_hours: "24", by: "channel" })).toMatchObject({ entered: 2, segments: [{ value: "(none)", counts: [2, 1] }] });
+    expect(await run("run_funnel", site, { steps: JSON.stringify(steps), window_hours: "24", by: "channel" })).toMatchObject({ entered: 2, segments: [{ value: "(unknown)", counts: [2, 1] }] });
     expect(await run("get_stuck_accounts", site, { steps, step: 1, window_hours: 24 })).toMatchObject({ total: 1, waiting: 0, accounts: [{ accountId: "two" }] });
     expect(await run("explain_funnel", site, { steps, window_hours: 24 })).toMatchObject({ thin: true, stoppedAfter: { step: 1, count: 1 } });
   });

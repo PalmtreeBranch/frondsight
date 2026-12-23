@@ -11,6 +11,8 @@ export interface AccountRow {
   events: number; activeDays: number; users: number; revenue: number;
   /** How likely it is to pay, from 1 to 5. Null for whoever paid, and while nobody knows. */ score: number | null;
 }
+/** `visited` is whether any visit of theirs is known. Somebody without a source was never seen on the website, or only long after their account began. */
+export interface ListedAccount extends AccountRow { visited: boolean }
 export type AccountStatus = "all" | "active" | "quiet" | "inactive" | "excluded";
 export type AccountSort = "last_seen" | "created" | "events" | "revenue" | "likely";
 
@@ -22,7 +24,7 @@ const STATUS: Record<AccountStatus, string> = {
 const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
 
 /** The accounts of one page are chosen first, and only those are looked up in the events. */
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: AccountRow[]; total: number }> {
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: ListedAccount[]; total: number }> {
   const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50 } = options;
   const which = (params: Params) => {
     const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status]];
@@ -33,9 +35,9 @@ export async function listAccounts(site: Site, options: { search?: string; statu
   const most = sort === "events" ? `left join (select account_id, count(*) as value from frondsight.events x where site_id = $1 and account_id is not null and ${month} and ${isActivity("x")} group by 1) most on most.account_id = a.id`
     : sort === "revenue" ? `left join (select account_id, sum(revenue) as value from frondsight.events where site_id = $1 and revenue is not null and currency = ${currency} group by 1) most on most.account_id = a.id` : "";
   const [rows, [{ total }]] = await Promise.all([
-    ask<AccountRow>(site.id, `
+    ask<ListedAccount>(site.id, `
       with page as (select a.*, row_number() over (order by ${SORT[sort]}, a.id) as place from frondsight.accounts a ${most} where ${where} order by ${SORT[sort]}, a.id limit ${params.add(perPage)} offset ${params.add((Math.max(1, page) - 1) * perPage)})
-      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, e.events, e.days as "activeDays", u.users, r.revenue, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score
+      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, exists (select 1 from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id) as visited, e.events, e.days as "activeDays", u.users, r.revenue, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score
       from page a,
         lateral (select count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
         lateral (select count(*) as users from frondsight.users where site_id = $1 and account_id = a.id) u,

@@ -89,7 +89,7 @@ export function splitsOf({ props, accountProps, origins, noun }: { props: string
   return [...props.map(key => ({ value: `prop:${key}`, label: key })), ...general, ...accountProps.map(key => ({ value: `account:${key}`, label: `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${key}` }))];
 }
 export const splitName = (by: string) => by.includes(":") ? by.slice(by.indexOf(":") + 1) : EVENT_BY[by as keyof typeof EVENT_BY].label;
-export const splitLabel = (by: string, value: string | null) => value === null ? (by.includes(":") ? `No ${splitName(by)}` : valueLabel(by, "(none)")) : by === "origin" ? ORIGINS[value as Origin] ?? value : value === "" ? "Empty" : valueLabel(by, value);
+export const splitLabel = (by: string, value: string | null) => value === null ? (by.includes(":") ? `No ${splitName(by)}` : valueLabel(by, by === "channel" ? "(unknown)" : "(none)")) : by === "origin" ? ORIGINS[value as Origin] ?? value : value === "" ? "Empty" : valueLabel(by, value);
 
 export interface EventValue { value: string | null; count: number; people: number }
 export interface Numbers { /** How many of the events had a number here. */ count: number; sum: number; mean: number; middle: number; low: number; high: number }

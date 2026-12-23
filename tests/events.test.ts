@@ -69,7 +69,7 @@ describe("one event", () => {
     await put([{ name: "export", back: HOUR, account: "a", props: { format: "pdf" } }, { name: "export", back: HOUR, account: "a", props: { format: "pdf" } }, { name: "export", back: HOUR, account: "b", props: { format: "csv" } }, { name: "export", back: HOUR, account: "b" }]);
     expect(await splitEvent(site, month(), "export", "prop:format", "account")).toEqual({ values: 3, rows: [{ value: "pdf", count: 2, people: 1 }, { value: "csv", count: 1, people: 1 }, { value: null, count: 1, people: 1 }] });
     expect((await splitEvent(site, month(), "export", "account:plan", "account")).rows).toEqual([{ value: "pro", count: 2, people: 1 }, { value: null, count: 2, people: 1 }]);
-    expect((await splitEvent(site, month(), "export", "channel", "account")).rows.map(row => splitLabel("channel", row.value))).toEqual(["Direct", "Unknown channel"]);
+    expect((await splitEvent(site, month(), "export", "channel", "account")).rows.map(row => splitLabel("channel", row.value))).toEqual(["Direct", "No known visit"]);
     expect(splitLabel("prop:format", null)).toBe("No format"); expect(splitLabel("origin", "sync")).toBe("Database");
     expect(splitsOf({ props: ["format"], accountProps: ["plan"], origins: ["server"], noun: "workspace" })).toEqual([{ value: "prop:format", label: "format" }, { value: "channel", label: "Channel" }, { value: "account:plan", label: "Workspace: plan" }]);
   });
