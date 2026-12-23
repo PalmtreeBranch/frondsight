@@ -41,6 +41,9 @@ export function operator(): Operator | null {
   return { name, address, number: known(number), vat: known(vat), law, email, region: known(region), subprocessors, backupDays };
 }
 
+/** Where data can go without a ground of its own. */
+const EEA = /^(?:the )?(?:EU|European Union|EEA|European Economic Area|Austria|Belgium|Bulgaria|Croatia|Cyprus|Czechia|Czech Republic|Denmark|Estonia|Finland|France|Germany|Greece|Hungary|Iceland|Ireland|Italy|Latvia|Liechtenstein|Lithuania|Luxembourg|Malta|Netherlands|Norway|Poland|Portugal|Romania|Slovakia|Slovenia|Spain|Sweden)$/i;
+
 /** What still has to be set before strangers can sign up, one sentence for each. Empty for a self-hosted install. */
 export function hostedProblems(): string[] {
   if (!hosted()) return [];
@@ -57,7 +60,9 @@ export function hostedProblems(): string[] {
   look(supportEmail(), "Set SUPPORT_EMAIL to the one address that customers write to, such as help@example.com.");
   look(given(process.env.DATA_REGION), "Set DATA_REGION to where the data and its backups are kept, such as Germany, or to none.");
   look(companies(process.env.SUBPROCESSORS), "Set SUBPROCESSORS to the companies that handle customers' data, each as Name | Country | What for, with ; between them, or to none.");
-  look(days(process.env.BACKUP_DAYS) !== undefined, "Set BACKUP_DAYS to the number of days after which deleted data is gone from your backups too.");
+  const far = (companies(process.env.SUBPROCESSORS) ?? []).filter(({ country, basis }) => !basis && country.split(/[,/&]|\band\b/).some(one => one.trim() && !EEA.test(one.trim())));
+  look(!far.length, `SUBPROCESSORS needs a fourth part for ${far.map(company => `${company.name} (${company.country})`).join(" and ")}: the ground for handing data to a country outside the European Economic Area, such as EU-US Data Privacy Framework. Inside it, the name of the country in English is enough.`);
+  look(days(process.env.BACKUP_DAYS) !== undefined, "Set BACKUP_DAYS to the number of days after which deleted data is gone from your backups too. 0 means that there are none, and the terms then say so.");
   look(isNone(process.env.BILLING_STRIPE_KEY) || /^[sr]k_\w+$/.test(key ?? ""), "Set BILLING_STRIPE_KEY to your secret or restricted Stripe key, which starts with sk_ or rk_, or to none for a service without plans.");
   look(!key || webhookSecret?.startsWith("whsec_"), "Set BILLING_STRIPE_WEBHOOK_SECRET to the signing secret of your webhook endpoint in Stripe, which starts with whsec_.");
   look(["managed", "automatic", "off"].includes((given(process.env.BILLING_TAX) ?? "managed").toLowerCase()), "BILLING_TAX has to be managed, automatic or off.");

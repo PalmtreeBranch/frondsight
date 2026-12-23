@@ -119,9 +119,10 @@ describe("someone who was erased", () => {
 
 describe("background work", () => {
   it("is done by one process at a time, and is taken over when that one is gone", async () => {
-    let inside = 0, most = 0;
-    const work = async () => { most = Math.max(most, ++inside); await new Promise(resolve => setTimeout(resolve, 50)); inside--; return "done"; };
-    const results = await Promise.all([withLease("t", work), withLease("t", work), withLease("t", work)]);
+    let inside = 0, most = 0, refused = 0, end = () => {};
+    // It goes on until the other two were turned away, however slow the computer is.
+    const both = new Promise<void>(resolve => { end = resolve; }), work = async () => { most = Math.max(most, ++inside); await both; inside--; return "done"; };
+    const results = await Promise.all([1, 2, 3].map(async () => { const result = await withLease("t", work); if (!result && ++refused === 2) end(); return result; }));
     expect(results.filter(Boolean)).toEqual(["done"]);
     expect(most).toBe(1);
     await sql("insert into frondsight.leases values ('t', 'someone who crashed', now() - interval '1 second')");

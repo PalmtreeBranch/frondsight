@@ -68,9 +68,11 @@ describe("what is missing before strangers can sign up", () => {
       [{ PUBLIC_URL: undefined }, "Set PUBLIC_URL"], [{ PUBLIC_URL: "http://stats.example.com" }, "PUBLIC_URL has to start with https://"], [{ PUBLIC_URL: "http://localhost.example.com" }, "https://"],
       [{ APP_SECRET: undefined }, "APP_SECRET"], [{ APP_SECRET: "too short" }, "APP_SECRET"], [{ SMTP_URL: undefined }, "SMTP_URL"], [{ MAIL_FROM: " " }, "MAIL_FROM"],
       [{ BILLING_STRIPE_KEY: undefined }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_KEY: "pk_live_x" }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_WEBHOOK_SECRET: undefined }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_STRIPE_WEBHOOK_SECRET: "sk_test_x" }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_TAX: "vat" }, "BILLING_TAX"],
+      [{ SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail Inc. | United States | Email; Example Files Ltd | Ireland and Canada | Backups" }, "SUBPROCESSORS needs a fourth part for Example Mail Inc. (United States) and Example Files Ltd (Ireland and Canada): "],
     ];
     for (const [over, names] of cases) { service(over); expect(hostedProblems(), JSON.stringify(over)).toEqual([expect.stringContaining(names)]); }
     for (const url of ["http://localhost:3000", "http://127.0.0.1:4010", "http://shop.localhost", "https://stats.example.com/", "stats.example.com"]) { service({ PUBLIC_URL: url }); expect(hostedProblems(), url).toEqual([]); }
+    for (const country of ["Germany", "the Netherlands", "czech republic", "Finland, Sweden", "Ireland and Norway", "EU", "United States | Email | EU-US Data Privacy Framework; Example Hosting GmbH | Iceland"]) { service({ SUBPROCESSORS: `Example Mail Inc. | ${country} | Email` }); expect(hostedProblems(), country).toEqual([]); }
     service(Object.fromEntries(Object.keys(process.env).filter(name => /^(OPERATOR_|BILLING_)|^(SUPPORT_EMAIL|DATA_REGION|SUBPROCESSORS|BACKUP_DAYS|PUBLIC_URL|SMTP_URL|MAIL_FROM)$/.test(name)).map(name => [name, undefined])));
     expect(hostedProblems().map(text => /[A-Z]+_[A-Z_]+|SUBPROCESSORS/.exec(text)![0])).toEqual(["PUBLIC_URL", "SMTP_URL", "OPERATOR_NAME", "OPERATOR_ADDRESS", "OPERATOR_NUMBER", "OPERATOR_VAT", "OPERATOR_LAW", "SUPPORT_EMAIL", "DATA_REGION", "SUBPROCESSORS", "BACKUP_DAYS", "BILLING_STRIPE_KEY"]);
   });

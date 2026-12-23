@@ -43,7 +43,7 @@ After each change in `.env`, run `./service.sh start` again. Nobody notices it, 
 A few of the settings go straight into the terms and the data processing agreement, so they have to be true:
 
 - `DATA_REGION` names every country where the server and the storage for the backups stand.
-- `SUBPROCESSORS` names at least the company of the server, that of the storage and that of the mail server. For one outside the European Economic Area, the fourth part names the ground for handing data there.
+- `SUBPROCESSORS` names at least the company of the server, that of the storage and that of the mail server. For one outside the European Economic Area, the fourth part names the ground for handing data there. Before another company gets to handle customers' data, or the data goes to another country, write to all customers with `./service.sh announce` at least 30 days before, and change the setting on the day that you named. The agreement promises that.
 - `BACKUP_DAYS` is how long deleted data can live on in the backups, and the backups here follow it. It is 9 or more. `0` tells customers that there are no backups, so never write that while there are some.
 
 Whoever is not signed in now sees a front page. It is public like `/pricing`, `/terms`, `/privacy` and `/dpa`, and these five are all that search engines may list. To count the visits to them with FrondSight itself, add a site for your own domain and put its id into `OWN_SITE`.
@@ -72,7 +72,7 @@ Do all of this with a test key first, and once more with the live one:
 Some things can only be set in the Dashboard:
 
 - **When a payment fails**: try again for one month, then cancel the subscription. Not "unpaid", not "past due" and not a pause, because each of these leaves a plan behind that is neither paid nor over.
-- **When a payment is disputed**: cancel the subscription at once.
+- **When a payment is disputed**: cancel the subscription at once. The terms say so.
 - **Refunds** are not approved by themselves.
 - **The support address** is right, and somebody reads it every day. With Managed Payments, Stripe forwards questions about payments there, and pays back on its own when nobody answers within 48 hours.
 - **SEPA debit is switched off**, unless `BILLING_TAX` is `managed`. Such a payment takes days, and a change of plan cannot wait for it.
@@ -273,6 +273,8 @@ Reports get slow before anything else does, because the events of all customers 
 | To cancel | They can do it themselves, on the page of their plan. It goes on until the end of the time that is paid. |
 | All their data deleted | An admin can do it on the page of the workspace. `close <id>` does the same. For seven days `reopen <id>` takes it back. In the backups it lives on for `BACKUP_DAYS`. |
 | A site or a workspace back | `reopen-site <site>`, `reopen <id>`, within seven days. A plan that was cancelled with it has to be taken up again before it ends. |
+| What is known about them, as a person with an account | The page of their account shows most of it. `workspaces <email>` names the workspaces they are in, and `workspace <id>` their role and the agreement they accepted. Send it to that same address, within a month. |
+| Somebody who is no customer asks about their visits to a customer's site | Write to the admins of that workspace, and tell whoever asked to turn to them. Do not answer in their place, because the agreement promises that. |
 | One of their customers erased | An admin can do it on the page of the workspace, with the id of the user or the account. |
 | A visitor erased, with an id from the browser | See [below](#erasing-a-visitor). |
 | A new password | The sign-in page sends a link. If no mail arrives, `link <email>` prints one that works for an hour. Send it to that same address and to no other. |
@@ -312,7 +314,7 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 1. **Stop it.** `suspend <id>` closes one workspace, `docker compose stop caddy` everything. If a secret has leaked, change it where it was made: the key of the storage, of Stripe, of the mail server. Then `./service.sh start`. A new `APP_SECRET` signs everybody out, and customers have to connect their databases, Stripe and Slack again. A new `BACKUP_KEY` cannot open what is in the storage, so set `BACKUP_S3_FOLDER` to a new folder with it, and delete the old folder once you no longer need it.
 2. **Keep what shows it.** Save `docker compose logs` before anything is made anew, and make a copy of the disk if your server company offers one.
 3. **Find out how far it went.** Which workspaces, which kind of data, from when to when. `rehearse` with a moment from before shows what has been changed.
-4. **Tell the customers** it concerns, without undue delay, with what you know: what happened, which data, what you have done, what they should do. You promise this in the data processing agreement. They have 72 hours to tell their own authority, and these begin when they hear of it. `./service.sh announce <file>` writes to everybody, `./service.sh workspace <id>` names the admins of one.
+4. **Tell the customers** it concerns, without undue delay, with what you know: what happened, whose data it is about and how much, what may follow from it, what you have done, what they should do, and whom to ask. What you do not know yet follows later. You promise this in the data processing agreement. They have 72 hours to tell their own authority, and these begin when they hear of it. `./service.sh announce <file>` writes to everybody, `./service.sh workspace <id>` names the admins of one.
 5. **Tell your authority** within 72 hours when accounts of your customers are concerned, so addresses and passwords. For these you are responsible yourself.
 6. **Write it down**: what happened, what followed, what you did. The law asks for this list, also when nobody had to be told.
 
@@ -327,7 +329,7 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 - [ ] You have signed up, bought a plan, changed it and cancelled it. Everything that only the Dashboard can set is set.
 - [ ] `frondsight.billing` was emptied before the live key went in, and `billing check` finds nothing.
 - [ ] `DATA_REGION` is true for the server and for the bucket. `SUBPROCESSORS` has everybody who handles customers' data, at least the server, the storage and the mail.
-- [ ] You have an agreement on data processing with each of them.
+- [ ] You have an agreement on data processing with each of them, and you know its address and a person to turn to there. `/dpa` offers both to customers who ask.
 - [ ] What Annex III of `/dpa` says about backups, logs and encryption is true for your server. It is, when you use `deploy/hosted` as it is. It claims no encrypted disk and no second factor for signing in.
 - [ ] You have read `/terms`, `/privacy` and `/dpa` as they stand on your service, and so has a lawyer.
 - [ ] You have decided whether you need a data protection officer.
@@ -353,7 +355,7 @@ These can come later:
 - How long agreements (10 years), books and mails to support are kept.
 - The Data Act of the European Union: notice to switch, and whether somebody who leaves gets back the rest of a year.
 - A yearly plan that renews without a reminder.
-- An unpaid invoice that falls away when the plan ends.
+- An unpaid invoice that falls away when the plan ends, and a plan that ends at once when a payment is disputed.
 - Customers who handle data for others themselves, such as agencies.
 - Consumers who sign up although the service is for businesses.
 - How the contract with you fits with Stripe selling in its own name.
@@ -363,8 +365,9 @@ These can come later:
 - Handing the contract to another company, events that nobody can help, and a price that stays while a plan runs. The terms say nothing about the first two.
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
 - Whether it is fast enough that a visitor with a lasting id is [erased by hand](#erasing-a-visitor).
+- What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
 
-To change the words, change `lib/legal/texts.ts` and the date `CHANGED` in it. A test then names the new hash that has to go into `tests/legal.test.ts`. Tell all customers with `announce` at least 30 days before, and put the new version live on the day that you named, not earlier.
+To change the words, change the files in `lib/legal`, and the date `CHANGED` in `lib/legal/texts.ts`. A test then names the new hash that has to go into `tests/legal.test.ts`. Tell all customers with `announce` at least 30 days before, and put the new version live on the day that you named, not earlier.
 
 ## From an install of your own to a service
 
