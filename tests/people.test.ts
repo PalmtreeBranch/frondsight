@@ -446,11 +446,15 @@ describe("messages about a site", () => {
     }
   });
   it("stop for somebody who leaves while the list is being saved", async () => {
-    const { workspace, boss, site } = await watched(["lena"]), [, lena] = await peopleOf(workspace);
+    const { workspace, boss, site } = await watched(["lena", "sam"]), [, lena, sam] = await peopleOf(workspace), row = `frondsight.workspaces where id = '${workspace}'`, list = async () => (await siteById("s1", true))!.alert_emails;
+    const save = () => tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, workspace, [boss.id, lena.id, sam.id])]));
+    // Lena is first. Whoever saves the list waits until she is out, and no longer finds her.
+    expect(await whileItWaits(save, row, `delete from frondsight.workspace_members where member_id = '${lena.id}'`)).toBe("done");
+    expect(await list()).toEqual(["boss@example.com", "sam@example.com"]);
+    // The list is first. Sam waits until it is saved, and takes himself off.
     await sql("update frondsight.sites set alert_emails = '{}'");
-    await together(tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, workspace, [boss.id, lena.id])])), deleteAccount(lena.id, PASSWORD));
-    expect((await siteById("s1", true))!.alert_emails).toEqual(["boss@example.com"]);
-    expect(JSON.stringify(await everything())).not.toContain("lena@");
+    expect(await whileItWaits(() => deleteAccount(sam.id, PASSWORD), row, "update frondsight.sites set alert_emails = array['boss@example.com', 'sam@example.com']")).toBe("done");
+    expect(await list()).toEqual(["boss@example.com"]);
   });
   it("reach the others when one address is turned away, and count as sent when one of them was reached", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
