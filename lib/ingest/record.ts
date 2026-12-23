@@ -36,10 +36,10 @@ const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any
 const RUNNING = `select ${COLUMNS} ${VISITS} ${LAST}`;
 /** Whether a visit is that of the user or the account who is signed in, $4 and $5. */
 const THEIRS = "coalesce(user_id = $4, account_id = $5, false) and (account_id <> $5) is not true";
-/** The same for somebody who is signed in, with the last one of their own when that is another one, and what is known of them. It always gives a row. */
-const SIGNED_IN = `select v.*, to_jsonb(o) as own, ${KNOWN} from (values (1)) as one (n) ${looking("$4")}
-       left join lateral (select ${COLUMNS}, ${THEIRS} as theirs ${VISITS} ${LAST}) v on true
-       left join lateral (select ${COLUMNS} ${VISITS} and ${THEIRS} and not v.theirs ${LAST}) o on true`;
+/** The same for somebody who is signed in, with what is known of them. When the last visit is not theirs, the last one of their own comes after it. It always gives a row. */
+const SIGNED_IN = `select v.*, ${KNOWN} from (values (1)) as one (n) ${looking("$4")}
+       left join (select distinct on (theirs) * from (select ${COLUMNS}, last_at, started_at, ${THEIRS} as theirs ${VISITS}) s order by theirs, last_at desc, started_at desc) v on true
+       order by v.last_at desc, v.started_at desc`;
 /** Whoever had themselves erased can still have the id in their browser. The column is there for ids that stay, and is asked for under the lock that erasing takes too. */
 const ERASED = (hash: string) => `exists (select 1 from frondsight.erased where site_id = $1 and hash = ${hash}) as erased`;
 const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${RUNNING}) v on true`, SIGNED_IN_ERASED = SIGNED_IN.replace(" from (values", `, ${ERASED("$6")} from (values`);
@@ -202,12 +202,13 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
 
     await alone();
     const signedIn = userId || named, statement = persistent ? (signedIn ? SIGNED_IN_ERASED : RUNNING_ERASED) : signedIn ? SIGNED_IN : RUNNING;
-    const found = (await db.query(statement, [site.id, known, now, ...(signedIn ? [userId, named] : []), ...(persistent ? [mark(site.id, "visitor", persistent)] : [])])).rows[0];
+    const [found, next] = (await db.query(statement, [site.id, known, now, ...(signedIn ? [userId, named] : []), ...(persistent ? [mark(site.id, "visitor", persistent)] : [])])).rows;
     if (found?.erased) return false;
     const isOther = (visit: Running, account: string | null) => !!((account && visit.account_id && visit.account_id !== account) || (userId && visit.user_id && visit.user_id !== userId));
+    const theirs: Running | undefined = found?.theirs ? undefined : next;
     let running: Running | undefined = found?.id ? found : undefined;
     // A colleague can have the same id for the day. Each of them goes on with a visit of their own.
-    if (found?.own && isOther(running!, named)) running = found.own;
+    if (theirs && isOther(running!, named)) running = theirs;
     // Whoever signed out left the visit behind. What follows is another one, until the same person signs in again.
     else if (running?.ended && !found.theirs) running = undefined;
     else if (running && hit.end === 1 && !signedIn && (running.user_id || running.account_id)) {
@@ -215,7 +216,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
       await db.query(SIGN_OUT, [site.id, [running.visitor_id], new Date(now.getTime() - 1), running.user_id, running.account_id]); running = undefined;
     }
     // Many pages say "reset" at every load, and a moment later who is there. So whoever signs in again without having come from anywhere goes on where they were.
-    else if (found?.own?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, found.own.id); running = found.own; }
+    else if (theirs?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, theirs.id); running = theirs; }
 
     let accountId: string | null = named ?? found?.home ?? null;
     // Somebody who was an account by themself until now is in one from here on. That is no other person.

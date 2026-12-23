@@ -71,21 +71,25 @@ export interface AccountTouch {
 }
 const IS_USER = "case when $9::boolean and $8::uuid is null then a.is_user else coalesce($9::boolean, a.is_user) end";
 
+/** Most of what arrives says when somebody was there and nothing about them. Then the statements below do without what it takes to put properties together. */
+const says = (props: Props | undefined) => !!props && Object.keys(props).length > 0;
+
 /** Gives back whether the account is new here. */
 export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch): Promise<boolean> {
+  const merged = "frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end)", about = says(touch.props);
   const { rows } = await db.query(
     `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at, made_by, is_user)
      values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7, $8, $9::boolean is true)
-     on conflict (site_id, id) do update set
-       props = frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end),
-       trusted_keys = case when a.trusted_keys @> excluded.trusted_keys or cardinality(a.trusted_keys) >= 100 then a.trusted_keys else array(select distinct unnest(a.trusted_keys || excluded.trusted_keys)) end,
+     on conflict (site_id, id) do update set${about ? `
+       props = ${merged},
+       trusted_keys = case when a.trusted_keys @> excluded.trusted_keys or cardinality(a.trusted_keys) >= 100 then a.trusted_keys else array(select distinct unnest(a.trusted_keys || excluded.trusted_keys)) end,` : ""}
        created_at = coalesce(excluded.created_at, a.created_at),
        first_seen_at = least(a.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(a.last_seen_at, excluded.last_seen_at),
        made_by = case when a.made_by = excluded.made_by then a.made_by end,
        is_user = ${IS_USER}
-     where a.is_user <> (${IS_USER}) or (a.made_by is not null and a.made_by is distinct from excluded.made_by) or frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
-       or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)
+     where a.is_user <> (${IS_USER}) or (a.made_by is not null and a.made_by is distinct from excluded.made_by) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)${about ? `
+       or ${merged} is distinct from a.props or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100)` : ""}
        or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' returning ${grown("accounts", "a", "before.id = a.id")}, a.xmax = 0 as fresh`,
     [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null, touch.user ?? null]);
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
@@ -95,15 +99,15 @@ export async function touchAccount(db: Queryable, siteId: string, touch: Account
 export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in, and add what nobody has said about them yet. It cannot move someone to another account, or change what is there. */ trusted: boolean }
 
 export async function touchUser(db: Queryable, siteId: string, touch: UserTouch): Promise<void> {
-  const props = "frondsight.merge_props(u.props, excluded.props, case when $7::boolean then '{}'::text[] else array(select jsonb_object_keys(u.props)) end)";
+  const merged = "frondsight.merge_props(u.props, excluded.props, case when $7::boolean then '{}'::text[] else array(select jsonb_object_keys(u.props)) end)", about = says(touch.props);
   const { rows } = await db.query(
     `insert into frondsight.users as u (site_id, id, account_id, props, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $6)
      on conflict (site_id, id) do update set
-       account_id = case when $7::boolean then coalesce(excluded.account_id, u.account_id) else coalesce(u.account_id, excluded.account_id) end,
-       props = ${props},
+       account_id = case when $7::boolean then coalesce(excluded.account_id, u.account_id) else coalesce(u.account_id, excluded.account_id) end,${about ? `
+       props = ${merged},` : ""}
        first_seen_at = least(u.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(u.last_seen_at, excluded.last_seen_at)
-     where ${props} is distinct from u.props or (excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
+     where ${about ? `${merged} is distinct from u.props or ` : ""}(excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
        or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'
      returning ${grown("users", "u", "before.id = u.id")}, u.account_id as account, (select o.account_id is null from frondsight.users o where o.site_id = u.site_id and o.id = u.id) as free`,
     [siteId, touch.id, touch.accountId, touch.props ?? {}, touch.first, touch.last ?? touch.first, touch.trusted]);
@@ -204,6 +208,9 @@ export const markCreated = (db: Queryable, siteId: string, accountId: string, at
  */
 export async function attributeAccounts(db: Queryable, siteId: string, accounts?: string | string[], { named = false }: { named?: boolean } = {}) {
   const open = "(x.created_at is not null or $3) and ($2::text[] is null or x.id = any($2)) and (x.channel is null or (x.device is null and ($2 is not null or x.created_at > now() - interval '2 days')))", soon = "coalesce(x.created_at + interval '1 day', 'infinity')";
+  const ids = accounts === undefined ? null : [accounts].flat();
+  // Whoever comes back has had a source for long, and that is seen quickly.
+  if (ids && !(await db.query(`select 1 from frondsight.accounts x where x.site_id = $1 and ${open} limit 1`, [siteId, ids, named])).rows.length) return;
   const list = (names: readonly string[], row: string) => names.map(name => `${row}.${name}`).join(", "), visit = `${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")}, ${list(BROUGHT, "s")}`, first = "order by account_id, at, told_by desc";
   await db.query(
     `with own as materialized (
@@ -223,7 +230,7 @@ export async function attributeAccounts(db: Queryable, siteId: string, accounts?
      update frondsight.accounts a set ${ORIGIN.map(name => `${name} = case when a.channel is null then t.${name} else a.${name} end`).join(", ")}, attributed_by = case when a.channel is null then t.told_by else a.attributed_by end,
        ${BROUGHT.map(name => `${name} = case when a.device is null then c.${name} else a.${name} end`).join(", ")}
      from told t left join came c on c.account_id = t.account_id
-     where a.site_id = $1 and a.id = t.account_id and (a.channel is null or (a.device is null and c.device is not null))`, [siteId, accounts === undefined ? null : [accounts].flat(), named]);
+     where a.site_id = $1 and a.id = t.account_id and (a.channel is null or (a.device is null and c.device is not null))`, [siteId, ids, named]);
 }
 
 /** For accounts whose credit for the day may no longer hold. Somebody had said which visit was theirs, or they would have none. */
