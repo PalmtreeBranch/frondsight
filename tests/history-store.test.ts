@@ -3,15 +3,12 @@ import type { Site } from "../lib/core/sites.ts";
 import { ruleFor } from "../lib/ingest/channel.ts";
 import { FILES, ROWS, SOURCES } from "./history-example.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { TABLES } from "./history-tables.ts";
 import { zipOf } from "./zip.ts";
 
 const { placeOf } = await import("../lib/history/clean.ts"), { rowText } = await import("../lib/history/csv.ts"), { openFiles } = await import("../lib/history/files.ts"), { lookThrough } = await import("../lib/history/look.ts"), { piecesOf } = await import("../lib/history/pieces.ts"), { planOf } = await import("../lib/history/plan.ts");
 const { COLUMNS, COUNTS } = await import("../lib/history/rows.ts"), store = await import("../lib/history/store.ts");
 type Days = import("../lib/history/rows.ts").Days;
-
-/** What the tables of this branch do not have yet. It stands in the report for whoever writes the migration. */
-export const TABLES = `alter table frondsight.imports add column if not exists days datemultirange, add column if not exists rows integer not null default 0, add column if not exists timezone text,
-  add column if not exists secret_enc text, add column if not exists state jsonb not null default '{}', add column if not exists error text`;
 
 const NOW = new Date("2026-12-23T12:00:00Z"), HEAD = rowText([...COLUMNS, "channel", "rest"]);
 let site: Site;
