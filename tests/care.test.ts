@@ -6,7 +6,7 @@ import { pool } from "../lib/core/db.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { tellOperator } from "../lib/operator-notes.ts";
 import { careForWorkspaces } from "../lib/workspace/care.ts";
-import { closeSite, closeWorkspace, LONG, removeClosed, reopenWorkspace } from "../lib/workspace/close.ts";
+import { closeOver, closeSite, closeWorkspace, LONG, removeClosed, reopenWorkspace } from "../lib/workspace/close.ts";
 import { tellGone, writeToAdmins } from "../lib/workspace/notices.ts";
 import { WORKSPACE, type WorkspaceRow } from "../lib/workspace/standing.ts";
 
@@ -585,6 +585,9 @@ describe("deleting", () => {
     it("asks Stripe once more, and stops when somebody has paid", async () => {
       const { workspace, sites } = await full(); stripe.before = async what => { if (what === "checkout") stripe.plans.set(workspace, { status: "active", period_end: after(30) }); };
       await care(); expect(stripe.told).toEqual(["checkout"]); expect(await closed(workspace)).toBe(false); expect(await row(workspace)).toMatchObject({ status: "active", ended_at: null }); expect(await count("events", `site_id = '${sites[0]}'`)).toBe(1); await care(after(20)); expect(await closed(workspace)).toBe(false);
+    });
+    it("closes nothing without billing, whoever asks", async () => {
+      const { workspace } = await full(), key = process.env.BILLING_STRIPE_KEY; delete process.env.BILLING_STRIPE_KEY; await closeOver(workspace, NOW); expect(await closed(workspace)).toBe(false); process.env.BILLING_STRIPE_KEY = key; await closeOver(workspace, NOW); expect(await closed(workspace)).toBe(true);
     });
     it("waits while Stripe cannot be reached", async () => {
       const { workspace } = await full(); stripe.before = async () => { throw new Error("Stripe does not answer right now."); }; await care(); await care(after(10)); expect(await closed(workspace)).toBe(false); stripe.before = async () => {}; await care(after(10.1)); expect(await closed(workspace)).toBe(true);
