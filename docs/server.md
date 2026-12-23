@@ -167,7 +167,9 @@ A key from a sandbox works too, to try it out. Its payments leave again when you
 
 When half an hour is too long to wait for a payment, open **Set up a webhook** on the same page. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work with an install on your own computer.
 
-Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue. It also leaves out payments from a form of your own, with a PaymentIntent and no invoice: what Stripe sends about them does not say whether they belong to an invoice.
+Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue.
+
+It counts payments from a form of your own too, as long as `payment_intent.succeeded` and `invoice_payment.paid` are ticked. Stripe tells of one payment in several messages, and a payment, its invoice and its checkout count once, whichever comes first. A webhook from before this goes on as it was, and the settings name the events that it misses.
 
 ## Ad spend
 

@@ -109,6 +109,19 @@ export interface StripeState {
   payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; /** The ones that run, and the ones that are over. */ subscriptions: number; ended: number; /** The one with the most payments first. */ currencies: string[];
   /** Only on a hosted install. `error` says why the workspace takes nothing in for now. Stripe is not to blame, and the read goes on where it stopped once there is room again. */ stopped: boolean; /** It is read as soon as its turn comes. */ waiting: boolean; /** Payments that found no room any more, so the sums have holes. */ left: number;
 }
+/**
+ * Which messages a webhook without a key does not send, although payments came in that belong to them. One that was set up
+ * before anybody asked for these goes on, and still counts every invoice and every checkout.
+ */
+export async function missedEvents(siteId: string): Promise<string[]> {
+  const { paid, loose, heard } = (await one<{ paid: boolean; loose: boolean; heard: string[] }>(
+    `select bool_or(true) is true as paid, bool_or(e.name = 'invoice_paid' and (e.props ->> 'payment' is null or e.props ? 'guess')) is true as loose,
+       array(select detail from frondsight.signals where site_id = $1 and kind = 'stripe_live' and last_at > now() - interval '7 days') as heard
+     from frondsight.events e where e.site_id = $1 and e.source = 'stripe' and e.name in ('invoice_paid', 'checkout_paid') and e.ts between now() - interval '7 days' and now() - interval '10 minutes'`, [siteId]))!;
+  // An older version of Stripe's interface names the payment on the invoice itself.
+  return [...(paid ? ["payment_intent.succeeded"] : []), ...(loose ? ["invoice_payment.paid"] : [])].filter(type => !heard.includes(type));
+}
+
 export async function stripeState(siteId: string): Promise<StripeState | undefined> {
   const found = await one<Omit<StripeState, "counts" | "again" | "stopped" | "left"> & { counts: Connection["counts"] }>(
     `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, coalesce(p.n, 0)::int as payments, coalesce(p.alone, 0)::int as alone, coalesce(p.currencies, '{}') as currencies,

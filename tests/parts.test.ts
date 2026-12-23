@@ -5,7 +5,7 @@ import { forget } from "../lib/ingest/erase.ts";
 import { forgetRates } from "../lib/money/rates.ts";
 import { leaveOut } from "../lib/payments/owner.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
-import { connectStripe } from "../lib/stripe/connect.ts";
+import { connectStripe, missedEvents } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe } from "../lib/stripe/run.ts";
 import { charge, customer as customer2, dispute, event as event2, FakeStripe, invoice, price, refund, session, subscription } from "./fake-stripe.ts";
@@ -98,6 +98,18 @@ describe("what several messages tell of one payment", () => {
   it("counts one payment that was for two invoices as much as it was", async () => {
     for (const state of (await every(it => [it.pi("a", 10_000), it.inpay("a", "in1", 6_000), it.inpay("a", "in2", 4_000), it.bill("in1", 6_000), it.bill("in2", 4_000)])).keys()) expect(state.replace(/ (a|\?)(?=,|$)/g, "")).toBe("in1 6000, in2 4000");
   }, 60_000);
+});
+
+it("names the events that a webhook misses, once payments have come in without them", async () => {
+  const [one, two, three] = sites, heard = async (site: Site) => { for (let i = 0; i < 20; i++) await new Promise(done => setTimeout(done, 5)); return missedEvents(site.id); };
+  expect(await missedEvents(one.id)).toEqual([]); const it = world(1), other = world(2), old = world(3);
+  await recordStripe(one, it.cs("x", "a", 5_000)); expect(await heard(one)).toEqual(["payment_intent.succeeded"]); await recordStripe(one, it.bill("in1", 5_000)); expect(await heard(one)).toEqual(["payment_intent.succeeded", "invoice_payment.paid"]);
+  await recordStripe(one, it.pi("b", 5_000)); expect(await heard(one)).toEqual(["invoice_payment.paid"]); await recordStripe(one, it.inpay("b", "in1", 5_000)); expect(await heard(one)).toEqual([]);
+  // A webhook that sends all of them is never asked for more. An older version of Stripe's interface names the payment of an invoice itself.
+  for (const message of [other.pi("a", 5_000), other.inpay("a", "in1", 5_000), other.bill("in1", 5_000)]) await recordStripe(two, message); expect(await heard(two)).toEqual([]);
+  await recordStripe(three, old.bill("in1", 5_000, { payment: "a" })); expect(await heard(three)).toEqual(["payment_intent.succeeded"]);
+  // What came in just now can still be followed by the rest.
+  await sql("update frondsight.events set ts = now() where site_id = $1", [three.id]); expect(await heard(three)).toEqual([]);
 });
 
 /* A whole shop: what its webhook tells in any order, and what the key says about the same. */
