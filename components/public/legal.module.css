@@ -47,6 +47,7 @@
 @media (min-width: 960px) {
   .page { display: grid; grid-template-columns: 264px minmax(0, 1fr); column-gap: clamp(48px, 7vw, 96px); }
   .head, .text { grid-column: 2; }
+  .head:only-child { grid-column: 1 / -1; }
   .fold { display: none; }
   .aside { position: sticky; top: 24px; display: block; grid-row: 1 / span 2; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; }
 }
@@ -54,7 +55,7 @@
 
 /* On paper: black on white whichever theme is on, without what only a screen can use. */
 @media print {
-  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; color-scheme: light; }
+  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; --brand-field-ink: black; --brand-field-branch: black; color-scheme: light; }
   .page { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
   .page h1 { font-size: 22pt; }
   .text h2 { font-size: 14pt; }
@@ -63,7 +64,11 @@
   .aside, .fold, .save { display: none; }
   .text > section + section { margin-top: 22pt; }
   .text section section { margin-top: 14pt; }
-  .text :is(h2, h3, h4) { break-after: avoid; }
+  /* A heading stays with what follows, and so does a sentence with its list. A grid would begin at the foot of a page and put its first row on the next one. */
+  .text :is(h2, h3, h4), .text p:has(+ :is(ul, dl, table)) { break-after: avoid; }
+  .text :is(ul, dl) { display: block; }
+  .text li + li { margin-top: 5pt; }
   .text :is(p, li, dl > div) { orphans: 3; widows: 3; }
-  .text :is(tr, dl > div) { break-inside: avoid; }
+  /* A short list, such as a company with its country, stands on one page. */
+  .text :is(tr, dl > div), .text dl:not(:has(> :nth-child(7))) { break-inside: avoid; }
 }
