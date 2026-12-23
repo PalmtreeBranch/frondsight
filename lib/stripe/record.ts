@@ -53,7 +53,7 @@ const checkoutMoney = (session: any, id: string, at: Date): Money[] =>
   session.mode === "payment" && session.payment_status === "paid" && cents(session.amount_total) > 0 && !session.invoice ? [{ name: "checkout_paid", key: id, minor: cents(session.amount_total), at, payment: idOf(session.payment_intent) }] : [];
 
 /** Writes payments down under the ids that Stripe gave them. `sure` is for what was read from Stripe itself, which knows more than a webhook tells. */
-async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, sure: boolean, room?: Room): Promise<"recorded" | "linked" | "ignored"> {
+async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, sure: boolean, room?: Room): Promise<"recorded" | "linked" | "ignored" | "refused"> {
   const list = money.filter(item => Math.abs(item.minor) < MOST), owner = await ownerOf(db, site, object, customer, at, list[0]?.payment ?? null), currency = currencyOf(object);
   if (!owner) return "ignored";
   if (!list.length || !currency) return owner.named ? "linked" : "ignored";
@@ -64,6 +64,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   // An invoice that is there already is put right with all its parts, or its sum would shrink.
   const out = new Set(known.size && list[0].name === "invoice_paid" ? [] : tight.filter(item => !known.has(`st:${item.key}`)));
   for (const item of out) room!.leave(item);
+  if (out.size === list.length) return "refused";
   let stored = false;
   for (const { key, name, minor, at: ts, payment } of list.filter(item => !out.has(item))) {
     const props = { ...(customer ? { customer } : {}), ...(payment ? { payment } : {}), ...(reason ? { reason } : {}) };
@@ -121,8 +122,9 @@ function told(event: any) {
  * name, no email.
  */
 export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test" | "thin" | "refused"> {
-  const note = told(event);
-  if (await refusal(site, "payments")) {
+  const note = told(event), no = await refusal(site, "payments");
+  // In a full month it still tells whose money it is, and puts right what is there. Only what would be new is left out then.
+  if (no && no.reason !== "full") {
     // Where a key is connected as well, the next read finds all of it again, and says itself what it had to leave out.
     if (note?.days.length && event.livemode !== false && !(await one("select 1 from frondsight.stripe_connections where site_id = $1", [site.id]))) for (const day of note.days) countUsage(site.workspace_id, day, { refused: 1 });
     return "refused";
