@@ -14,9 +14,10 @@ import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 export const dynamic = "force-dynamic";
 export function generateMetadata() {
   if (!hosted()) return {};
-  return publicMetadata("/pricing", "Pricing", billingReady() ? `${plans.map(plan => `${count(plan.events)} events a month for €${plan.month}`).join(", ")}. ${facts().trial}` : `${NOTHING}.`);
+  return publicMetadata("/pricing", "Pricing", billingReady() ? `${plans.map(plan => `${count(plan.events)} events a month for €${plan.month}`).join(", ")}. ${facts().trial}` : signupOpen() ? `${facts().price} ${facts().over}` : `${NOTHING}.`);
 }
 
+/** For a service that is not ready. One that has no plans on purpose says so. */
 const NOTHING = "Nothing can be bought here yet";
 /** Made up, to show how to count. */
 const EXAMPLE = [["10,000 visits with four pages each", 40_000], ["500 people who do 100 things that you track", 50_000], ["200 leads and payments", 200]] as const;
@@ -27,7 +28,7 @@ export default function Pricing() {
   const fact = facts(), paid = billingReady(), email = supportEmail(), [smallest] = plans;
   const together = EXAMPLE.reduce((sum, [, events]) => sum + events, 0), fits = plans.find(plan => plan.events >= together)!;
   return <div className={page.page} data-arc-density="comfortable">
-    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : NOTHING} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : signupOpen() ? fact.over : undefined} />
+    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : signupOpen() ? fact.price.slice(0, -1) : NOTHING} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : signupOpen() ? fact.over : undefined} />
 
     {paid && <section className={cx(page.inside, styles.events)} aria-labelledby="events">
       <h2 id="events">What an event is, and how many you need</h2>
@@ -49,9 +50,9 @@ export default function Pricing() {
     {paid && <section className={cx(page.inside, styles.more)} aria-labelledby="more">
       <h2 id="more">What happens when you send more</h2>
       <ol className={styles.line}>
-        <li><h3>The month begins</h3><p>{fact.month}</p><p>{fact.size}</p></li>
+        <li><h3>The month begins</h3><p>{fact.month}</p></li>
         <li><h3>You reach your plan, with {smallest.name} at {count(smallest.events)} events</h3><p>{fact.over}</p><p>{fact.slowed}</p></li>
-        <li><h3>You reach {word(CEILING)} times your plan</h3><p>{fact.ceiling}</p><p>{fact.gaps}</p></li>
+        <li><h3>You reach {word(CEILING)} times your plan</h3><p>{fact.ceiling}</p><p>{fact.size}</p><p>{fact.gaps}</p></li>
       </ol>
     </section>}
 
@@ -59,9 +60,9 @@ export default function Pricing() {
       <h2 id="answers">{paid ? "Trying, paying and leaving" : "What you get"}</h2>
       <div className={styles.list}>
         {paid && <>
-          <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom} It has room for fewer databases and alerts than a plan.</p><p>{fact.trialOnce}</p></Answer>
+          <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom}</p><p>{fact.trialOnce}</p></Answer>
           <Answer to="What happens after the trial?"><p>{fact.trialEnds}</p><p>{fact.ended}</p></Answer>
-          <Answer to="When do I pay, and to whom?"><p>If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged.</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
+          <Answer to="When do I pay, and to whom?"><p>{fact.trialPlan}</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
           <Answer to="Can I change my plan?"><p>{fact.change}</p></Answer>
           <Answer to="Can I cancel?"><p>{fact.cancel}</p><p>{fact.refund}</p></Answer>
           <Answer to="What if a payment fails?"><p>{fact.failed}</p></Answer>

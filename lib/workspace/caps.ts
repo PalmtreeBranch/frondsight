@@ -4,8 +4,8 @@ import { billingReady, supportEmail } from "../operator.ts";
 import { standingOf, WORKSPACE, type WorkspaceRow } from "./standing.ts";
 
 /** Ceilings against abuse on a hosted install. Whoever uses it as it is meant never sees them. */
-const PER_WORKSPACE = { sites: 50, people: 50, databases: 10, alerts: 200 }, IN_TRIAL = { databases: 2, alerts: 20 };
-const PER_SITE = { databases: 5, keys: 20, funnels: 100, alerts: 50, links: 1_000, rules: 200, campaigns: 500 };
+export const PER_WORKSPACE = { sites: 50, people: 50, databases: 10, alerts: 200 }, IN_TRIAL = { databases: 2, alerts: 20 };
+export const PER_SITE = { databases: 5, keys: 20, funnels: 100, alerts: 50, links: 1_000, rules: 200, campaigns: 500 };
 const TABLES = { databases: "sources", keys: "api_keys", funnels: "funnels", alerts: "alert_rules", links: "links", rules: "channel_rules", campaigns: "campaigns" };
 const WORDS = { ...TABLES, sites: "sites", people: "people, open invitations included", databases: "databases", keys: "keys", alerts: "alerts", rules: "channel rules", campaigns: "campaigns with a name" };
 

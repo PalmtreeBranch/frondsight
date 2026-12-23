@@ -31,7 +31,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         "FrondSight counts the visits to your sites, ties them to your customers, and shows in its reports where customers come from, what they do and what they pay. What it can do is what you find in the app. We go on changing it, and now and then something goes away.",
         `Your workspace holds your sites and your people${paid ? ", and it has one plan" : ""}. ${f.room} Other things have limits too, such as databases, keys and alerts. The app tells you when you reach one.`,
         "We work to keep the service running, but we do not promise that it is there at every moment.",
-        `${f.blocked} As a guard against floods, what comes far too fast from one address, or for your whole workspace, is turned away. Use the reports to make decisions, and not as your books.`,
+        `${f.blocked} As a guard against floods, what comes far too fast from one IP address, such as a large office, or for your whole workspace, is turned away. Use the reports to make decisions, and not as your books.`,
         "The code of FrondSight is public and has licences of its own. This contract does not change them."),
 
       part("team", "You and your team",
@@ -42,8 +42,8 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       paid && part("trial", "The trial",
         `${f.trial} ${f.trialEnds} ${f.trialOnce}`,
-        `${f.trialRoom} It has room for fewer databases and alerts than a plan.`,
-        "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."),
+        f.trialRoom,
+        f.trialPlan),
 
       paid && part("prices", "Plans and prices",
         { head: ["Plan", "Events a month", "A month", "A year"], rows: plans.map(plan => [plan.name, plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)]) },

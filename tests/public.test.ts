@@ -8,7 +8,7 @@ import { prerender } from "react-dom/static";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
-import { link, pictures } from "../components/public/pictures.ts";
+import { alert, link, monday, pictures } from "../components/public/pictures.ts";
 import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
@@ -19,7 +19,7 @@ const asked = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
 const { FrontPage, frontMetadata } = await import("../components/public/front-page.tsx");
 const { default: Pricing, generateMetadata } = await import("../app/(public)/pricing/page.tsx"), { default: PublicLayout } = await import("../app/(public)/layout.tsx");
-const { LegalPage, legalMetadata } = await import("../components/public/legal.tsx"), { legalTexts } = await import("../lib/legal/texts.ts");
+const { LegalPage, legalMetadata } = await import("../components/public/legal.tsx");
 const { default: robots } = await import("../app/robots.ts"), { default: sitemap } = await import("../app/sitemap.ts");
 
 let off = () => {};
@@ -166,30 +166,47 @@ describe("the prices", () => {
     for (const tax of ["managed", "automatic", "off"]) {
       service({ BILLING_TAX: tax });
       const text = words(await show("/pricing")), fact = facts();
-      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
+      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
     }
-  });
-  it("say about the trial what the terms say, where the two do not share a fact", async () => {
-    service();
-    const text = words(await show("/pricing")), { terms } = legalTexts();
-    for (const sentence of ["It has room for fewer databases and alerts than a plan.", "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."]) { expect(text).toContain(sentence); expect(terms).toContain(sentence); }
   });
   it("are none without billing, and the page says so", async () => {
     service(NO_BILLING);
     const [front, prices] = [await show("/"), await show("/pricing")];
-    expect(words(prices)).toContain("Nothing can be bought here yet"); expect(words(prices)).toContain(facts().over);
+    // Said once, as the heading, and not again below the button.
+    expect(prices).toMatch(/<h1 id="title">There are no plans here, and nothing to pay<\/h1>/); expect(words(prices).match(/nothing to pay/g)).toHaveLength(1); expect(words(prices)).toContain(facts().over);
+    expect(words(front)).toContain(facts().price);
     for (const html of [front, prices]) { expect(words(html)).not.toMatch(/€|\btrial\b|(your|a|larger|every) plan\b|checkout|VAT\b(?! number)/i); expect(html).toMatch(/<a href="\/signup"[^>]*>Create an account</); expect(words(html)).toContain(facts().selfhost); }
-    expect(generateMetadata().description).toBe("Nothing can be bought here yet.");
+    expect(generateMetadata().description).toBe("There are no plans here, and nothing to pay. There is no monthly limit on events.");
+    // Without a key it is not known yet whether there will be plans.
+    service({ ...NO_BILLING, BILLING_STRIPE_KEY: undefined });
+    expect(await show("/pricing")).toMatch(/<h1 id="title">Nothing can be bought here yet<\/h1>/); expect(generateMetadata().description).toBe("Nothing can be bought here yet.");
   });
 });
 
 it("says before anybody signs up where the data is, and that there are no backups when there are none", async () => {
   service();
   expect(words(await show("/"))).toContain("Your data and its backups are kept in Germany."); expect(words(await show("/"))).not.toContain(NO_BACKUPS);
+  // The companies have an annex of their own, and the words that name it lead there.
+  expect(await show("/")).toContain('are listed in the <a href="/dpa#annex-4">data processing agreement</a>.</dd>');
   service({ BACKUP_DAYS: "0" });
   expect(words(await show("/"))).toContain(`Your data is kept in Germany. ${facts().companies} ${NO_BACKUPS}`);
   service({ BACKUP_DAYS: "0", DATA_REGION: "none", SUBPROCESSORS: "none" });
-  expect(words(await show("/"))).toContain(`\n${facts().companies} ${NO_BACKUPS}\n`);
+  expect(words(await show("/"))).toContain(`\n${facts().companies} ${NO_BACKUPS}\n`); expect(await show("/")).not.toContain("#annex-4");
+});
+
+describe("what the front page says about visitors and messages", () => {
+  it("stands in the facts, next to the legal texts", async () => {
+    service();
+    const text = words(await show("/")), fact = facts();
+    for (const name of ["visit", "ties", "cookies", "address", "mistakes", "history", "region", "companies", "leave", "alerts", "summary"] as const) { expect(fact[name], name).not.toBe(""); expect(text, name).toContain(fact[name]); }
+  });
+  it("shows the alert that it promises, and no list of everybody who went quiet long ago", async () => {
+    service();
+    const text = words(await show("/"));
+    expect(alert.subject).toMatch(/: 1 account$/); expect(alert.lines).toHaveLength(1); expect(monday.lines.length).toBeGreaterThan(3);
+    for (const line of [alert.subject, alert.intro, ...alert.lines, monday.intro, ...monday.lines]) expect(text).toContain(line);
+    expect(text).not.toContain("right now"); expect(text.indexOf(alert.subject)).toBeLessThan(text.indexOf(monday.intro));
+  });
 });
 
 describe("signing up", () => {
@@ -269,5 +286,5 @@ describe("the pictures of the app", () => {
 it("says how large the script really is", async () => {
   service();
   const { outputFiles: [script] } = await build({ entryPoints: ["tracker/tracker.ts"], bundle: true, minify: true, target: "es2019", format: "esm", legalComments: "none", write: false });
-  expect(words(await show("/"))).toContain(`The script is about ${Math.round(gzipSync(script.contents).length / 1024)} KB.`);
+  expect(words(await show("/"))).toContain(`The script is about ${Math.round(gzipSync(script.contents).length / 1000)} kB.`);
 });
