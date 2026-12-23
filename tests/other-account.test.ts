@@ -54,6 +54,18 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     await disconnectProvider("s1", provider); expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: true, payments: 6 }); await read(); expect(await total()).toEqual({ n: 6, sum: 75 }); await expectCounted(workspace);
   }, 30_000);
 
+  it("has those tables of yours read from the start that can name its subscriptions and customers, when it comes and when it goes", async () => {
+    const line = (name: string, more = {}) => ({ name, table: name, id: "id", account: "id", ...more }), mapping = { accounts: [line("orgs", { stripe_customer: "payer" }), line("people")], subscriptions: [line("subs")], events: [line("orders")] };
+    const id = (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Own', 'SOURCE_OWN_URL', $1) returning id", [JSON.stringify(mapping)]))[0].id as string; await sql("insert into frondsight.source_cursors (source_id, stream) select $1, unnest($2::text[])", [id, ["orgs", "people", "subs", "orders"]]);
+    /** What is read from its start next time, and whether a read that is running ends. */
+    let version = 0; const begins = async () => {
+      const lines = (await sql("select stream from frondsight.source_cursors where cursor_ts is null order by stream")).map(row => row.stream), now = (await sql("select version from frondsight.sources"))[0].version as number, ends = now > version;
+      await sql("update frondsight.source_cursors set cursor_ts = now(), cursor_id = null"); version = now; return [ends, lines];
+    };
+    await begins(); const shop = await only(new FAKES[provider](false)); shop.sell(1, Date.now() - 40 * DAY, DAY); await connect(provider, shop.given); expect(await begins()).toEqual([true, ["orgs", "subs"]]);
+    await read(); await connect(provider, shop.given); expect(await begins()).toEqual([false, []]); await disconnectProvider("s1", provider); expect(await begins()).toEqual([true, ["orgs", "subs"]]); await disconnectProvider("s1", provider); expect(await begins()).toEqual([false, []]);
+  }, 30_000);
+
   /** Four payments of an account that somebody has left, and the one that takes its place with two. In every shop the first order has the number one, and it is another order all the same. */
   const mixes = provider === "woocommerce";
   async function moved() {

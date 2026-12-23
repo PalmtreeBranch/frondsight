@@ -21,7 +21,7 @@ import { forget, goneAmong, type Gone } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
 import { ORIGIN } from "../ingest/origin.ts";
 import { claimVisits, type Visit } from "../ingest/visit.ts";
-import { moveAccount } from "../stripe/owner.ts";
+import { linkCustomer, moveAccount } from "../stripe/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { visitsWith } from "./checkouts.ts";
 import { whoIs } from "./common.ts";
@@ -105,7 +105,7 @@ async function writeDown(db: Queryable, siteId: string, ties: [customer: string,
 }
 
 /** What these customers of one provider paid and subscribed to before anybody knew whose it was, or while it was taken for that of `former`. */
-async function claimPayments(db: Queryable, siteId: string, ties: [customer: string, account: string][], former: string | null = null) {
+export async function claimPayments(db: Queryable, siteId: string, ties: [customer: string, account: string][], former: string | null = null) {
   const values = [siteId, ties.map(([customer]) => customer), ties.map(([, account]) => account), former];
   // One look for each customer, through the index for payments, which `offset 0` holds Postgres to. Otherwise it reads the whole table, and so it does unless the ids come as a list. The names of the providers stand in our code.
   await db.query(`update frondsight.events e set account_id = t.account from unnest($2::text[], $3::text[]) as t (customer, account) where e.site_id = $1 and t.customer = e.props ->> 'customer' and e.id = any(array(select x.id from unnest($2::text[]) as c (id) cross join lateral (
@@ -133,6 +133,11 @@ async function give(db: Queryable, siteId: string, visit: Visit, account: string
 export async function settleSources(siteId: string): Promise<void> {
   await sql(`update frondsight.accounts a set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where a.site_id = $1 and a.channel is not null and a.attributed_by in ('visit', 'day') and ${PAID_BEFORE}`, [siteId]);
 }
+
+/** Whose a subscription is, as a table of the shop's own says it. */
+export interface InTable { account: string | null; /** The connected database that the table is in. */ database: string | null }
+/** SQL, for a subscription: the database whose table told of it. Such a line reads "y:<database>:<name>:", see `lineKey`. */
+export const DATABASE = "split_part(line, ':', 2)";
 
 /** What stands in `made_by` when only a page said whose a customer is: a database that does not exist. So whatever a provider, your server or a real database says later counts more, and takes back what went to the wrong account. */
 export const HEARSAY = "00000000-0000-0000-0000-000000000000";
@@ -214,6 +219,8 @@ export class Owners {
   private readonly db: Queryable; private readonly siteId: string;
   /** Which account each customer is tied to. `fresh` holds those that nobody has written down yet. */
   private readonly links = new Map<string, string>(); private readonly fresh = new Set<string>();
+  /** Those of whom only a page says whose they are. */
+  private readonly loose = new Set<string>();
   private accounts = new Set<string>(); private users = new Map<string, string | null>(); private visits = new Map<string, Visit>();
   /** The visits that came to the page after paying, by the number of the checkout in its address. */
   private back = new Map<string, string>();
@@ -230,7 +237,7 @@ export class Owners {
     // Everybody locks in this order: the number of a checkout, the customer, the visit. The number is only looked up where nothing else names a visit that is here.
     const erased = await goneAmong(db, site.id, { customer: customers }), here = await visitsAmong(db, site.id, some(all.map(({ who }) => who.visit)));
     owners.back = await visitsWith(db, site.id, all.flatMap(({ who, customer, checkout }) => (checkout && !(who.visit && here.has(who.visit)) && !erased("customer", customer) ? [{ number: checkout, customer }] : [])));
-    if (customers.length || others.length) for (const { customer_id, account_id } of (await db.query("select customer_id, account_id from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update", [site.id, some([...customers, ...others])])).rows) owners.links.set(customer_id, account_id);
+    if (customers.length || others.length) for (const { customer_id, account_id, loose } of (await db.query(`select customer_id, account_id, made_by is not distinct from '${HEARSAY}' as loose from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update`, [site.id, some([...customers, ...others])])).rows) { owners.links.set(customer_id, account_id); if (loose) owners.loose.add(customer_id); }
     owners.visits = await visitsBy(db, site.id, [...new Set([...here, ...owners.back.values()])]);
     if (ids.length) {
       owners.accounts = new Set((await db.query("select id from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => row.id as string));
@@ -278,6 +285,17 @@ export class Owners {
       await give(this.db, this.siteId, visit, account, user);
     }
     return { account, user, visit, said };
+  }
+  /**
+   * What a table of the shop's own says of a subscription goes for the customer who pays for it, as long as nobody knows better.
+   * It stays the word of that table, which can take it back. So it comes out the same as when the provider told of it first.
+   */
+  async hear(said: (InTable & { customer: string | null })[]) {
+    for (const { customer, account, database } of [...said].sort((a, b) => ((a.customer ?? "") < (b.customer ?? "") ? -1 : 1))) {
+      if (!customer || !account || !database || this.gone("customer", customer) || !(standsIn(this.links.get(customer) ?? null, customer) || this.loose.has(customer))) continue;
+      await linkCustomer(this.db, this.siteId, customer, account, { corrected: true, database });
+      this.links.set(customer, account); this.loose.delete(customer);
+    }
   }
   /** The account that a customer is tied to by now. */
   tied(customer: string | null | undefined): string | null { return customer ? this.links.get(customer) ?? null : null; }

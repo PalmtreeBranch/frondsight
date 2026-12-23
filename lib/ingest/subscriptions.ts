@@ -2,6 +2,7 @@ import type { Queryable } from "../core/db.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { countSubscriptions, exchangeOf, type Exchange } from "../money/counted.ts";
 import { dropEvents, insertEvent } from "./event.ts";
+import { nameInTable } from "../payments/theirs.ts";
 import type { LIFECYCLE } from "./lifecycle.ts";
 import type { Props } from "./privacy.ts";
 
@@ -150,20 +151,21 @@ export async function namePast(db: Queryable, siteId: string, id: string, plan: 
 
 /** Stores what a subscription is now, and what that says about its past and its future. `at` is when it became like this. Amounts are in the currency that it is paid in. */
 export async function saveSubscription(db: Queryable, siteId: string, sub: Subscription, at: Date, now = new Date()) {
-  const old = (await db.query("select source, account_id, status, canceled_at, kept from frondsight.subscriptions where site_id = $1 and id = $2 for update", [siteId, sub.id])).rows[0];
-  // Your database told of it before Stripe was connected. Stripe knows it better, except perhaps whose it is.
-  if (old && old.source !== "stripe" && sub.source === "stripe") { await dropSubscriptions(db, siteId, [sub.id]); sub = { ...sub, accountId: sub.accountId ?? old.account_id }; }
+  const ours = (source: string) => source === "sync" || source === "server", stored = (await db.query("select id, source, account_id, status, canceled_at, kept from frondsight.subscriptions where site_id = $1 and id = any($2) order by id for update", [siteId, [...new Set([sub.id, nameInTable(sub.id)])]])).rows;
+  // Your database told of it before its provider was connected. The provider knows it better, except perhaps whose it is.
+  const less = ours(sub.source) ? [] : stored.filter(row => ours(row.source)), old = stored.find(row => row.id === sub.id && !less.includes(row));
+  if (less.length) { await dropSubscriptions(db, siteId, less.map(row => row.id)); sub = { ...sub, accountId: sub.accountId ?? less.find(row => row.account_id)?.account_id ?? null }; }
   const by = await exchangeOf(db, siteId, sub.currency, sub.startedAt), worth = by.of(sub.monthly, "month");
   const kept = takenBack(old, sub, at);
-  const { rows: [stored] } = await db.query(
+  const { rows: [written] } = await db.query(
     `insert into frondsight.subscriptions as s (site_id, ${COLUMNS}, was_monthly, was_currency, kept) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
      on conflict (site_id, id) do update set account_id = coalesce(excluded.account_id, s.account_id), customer_id = excluded.customer_id, plan = excluded.plan, status = excluded.status, currency = excluded.currency, monthly = excluded.monthly, was_monthly = excluded.was_monthly, was_currency = excluded.was_currency,
        started_at = excluded.started_at, trial_ends_at = excluded.trial_ends_at, canceled_at = excluded.canceled_at, ends_at = excluded.ends_at, ended_at = excluded.ended_at, props = excluded.props, lasting = excluded.lasting, kept = excluded.kept
      returning account_id, ${grown("subscriptions", "s", "before.id = s.id")}`,
     [siteId, sub.id, sub.source, sub.accountId, sub.customerId ?? null, sub.plan, sub.status, worth.currency, worth.amount, sub.startedAt, sub.trialEndsAt ?? null, sub.canceledAt ?? null, sub.endsAt ?? null, sub.endedAt ?? null, sub.props ?? {}, sub.lasting ?? [], worth.was, worth.wasCurrency, kept]);
-  tallyRoom(db, stored.grown);
+  tallyRoom(db, written.grown);
   const known = await factsOf(db, siteId, sub.id);
-  await saveFacts(db, siteId, { ...sub, accountId: stored.account_id, kept }, known, timeline(known, sub, at), now, by);
+  await saveFacts(db, siteId, { ...sub, accountId: written.account_id, kept }, known, timeline(known, sub, at), now, by);
   // What did not change in its past was not written again, and may still stand there by another rate.
   if (by.how === "counted") await countSubscriptions(db, siteId, [sub.id], now);
 }

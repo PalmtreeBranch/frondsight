@@ -15,6 +15,7 @@ import { askAgain, holdStripe, NAMED, staysHere } from "./charge.ts";
 import { customerOf, numberOf } from "./common.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "./held.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
+import { readPayersAgain } from "../sync/again.ts";
 import { dropGuests, LONE, OURS } from "./owner.ts";
 import { takenOut } from "./twice.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
@@ -98,6 +99,8 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
     // Whoever stores an order holds Stripe first, and the connection of the shop last.
     await holdStripe(db, site.id);
     const now = (await db.query("select * from frondsight.payment_connections where site_id = $1 and provider = $2 for update", [site.id, provider.id])).rows[0] as Connection | undefined;
+    // A table of yours can say what it calls its subscriptions and customers. What that means changes with who is connected.
+    if (!now || !same) await readPayersAgain(db, site.id);
     if (now ? !same : drop) await forget(db, site.id, provider.id, !!now?.test || drop);
     await db.query(
       `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()), null)
@@ -118,7 +121,8 @@ export async function disconnectProvider(siteId: string, id: unknown): Promise<v
   await storing(site, async db => {
     await holdStripe(db, site.id);
     const row = (await db.query("delete from frondsight.payment_connections where site_id = $1 and provider = $2 returning *", [site.id, provider.id])).rows[0] as Connection | undefined;
-    if (row) await forget(db, site.id, provider.id, row.test);
+    // Those that also stand in a database of yours count from there again.
+    if (row) { await readPayersAgain(db, site.id); await forget(db, site.id, provider.id, row.test); }
   }, { slow: true, together: true });
   forgetKept(site.id);
 }

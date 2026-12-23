@@ -1031,6 +1031,10 @@ create table frondsight.checkouts (
   primary key (site_id, key)
 );
 create index checkouts_at on frondsight.checkouts (at);
+-- A table of the shop's own can say what any provider calls a subscription or a customer now, and not only what Stripe does. Beside one of the others such a subscription counted twice. Those tables are read once more from their start, and then it does not.
+update frondsight.sources s set version = version + 1 where (s.mapping ? 'subscriptions' or jsonb_path_exists(s.mapping, '$.accounts[*].stripe_customer')) and exists (select 1 from frondsight.payment_connections p where p.site_id = s.site_id);
+update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from frondsight.sources s where s.id = c.source_id and exists (select 1 from frondsight.payment_connections p where p.site_id = s.site_id)
+  and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name union all select name #>> '{}' from jsonb_path_query(s.mapping, '$.accounts[*] ? (exists (@.stripe_customer)).name') name);
 `,
   },
 ];

@@ -106,7 +106,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   // Whoever left a payment out for good meant the money, under whichever name it comes by again, and what goes back of it.
   const numbers = numbersOn(object, ...payments), names = [...new Set([...keys, ...[...payments, ...numbers].map(id => `st:${id}`), ...list.flatMap(item => (item.invoice ? [`st:${item.invoice}`] : []))])];
   if (await orderFor(db, site, numbers, customer, room, what === "payment_received" && list.length === 1 && currency ? { amount: fromMinor(list[0].minor, currency), currency, at: list[0].at } : undefined)) return "ignored";
-  const owner = await ownerOf(db, site, object, { customer, at, pays: begins || (list.length > 0 && !!currency), keys: names, payment: list[0]?.payment, past });
+  const owner = await ownerOf(db, site, object, { customer, at, pays: begins || (list.length > 0 && !!currency), keys: names, payment: list[0]?.payment, bill: subscription, past });
   if (!owner) {
     // The next one who tells of the same money can leave out whose it is, or which invoice it was for.
     if (currency && (bills || what === "payment_received")) await leaveOut(db, site.id, names);

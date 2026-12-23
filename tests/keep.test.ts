@@ -1,8 +1,11 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Site } from "../lib/core/sites.ts";
+import { touchAccount } from "../lib/ingest/identity.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { saveSubscription } from "../lib/ingest/subscriptions.ts";
 import { save, settlePage, type Keeping } from "../lib/payments/keep.ts";
 import type { Bill, Dispute, Other, Payment, Refund, Subscribed, Told } from "../lib/payments/types.ts";
+import { storing } from "../lib/usage/meter.ts";
 import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
 
@@ -138,6 +141,18 @@ describe("the same payment from two sides", () => {
     await recordServerEvents(site, [{ event: "order", id: "wc:7", accountId: "wc_c1", revenue: 49, currency: "USD", timestamp: ago(6).toISOString() }]); expect(await rows()).toEqual([]); expect(await sql("select was from frondsight.events")).toEqual([{ was: 49 }]);
     await read({ payments: [paid("7", 6)] }, {}, "woocommerce"); expect((await rows()).map(row => [row.source, row.name, row.revenue])).toEqual([["woocommerce", "checkout_paid", 49]]);
     await read({ refunds: [back("7:r1", "7", 5, 9)] }, {}, "woocommerce"); expect((await rows()).map(row => row.revenue)).toEqual([49, -9]);
+  });
+  it.each<[Other, string, string, string]>([["polar", "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", "po:0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", "polar:c1"], ["paddle", "sub_01", "st:sub_01", "paddle:c1"]])("belongs to the account that a table of your own named for its subscription, and that one takes up its room once (%s)", async (provider, number, name, customer) => {
+    const database = (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Own', 'SOURCE_OWN_URL', '{}') returning id"))[0].id as string, subs = () => sql("select source, account_id as account, monthly from frondsight.subscriptions"), ties = () => sql("select customer_id as customer, account_id as account, made_by::text as by from frondsight.stripe_customers");
+    await storing(site, async db => {
+      await touchAccount(db, "s1", { id: "o_a", trusted: true, database }); await saveSubscription(db, "s1", { id: name, source: "sync", accountId: "o_a", plan: "A plan that has a rather long name", status: "active", currency: "USD", monthly: 7, startedAt: ago(90), props: { seats: 12 } }, ago(90), NOW);
+      await db.query("update frondsight.subscriptions set line = $1, told = 'x'", [`y:${database}:subs:`]);
+    });
+    await expectCounted(workspace); await hear({ payments: [paid("o1", 60, { subscription: number })] }, {}, provider);
+    expect((await rows()).map(row => row.account_id)).toEqual(["o_a"]); expect(await ties()).toEqual([{ customer, account: "o_a", by: database }]); expect(await subs()).toEqual([{ source: "sync", account: "o_a", monthly: 7 }]); await expectCounted(workspace);
+    for (let i = 0; i < 2; i++) { await hear({ subscriptions: [plan(number, 60)] }, {}, provider); expect(await subs()).toEqual([{ source: provider, account: "o_a", monthly: 49 }]); await expectCounted(workspace); }
+    // Somebody named the account at the checkout. That counts more than the table.
+    await hear({ payments: [paid("o2", 30, { subscription: number, account: "theirs" })] }, {}, provider); expect((await rows()).map(row => [row.id, row.account_id])).toEqual([["o1", "o_a"], ["o2", "theirs"]]); expect(await ties()).toEqual([{ customer, account: "theirs", by: null }]);
   });
   it("through the shop's own Stripe counts there, and is taken out here", async () => {
     await read({ payments: [paid("7", 6, { through: "stripe" })], refunds: [back("7:r1", "7", 5, 9)] }, {}, "woocommerce"); expect((await rows()).map(row => row.revenue)).toEqual([49, -9]);

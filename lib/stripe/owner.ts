@@ -4,7 +4,7 @@ import { goneAmong } from "../ingest/erase.ts";
 import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { freshCheckout } from "../payments/checkouts.ts";
 import { whoseOf } from "../payments/common.ts";
-import { HEARSAY, onlyNumber, Owners } from "../payments/owner.ts";
+import { claimPayments, DATABASE, HEARSAY, onlyNumber, Owners } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -32,7 +32,8 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
 }
 
 /**
- * From here on, everything this customer of Stripe pays belongs to that account, and so does what came before it was known.
+ * From here on, everything this customer pays belongs to that account, and so does what came before it was known. That is one
+ * of Stripe, or one of any provider that a connected database names.
  * `corrected` is for when the customer itself names the account: then what went to the old one goes along. `database` is the
  * connected one that says so, when Stripe does not.
  */
@@ -48,14 +49,13 @@ export async function linkCustomer(db: Queryable, siteId: string, customer: stri
   }
   // Payments can arrive before the event that says whose they are.
   const old = (corrected || link?.made_by === HEARSAY) && before && before !== accountId ? before : null;
-  await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);
-  await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and (account_id is null or account_id = $4)", [siteId, customer, accountId, old]);
+  await claimPayments(db, siteId, [[customer, accountId]], old);
   // Somebody bought straight from a page, and got an account under the customer's own id, or under the number that they have in a shop. Now the real one is known.
   if (before && (before === customer || (link.made_by === HEARSAY && before !== accountId && await onlyNumber(db, siteId, before)))) await moveAccount(db, siteId, before, accountId);
 }
 
 /**
- * Who pays for whom, as your database tells it: pairs of a customer in Stripe and an account. What Stripe said itself stays, and
+ * Who pays for whom, as your database tells it: pairs of a customer at a payment provider and an account. What the provider said itself stays, and
  * so does an account that your database still names for the same customer. Returns how many belong to somebody else.
  */
 export async function linkCustomers(db: Queryable, siteId: string, pairs: [customer: string, account: string][], database: string, claims: (customers: string[]) => Promise<[customer: string, account: string][]>): Promise<number> {
@@ -85,17 +85,21 @@ export interface About {
   pays: boolean;
   /** The keys under which it is stored here, and the payment that it is or that it went back to. A refund of a single payment names nobody. */
   keys?: string[]; payment?: string | null;
+  /** The key of the subscription that is paid for. A table of the shop's own can know whose that is. */
+  bill?: string | null;
   /** The past is being read, from the newest to the oldest. */
   past?: boolean;
 }
 
 /** Whose this is, in the order that goes for every provider, see ../payments/owner.ts. Nothing when it belongs to somebody who was erased, or was ignored for good. */
-export async function ownerOf(db: Queryable, site: Site, object: any, { customer, at, pays, keys = [], payment = null, past = false }: About): Promise<Owner | null> {
+export async function ownerOf(db: Queryable, site: Site, object: any, { customer, at, pays, keys = [], payment = null, bill = null, past = false }: About): Promise<Owner | null> {
   const paid = { who: whoseOf(customer, writtenOn(object), undefined, site.privacy_guard), customer, checkout: freshCheckout(idOf(object), at), at }, owners = await Owners.of(db, site, [paid], keys);
   if (keys.some(key => owners.gone("payment", key))) return null;
-  const stored = keys.length ? (await db.query("select account_id from frondsight.events where site_id = $1 and dedupe_key = any($2) and account_id is not null union all select account_id from frondsight.subscriptions where site_id = $1 and id = any($2) and account_id is not null limit 1", [site.id, keys])).rows[0]?.account_id : undefined;
+  const here: { account: string; database: string | null }[] = keys.length ? (await db.query(`select account_id as account, null as database from frondsight.events where site_id = $1 and dedupe_key = any($2) and account_id is not null
+    union all select account_id, case when source = 'sync' then ${DATABASE} end from frondsight.subscriptions where site_id = $1 and (id = any($2) or (id = $3 and source = 'sync')) and account_id is not null`, [site.id, keys, bill])).rows : [], stored = here.find(({ database }) => !database)?.account, told = here.flatMap(({ account, database }) => (database ? [{ customer, account, database }] : []));
+  await owners.hear(told);
   const beside = !stored && payment ? (await db.query("select account_id from frondsight.events where site_id = $1 and source = 'stripe' and props ->> 'payment' = $2 and account_id is not null limit 1", [site.id, payment])).rows[0]?.account_id : undefined;
-  const owner = await owners.find(paid, stored ?? beside ?? null, { only: !pays, past, corrected: object?.object === "customer" });
+  const owner = await owners.find(paid, stored ?? beside ?? told[0]?.account ?? null, { only: !pays, past, corrected: object?.object === "customer" });
   if (!owner) return null;
   await owners.save();
   const accountId = owner.account === customer ? owners.tied(customer) ?? customer : owner.account;

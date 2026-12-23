@@ -26,7 +26,8 @@ import { goneAmong } from "../ingest/erase.ts";
 import { askAgain, chargedFor, claimed, holdStripe, numbersIn, type Charged, type Row } from "./charge.ts";
 import { freshCheckout } from "./checkouts.ts";
 import { customerOf, keyOf, round, whoIs } from "./common.ts";
-import { dropAlone, leaveOut, oneBuyer, Owners, standsIn, tieCustomer, type Owner, type Paid } from "./owner.ts";
+import { DATABASE, dropAlone, leaveOut, oneBuyer, Owners, standsIn, tieCustomer, type InTable, type Owner, type Paid } from "./owner.ts";
+import { inTurn, nameInTable } from "./theirs.ts";
 import type { Dispute, Link, Other, Page, Payment, PaymentProvider, Product, Reason, Refund, Subscribed, Told, Whose } from "./types.ts";
 
 const DAY = 86_400_000, MONTH = 30.4375 * DAY, /** More than any subscription is worth, and less than its column can hold. */ MOST = 1e11;
@@ -106,6 +107,8 @@ class Keeper {
   private readonly changed = new Set<string>();
   /** What Stripe told of the payments that went through an account of the shop itself, by their keys here. */
   private charged = new Map<string, Charged>();
+  /** Subscriptions that stand here as a table of the shop's own told of them, by their key here. */
+  private readonly inTables = new Map<string, InTable>();
   /** Something made way that should not have, so Stripe is read once more. */
   private missing = false;
   private owners!: Owners;
@@ -128,7 +131,7 @@ class Keeper {
     // Stripe can be telling of the same money at this moment.
     if (this.told.payments.some(({ stripe, through }) => stripe || through === "stripe")) await holdStripe(this.db, this.site.id);
     // One after the other. Otherwise a message and a reading would not see what the other is just writing down, and both would count it.
-    await this.db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${this.site.id} ${this.provider}`]);
+    await inTurn(this.db, this.site.id, this.provider);
     const { told, kept } = this, tests = this.options.tests ?? false, real = <T extends { test: boolean }>(list: T[]) => list.filter(item => tests || !item.test);
     const news = real(told.payments), subscriptions = real(told.subscriptions).sort((a, b) => a.at.getTime() - b.at.getTime()), refunds = real(told.refunds).sort((a, b) => a.at.getTime() - b.at.getTime()), disputes = real(told.disputes);
     kept.tests = told.payments.length - news.length;
@@ -170,10 +173,14 @@ class Keeper {
     if (news.length) this.take((await this.db.query(`select f.* from unnest($2::text[]) as n (value) cross join lateral (select ${LINE} from frondsight.events e where e.site_id = $1 and e.props ->> '${prop}' = n.value and e.source = '${this.provider}' and e.revenue is not null ${more} offset 0) f`, [this.site.id, news])).rows);
   }
   private async loadSubscriptions(payments: Payment[], subscriptions: Subscribed[]) {
-    const load = async (where: string, values: string[]) => { if (values.length) for (const row of (await this.db.query(`select ${STORED} from frondsight.subscriptions s where s.site_id = $1 and ${where} for update`, [this.site.id, unique(values)])).rows) this.subs.set(row.id, row); };
-    await load("s.id = any($2)", [...subscriptions.map(({ id }) => id), ...payments.flatMap(({ subscription, others = [] }) => [subscription ?? [], others].flat()), ...this.told.bills.map(({ subscription }) => subscription)].map(id => this.key(id)));
+    const load = async (where: string, values: string[]) => { if (values.length) for (const row of (await this.db.query(`select ${STORED} from frondsight.subscriptions s where s.site_id = $1 and s.source = $3 and ${where} for update`, [this.site.id, unique(values), this.provider])).rows) this.subs.set(row.id, row); };
+    const keys = unique([...subscriptions.map(({ id }) => id), ...payments.flatMap(({ subscription, others = [] }) => [subscription ?? [], others].flat()), ...this.told.bills.map(({ subscription }) => subscription)].map(id => this.key(id)));
+    await load("s.id = any($2)", keys);
+    // A table can have told of it before. What stands there leaves with `saveSubscription`, and only whose it is stays.
+    const tables = new Map(keys.map(key => [nameInTable(key), key]));
+    if (keys.length) for (const { id, ...told } of (await this.db.query(`select id, account_id as account, ${DATABASE} as database from frondsight.subscriptions where site_id = $1 and id = any($2) and source = 'sync'`, [this.site.id, [...tables.keys()]])).rows) this.inTables.set(tables.get(id)!, told);
     if (this.provider !== "woocommerce") return;
-    await load("s.source = 'woocommerce' and s.props ->> 'began' = any($2)", payments.map(({ id }) => id));
+    await load("s.props ->> 'began' = any($2)", payments.map(({ id }) => id));
     for (const [order, id] of [...[...this.subs.values()].map(sub => [sub.props.began, sub.id]), ...subscriptions.map(sub => [sub.began, this.key(sub.id)])]) if (typeof order === "string" && id) this.starts.set(order, (this.starts.get(order) ?? new Set()).add(id as string));
   }
 
@@ -231,11 +238,13 @@ class Keeper {
     const theirs = new Map(payments.flatMap(payment => { const row = this.certain(payment); return row ? [[payment as object, row]] : []; }));
     this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, [...theirs.values()].flatMap(({ props }) => (typeof props.customer === "string" ? [props.customer] : [])));
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
+    const inTable = new Map([...payments.map((item): [object, string | null] => [item, item.subscription]), ...subscriptions.map((item): [object, string | null] => [item, item.id])].flatMap(([item, id]) => { const told = id ? this.inTables.get(this.key(id)) : undefined; return told ? [[item, told] as const] : []; }));
+    await this.owners.hear([...inTable].map(([item, told]) => ({ ...told, customer: whose.get(item)!.customer })));
     // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
     // The older ones first, so that the newest word about a customer is the last.
     for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) {
-      const stored = (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, row = theirs.get(item), customer = (row?.props.customer as string | undefined) ?? null, account = row ? this.owners.tied(customer) ?? row.account : null;
+      const stored = (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? inTable.get(item)?.account ?? null : null, row = theirs.get(item), customer = (row?.props.customer as string | undefined) ?? null, account = row ? this.owners.tied(customer) ?? row.account : null;
       // Stripe can know the account where the shop has nothing but a number.
       const better = account && !standsIn(account, customer) && !whoIs(account) && standsIn(stored, entry.customer) && standsIn(this.owners.tied(entry.customer), entry.customer);
       this.found.set(item, await this.owners.find(entry, better ? account : stored, { only: maybe.has(item), past: this.options.past }));
@@ -260,7 +269,7 @@ class Keeper {
       if ((this.since && item.endedAt && item.endedAt < this.since) || (old?.told_at && item.at < old.told_at)) continue;
       const next = this.shape(item, id, old), row: Stored = { id, account_id: next.accountId ?? old?.account_id ?? null, customer_id: next.customerId ?? null, plan: next.plan, status: next.status, currency: next.currency, monthly: next.monthly, started_at: next.startedAt, trial_ends_at: next.trialEndsAt ?? null, canceled_at: next.canceledAt ?? null, ends_at: next.endsAt ?? null, ended_at: next.endedAt ?? null, props: next.props ?? {}, lasting: next.lasting ?? [], told_at: item.at, last: old?.last ?? null };
       seen.set(id, item.at); this.subs.set(id, row);
-      if (old && !this.options.again && facts(old) === facts(row)) continue;
+      if (old && !this.options.again && !this.inTables.has(id) && facts(old) === facts(row)) continue;
       this.changed.add(id);
       if (!old) kept.subscriptions++;
       // An amount in another currency cannot be compared with the one before it, so it begins anew.
@@ -516,7 +525,7 @@ export const save = (site: Site, provider: Other, told: Told, options: Keeping =
 
 /** Two hundred at a time, after the past was read. Gives back where to go on, or null when all are done. Begin with "". */
 export const settlePage = (site: Site, provider: Other, after: string, now = new Date()): Promise<string | null> => storing(site, async db => {
-  await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id} ${provider}`]);
+  await inTurn(db, site.id, provider);
   const ids = (await db.query("select id from frondsight.subscriptions s where s.site_id = $1 and s.source = $2 and s.id > $3 and exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.how = 'bill') order by s.id limit 200", [site.id, provider, after])).rows.map(row => row.id as string);
   await settle(db, site.id, ids, now);
   return ids.length < 200 ? null : ids.at(-1)!;
