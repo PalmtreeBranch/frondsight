@@ -36,6 +36,8 @@ export async function siteById(id: string, fresh = false): Promise<Site | undefi
 }
 
 export const forgetSite = (id: string) => { cache.delete(id); };
+/** What was known of a site last, however long ago, for whoever cannot ask the database right now. */
+export const lastKnown = (id: string) => cache.get(id)?.site;
 /** Every site of the install, whoever it belongs to. For background work only. */
 export const listSites = () => sql<Site>(`${SITE()} order by s.created_at, s.id`);
 export const sitesOf = (workspaceId: string) => sql<Site>(`${SITE()} and s.workspace_id = $1 order by s.created_at, s.id`, [workspaceId]);
