@@ -27,7 +27,7 @@ const Land = memo(function Land({ rows, does }: { rows: MapRow[]; does: boolean 
 });
 
 /** Where the visitors are. The pointer, a finger or the arrow keys pick a country and read it out. Next to the list it is a second view, so every figure stands there too. */
-export function CountryMap({ label, rows, dots = [], unit = "visitors", picked = [], onPick }: { label: string; rows: MapRow[]; dots?: MapDot[]; /** What the shades stand for. */ unit?: string; picked?: string[]; onPick?: (code: string) => void }) {
+export function CountryMap({ label, rows, dots = [], unit = "visitors", write = count, picked = [], onPick, tools = true }: { label: string; rows: MapRow[]; dots?: MapDot[]; /** What the shades stand for. */ unit?: string; /** How the ends of the legend are written, when they are not just counted. */ write?: (value: number) => string; picked?: string[]; onPick?: (code: string) => void; /** Without them it is only to be looked at. */ tools?: boolean }) {
   const describedBy = useId(), stage = useRef<HTMLDivElement>(null), held = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   const [view, setView] = useState(WORLD), [active, setActive] = useState<string | null>(null), [wide, setWide] = useState(WIDTH);
   useEffect(() => { const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width || WIDTH)); observer.observe(stage.current!); return () => observer.disconnect(); }, []);
@@ -81,13 +81,13 @@ export function CountryMap({ label, rows, dots = [], unit = "visitors", picked =
       {spot && <Tip {...at(...spot)} code={dot ? undefined : active!} name={name} said={said} wide={wide} />}
       <span id={describedBy} className={styles.unseen} role="status">{spot ? `${name}: ${said}` : ""}</span>
     </div>
-    <div className={styles.foot}>
-      {sorted.length > 1 && <span className={styles.legend}>{count(sorted.at(-1)!.value)}<i aria-hidden="true" />{count(most)} {unit}</span>}
+    {tools && <div className={styles.foot}>
+      {sorted.length > 1 && <span className={styles.legend}>{write(sorted.at(-1)!.value)}<i aria-hidden="true" />{write(most)} {unit}</span>}
       <span className={styles.tools}>
         <button type="button" className={styles.tool} aria-label="Zoom out" disabled={view.near === 1} onClick={() => near(1 / 1.8)}><Icon icon={MinusSignIcon} size={14} /></button>
         <button type="button" className={styles.tool} aria-label="Zoom in" disabled={view.near >= NEAREST} onClick={() => near(1.8)}><Icon icon={PlusSignIcon} size={14} /></button>
       </span>
-    </div>
+    </div>}
   </figure>;
 }
 
@@ -99,6 +99,5 @@ function closer(now: View, by: number, x: number, y: number): View {
 
 export function Tip({ left, top, code, name, said, wide }: { left: string; top: string; code?: string; name: string; said: string; wide: number }) {
   // Kept inside the map, and below the place when there is no room above it.
-  const half = Math.min(90, wide / 2);
-  return <div className={styles.tooltip} data-below={parseFloat(top) < 24 ? "" : undefined} style={{ left: `clamp(${half}px, ${left}, calc(100% - ${half}px))`, top }} aria-hidden="true"><b>{code ? `${flag(code)} ${name}`.trim() : name}</b>{said && <span>{said}</span>}</div>;
+  return <div className={styles.tooltip} data-below={parseFloat(top) < 24 ? "" : undefined} style={{ left, top, "--at": `${(parseFloat(left) / 100) * wide}px`, "--wide": `${wide}px` } as CSSProperties} aria-hidden="true"><b>{code ? `${flag(code)} ${name}`.trim() : name}</b>{said && <span>{said}</span>}</div>;
 }

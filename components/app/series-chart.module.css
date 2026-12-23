@@ -1,0 +1,76 @@
+/* One chart for everything that changes over time. The scale stands on the left, the names of up to four lines on the right, and what happened above. */
+.chart { display: grid; min-width: 0; gap: 12px; margin: 0; container: series / inline-size; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.legend { display: flex; min-width: 0; flex-wrap: wrap; gap: 2px 4px; margin-left: -8px; }
+.legend button, .turn { display: inline-flex; min-height: 28px; align-items: center; gap: 7px; border: 0; border-radius: var(--radius-control); padding: 0 8px; background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.legend button:hover, .turn:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); color: var(--foreground); }
+.legend button { overflow-wrap: anywhere; text-align: left; }
+.legend i { width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--mine); }
+.legend button[aria-pressed="false"] { color: var(--text-muted); text-decoration: line-through; }
+.legend button[aria-pressed="false"] i { background: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.turn { margin: 0 -8px 0 auto; flex: none; }
+.turn[aria-pressed="true"] { background: color-mix(in oklab, var(--foreground) 7%, transparent); color: var(--foreground); }
+.numbers { min-width: 0; max-height: 320px; overflow: auto; }
+
+.frame { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; font-variant-numeric: tabular-nums; }
+.frame[data-names] { grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content); }
+.values { position: relative; grid-row: 2; grid-column: 1; min-width: 34px; margin-block: 8px; color: var(--text-muted); font-size: var(--text-xs); }
+.values span { position: absolute; right: 0; line-height: 1; transform: translateY(-50%); white-space: nowrap; }
+.plot { --focus-outline-offset: 4px; position: relative; grid-row: 2; grid-column: 2; min-width: 0; height: 220px; margin-block: 8px; border-radius: 4px; cursor: crosshair; touch-action: pan-y; user-select: none; }
+.plot[data-opens] { cursor: pointer; }
+.grid { position: absolute; right: 0; left: 0; height: 1px; background: var(--border-subtle); }
+.grid[data-zero] { background: var(--border-strong); }
+.svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bar { fill: var(--mine); }
+.bar[data-open] { opacity: .55; }
+.was { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.line { fill: none; stroke: var(--mine); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.line[data-open] { stroke-dasharray: .1 5; }
+.line[data-before] { opacity: .6; stroke-width: 1.5px; stroke-dasharray: 4 5; stroke-linecap: butt; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: var(--text-sm); }
+.slot { position: absolute; top: 0; bottom: 0; background: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.hair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); transform: translateX(-.5px); pointer-events: none; }
+.dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--mine); box-shadow: 0 0 0 2px var(--surface-raised); transform: translate(-50%, -50%); pointer-events: none; }
+.stretch { position: absolute; top: 0; bottom: 0; border-inline: 1px solid var(--border-strong); background: color-mix(in oklab, var(--foreground) 8%, transparent); pointer-events: none; }
+.seam { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--border-strong); pointer-events: none; }
+.seam span { position: absolute; top: 0; width: max-content; max-width: min(200px, 45cqw); padding: 0 8px; background: var(--surface-raised); color: var(--text-muted); font-size: var(--text-xs); line-height: 1.35; }
+.seam[data-side="left"] span { right: 0; text-align: right; }
+
+.box { position: absolute; z-index: 3; top: 0; display: grid; width: max-content; min-width: 170px; max-width: min(300px, 74cqw); gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--surface-raised); box-shadow: var(--shadow-floating); font-size: var(--text-xs); pointer-events: none; }
+/* Beside the point, and never out of the plot, which would make the page wider than a phone. */
+.box[data-side="right"] { transform: translateX(clamp(calc(-1 * var(--at)), 14px, calc(var(--wide) - var(--at) - 100%))); }
+.box[data-side="left"] { transform: translateX(max(calc(-1 * var(--at)), calc(-100% - 14px))); }
+.when { color: var(--text-muted); }
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 7px; color: var(--text-secondary); }
+.row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > span:first-child { grid-column: 1 / 3; }
+.row i { width: 10px; height: 3px; border-radius: 2px; background: var(--mine); }
+[data-kind="bars"] .row i { height: 10px; border-radius: 3px; }
+.row b { padding-left: 14px; color: var(--foreground); font-weight: 500; white-space: nowrap; }
+.row small { grid-column: 1 / -1; color: var(--text-muted); font-size: inherit; text-align: right; }
+.row[data-sum] { border-top: 1px solid var(--border-subtle); padding-top: 4px; }
+
+.names { position: relative; grid-row: 2; grid-column: 3; width: 108px; margin-block: 8px; color: var(--text-secondary); font-size: var(--text-xs); }
+.names span { position: absolute; right: 0; left: 0; display: block; overflow: hidden; padding-left: 14px; line-height: 1.2; text-overflow: ellipsis; transform: translateY(-50%); white-space: nowrap; }
+.names i { position: absolute; top: calc(50% - 1px); left: 0; width: 9px; height: 2px; border-radius: 1px; background: var(--mine); }
+.dates { position: relative; grid-row: 3; grid-column: 2; height: 18px; color: var(--text-muted); font-size: var(--text-xs); }
+.dates span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.dates span[data-first] { transform: none; }
+
+.marks { position: relative; grid-row: 1; grid-column: 2; height: 24px; }
+.mark { position: absolute; top: 0; display: inline-flex; min-width: 24px; height: 24px; align-items: center; justify-content: center; gap: 1px; border: 0; border-radius: 12px; padding: 0 4px; background: none; color: var(--text-muted); font: inherit; font-size: 11px; transform: translateX(-50%); cursor: pointer; }
+.mark:hover, .mark:focus-visible { background: color-mix(in oklab, var(--foreground) 7%, transparent); color: var(--foreground); }
+.mark svg { flex: none; fill: currentColor; }
+.mark[data-kind="unusual"] { color: var(--warning); }
+.told { display: grid; max-width: 260px; gap: 3px; text-align: left; }
+.told1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* There is no room for names beside the lines on a phone. The row above still has them. */
+@container series (max-width: 560px) {
+  .plot { height: 180px; }
+  .frame[data-names] { grid-template-columns: auto minmax(0, 1fr); }
+  .names { display: none; }
+}
+@media (pointer: coarse) { .legend button, .turn { min-height: 36px; } }
+@media (forced-colors: active) { .legend i, .row i, .names i, .dot, .bar, .line { forced-color-adjust: none; } }

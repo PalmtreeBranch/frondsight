@@ -65,29 +65,3 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
     where place <= ${params.add(limit)}${also.length ? ` or value = any(${params.add(also)}::text[])` : ""} order by place`, params.values);
   return rows.map(({ total, extra, ...row }) => ({ ...row, share: total ? row.visitors / total : 0, ...(extra === null ? {} : { extra }) }));
 }
-
-export interface LiveSnapshot {
-  visitors: number; minutes: number[]; pages: { path: string; visitors: number }[]; channels: { channel: string; visitors: number }[]; countries: { country: string; visitors: number }[];
-  events: { id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null; accountId: string | null; accountProps: Record<string, unknown> | null }[];
-}
-
-export async function live(site: Site): Promise<LiveSnapshot> {
-  const [current, minutes, events] = await Promise.all([
-    ask<{ visitor_id: string; exit_path: string; channel: string; country: string | null }>(site.id,
-      `select distinct on (visitor_id) visitor_id, exit_path, channel, country from frondsight.sessions s where site_id = $1 and last_at > now() - interval '5 minutes' and ${notExcluded("s")} order by visitor_id, last_at desc`, [site.id]),
-    ask<{ ago: number; n: number }>(site.id,
-      `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(*) as n from frondsight.events e where e.site_id = $1 and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.name = '$pageview' and ${notExcluded("e")} group by 1`, [site.id]),
-    ask(site.id,
-      `select e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.account_id as "accountId", a.props as "accountProps"
-       from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
-       where e.site_id = $1 and e.ts > now() - interval '24 hours' and e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit 40`, [site.id]),
-  ]);
-  const group = <K extends string>(pick: (row: (typeof current)[number]) => string | null, key: K) => {
-    const counts = new Map<string, number>();
-    for (const row of current) { const value = pick(row) ?? "Unknown"; counts.set(value, (counts.get(value) ?? 0) + 1); }
-    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([value, visitors]) => ({ [key]: value, visitors }) as Record<K, string> & { visitors: number });
-  };
-  const bars = Array.from({ length: 30 }, () => 0);
-  for (const row of minutes) if (row.ago >= 0 && row.ago < 30) bars[29 - row.ago] = row.n;
-  return { visitors: current.length, minutes: bars, pages: group(row => row.exit_path, "path"), channels: group(row => row.channel, "channel"), countries: group(row => row.country, "country"), events: events as LiveSnapshot["events"] };
-}

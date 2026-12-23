@@ -505,6 +505,7 @@
   & .insight .rowValue[data-result] { width: var(--beside); }
   & .insight .listRow .delta { width: var(--beside); justify-content: flex-end; font-variant-numeric: tabular-nums; }
   & .insight .cardFoot { margin-top: 2px; }
+  & .insight .world { min-height: calc(5 * 36px + 4 * 2px); padding: 4px 6px 6px; }
 
   & .quality { display: grid; gap: 10px; }
   & .quality .cardTitle { padding: 0 2px; font-size: var(--v2-text-label, 14px); }
