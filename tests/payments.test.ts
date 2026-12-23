@@ -489,6 +489,8 @@ describe("whose turn it is", () => {
       const own = await waiting(id, never); await sql(`update frondsight.workspaces set ${change} where id = $1`, [own]); if (id === "over" || id === "last") await sql("update frondsight.billing set status = 'canceled' where workspace_id = $1", [own]);
     }
     forget(); expect((await turns()).sort()).toEqual(["last", "open"]);
+    // Nor does anybody look at the others each time, or a thousand workspaces that are over would hold up everyone else.
+    expect((globalThis as any).__frondsightStandings.size).toBe(2);
   });
   it("goes to whoever has waited longest, and nobody gets ahead by asking often", async () => {
     await waiting("b", { asked_at: before(40) }); await waiting("a", { asked_at: before(90) }); await waiting("new", { asked_at: null, ok_at: null }); await waiting("eager", { asked_at: before(35), ok_at: before(35) }); await askStripeSoon("eager");
