@@ -28,7 +28,7 @@ const show = async (Page: unknown, query: Record<string, string> = {}, who = new
   String(await who.show(props => createElement(Providers, { service: { hosted: hosted(), support: supportEmail() ?? null }, children: createElement(Page as ComponentType<any>, props) }), {}, query));
 const words = (html: string) => html.replace(/<(script|style)[^>]*>.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 /** What stands above every page for the public, and nothing else of it. */
-const strip = async () => { const text = words(await show(() => createElement(PublicFrame, null, "")))!; return /^Skip to the content (.*?) ?FrondSight Pricing/.exec(text)![1]; };
+const strip = async () => words(/<header[^>]*>(.*?)<a href="\/"/s.exec(await show(() => createElement(PublicFrame, null, "")))![1]);
 const customer = async () => { const workspace = await workspaceIn("active"); await makeMember("kim@example.com", "admin", workspace); await insert("agreements", { workspace_id: workspace, company: "Example Ltd", country: "Sweden", accepted_by: "kim@example.com", terms: "x", dpa: "x" }); };
 const link = async (...args: string[]) => { const lines: string[] = []; await operate(args, line => lines.push(line)); return new URL(lines.find(line => line.startsWith("https://"))!).searchParams.get("token")!; };
 

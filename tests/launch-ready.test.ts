@@ -100,7 +100,7 @@ describe("start", () => {
     const app = join(pad.folder, "../../lib/legal/texts.ts"), database = join(pad.folder, "postgres/init.sh"), built = () => pad.rig.built.splice(0), more = (file: string) => writeFileSync(file, `${readFileSync(file, "utf8")}\n`);
     expect((await pad.run(["prepare"])).said).toMatch(/Everything is built\./); expect(built()).toEqual(["db", "web"]);
     // The registry does not answer from here on. Nobody notices it, whatever changes in the settings or next to what goes into an image.
-    pad.rig.broken = "build"; mkdirSync(join(pad.folder, "../../docs")); writeFileSync(join(pad.folder, "../../docs/new.md"), "");
+    pad.rig.broken = "build"; mkdirSync(join(pad.folder, "../../tests")); writeFileSync(join(pad.folder, "../../tests/new.test.ts"), "");
     for (const words of [["start"], ["signup", "off"], ["prepare"], ["start"]]) { pad.rig.front = true; const { code, said } = await pad.run(words); expect(code, said).toBe(0); }
     expect(built()).toEqual([]); expect(pad.value("SIGNUP")).toBe("off");
     pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; const copy = await pad.run(["rehearse"]); expect(copy.said, copy.said).toContain("The copy was ready after"); expect(built()).toEqual([]);

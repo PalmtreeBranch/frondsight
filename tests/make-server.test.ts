@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openCompany, TOKENS, type Company, type Exchange, type Trouble } from "./server-company.ts";
 
 /** The program that makes a server at Hetzner Cloud, against a made-up company. It was never tried with a real account. */
@@ -13,6 +13,8 @@ const NAME = "stats.example.com", SMALL = ["--name", NAME, "--place", "hel1", "-
 const STEPS = ["/ssh_keys", "/firewalls", "/primary_ips", "/servers", "/servers/{id}/actions/change_type", "/servers/{id}/actions/poweron", "/primary_ips/{id}/actions/change_dns_ptr", "/servers/{id}/actions/change_protection", "/primary_ips/{id}/actions/change_protection"];
 /** The pauses of the script are a hundred times shorter here. */
 const QUICK = "data:text/javascript,const real=setTimeout;globalThis.setTimeout=(run,ms,...more)=>real(run,ms/100,...more)";
+// Each step starts a program of its own, which takes a while on a machine that is busy with other things.
+vi.setConfig({ testTimeout: 120_000 });
 let home: string;
 beforeAll(() => { home = mkdtempSync(join(tmpdir(), "fs-server-")); mkdirSync(join(home, ".ssh")); writeFileSync(join(home, ".ssh/id_ed25519.pub"), `${HALF} somebody@laptop\n`); });
 afterAll(() => { rmSync(home, { recursive: true, force: true }); });
