@@ -42,7 +42,8 @@ const CURRENCIES = new Set(Intl.supportedValuesOf("currency")), AMOUNTS = new Se
 /** The name of a column without what a file adds to it, and the currency that stands in it: "Amount spent (SEK)", "Start Date (in UTC)", "campaign_name". */
 export function headOf(cell: string): { name: string; currency: string | null } {
   const name = cell.normalize("NFC").toLowerCase().replace(/[\u2010-\u2013]/g, "-").replace(/[\s_]+/g, " ").trim().replace(/ in account currency$/, "").replace(/ \((in )?(utc|gmt)\)$/, "");
-  const [, bare, sign] = /^(.+?) \(?([a-z]{3})\)?$/.exec(name) ?? [], currency = sign?.toUpperCase();
+  // "Cost SEK" names one, and "Cost all" does not, although ALL is the money of Albania.
+  const [, bare] = /^(.+?) \(?[a-z]{3}\)?$/.exec(name) ?? [], currency = /\(([a-z]{3})\)\s*$/i.exec(cell)?.[1].toUpperCase() ?? /\s([A-Z]{3})\s*$/.exec(cell)?.[1];
   return currency && CURRENCIES.has(currency) && AMOUNTS.has(bare) ? { name: bare, currency } : { name, currency: null };
 }
 /** Where each column stands in a line. Empty when the line names none. */

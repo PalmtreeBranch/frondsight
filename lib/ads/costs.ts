@@ -86,6 +86,6 @@ export function parseCost(input: any, site: CostSite): Cost {
   const given = input && typeof input === "object" && !Array.isArray(input) ? input : null, asked = given?.currency, currency = asked ? currencyIn(asked) : site.currency;
   if (!currency) throw new Error("Give the currency as three letters, such as SEK.");
   if (currency !== site.currency && !site.convert) throw new Error(capital(otherCurrency(currency, site.currency)));
-  const { currency: _, ...rest } = given ?? {}, row = parseSpend(given ? rest : input, site);
+  const { currency: _, ...rest } = given ?? {}, row = parseSpend(given ? rest : null, site);
   return { ...row, currency, impressions: counted(given.impressions, "impressions"), clicks: counted(given.clicks, "clicks") };
 }
