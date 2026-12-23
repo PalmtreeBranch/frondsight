@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invite, resendInvitation, withdrawInvitation } from "@/app/actions/people";
 import { AboutAddress } from "@/components/account/help";
 import { useAct } from "@/components/app/act";
@@ -12,19 +12,22 @@ import { Input } from "@/components/arc/input/input";
 import type { Roster } from "@/lib/accounts/roster.ts";
 import { ROLES, type Role } from "@/lib/auth/roles.ts";
 import { PlaceFields, SiteNames, sitesOf, type Place } from "./people-place";
+import styles from "./people-place.module.css";
 
 /** The form that asks somebody in. `first` is the site that a link to this page named, and `opens` the page of it where they land. */
 export function InviteForm({ workspace, sites, first, opens }: { workspace: { id: string }; sites: Roster["sites"]; first?: string; opens?: string }) {
   const begin: Place = { role: "viewer", all: !first, ticked: first ? [first] : [] };
-  const { busy, error, act } = useAct(), toast = useToast(), [place, setPlace] = useState(begin), [lands, setLands] = useState(opens);
-  return <form className={cx(ui.card, ui.form)} onSubmit={event => {
+  const { busy, error, act } = useAct(), toast = useToast(), [place, setPlace] = useState(begin), [lands, setLands] = useState(opens), box = useRef<HTMLFormElement>(null);
+  // A link that names a site is about this form, which stands below everybody who is here already. The frame begins at the top, so this comes after it.
+  useEffect(() => { if (!first) return; const next = requestAnimationFrame(() => { box.current?.scrollIntoView({ block: "start" }); box.current?.querySelector("input")?.focus({ preventScroll: true }); }); return () => cancelAnimationFrame(next); }, [first]);
+  return <form ref={box} className={cx(ui.card, ui.form, styles.invite)} onSubmit={event => {
     event.preventDefault(); const form = event.currentTarget, email = String(new FormData(form).get("email"));
     // Back to the smallest role, so that nobody becomes an admin because the one before was meant to.
     act(() => invite(workspace.id, { email, role: place.role, sites: sitesOf(place), opens: lands ?? null }), asked => { toast("Invitation sent", `We have written to ${asked.email}.`); form.reset(); setPlace(begin); });
   }}>
-    <Input label="Email" name="email" type="email" autoComplete="off" autoFocus={!!first} required />
+    <Input label="Email" name="email" type="email" autoComplete="off" required />
     <div className={ui.fields}><PlaceFields place={place} onChange={setPlace} sites={sites} /></div>
-    {lands && <p className={ui.hint}>They land on <span className={ui.code}>{lands}</span>. <Button size="sm" variant="ghost" onClick={() => setLands(undefined)}>Let them begin with the overview</Button></p>}
+    {lands && <div className={ui.row}><p className={ui.hint}>They land on <span className={ui.code}>{lands}</span>.</p><Button size="sm" variant="secondary" onClick={() => setLands(undefined)}>Begin with the overview instead</Button></div>}
     {error && <Alert tone="danger" title={error} />}
     <div><Button type="submit" loading={busy}>Send invitation</Button></div>
     <AboutAddress whose="their" />

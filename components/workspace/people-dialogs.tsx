@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { changeMember, giveOwnership, removeMember } from "@/app/actions/people";
 import type { Result } from "@/app/actions/run";
 import { useAct } from "@/components/app/act";
 import { ConfirmDialog, useWayBack } from "@/components/app/confirm";
 import { useService, useToast } from "@/components/app/providers";
-import { ui } from "@/components/app/ui";
+import { cx, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
@@ -28,8 +28,8 @@ interface Asked { workspace: Workspace; person: Listed; roster: Roster; open: bo
 function useLeft() {
   const [kept, setKept] = useState<string[]>([]);
   const list = (left: Left[], title: string) => left.length > 0 && <fieldset className={styles.choice}><legend>{title}</legend>
-    <div className={styles.left}>{left.map(({ id, name, about }) => <Checkbox key={id} label={name} description={about} checked={!kept.includes(id)} onCheckedChange={on => setKept(on === true ? kept.filter(one => one !== id) : [...kept, id])} />)}</div>
-    <p className={ui.hint}>What you leave unticked goes on in your name.</p>
+    <div className={cx(ui.group, styles.left)}>{left.map(({ id, name, about }) => <Checkbox key={id} label={name} description={about} checked={!kept.includes(id)} onCheckedChange={on => setKept(on === true ? kept.filter(one => one !== id) : [...kept, id])} />)}</div>
+    <p className={cx(ui.hint, styles.below)}>What you leave unticked goes on in your name.</p>
   </fieldset>;
   return { list, keep: (left: Left[]) => left.filter(({ id }) => kept.includes(id)).map(({ id }) => id) };
 }
@@ -39,11 +39,13 @@ const nameIn = ({ sites }: Roster) => (id: string) => sites.find(site => site.id
 
 /** A dialog with a form, for what can be changed again. */
 function FormDialog({ title, text, submit, action, open, onOpenChange, children }: { title: string; text?: string; submit: string; action: () => Promise<Result>; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  const { busy, error, setError, act } = useAct(), { way } = useWayBack();
-  return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}><DialogContent title={title} description={text} {...way}>
-    <form className={ui.form} onSubmit={event => { event.preventDefault(); act(action, () => onOpenChange(false)); }}>
+  const { busy, error, setError, act } = useAct(), { way } = useWayBack(), form = useRef<HTMLFormElement>(null);
+  // The cursor begins with what there is to choose or to type, and not with the cross that closes it.
+  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked, input"); if (first) { event.preventDefault(); first.focus(); } };
+  return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}><DialogContent title={title} description={text} {...way} onOpenAutoFocus={begin}>
+    <form ref={form} className={ui.form} onSubmit={event => { event.preventDefault(); act(action, () => onOpenChange(false)); }}>
       {children}{error && <Alert tone="danger" title={error} />}
-      <div className={ui.row}><Button type="submit" loading={busy}>{submit}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
+      <div className={cx(ui.row, styles.foot)}><Button type="submit" loading={busy}>{submit}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
     </form>
   </DialogContent></Dialog>;
 }

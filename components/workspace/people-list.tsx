@@ -22,10 +22,10 @@ export function PeopleList({ workspace, me, roster, editable, parting, onPasswor
   // A new key for each question, so that nothing of the one before is still ticked.
   const ask = (what: "change" | "owner" | "remove", person: Listed) => { setAsking({ what, person, at: Date.now() }); setOver(undefined); setOpen(true); };
   const { people } = roster, mine = people.find(person => person.id === me), alone = people.filter(person => everywhere(person.role)).length < 2, names = (ids: string[] | null) => ids && roster.sites.filter(site => ids.includes(site.id)).map(({ name }) => name);
-  const question = asking && { key: asking.at, workspace, person: asking.person, roster, open, onOpenChange: setOpen, over: setOver };
+  const question = asking && { workspace, person: asking.person, roster, open, onOpenChange: setOpen, over: setOver };
   return <div className={ui.stack}>
     <div className={ui.group}>{people.map(person => <div key={person.id} className={ui.item}>
-      <div className={ui.itemText}><span><strong>{person.email}</strong>{(person.owner || person.id === me) && <span className={styles.badges}>{person.id === me && <Badge size="sm">You</Badge>}{person.owner && <Tooltip content="Nobody can remove the owner or change their role."><span tabIndex={0}><Badge size="sm">Owner</Badge></span></Tooltip>}</span>}</span>
+      <div className={ui.itemText}><div className={styles.who}><strong>{person.email}</strong>{(person.owner || person.id === me) && <span>{person.id === me && <Badge size="sm">You</Badge>}{person.owner && <Tooltip content="Nobody can remove the owner or change their role."><span tabIndex={0}><Badge size="sm">Owner</Badge></span></Tooltip>}</span>}</div>
         <span className={ui.hint}>{ROLES[person.role].label}. <SiteNames sites={names(person.sites)} />. Here since {person.since}.{editable && person.id === me && (alone ? hosted && " To leave, make somebody else an admin first." : !person.owner && " Another admin has to change your role.")}</span></div>
       {editable && person.id !== me && !person.owner && <DropdownMenu label="Manage" name={`Manage ${person.email}`} items={[
         { label: "Change", onSelect: () => ask("change", person) },
@@ -37,6 +37,6 @@ export function PeopleList({ workspace, me, roster, editable, parting, onPasswor
     </div>)}</div>
     {over && over.withdrawn.length > 0 && <Alert tone="info" title={over.withdrawn.length === 1 ? "An invitation that they sent has ended" : `${several(over.withdrawn.length, "invitation")} that they sent have ended`}>{over.withdrawn.join(", ")}. Invite them again if they should still come.</Alert>}
     {over && over.ended.length > 0 && <Alert tone="info" title="Something else of theirs has ended">{over.ended.join(", ")}. It was made while the list stood open.</Alert>}
-    {question && (asking.what === "change" ? <ChangeDialog {...question} /> : asking.what === "remove" ? <RemoveDialog {...question} /> : <OwnerDialog {...question} />)}
+    {question && (asking.what === "change" ? <ChangeDialog key={asking.at} {...question} /> : asking.what === "remove" ? <RemoveDialog key={asking.at} {...question} /> : <OwnerDialog key={asking.at} {...question} />)}
   </div>;
 }
