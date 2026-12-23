@@ -25,7 +25,7 @@ export const isRight = (value: unknown): value is Right => typeof value === "str
 const VIEWER: Right[] = ["read", "visits", "money"], EDITOR: Right[] = [...VIEWER, "notes", "manage", "share", "send", "bots", "spend"];
 export const ROLES = {
   viewer: { label: "Viewer", hint: "Sees every report and changes nothing.", rights: VIEWER },
-  editor: { label: "Editor", hint: "Runs sites: funnels, alerts, notes, goals, links and connections. No people, no bill, and nothing is deleted for good.", rights: EDITOR },
+  editor: { label: "Editor", hint: "Runs sites: funnels, alerts, notes, goals, links and connections. No people, no bill, and no deleting a site or what was counted there.", rights: EDITOR },
   admin: { label: "Admin", hint: "Does everything, with people, keys, the bill and the data.", rights: Object.keys(RIGHTS) as Right[] },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 export type Role = keyof typeof ROLES;

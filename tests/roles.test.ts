@@ -55,7 +55,7 @@ describe("the table of rights", () => {
     for (const right of ["people", "keys", "plan", "export", "erase", "delete"] as const) { expect(needs(right)).toBe("admin"); expect(rolesWith(right)).toEqual(["admin"]); }
     expect(rolesWith("manage")).toEqual(["editor", "admin"]); for (const { label, hint } of Object.values(ROLES)) expect(`${label} ${hint}`).toMatch(/^[A-Z].*\.$/);
     // There is no bill on an install of one's own, so nobody reads of one there.
-    expect(hintOf("editor", true)).toContain("no bill"); expect(hintOf("editor", false)).toBe("Runs sites: funnels, alerts, notes, goals, links and connections. No people, and nothing is deleted for good."); expect(hintOf("admin", false)).toBe("Does everything, with people, keys and the data."); expect(hintOf("viewer", false)).toBe(ROLES.viewer.hint);
+    expect(hintOf("editor", true)).toContain("no bill"); expect(hintOf("editor", false)).toBe("Runs sites: funnels, alerts, notes, goals, links and connections. No people, and no deleting a site or what was counted there."); expect(hintOf("admin", false)).toBe("Does everything, with people, keys and the data."); expect(hintOf("viewer", false)).toBe(ROLES.viewer.hint);
   });
   it("is the only place that says what a role is good for", () => {
     // Whatever compares a role with a word forgets somebody as soon as there is one more role: `can` knows them all. These few ask who somebody is, and not what they may do.
@@ -338,7 +338,7 @@ describe("an invitation", () => {
     expect(await joinPage(link("new@example.com"))).toMatchObject({ sites: ["Site one"], workspace: "Acme", role: "viewer" }); expect(await first()).toMatchObject({ sites: ["Site one"], opens: "/one/goals?period=30d" });
     const { member, workspace: into, opens: to } = await join({ token: link("new@example.com"), password: PASSWORD, headers: new Headers() }); expect([into, to]).toEqual([workspace, "/one/goals?period=30d"]); expect(await place(workspace, member)).toEqual({ role: "viewer", only_sites: ["one"] });
     expect(await wayIn(member.id, workspace, to)).toBe("/one/goals?period=30d"); expect(await wayIn(member.id, workspace, "/two")).toBe("/one"); await changePlace(ann.id, workspace, member.id, { role: "viewer", sites: ["two"] }); expect(await wayIn(member.id, workspace, to)).toBe("/two");
-    await ask(workspace, ann, { email: "ed@example.com", role: "editor", sites: ["one", "two", "three"] }); [{ headers, text }] = box.letters.slice(-1); expect(headers.subject).toBe("You are invited to a workspace on FrondSight"); expect(text).toContain("invites you to 3 sites of “Acme” on FrondSight"); expect(text).toContain("As an editor you see every report of them and change settings, funnels");
+    await ask(workspace, ann, { email: "ed@example.com", role: "editor", sites: ["one", "two", "three"] }); [{ headers, text }] = box.letters.slice(-1); expect(headers.subject).toBe("You are invited to a workspace on FrondSight"); expect(text).toContain("invites you to 3 sites of “Acme” on FrondSight"); expect(text).toContain("As an editor you see every report of them and change settings, funnels, alerts, notes, links and connections. You cannot delete a site or what was counted there.");
     await ask(workspace, ann, { email: "ad@example.com", role: "admin", sites: ["one"] }); expect(box.letters.at(-1)!.text).toContain("invites you to every site of “Acme” on FrondSight");
   });
   it("leads nowhere but to a page of a site that it opens", async () => {

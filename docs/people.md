@@ -27,7 +27,7 @@ Where somebody may not do something, the button is not there, or the page says t
 
 Everybody is in for all sites, also for those that come later, or only for the ones that an admin ticked. That suits a client who should see their own site and no other.
 
-Whoever is in for some sites finds no trace of the rest: not in a list or a total, not in a message, and not with a key or an assistant of theirs. They do not see who else works there either, apart from the owner. A note tells only those who are in for all sites who wrote it. On a service, an editor also sees the addresses of whoever may open the same site, to choose who gets its messages. An admin is always in for all sites.
+Whoever is in for some sites finds no trace of the rest: not in a list or a total, not in a message, and not with a key or an assistant of theirs. They do not see who else works there either, apart from the owner. A note tells only those who are in for all sites who wrote it. An editor also sees the addresses of whoever may open the same site, to choose who gets its messages. An admin is always in for all sites.
 
 A site that is deleted leaves every list. Somebody who was in for that one alone sees nothing any more, until an admin gives them another.
 

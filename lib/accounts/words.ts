@@ -9,7 +9,7 @@ export function intoWhat(sites: string[] | null, workspace: string, write = (nam
 }
 const DOES: Record<Role, (it: string) => string> = {
   viewer: it => `As a viewer you see every report of ${it} and change nothing.`,
-  editor: it => `As an editor you see every report of ${it} and change settings, funnels, alerts, notes, links and connections. Nothing is deleted for good.`,
+  editor: it => `As an editor you see every report of ${it} and change settings, funnels, alerts, notes, links and connections. You cannot delete a site or what was counted there.`,
   admin: it => `As an admin you see every report of ${it} and change everything, with people, keys, the plan and the data.`,
 };
 export const youDo = (role: Role, sites: string[] | null): string => DOES[role](sites?.length === 1 ? "it" : "them");
