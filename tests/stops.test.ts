@@ -27,6 +27,11 @@ describe("the link at the end of a mail", () => {
     expect(Object.fromEntries(["cache-control", "referrer-policy", "x-robots-tag"].map(name => [name, page.headers.get(name)]))).toEqual({ "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
     expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
+  it("speaks of an account only where everybody who gets a mail has one", async () => {
+    const hint = async () => /<small>(.*?)<\/small>/.exec(await (await get(stopLink("s1", "alerts", jo))).text())![1];
+    expect(await hint()).toBe("Nothing changes before you press the button. Mails about your account still come.");
+    const back = hostedOn({ HOSTED: undefined }); try { expect(await hint()).toBe("Nothing changes before you press the button."); } finally { back(); }
+  });
   it("stops them by its button, and lets them come again", async () => {
     const link = stopLink("s1", "weekly", jo), stopped = await press(await get(link), link), text = await stopped.clone().text();
     expect(text).toContain("This address no longer gets the summary of each week for Shop.");

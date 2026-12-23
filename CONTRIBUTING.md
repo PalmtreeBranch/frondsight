@@ -36,7 +36,8 @@ npm run typecheck && npm test
 | `lib/query/` | The reports. `attribution.ts` gives credit for signups and payments, `funnels.ts` runs funnels. |
 | `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. Its page in the documentation is made from it: a test names each setting and field that has no sentence yet in `lib/docs/answers.ts`, and `node --env-file-if-exists=.env scripts/api-docs.ts` makes the examples. |
 | `lib/sync/` | Reading from other databases. |
-| `lib/alerts/` | Alert rules, Slack, email and the weekly summary. |
+| `lib/alerts/` | Alerts and summaries: what they are about, what they say, where they go, and the list of what was sent. `lib/hooks/` writes to chats and programs, `lib/push/` to phones. |
+| `lib/reports/changes.ts` | What a program can change, such as alerts. A new change goes here once. |
 | `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. The version before has to work with the new tables too, because both run side by side during an update, and `./service.sh back` leads back to it. So add first, and take away only in a later version. |
 | `deploy/hosted/`, `scripts/operator.ts` | Everything that runs the service on one server, and the commands for it. |
 | `app/`, `components/app/` | The dashboard. |

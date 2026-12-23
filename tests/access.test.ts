@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import * as ads from "../app/actions/ads.ts";
+import * as alerts from "../app/actions/alerts.ts";
 import * as apps from "../app/actions/apps.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
@@ -58,7 +59,7 @@ async function fill(id: string, workspace: string, email: string) {
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
     paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
-    funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }),
+    funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }), sent: await of("sent", { kind: "quiet", key: "x", place: "none", rule: `Quiet at ${id}`, try_at: null, about: { type: "alert.accounts", path: `/${id}`, accounts: ["acme"], words: { subject: `Said at ${id}`, body: "x", ready: true } } }),
   };
 }
 async function service() {
@@ -86,7 +87,7 @@ const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark:
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
   saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
-  setExcluded: site => sites.setExcluded(site, "acme", true), previewRule: site => sites.previewRule(site, quiet), saveRule: (site, of) => sites.saveRule(site, quiet, of.rule), toggleRule: (site, of) => sites.toggleRule(site, of.rule, false), deleteRule: (site, of) => sites.deleteRule(site, of.rule),
+  setExcluded: site => sites.setExcluded(site, "acme", true), saveRule: (site, of) => alerts.saveRule(site, quiet, of.rule), toggleRule: (site, of) => alerts.toggleRule(site, of.rule, false), deleteRule: (site, of) => alerts.deleteRule(site, of.rule), testRule: site => alerts.testRule(site, quiet), sendAgain: (site, of) => alerts.sendAgain(site, Number(of.sent)),
   createKey: site => sites.createKey(site, "Taken", "read"), deleteKey: (site, of) => sites.deleteKey(site, of.key),
   lookAtSource: (site, of) => sources.lookAtSource(site, of.source, "SOURCE_MAIN_URL"), testSource: site => sources.testSource(site, input), saveSource: (site, of) => sources.saveSource(site, of.source, input), syncNow: (site, of) => sources.syncNow(site, of.source), toggleSource: (site, of) => sources.toggleSource(site, of.source, false), deleteSource: (site, of) => sources.deleteSource(site, of.source, true),
   linkStripe: site => payments.linkStripe(site, form({ key: "rk_live_short" })), askStripe: site => payments.askStripe(site), saveStripe: site => payments.saveStripe(site, form({ secret: "whsec_taken" })), unlinkStripe: site => payments.unlinkStripe(site),
@@ -114,15 +115,14 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
     for (const name of Object.keys(ACTIONS)) {
       expect(await call(bob, name, "ours", ours), name).toEqual(refused(noSite)); expect(await call(bob, name, "none", ours), name).toEqual(refused(noSite));
-      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); if (name !== "previewRule") expect(await call(vic, name, "ours", ours), name).toEqual(refused(onlyAdmin));
+      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); expect(await call(vic, name, "ours", ours), name).toEqual(refused(onlyAdmin));
     }
-    expect(await call(vic, "previewRule", "ours", ours)).toMatchObject({ ok: true });
     expect(await everything(ours)).toEqual(before);
   });
   it("finds nothing of another site by its id", async () => {
@@ -130,8 +130,8 @@ describe("an action about a site", () => {
     for (const name of Object.keys(ACTIONS)) { await call(bob, name, "theirs", ours); expect(await everything(ours), name).toEqual(before); }
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
-    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, key: ours.workspace, source: ours.workspace, link: ours.workspace };
-    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
+    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace };
+    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
   });
   it("is not upset by nonsense where an id belongs", async () => {
     const before = await everything(ours);
@@ -148,7 +148,7 @@ describe("an action about a site", () => {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
       // Who may not do it at all reads that first.
-      expect(await call(vic, name, "ours", ours), name).toEqual(refused(["removeSite", "deleteSite"].includes(name) ? noSite : name === "previewRule" ? /^The trial/ : onlyAdmin));
+      expect(await call(vic, name, "ours", ours), name).toEqual(refused(["removeSite", "deleteSite"].includes(name) ? noSite : onlyAdmin));
       if (name === "removeSite") await reopenSite("ours");
     }
   });
@@ -191,13 +191,15 @@ describe("a page", () => {
   const pages = Object.fromEntries(files.map(name => [name, { load: () => import(/* @vite-ignore */ `${folder}${name}`), params: (of: Home) => ({ id: name.startsWith("funnels") ? of.funnel : name.startsWith("alerts") ? of.rule : "acme", name: "order" }) }]));
   const idOf = async (name: string, of: Home) => (name.startsWith("visits") ? { id: (await sql("select s.id from frondsight.sessions s join frondsight.sites t on t.id = s.site_id where t.workspace_id = $1 limit 1", [of.workspace]))[0].id } : {});
   const see = async (who: Browser, name: string, site: string, of: Home) => who.show((await pages[name].load()).default, { site, ...pages[name].params(of), ...await idOf(name, of) }), free = ["layout.tsx", "settings/page.tsx"];
+  /** Where somebody is led who may not write there. */
+  const FOR_EDITORS: Record<string, (of: Home) => RegExp> = { "funnels/new/page.tsx": () => /^\/ours\/funnels$/, "funnels/[id]/edit/page.tsx": of => new RegExp(`^/ours/funnels/${of.funnel}$`), "alerts/new/page.tsx": () => /^\/ours\/alerts$/, "alerts/[id]/edit/page.tsx": of => new RegExp(`^/ours/alerts/${of.rule}$`) };
   beforeEach(service);
 
   it("is not there for a stranger, asks who is not signed in, and shows itself to a viewer", async () => {
     expect(files.length).toBeGreaterThan(15);
     for (const name of files) {
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
-      const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(name === "funnels/new/page.tsx" ? /^\/ours\/funnels$/ : name === "funnels/[id]/edit/page.tsx" ? `/ours/funnels/${ours.funnel}` : /^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
+      const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(FOR_EDITORS[name]?.(ours) ?? /^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       expect(await see(ann, name, "ours", ours), name).toMatch(/^(<!--.*?-->)*</);
     }
   });
@@ -235,7 +237,7 @@ describe("a page", () => {
 describe("a route of the dashboard", () => {
   const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => !["download", "import", "search"].includes(name));
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
-  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
+  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], ...quiet }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   beforeEach(service);
 
@@ -304,7 +306,7 @@ describe("an install of one's own", () => {
     expect(Object.keys(PLAN)).toHaveLength(6); for (const who of [ann, vic, nobody]) for (const [name, act] of Object.entries(PLAN)) expect(await who.run(() => act(ours.workspace)), name).toEqual(refused("This install does not offer that."));
   });
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
-    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
+    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
     const acts: (() => Promise<unknown>)[] = [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))];
     for (const act of acts) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
     expect(await everything(ours)).toEqual(before);

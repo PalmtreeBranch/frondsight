@@ -1,10 +1,12 @@
 import { goalIn } from "@/lib/aim.ts";
 import { json } from "@/lib/api/http.ts";
-import { getRule, matches } from "@/lib/alerts/rules.ts";
+import { getRule, looksAtAccounts, matches } from "@/lib/alerts/rules.ts";
+import { askedOf, listSent, OTHERS, RESULTS } from "@/lib/alerts/sent.ts";
+import { can, type Role } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { Gate, isBusy } from "@/lib/core/gate.ts";
-import type { Site } from "@/lib/core/sites.ts";
+import { plural, type Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
@@ -34,10 +36,10 @@ class Missing extends Error { status = 404; }
 class TooLarge extends Missing { status = 413; }
 const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters, kind: query.kind || null });
 /** Tables of how things are now, whatever the period says. */
-const NOW = new Set(["accounts", "alert"]);
+const NOW = new Set(["accounts", "alert", "sent"]);
 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
-const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters) => Promise<string>> = {
+const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters, role: Role) => Promise<string>> = {
   async sources(site, range, query, filters) {
     const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
     return toCsv([SOURCE_BY[by].label, "Visitors", "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [valueLabel(by, row.value, links), row.visitors, row.leads, ...(goal ? [row.goals] : []), row.signups, row.customers, ...(recurring ? [cents(row.recurring)] : []), row.revenue, row.cost]));
@@ -75,6 +77,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async alert(site, _, query) {
     const rule = await getRule(site.id, query.id);
     if (!rule) throw new Missing("This alert no longer exists.");
+    if (!looksAtAccounts(rule)) throw new Missing(`This alert is about what happens, so there is no list of ${plural(site.account_noun)} that match.`);
     const rows = await matches(site.id, rule, 50_000), keys = keysOf(rows);
     return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...keys.map(key => row.props[key])]));
   },
@@ -102,6 +105,12 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
     const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, ["last_seen", "created", "events", "revenue", "likely"]), perPage: 50_000 }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
     return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), ...keys.map(key => row.props[key])]));
+  },
+  /** A line for each message and place. Whose address it went to, and what went wrong there, is for those who can change it. */
+  async sent(site, _, query, _filters, role) {
+    const all = can(role, "manage"), asked = askedOf(query), { rows } = await listSent(site, { ...asked, limit: 20_000 });
+    return toCsv(["When", "Alert or summary", "Subject", "Text", "Id", "Where to", "Result", "Arrived", "Why not"], rows.flatMap(({ at, kind, rule, account, words, places }) => places.filter(place => !asked.result || place.state === asked.result).map(place =>
+      [at, rule?.name ?? OTHERS[kind] ?? kind, words?.subject, words && [words.body.map(part => part.text).join(""), ...words.lines].filter(Boolean).join("\n"), account, all ? place.name : place.sort, RESULTS[place.state], place.state === "sent" ? place.at : null, all ? place.why : null])));
   },
 };
 
@@ -134,10 +143,10 @@ const inTurn = (site: Site, gone: AbortSignal, make: () => Promise<string>) => n
   }).catch(fail);
 });
 
-export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async site => {
+export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
   const { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
-  const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), make = () => tables[query.report](site, range, query, readFilters(searchParams));
+  const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), make = () => tables[query.report](site, range, query, readFilters(searchParams), member.role);
   try {
     return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) {

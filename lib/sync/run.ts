@@ -1,3 +1,4 @@
+import { waits } from "../alerts/queue.ts";
 import { countedAll } from "../money/counted.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
@@ -180,6 +181,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
            ${toCount("e", true) || "returning case when xmax <> 0 then 1 end as before"}`,
           [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), kept.map((event, i) => money[i]?.amount ?? event.revenue), kept.map((event, i) => money[i]?.currency ?? event.currency), column("key"), money.map(one => one?.was ?? null), money.map(one => one?.wasCurrency ?? null)]);
         tallyEvents(db, hosted() ? rows : []);
+        await waits(db, ...kept.map(event => ({ siteId: site.id, name: event.name, ts: event.at, revenue: event.revenue, dedupe: event.key })));
         fresh = rows.filter(row => row.before === null).length;
       }
       await touches.save(db, site.id, source.id);

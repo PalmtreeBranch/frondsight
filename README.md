@@ -40,11 +40,11 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Recurring revenue.** What subscriptions bring in a month, and why it changed: new, back, upgraded, downgraded, lost. By plan, by campaign, or by anything you know about the account. It comes from Stripe, from the table where you keep the customers you invoice yourself, or from both. [How it is counted](docs/attribution.md#recurring-revenue).
 
-**Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels and alerts](docs/funnels.md).
+**Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels](docs/funnels.md).
 
 ![A funnel from signup to the first real use, with how many got to each step and how many stopped](docs/funnel.png)
 
-**Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
+**Alerts** by mail, in Slack, Discord or Teams, on your phone, or at a web address of yours: when something happens, somebody pays, an account gets stuck or the traffic jumps. A summary every Monday, and one every morning if you want it. [Alerts and summaries](docs/alerts.md).
 
 **The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude, ChatGPT and other assistants](docs/claude.md) can read all of it, and so can [your own code](docs/api.md) over HTTP.
 

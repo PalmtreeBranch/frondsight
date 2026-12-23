@@ -1,5 +1,6 @@
 import { sha256 } from "../core/secret.ts";
 import { tx, type Queryable } from "../core/db.ts";
+import { forgetMessages, tellErased } from "../alerts/forget.ts";
 
 type Kind = "account" | "user" | "customer" | "lead";
 /** What is left of an erased id: enough to recognise it when it is sent again, and nothing that says whose it was. */
@@ -45,9 +46,10 @@ export async function eraseAccount(siteId: string, accountId: string): Promise<E
     await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
     await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
     for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
-    // A message that waits for its next try can name several accounts.
-    await db.query("delete from frondsight.sent where site_id = $1 and about -> 'accounts' ? $2", [siteId, accountId]);
+    // Until somebody signed up, a message can have named them by their number at the payment company.
+    await forgetMessages(db, siteId, [accountId, ...customers], people);
     await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
+    await tellErased(db, siteId, accountId);
     return { found: true, events: events.rowCount ?? 0 };
   }, { slow: true });
 }
@@ -59,6 +61,7 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
+    await forgetMessages(db, siteId, [], [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
     return { found: true, events: events.rowCount ?? 0 };
   }, { slow: true });
