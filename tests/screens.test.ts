@@ -19,6 +19,7 @@ import { createKey } from "../lib/auth/keys.ts";
 import * as billing from "../lib/billing/billing.ts";
 import { hosted } from "../lib/core/env.ts";
 import { supportEmail } from "../lib/operator.ts";
+import { publicMessage } from "../lib/reports/mcp.ts";
 import { setupState } from "../lib/setup.ts";
 import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
@@ -173,9 +174,9 @@ describe("the theme", () => {
 
 describe("what a service says in another way", () => {
   it("names somebody to write to instead of the log of the server", async () => {
-    const fails = async () => run(async () => { throw new TypeError("x is not a function"); }), log = vi.spyOn(console, "error").mockImplementation(() => {}), jo = await signedIn();
-    expect(await fails()).toEqual({ ok: false, error: "That did not work. The server log has the details." }); expect(words(await show(jo, NotFound))).toContain("Go to the overview");
-    off = hostedOn(); expect(await fails()).toEqual({ ok: false, error: "That did not work. Try again in a moment. If it happens again, write to support@example.com." }); expect(await show(jo, NotFound)).toContain("mailto:support@example.com"); expect(log).toHaveBeenCalledTimes(2);
+    const fails = async () => run(async () => { throw new TypeError("x is not a function"); }), report = () => publicMessage(Object.assign(new Error("relation does not exist"), { code: "42P01" })), log = vi.spyOn(console, "error").mockImplementation(() => {}), jo = await signedIn();
+    expect(await fails()).toEqual({ ok: false, error: "That did not work. The server log has the details." }); expect(report()).toBe("The report could not be made. The server log has the details."); expect(words(await show(jo, NotFound))).toContain("Go to the overview");
+    off = hostedOn(); expect(await fails()).toEqual({ ok: false, error: "That did not work. Try again in a moment. If it happens again, write to support@example.com." }); expect(report()).toBe("The report could not be made. Try again in a moment. If it happens again, write to support@example.com."); expect(await show(jo, NotFound)).toContain("mailto:support@example.com"); expect(log).toHaveBeenCalledTimes(4);
   });
   it("says who made each key, as long as they are still there", async () => {
     off = hostedOn(); const id = await workspaceIn("active"), ann = await makeMember("ann@example.com", "admin", id), bo = await makeMember("bo@example.com", "admin", id); await makeSite("shop", { workspace_id: id }); await createKey("shop", "Mine", "read", ann.id); await createKey("shop", "Theirs", "read", bo.id);

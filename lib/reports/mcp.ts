@@ -1,6 +1,7 @@
 import type { Reader } from "../auth/oauth.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
+import { whereToTurn } from "../operator.ts";
 import { VERSION } from "../version.ts";
 import { reportByName, reports, type Report } from "./registry.ts";
 
@@ -83,5 +84,5 @@ function siteFor({ sites }: Reader, asked: unknown): Site {
 export function publicMessage(error: unknown): string {
   if (error instanceof Error && !("severity" in error) && !("code" in error)) return error.message;
   console.error("[frondsight] report failed:", error);
-  return "The report could not be made. The server log has the details.";
+  return `The report could not be made. ${whereToTurn()}`;
 }
