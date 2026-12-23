@@ -3,7 +3,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useTransition, type ReactNode } from "react";
 import { ScreenShell, useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { signOut } from "@/app/actions/auth";
-import type { LiveSnapshot } from "@/lib/query/web.ts";
 import { icons } from "./icons";
 import { SiteTile } from "./mark";
 import { useTheme } from "./providers";
@@ -53,7 +52,7 @@ export function AppShell({ sites, siteId, email, role, nouns, children }: { site
 }
 
 function LiveFooter({ siteId, onOpen }: { siteId: string; onOpen: () => void }) {
-  const { collapsed, compact, closeSidebar } = useScreenShell(), { data } = usePolling<LiveSnapshot>(`/api/app/${siteId}/live`, 15_000);
+  const { collapsed, compact, closeSidebar } = useScreenShell(), { data } = usePolling<{ visitors: number; minutes: number[] }>(`/api/app/${siteId}/live?brief=1`, 15_000);
   if (collapsed) return null;
   const minutes = data?.minutes ?? Array.from({ length: 30 }, () => 0), most = Math.max(...minutes, 1);
   return <button type="button" className={ui.live} onClick={() => { onOpen(); if (compact) closeSidebar(); }} aria-label={`${data?.visitors ?? 0} on the site now. Open live view`}>

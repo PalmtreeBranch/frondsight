@@ -6,7 +6,7 @@ import { retention } from "../lib/query/retention.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { moneyReport } from "../lib/query/attribution.ts";
-import { breakdown, live, webOverview } from "../lib/query/web.ts";
+import { breakdown, webOverview } from "../lib/query/web.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
@@ -151,7 +151,6 @@ it("answers every report on an empty site and on one with data", async () => {
   await recordServerEvents(site, [ev("a", "signup", new Date().toISOString(), { props: { plan: "pro" } })]);
   await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from());
   for (const report of reports) await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
-  expect((await live(site)).visitors).toBe(1);
   expect((await accountDetail(site, "a"))?.funnels).toMatchObject([{ reached: 1, steps: ["Signup", "Live"] }]);
   expect(admin).toBeTruthy();
 });

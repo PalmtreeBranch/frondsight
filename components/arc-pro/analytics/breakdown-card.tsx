@@ -2,6 +2,7 @@
 
 /* Arc Pro component. Licensed separately from the rest of this repository. See components/arc-pro/LICENSE.md. */
 import { useEffect, useState, useTransition, type CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown02Icon, ArrowUp02Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/arc/button/button";
@@ -10,6 +11,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { useAim, useQuery } from "@/components/app/controls";
+import { useRemembered } from "@/components/app/use-remembered.ts";
 import type { Result } from "@/lib/aim.ts";
 import { count, flag, money, percent, several, short } from "@/lib/format.ts";
 import { valueLabel } from "@/lib/labels.ts";
@@ -28,25 +30,30 @@ const brought = (row: ListRow, result: Result) => row.brought?.[result.key] ?? 0
 const beside = ({ label, unit }: Result) => Math.min(104, Math.max(unit === "money" ? 72 : 64, Math.ceil(label.length * 6.6)));
 interface List { id: string; rows?: ListRow[]; failed?: boolean }
 
+/** Only whoever looks at the map loads the shapes of the countries. */
+const CountryMap = dynamic(() => import("@/components/map/country-map").then(module => module.CountryMap), { ssr: false, loading: () => <p className={styles.empty} aria-busy="true">Loading…</p> });
+const LOOKS = ["list", "map"] as const;
+
 export interface BreakdownTab { key: BreakdownKey; label: string }
 /**
  * One question per card: five answers, each a filter for the whole page, and the full list one click away. Next to its
- * visitors, a row says what they brought. Which result that is follows the chart. The first list comes with the page.
+ * visitors, a row says what they brought. Which result that is follows the chart. The first list comes with the page. With
+ * `map`, countries can be seen on a map as well, and whoever prefers that finds it again the next time.
  */
-export function BreakdownCard({ siteId, title, tabs, first, empty, results = [], aim = null, currency = "EUR" }: { siteId: string; title: string; tabs: BreakdownTab[]; first: ListRow[]; empty: string; results?: Result[]; aim?: string | null; currency?: string }) {
-  const search = useSearchParams(), [tab, setTab] = useState<BreakdownKey>(tabs[0].key), [open, setOpen] = useState(false), [result] = useAim(results, aim), [byResult, setByResult] = useState(false);
+export function BreakdownCard({ siteId, title, tabs, first, empty, results = [], aim = null, currency = "EUR", map = false }: { siteId: string; title: string; tabs: BreakdownTab[]; first: ListRow[]; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean }) {
+  const search = useSearchParams(), [chosen, setTab] = useState<BreakdownKey>(tabs[0].key), [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), [result] = useAim(results, aim), [byResult, setByResult] = useState(false);
   const [loaded, setLoaded] = useState<List>({ id: "" }), [all, setAll] = useState<List>({ id: "" });
   // Which result is shown changes nothing about the numbers, so it asks for nothing.
   const asked = new URLSearchParams(search); asked.delete("aim"); asked.set("by", tab); if (results.length) asked.set("results", "1");
-  const id = asked.toString(), own = tab !== tabs[0].key;
+  const id = asked.toString(), own = mapped || tab !== tabs[0].key, need = mapped ? 300 : 6;
   const read = async (limit: number) => { const response = await fetch(`/api/app/${siteId}/breakdown?${id}&limit=${limit}`); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
   useEffect(() => {
     if (!own) return;
     let stopped = false;
-    read(6).then(rows => { if (!stopped) setLoaded({ id, rows }); }, () => { if (!stopped) setLoaded({ id, failed: true }); });
+    read(need).then(rows => { if (!stopped) setLoaded({ id: `${need} ${id}`, rows }); }, () => { if (!stopped) setLoaded({ id: `${need} ${id}`, failed: true }); });
     return () => { stopped = true; };
-  }, [id, own]); // eslint-disable-line react-hooks/exhaustive-deps
-  const state: List = own ? (loaded.id === id ? loaded : { id }) : { id, rows: first }, sorted = byResult && result;
+  }, [id, own, need]); // eslint-disable-line react-hooks/exhaustive-deps
+  const state: List = own ? (loaded.id === `${need} ${id}` ? loaded : { id, rows: tab === tabs[0].key ? first : undefined }) : { id, rows: first }, sorted = byResult && result;
   const rows = sorted ? state.rows && [...state.rows].filter(row => brought(row, sorted)).sort((a, b) => brought(b, sorted) - brought(a, sorted) || b.visitors - a.visitors) : state.rows?.filter(row => row.visitors);
   const showAll = () => { setOpen(true); if (all.id !== id || !all.rows) { setAll({ id }); read(500).then(list => setAll({ id, rows: list }), () => setAll({ id, failed: true })); } };
   const label = tabs.find(item => item.key === tab)!.label;
@@ -54,12 +61,14 @@ export function BreakdownCard({ siteId, title, tabs, first, empty, results = [],
   return <section className={`${styles.card} ${styles.insight}`} aria-label={title} style={result && { "--beside": `${beside(result)}px` } as CSSProperties}>
     <div className={styles.cardHead}>
       <h2 className={styles.cardTitle}>{title}</h2>
-      {tabs.length > 1 && <SegmentedControl className={styles.cardTabs} label={title} options={tabs.map(item => ({ value: item.key, label: item.label }))} value={tab} onValueChange={next => setTab(next as BreakdownKey)} />}
+      {(tabs.length > 1 || map) && <SegmentedControl className={styles.cardTabs} label={title} options={[...tabs.map(item => ({ value: item.key as string, label: tabs.length > 1 ? item.label : "List" })), ...(map ? [{ value: "map", label: "Map" }] : [])]} value={mapped ? "map" : tab}
+        onValueChange={next => { if (map) setLook(next === "map" ? "map" : "list"); if (next !== "map") setTab(next as BreakdownKey); }} />}
     </div>
-    <div className={styles.insightCols}><span>{label}</span>
-      {result ? [{ label: "Visitors", on: !sorted, set: () => setByResult(false) }, { label: result.label, on: !!sorted, set: () => setByResult(true) }].map(column => <button key={column.label} type="button" className={styles.colSort} aria-pressed={column.on} title={`Sort by ${column.label.toLowerCase()}`} onClick={column.set}><span>{column.label}</span></button>) : <><span>Visitors</span><span>{EXTRA[tab] ?? "Share"}</span></>}
+    <div className={styles.insightCols}><span>{mapped ? "Shaded by" : label}</span>
+      {result ? [{ label: "Visitors", on: !sorted, set: () => setByResult(false) }, { label: result.label, on: !!sorted, set: () => setByResult(true) }].map(column => <button key={column.label} type="button" className={styles.colSort} aria-pressed={column.on} title={`${mapped ? "Shade" : "Sort"} by ${column.label.toLowerCase()}`} onClick={column.set}><span>{column.label}</span></button>) : <><span>Visitors</span><span>{EXTRA[tab] ?? "Share"}</span></>}
     </div>
-    <Rows rows={rows?.slice(0, 5)} failed={state.failed} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />
+    {mapped && !state.failed ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} />
+    : <Rows rows={rows?.slice(0, 5)} failed={state.failed} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
     {(state.rows?.length ?? 0) > 0 && ((rows?.length ?? 0) > 5 || result) && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} aria-label={`Show all: ${title.toLowerCase()}`} onClick={showAll}>Show all</Button>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description="Choose a row to filter the whole page by it." className={styles.wideDialog}>
       <div className={styles.screen}><FullList list={all.id === id ? all : { id }} by={tab} label={label} empty={empty} results={results} result={result} currency={currency} href={`/api/app/${siteId}/export?${id}&report=breakdown`} onPick={() => setOpen(false)} /></div>
@@ -91,6 +100,15 @@ function Rows({ rows, failed, by, empty, result, sorted, currency }: { rows?: Li
         : <button type="button" className={styles.listRow} aria-current={on ? "true" : undefined} aria-label={`${label}: ${several(row.visitors, "visitor")}${whole ? `, ${result!.label.toLowerCase()} ${whole}` : ""}. ${does}`} onClick={choose}>{inside}</button>}</li>;
     })}
   </ul>;
+}
+
+/** The same list as a map. What came without a country has no place on it. */
+function WorldView({ rows, empty, loading, title, result, sorted, currency }: { rows: ListRow[]; empty: string; loading: boolean; title: string; result?: Result; sorted: boolean; currency: string }) {
+  const pick = usePick("country"), { search } = useQuery(), known = rows.filter(row => /^[A-Z]{2}$/.test(row.value));
+  if (!known.length) return <p className={styles.empty} aria-busy={loading}>{loading ? "Loading…" : empty}</p>;
+  const amount = (row: ListRow) => (result!.unit === "money" ? money(Math.round(brought(row, result!)), currency) : count(brought(row, result!)));
+  return <div className={styles.world}><CountryMap label={sorted ? `${title} by ${result!.label.toLowerCase()}` : title} picked={search.getAll("country")} onPick={code => pick(code).pick()} unit={sorted ? result!.label.toLowerCase() : "visitors"} write={sorted && result!.unit === "money" ? value => money(Math.round(value), currency) : undefined}
+    rows={known.map(row => ({ country: row.value, value: sorted ? brought(row, result!) : row.visitors, said: [`${several(row.visitors, "visitor")}, ${percent(row.share)}`, ...(result && brought(row, result) ? [`${result.label}: ${amount(row)}`] : [])].join(" · ") }))} /></div>;
 }
 
 interface Column { key: string; label: string; hint?: string; value: (row: ListRow) => number | null; write: (value: number) => string }
