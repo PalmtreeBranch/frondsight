@@ -12,7 +12,10 @@ import { noteOf, partsOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
 import { Search } from "./search";
 
-export const sheetMetadata = (path: string): Metadata => { const one = library().all.get(path) ?? notFound(); return publicMetadata(`/docs/${path}`, one.title, one.description); };
+export function sheetMetadata(path: string): Metadata {
+  const one = library().all.get(path) ?? notFound(), said = publicMetadata(`/docs/${path}`, one.title, one.description);
+  return { ...said, ...(said.alternates && { alternates: { ...said.alternates, types: { "text/markdown": `/docs/${path}.md` } } }) };
+}
 
 /** What a chapter needs to know about whoever reads it. In the chapters for a server of one's own the address stays the made-up one. */
 export const around = ({ filling, way, place }: Reading, one: Pick<Sheet, "path" | "group">): Around => ({ from: one.path, way, place, filling: one.group === OWN ? {} : filling });
@@ -54,7 +57,7 @@ const Contents = ({ parts }: { parts: Extract<Block, { kind: "heading" }>[] }) =
 export function Ends({ path, source }: { path?: string; source?: string }) {
   const { href, label } = wayOut(path ? `Docs: ${path}` : "Docs");
   return <ul className={styles.ends}>
-    {path && <li><a href={`/docs/${path}.md`}>This page as Markdown</a></li>}
+    <li><a href={`/docs/${path ?? "README"}.md`}>This page as Markdown</a></li>
     <li><a href={`${REPOSITORY}/edit/main/${source ?? `docs/${path ?? "README"}.md`}`}>Change this page</a></li>
     <li>Something wrong or missing here? <a href={href}>{label[0].toUpperCase()}{label.slice(1)}.</a></li>
   </ul>;

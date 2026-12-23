@@ -12,8 +12,13 @@ const config: NextConfig = {
   serverExternalPackages: ["pg", "nodemailer"],
   // Read when somebody opens the documentation, so nothing in the code says that they belong to the app.
   outputFileTracingIncludes: { "/**": ["./docs/*.md", "./CHANGELOG.md"] },
-  // The script again, for a site that passes it on by itself. See `lib/through/path.ts`.
-  rewrites: async () => [{ source: "/p/:key/f.js", destination: "/f.js" }],
+  rewrites: async () => [
+    // The script again, for a site that passes it on by itself. See `lib/through/path.ts`.
+    { source: "/p/:key/f.js", destination: "/f.js" },
+    // Every page of the documentation as Markdown.
+    { source: "/docs/:page(.+)\\.md", destination: "/docs/text/:page" },
+  ],
+  redirects: async () => [{ source: "/docs.md", destination: "/docs/README.md", permanent: false }],
   async headers() {
     const shared = [{ key: "access-control-allow-origin", value: "*" }, { key: "cross-origin-resource-policy", value: "cross-origin" }];
     return [

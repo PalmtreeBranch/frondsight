@@ -111,7 +111,7 @@ describe("the pages", () => {
       expect(/undefined|\[object|NaN/.exec(words(html.replace(/<pre[\s\S]*?<\/pre>/g, ""))), path).toBeNull();
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
-        const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3))
+        const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3).replace(/\/README$/, ""))
           : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml"] : ["/"]).includes(to);
         if (!fine) wrong.push(`${path}: ${href}`);
       }
