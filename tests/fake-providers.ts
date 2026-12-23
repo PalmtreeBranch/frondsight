@@ -6,9 +6,11 @@
  *
  * It prints the line CALL_INSTEAD for the settings, and a key for each of them to paste.
  */
+import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 
 export const example = (provider: string): Record<string, any> => JSON.parse(readFileSync(new URL(`./providers/${provider}.json`, import.meta.url), "utf8"));
 const copy = <T>(value: T): T => structuredClone(value);
@@ -29,6 +31,12 @@ export abstract class FakeProvider {
   private server?: Server; private times: number[] = []; port = 0;
 
   abstract answer(ask: Ask): Reply | Promise<Reply>;
+  /** What a person would paste to connect it. */ abstract readonly given: Record<string, string>;
+  /** Where its payments are, for changing one. */ abstract money(): any[];
+  /** Sells something once for 12.50 EUR, with 2.50 of tax in it, and gives the id of the payment. `number` makes it another one. */ abstract sold(number: number, at: number): string;
+  /** Gives 5.00 of it back. */ abstract giveBack(payment: string, at: number): void;
+  /** Sells so many times, one every `step` milliseconds. */
+  sell(many: number, from: number, step = 60_000, first = 1): string[] { return Array.from({ length: many }, (_, index) => this.sold(first + index, from + index * step)); }
   /** What it says when it gets too many questions. */ busy(): Reply { return { status: 429, body: { error: "too_many_requests" }, headers: { "retry-after": "1" } }; }
 
   async start(port = 0): Promise<this> {
@@ -60,6 +68,9 @@ export abstract class FakeProvider {
   protected keyIn(ask: Ask): string { return /^Bearer (.+)$/.exec(ask.headers.authorization ?? "")?.[1] ?? ""; }
 }
 
+const uuid = (kind: number, number: number) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(number).padStart(12, "0")}`, digits = (number: number, long = 12) => String(number).padStart(long, "0"), iso = (at: number, end = "Z") => new Date(at).toISOString().replace("Z", end);
+/** Whoever buys here has a name and an address, as with the real ones. */
+const buyer = (number: number) => ({ name: `Buyer ${number}`, email: `buyer${number}@example.com` });
 const byText = (field: string, down = false) => (a: any, b: any) => (a[field] === b[field] ? 0 : (a[field] ?? "") < (b[field] ?? "") !== down ? -1 : 1);
 
 /** Polar: numbered pages, times with six decimals, and a version in a header. */
@@ -71,6 +82,21 @@ export class FakePolar extends FakeProvider {
     super();
     this.keys.set(this.key, { rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] });
     if (filled) { const files = example("polar"); this.orders = files["orders-list"].items; this.subscriptions = files["subscriptions-list"].items; this.refunds = files["refunds-list"].items; }
+  }
+  readonly given = { key: this.key };
+  money() { return this.orders; }
+  sold(number: number, at: number) {
+    const id = uuid(1, number), time = iso(at, "000Z"), customer = uuid(2, number);
+    this.orders.push({
+      id, created_at: time, modified_at: time, status: "paid", paid: true, subtotal_amount: 1000, discount_amount: 0, net_amount: 1000, tax_amount: 250, total_amount: 1250, applied_balance_amount: 0, due_amount: 1250, refunded_amount: 0, refunded_tax_amount: 0, currency: "eur", billing_reason: "purchase", billing_name: buyer(number).name, billing_address: { line1: "1 Example Street", postal_code: "94103", city: "Example", state: null, country: "DE" }, seats: null,
+      customer_id: customer, product_id: uuid(3, 1), discount_id: null, subscription_id: null, checkout_id: uuid(4, number), metadata: {}, custom_field_data: {}, customer: { id: customer, metadata: {}, external_id: null, ...buyer(number) }, product: { id: uuid(3, 1), name: "Handbook", metadata: {} }, discount: null, subscription: null, items: [],
+    });
+    return id;
+  }
+  giveBack(payment: string, at: number) {
+    const order = this.orders.find(({ id }) => id === payment);
+    Object.assign(order, { status: "partially_refunded", refunded_amount: 400, refunded_tax_amount: 100, modified_at: iso(at, "000Z") });
+    this.refunds.push({ created_at: iso(at, "000Z"), modified_at: iso(at, "000Z"), id: payment.replace(/^0{7}1/, "00000009"), metadata: {}, status: "succeeded", reason: "customer_request", amount: 400, tax_amount: 100, currency: order.currency, order_id: payment, subscription_id: null, customer_id: order.customer_id, revoke_benefits: false, dispute: null });
   }
   override busy(): Reply { return { status: 429, body: { error: "RateLimitExceeded", detail: "Too many requests" }, headers: { "retry-after": "2" } }; }
   answer({ path, query, headers, test, ...ask }: Ask): Reply {
@@ -101,6 +127,22 @@ export class FakePaddle extends FakeProvider {
     const rights = ["transaction.read", "subscription.read", "adjustment.read"];
     this.keys.set(this.key, { rights }); this.keys.set(this.testKey, { rights, test: true });
     if (filled) { const files = example("paddle"); this.transactions = files["transactions-list"].data; this.subscriptions = files["subscriptions-list"].data; this.adjustments = files["adjustments-list"].data; }
+  }
+  readonly given = { key: this.key };
+  money() { return this.transactions; }
+  sold(number: number, at: number) {
+    const id = `txn_01${digits(number, 24)}`, time = iso(at, "123456Z"), totals = { subtotal: "1000", tax: "250", discount: "0", total: "1250" };
+    this.transactions.push({
+      id, status: "completed", customer_id: `ctm_01${digits(number, 24)}`, address_id: "add_01", business_id: null, custom_data: null, origin: "web", collection_mode: "automatic", subscription_id: null, invoice_number: `7-${number}`, billing_period: null, currency_code: "EUR", discount_id: null, created_at: time, updated_at: time, billed_at: time,
+      items: [{ price: { id: "pri_01once", product_id: "pro_01once", billing_cycle: null, unit_price: { amount: "1000", currency_code: "EUR" } }, quantity: 1, proration: null }], details: { totals: { ...totals, grand_total: "1250", fee: "63", credit: "0", balance: "0", currency_code: "EUR" }, line_items: [{ id: "txnitm_01", price_id: "pri_01once", quantity: 1, totals, product: { id: "pro_01once", name: "Handbook" }, proration: null }] },
+      payments: [{ amount: "1250", status: "captured", captured_at: time, method_details: { type: "card", card: { type: "visa", last4: "4242", cardholder_name: buyer(number).name } } }], checkout: { url: `https://shop.example.com/pay?_ptxn=${id}` },
+    });
+    return id;
+  }
+  giveBack(payment: string, at: number) {
+    const paid = this.transactions.find(({ id }) => id === payment), time = iso(at, "123456Z"), totals = { subtotal: "400", tax: "100", total: "500", fee: "0", earnings: "400", currency_code: paid.currency_code };
+    this.adjustments.push({ id: payment.replace("txn", "adj"), action: "refund", type: "partial", transaction_id: payment, subscription_id: null, customer_id: paid.customer_id, reason: "error", currency_code: paid.currency_code, status: "approved", items: [], totals, payout_totals: totals, created_at: time, updated_at: time });
+    paid.updated_at = time;
   }
   private no(status: number, code: string): Reply { return { status, body: { error: { type: "request_error", code, detail: "Made up.", documentation_url: "https://developer.paddle.com/errors" }, meta: { request_id: "x" } }, ...(status === 429 ? { headers: { "retry-after": "60" } } : {}) }; }
   override busy() { return this.no(429, "too_many_requests"); }
@@ -137,6 +179,21 @@ export class FakeDodo extends FakeProvider {
     this.keys.set(this.key, { rights: this.scopes }); this.keys.set(this.testKey, { rights: this.scopes, test: true });
     if (filled) { const files = example("dodo"); this.payments = files["payments-list-made-up"].items; this.subscriptions = files["subscriptions-list-made-up"].items; this.refunds = files["refunds-list-made-up"].items; }
   }
+  readonly given = { key: this.key };
+  money() { return this.payments; }
+  sold(number: number, at: number) {
+    const id = `pay_${digits(number, 21)}`;
+    this.payments.push({
+      billing_country: "DE", brand_id: "bus_P3SXLcppjXgagmHS", created_at: iso(at), currency: "EUR", customer: { customer_id: `cus_${digits(number, 21)}`, ...buyer(number), metadata: {}, phone_number: null }, digital_products_delivered: false, has_license_key: false, includes_usage: false, is_multi_subscription: false, metadata: {}, payment_id: id, payment_provider: "dodo", retry_attempt: 0, service_periods: [], subscription_ids: [], total_amount: 1250,
+      card_exp_month: "08", card_exp_year: "2029", card_last_four: "4242", card_network: "visa", card_type: "credit", charge_type: null, checkout_session_id: null, dispute_status: null, invoice_id: null, payment_method: "card", refund_status: null, status: "succeeded", subscription_id: null,
+    });
+    return id;
+  }
+  giveBack(payment: string, at: number) {
+    const paid = this.payments.find(({ payment_id }) => payment_id === payment);
+    paid.refund_status = "partial";
+    this.refunds.push({ business_id: "bus_P3SXLcppjXgagmHS", created_at: iso(at), is_partial: true, payment_id: payment, refund_id: payment.replace("pay", "ref"), status: "succeeded", amount: 500, currency: paid.currency, reason: "Text of the shop" });
+  }
   private no(status: number, code: string, message = "Made up."): Reply { return { status, body: { code, message }, ...(status === 429 ? { headers: { "retry-after": "3", "x-ratelimit-remaining": "0" } } : {}) }; }
   override busy() { return this.no(429, "RATE_LIMIT_EXCEEDED"); }
   answer(ask: Ask): Reply {
@@ -171,6 +228,21 @@ export class FakeWooCommerce extends FakeProvider {
     this.shop = shop; this.origins = [new URL(shop).origin];
     if (filled) { const files = example("woocommerce"); this.orders = files["orders-list"]; this.refunds = files["refunds-list"]; this.subscriptions = [files.subscription]; }
   }
+  get given() { return { shop: this.shop, key: this.key, secret: this.secret }; }
+  money() { return this.orders; }
+  sold(number: number, at: number) {
+    const time = iso(at).slice(0, 19), person = { first_name: "Buyer", last_name: String(number), address_1: "1 Example Street", city: "Example", postcode: "94103", country: "DE", email: buyer(number).email, phone: "(555) 555-5555" };
+    this.orders.push({
+      id: 10_000 + number, parent_id: 0, number: String(10_000 + number), order_key: `wc_order_${number}`, created_via: "checkout", status: "completed", currency: "EUR", date_created_gmt: time, date_modified_gmt: time, date_paid_gmt: time, date_completed_gmt: time, discount_total: "0.00", total: "12.50", total_tax: "2.50", customer_id: 500 + number, customer_ip_address: "198.51.100.7", customer_note: "Leave it at the door", billing: person, shipping: person, payment_method: "stripe", transaction_id: `ch_${number}`,
+      meta_data: [{ id: 1, key: "_billing_vat", value: "DE123456789" }], line_items: [{ id: number, name: "Handbook", product_id: 93, variation_id: 0, quantity: 1, total: "10.00", total_tax: "2.50", meta_data: [] }], refunds: [],
+    });
+    return String(10_000 + number);
+  }
+  giveBack(payment: string, at: number) {
+    const order = this.orders.find(({ id }) => String(id) === payment), time = iso(at).slice(0, 19), id = 900_000 + Number(payment);
+    this.refunds.push({ id, parent_id: order.id, date_created_gmt: time, amount: "5.00", reason: "Text of the shop", refunded_by: 1, refunded_payment: true, meta_data: [], line_items: [] });
+    Object.assign(order, { date_modified_gmt: time, refunds: [...order.refunds, { id, reason: "Text of the shop", total: "-5.00" }] });
+  }
   private no(status: number, code: string, message = "Sorry, you cannot list resources."): Reply { return { status, body: { code, message, data: { status } } }; }
   override busy(): Reply { return { status: 429, body: "Too many requests", headers: { "retry-after": "5" } }; }
   answer({ path, query, headers }: Ask): Reply {
@@ -191,4 +263,147 @@ export class FakeWooCommerce extends FakeProvider {
     const shown = (item: any) => { const all = { ...item, ...(meta && item.meta_data ? { meta_data: item.meta_data.filter((entry: any) => meta.includes(entry.key)) } : {}) }; return fields ? Object.fromEntries(fields.filter(name => name in all).map(name => [name, all[name]])) : all; };
     return { body: copy(wanted.slice((page - 1) * size, page * size).map(shown)), headers: { "x-wp-total": String(wanted.length), "x-wp-totalpages": String(Math.ceil(wanted.length / size)) } };
   }
+}
+
+/** Creem: the newest first, a page as large as it likes, and messages that wait to be fetched. */
+export class FakeCreem extends FakeProvider {
+  readonly origins = ["https://api.creem.io", "https://test-api.creem.io"];
+  readonly key = `creem_${"a1B2c3D4".repeat(3)}`; readonly testKey = this.key.replace("creem_", "creem_test_");
+  transactions: any[] = []; subscriptions: any[] = [];
+  /** Its web addresses, and what waits in those that have none. */ readonly hooks: { id: string; url: string | null; events: string[]; secret: string; waiting: any[]; done: string[] }[] = [];
+  /** Messages that went to an address. */ readonly sent: { url: string; body: string; headers: Record<string, string> }[] = [];
+  /** So many are on a page, whatever was asked for. */ most = 50;
+  constructor(filled = true) {
+    super();
+    const rights = ["transactions:read", "subscriptions:read", "webhooks:read", "webhooks:write"];
+    this.keys.set(this.key, { rights }); this.keys.set(this.testKey, { rights, test: true });
+    if (filled) { const files = example("creem"); this.transactions = files["transactions-list-made-up"].items; this.subscriptions = files["subscriptions-list-made-up"].items; }
+  }
+  readonly given = { key: this.key };
+  money() { return this.transactions; }
+  sold(number: number, at: number) {
+    const id = `tran_${digits(number, 20)}`;
+    this.transactions.push({ id, mode: "prod", object: "transaction", amount: 1000, amount_paid: 1250, discount_amount: null, currency: "EUR", type: "payment", tax_country: "DE", tax_amount: 250, status: "paid", refunded_amount: null, order: `ord_${number}`, subscription: null, customer: `cust_${digits(number, 20)}`, description: "Payment", created_at: at });
+    return id;
+  }
+  giveBack(payment: string) { Object.assign(this.transactions.find(({ id }) => id === payment), { status: "partialRefund", refunded_amount: 500 }); }
+  /** Sends a message to everybody who wants it. */
+  tell(kind: string, object: unknown, at = Date.now(), id = `evt_${randomBytes(8).toString("hex")}`) {
+    const body = JSON.stringify({ id, eventType: kind, created_at: at, object });
+    for (const { url, events, secret, waiting } of this.hooks.filter(hook => !hook.events.length || hook.events.includes(kind))) {
+      const headers = { "creem-signature": createHmac("sha256", secret).update(body).digest("hex"), "content-type": "application/json" };
+      if (url) this.sent.push({ url, body, headers }); else waiting.push({ id, object: "webhook_event", event_type: kind, created_at: iso(at), body, headers });
+    }
+    return body;
+  }
+  private no(status: number, error: string, message?: string): Reply { return { status, body: message ? { trace_id: "x", status, error, message: [message], timestamp: Date.now() } : { error } }; }
+  override busy() { return { ...this.no(429, "Too Many Requests", "Slow down"), headers: { "retry-after": "2" } }; }
+  answer({ method, path, query, headers, body, test }: Ask): Reply {
+    const known = this.keys.get(String(headers["x-api-key"])), [, , what, one, more, event, last] = path.split("/"), may = `${what}:${method === "GET" || last === "ack" ? "read" : "write"}`;
+    if (!known || Boolean(known.test) !== test) return this.no(401, "Unauthorized", "Invalid API Key");
+    if (!known.rights?.includes(may)) return this.no(403, "Forbidden");
+    if (what === "webhooks") {
+      const hook = this.hooks.find(({ id }) => id === one), shown = ({ id, url, events }: any) => ({ id, store_id: "sto_exampleStore", name: "FrondSight", url, delivery_mode: url ? "http" : "cli", status: "enabled", events });
+      if (!one && method === "POST") { const { url = null, events = [], delivery_mode } = JSON.parse(body); if (!url && delivery_mode !== "cli") return this.no(400, "Bad Request", "url should not be empty"); this.hooks.push({ id: `wh_${this.hooks.length + 1}example`, url, events, secret: `whsec_${randomBytes(16).toString("hex")}`, waiting: [], done: [] }); const made = this.hooks.at(-1)!; return { status: 201, body: { ...shown(made), secret: made.secret } }; }
+      if (!one) return { body: { items: this.hooks.map(shown), pagination: { total_records: this.hooks.length, total_pages: 1, current_page: 1, next_page: null, prev_page: null } } };
+      if (!hook) return this.no(404, "Not Found", "Webhook not found");
+      if (method === "DELETE") { this.hooks.splice(this.hooks.indexOf(hook), 1); return { status: 204, body: "" }; }
+      if (more === "secret") return { body: { secret: hook.secret } };
+      // For a day, and the oldest first.
+      if (more === "events" && event === "pending" && !hook.url) return { body: { items: hook.waiting.filter(({ created_at }) => Date.parse(created_at) > Date.now() - 86_400_000).slice(0, Math.min(100, Number(query.get("limit") ?? 10))) } };
+      if (more === "events" && last === "ack") { const index = hook.waiting.findIndex(({ id }) => id === event); if (index < 0) return this.no(404, "Not Found", "Event not found"); hook.waiting.splice(index, 1); hook.done.push(event); return { body: { id: event, status: "delivered" } }; }
+      return this.no(404, "Not Found", "Cannot find that");
+    }
+    const all = more === undefined && one === "search" ? { transactions: this.transactions, subscriptions: this.subscriptions }[what] : undefined;
+    if (!all) return this.no(404, "Not Found", "Cannot find that");
+    const page = Number(query.get("page_number") ?? 1), size = Math.min(this.most, Number(query.get("page_size") ?? 10)), at = (item: any) => (typeof item.created_at === "number" ? item.created_at : Date.parse(item.created_at)), limit = (name: string) => { const text = query.get(name); return text === null ? null : /^\d{4}-\d\d-\d\dT[\d:]+(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(text) ? Date.parse(text) : NaN; }, after = limit("created_after"), before = limit("created_before");
+    if (Number.isNaN(after) || Number.isNaN(before) || !(page >= 1) || !(size >= 1)) return this.no(400, "Bad Request", "created_after must be a valid ISO 8601 date string");
+    const status = query.get("status"), found = all.filter(item => (!status || item.status === status || (status === "chargeback" && item.status === "chargedBack")) && (after === null || at(item) >= after) && (before === null || at(item) <= before)).sort((a, b) => at(b) - at(a) || (a.id < b.id ? 1 : -1)), pages = Math.ceil(found.length / size);
+    return { body: { items: found.slice((page - 1) * size, page * size), pagination: { total_records: found.length, total_pages: pages, current_page: page, next_page: page < pages ? page + 1 : null, prev_page: page > 1 ? page - 1 : null } } };
+  }
+}
+
+/** Which fields a question asks for: { orders: { nodes: { id: {} } } }. */
+interface Wanted { [field: string]: Wanted }
+function wantedIn(query: string): Wanted {
+  const words = query.replace(/\((?:[^()]|\([^()]*\))*\)/g, "").match(/[{}]|[A-Za-z_]\w*/g) ?? [];
+  const read = (): Wanted => { const all: Wanted = {}; for (let last = ""; ;) { const word = words.shift(); if (!word || word === "}") return all; if (word === "{") all[last] = read(); else all[last = word] = {}; } };
+  while (words.length && words.shift() !== "{");
+  return read();
+}
+const only = (value: any, wanted: Wanted): any => (Array.isArray(value) ? value.map(item => only(item, wanted)) : value && typeof value === "object" && Object.keys(wanted).length ? Object.fromEntries(Object.entries(wanted).map(([field, of]) => [field, only(value[field] ?? null, of)])) : value ?? null);
+const named = (wanted: Wanted): string[] => Object.entries(wanted).flatMap(([field, of]) => [field, ...named(of)]);
+
+/** A shop at Shopify: a token for a day, one question for everything, a bucket of points, and only the fields that were asked for. */
+export class FakeShopify extends FakeProvider {
+  readonly shop: string; readonly origins: string[];
+  readonly client = "0123456789abcdef0123456789abcdef"; readonly key = ["shpss", "0123456789abcdef".repeat(2)].join("_");
+  orders: any[] = []; scopes = ["read_orders", "read_all_orders", "read_customers"]; readonly hooks: { id: string; topic: string; uri: string; includeFields: string[] }[] = []; readonly tokens = new Set<string>();
+  /** What it says in place of a token: "app_not_installed" or "shop_not_permitted". */ refuses: string | null = null; /** Whether protected customer data was asked for in the settings of the app. */ approved = true; /** What it says to everybody: that the app is paused. */ paused: string | null = null;
+  /** Fields that this version does not know. */ unknown = new Set<string>(); /** So many orders at once are too much for it. */ most = 250;
+  /** Points left to ask with, and how much time a test let pass. */ points = 2_000; ahead = 0; private counted = Date.now();
+  constructor(filled = true, shop = "acme.myshopify.com") {
+    super();
+    this.shop = shop; this.origins = [`https://${shop}`];
+    if (filled) this.orders = example("shopify")["orders-answer-made-up"].data.orders.nodes;
+  }
+  get given() { return { shop: this.shop, client: this.client, key: this.key }; }
+  money() { return this.orders; }
+  private move(number: number, kind: string, amount: string, at: number, more = {}) { return { id: `gid://shopify/OrderTransaction/${number}`, kind, status: "SUCCESS", test: false, createdAt: iso(at).slice(0, 19) + "Z", processedAt: iso(at).slice(0, 19) + "Z", gateway: "shopify_payments", amountSet: { shopMoney: { amount, currencyCode: "EUR" } }, ...more }; }
+  sold(number: number, at: number) {
+    const time = `${iso(at).slice(0, 19)}Z`;
+    this.orders.push({
+      id: `gid://shopify/Order/${5_000_000 + number}`, legacyResourceId: String(5_000_000 + number), name: `#${number}`, email: buyer(number).email, note: "Leave it at the door", processedAt: time, createdAt: time, updatedAt: time, cancelledAt: null, test: false, sourceName: "web", currencyCode: "EUR", displayFinancialStatus: "PAID", totalPriceSet: { shopMoney: { amount: "12.5", currencyCode: "EUR" } },
+      checkoutToken: createHmac("md5", "x").update(String(number)).digest("hex"), customAttributes: [{ key: "Gift note", value: `Happy birthday, ${buyer(number).name}` }], customer: { id: `gid://shopify/Customer/${7_000_000 + number}`, displayName: buyer(number).name, email: buyer(number).email }, customerJourneySummary: { ready: true, customerOrderIndex: 1 }, transactions: [this.move(6_000_000 + number, "SALE", "12.5", at)], disputes: [], lineItems: { nodes: [{ title: "Handbook", sellingPlan: null }] },
+    });
+    return String(6_000_000 + number);
+  }
+  giveBack(payment: string, at: number) {
+    const order = this.orders.find(({ transactions }) => transactions.some(({ id }: any) => id.endsWith(`/${payment}`)));
+    order.transactions.push(this.move(1_000_000 + Number(payment), "REFUND", "5.0", at, { processedAt: null })); order.updatedAt = `${iso(at).slice(0, 19)}Z`;
+  }
+  private no(message: string, code: string, more = {}): Reply { return { body: { errors: [{ message, extensions: { code } }], ...more } }; }
+  answer({ method, path, headers, body }: Ask): Reply {
+    const page = (status: number): Reply => ({ status, body: "<!DOCTYPE html><html><body>Sorry, this shop is currently unavailable.</body></html>", headers: { "content-type": "text/html" } });
+    if (method !== "POST") return page(404);
+    if (path === "/admin/oauth/access_token") {
+      const form = new URLSearchParams(body), refused = (status: number, error: string): Reply => ({ status, body: { error, error_description: "Made up." } });
+      if (form.get("client_id") !== this.client) return refused(400, "application_cannot_be_found");
+      if (form.get("client_secret") !== this.key) return refused(400, "invalid_client");
+      if (this.refuses) return refused(400, this.refuses);
+      const token = `shpat_${randomBytes(16).toString("hex")}`;
+      this.tokens.add(token);
+      return { body: { access_token: token, scope: this.scopes.join(","), expires_in: 86_399 } };
+    }
+    if (path !== "/admin/api/2026-10/graphql.json") return page(404);
+    if (!this.tokens.has(String(headers["x-shopify-access-token"]))) return { status: 401, body: { errors: "[API] Invalid API key or access token (unrecognized login or wrong password)" } };
+    if (this.paused) return { status: 403, body: { errors: this.paused } };
+    const { query, variables = {} } = JSON.parse(body), wanted = wantedIn(query), strange = named(wanted).find(field => this.unknown.has(field)), first = Number(variables.first ?? 1), cost = wanted.orders ? 20 + first : 10, now = Date.now() + this.ahead;
+    if (strange) return this.no(`Field '${strange}' doesn't exist on type 'Order'`, "undefinedField");
+    this.points = Math.min(2_000, this.points + (now - this.counted) / 10); this.counted = now;
+    const extensions = { cost: { requestedQueryCost: cost, actualQueryCost: cost, throttleStatus: { maximumAvailable: 2_000, currentlyAvailable: Math.floor(this.points), restoreRate: 100 } } };
+    if (cost > this.points) return this.no("Throttled", "THROTTLED", { extensions });
+    this.points -= cost;
+    if (wanted.webhookSubscriptions) return { body: { data: only({ webhookSubscriptions: { nodes: this.hooks } }, wanted), extensions } };
+    if (wanted.webhookSubscriptionCreate) {
+      const { topic, webhookSubscription: { uri, includeFields } } = variables, wrong = !uri.startsWith("https://") ? "Address protocol http:// is not supported" : this.hooks.some(hook => hook.topic === topic && hook.uri === uri) ? "Address for this topic has already been taken" : null;
+      if (!wrong) this.hooks.push({ id: `gid://shopify/WebhookSubscription/${8_000 + this.hooks.length}`, topic, uri, includeFields });
+      return { body: { data: only({ webhookSubscriptionCreate: { webhookSubscription: wrong ? null : this.hooks.at(-1), userErrors: wrong ? [{ field: ["webhookSubscription", "uri"], message: wrong }] : [] } }, wanted), extensions } };
+    }
+    if (wanted.webhookSubscriptionDelete) { const index = this.hooks.findIndex(({ id }) => id === variables.id); if (index >= 0) this.hooks.splice(index, 1); return { body: { data: { webhookSubscriptionDelete: { deletedWebhookSubscriptionId: index >= 0 ? variables.id : null, userErrors: index >= 0 ? [] : [{ field: ["id"], message: "Webhook subscription does not exist" }] } }, extensions } }; }
+    if (!this.scopes.includes("read_orders")) return this.no("Access denied for orders field. Required access: `read_orders` access scope.", "ACCESS_DENIED");
+    if (!this.approved) return this.no("This app is not approved to access the Order object. See https://shopify.dev/docs/apps/launch/protected-customer-data for more details.", "ACCESS_DENIED");
+    if (first > this.most) return this.no("Internal error. Looks like something went wrong on our end.", "INTERNAL_SERVER_ERROR");
+    const search = String(variables.since ?? ""), from = /updated_at:>='([^']+)'/.exec(search)?.[1], made = /created_at:>='([^']+)'/.exec(search.replace(/updated_at:\S+/, ""))?.[1], states = [...search.matchAll(/chargeback_status:(\w+)/g)].map(([, state]) => state.toUpperCase());
+    const place = (order: any) => `${order.updatedAt} ${order.id}`, after = variables.after ? Buffer.from(variables.after, "base64").toString() : "", found = this.orders.filter(order => (!from || order.updatedAt >= from) && (!made || (order.createdAt ?? order.processedAt) >= made) && (!states.length || (order.disputes ?? []).some(({ status }: any) => states.includes(status))) && place(order) > after).sort((a, b) => (place(a) < place(b) ? -1 : 1)), nodes = found.slice(0, first);
+    return { body: { data: only({ shop: { name: "Acme" }, orders: { pageInfo: { hasNextPage: found.length > first, endCursor: nodes.length ? Buffer.from(place(nodes.at(-1))).toString("base64") : null }, nodes } }, wanted), extensions } };
+  }
+}
+
+export const FAKES = { polar: FakePolar, paddle: FakePaddle, dodo: FakeDodo, creem: FakeCreem, woocommerce: FakeWooCommerce, shopify: FakeShopify };
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const all = await Promise.all(Object.values(FAKES).map((Fake, index) => new Fake().start(4_401 + index)));
+  console.log(`CALL_INSTEAD=${all.flatMap(fake => fake.origins.map(origin => `${origin}=${fake.instead(new URL(origin))}`)).join(",")}\n`);
+  for (const [index, name] of Object.keys(FAKES).entries()) console.log(name.padEnd(12), Object.entries(all[index].given).map(([field, value]) => `${field} ${value}`).join("   "));
 }

@@ -19,7 +19,7 @@ const VERSION = "2026-10", DAY = 86_400_000, EARLY = "2006-01-01T00:00:00Z", /**
 const NO_MONEY = new Set<unknown>(["gift_card", "shopify_store_credit"]), PAID = new Set<unknown>(["SALE", "CAPTURE"]), LOST = new Set<unknown>(["LOST", "ACCEPTED"]);
 const ORDER = (more: string, line: string) => `id updatedAt test sourceName checkoutToken customAttributes { key value } customer { id } customerJourneySummary { ready customerOrderIndex } transactions { id kind status test createdAt processedAt gateway amountSet { shopMoney { amount currencyCode } } } ${more} lineItems(first: 5) { nodes { ${line}sellingPlan { sellingPlanId } } }`;
 const ORDERS = (whole: boolean) => `query FrondSightOrders($first: Int = 100, $after: String, $since: String!) { orders(first: $first, after: $after, sortKey: UPDATED_AT, query: $since) { pageInfo { hasNextPage endCursor } nodes { ${whole ? ORDER("disputes { id initiatedAs status }", "title ") : ORDER("", "")} } } }`;
-const HOOK = "mutation webhookSubscriptionCreate($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) { webhookSubscription { id } userErrors { field message } } }", UNHOOK = "mutation webhookSubscriptionDelete($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId userErrors { field message } } }";
+const HOOKS = "query FrondSightHooks { webhookSubscriptions(first: 100) { nodes { id topic uri } } }", HOOK = "mutation webhookSubscriptionCreate($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) { webhookSubscription { id } userErrors { field message } } }", UNHOOK = "mutation webhookSubscriptionDelete($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId userErrors { field message } } }";
 
 // ---- What an order says ----
 
@@ -189,8 +189,11 @@ export const shopify: PaymentProvider = {
     wakes: ({ headers }) => /^(orders|refunds|disputes|order_transactions)\//.test(headers.get("x-shopify-topic") ?? ""),
     async make(link, address) {
       if (!address) throw new PaymentProblem("shop", "Shopify can only send to an address that it can reach. Orders are read without it as well, a few times an hour.");
-      const ids: string[] = [];
+      // It takes the same address only once. One that is left from before is signed with the same secret, so it will do.
+      const ids: string[] = [], there = listOf(thing((await graph(link, HOOKS, {}, { soon: true })).webhookSubscriptions).nodes).map(thing);
       for (const topic of TOPICS) {
+        const known = idIn(there.find(hook => hook.topic === topic && hook.uri === address)?.id);
+        if (known) { ids.push(known); continue; }
         // Only the id of the order comes along. Shopify drops a message in which nothing changed, so the time has to be in it.
         const { webhookSubscription, userErrors } = thing((await graph(link, HOOK, { topic, webhookSubscription: { uri: address, includeFields: ["id", "admin_graphql_api_id", "updated_at"] } }, { soon: true })).webhookSubscriptionCreate), id = idIn(thing(webhookSubscription).id);
         if (!id) { for (const made of ids) await this.drop!(link, made); throw new PaymentProblem("shop", `Shopify did not take the address. Its words: ${textOf(thing(listOf(userErrors)[0]).message) ?? "none"}`); }
