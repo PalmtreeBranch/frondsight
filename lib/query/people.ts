@@ -39,7 +39,8 @@ const subscribed = (site: string) => `select s.account_id, null, null, null::uui
  * Everybody who did one of these things on any day that is kept, as rows of `key` that `personSql` can be compared with. It does
  * not matter where the event came from. An event counts for its account and for the visitor it came from, because what somebody
  * read before they signed in belongs to them on that day. A user belongs to what others of the same account did, as an account
- * is one customer. What an account did that is left out of the reports was done by nobody.
+ * is one customer. What an account did that is left out of the reports was done by nobody else: neither by its users nor by the
+ * visitors they were, whose other visits do count. The account itself did it, as the list of those left out says.
  */
 export function reachedSql(params: Params, site: string, names: string[]): string {
   const plain = names.filter(name => !meaning(name)), words = names.flatMap(name => meaning(name)?.event?.("x") ?? []), rows: string[] = [];
@@ -52,8 +53,8 @@ export function reachedSql(params: Params, site: string, names: string[]): strin
   return `with rows (account, person, visitor, visit) as (${rows.join(" union all ")}), did as (
       select coalesce(r.account, v.account_id, u.account_id) as account, coalesce(r.person, v.user_id) as person, r.visitor from rows r
       left join frondsight.sessions v on v.site_id = ${site} and v.id = r.visit left join frondsight.users u on u.site_id = ${site} and u.id = coalesce(r.person, v.user_id)
-    ), counted as materialized (select distinct d.account, d.person, d.visitor from did d where not exists (select 1 from frondsight.accounts x where x.site_id = ${site} and x.id = d.account and x.excluded))
-    select 'a:' || account as key from counted where account is not null union all select 'u:' || person from counted where person is not null union all select 'v:' || visitor from counted where visitor is not null
+    ), found as materialized (select distinct d.account, d.person, d.visitor from did d), counted as (select * from found where account is null or account not in (select x.id from frondsight.accounts x where x.site_id = ${site} and x.excluded))
+    select 'a:' || account as key from found where account is not null union all select 'u:' || person from counted where person is not null union all select 'v:' || visitor from counted where visitor is not null
     union all select 'u:' || u.id from frondsight.users u where u.site_id = ${site} and u.account_id in (select account from counted)`;
 }
 

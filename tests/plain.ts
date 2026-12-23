@@ -114,11 +114,11 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
   function doers(name: string): Who[] {
     const from = (row: { session_id: string | null; account_id: string | null; user_id: string | null; visitor_id: string | null }): Who => { const visit = row.session_id ? visitOf.get(row.session_id) : undefined, user = row.user_id ?? visit?.user_id ?? null; return { account: row.account_id ?? visit?.account_id ?? (user ? userOf.get(user)?.account_id ?? null : null), user, visitor: row.visitor_id }; };
     const paid = () => subscriptions.filter(sub => sub.account_id && sub.changes.some(change => (change.monthly ?? 0) > 0 && change.how !== "planned" && +change.at <= Date.now() && !(sub.status === "ended" && sub.ended_at && +sub.ended_at < +change.at + site.short_days * DAY))).map(sub => ({ account: sub.account_id, user: null, visitor: null }));
-    const all = name === "signed_up" ? [...accounts.map(({ id }) => ({ account: id, user: null, visitor: null })), ...visits.filter(visit => visit.account_id).map(whoSaid)] : name === "lead" ? leads.map(from)
+    return name === "signed_up" ? [...accounts.map(({ id }) => ({ account: id, user: null, visitor: null })), ...visits.filter(visit => visit.account_id).map(whoSaid)] : name === "lead" ? leads.map(from)
       : name === "paid" ? [...events.filter(event => (event.revenue ?? 0) > 0).map(from), ...paid()] : events.filter(event => (name === "renewed" ? (event.revenue ?? 0) > 0 && event.props.reason === "renewal" : name === "refunded" ? (event.revenue ?? 0) < 0 : event.name === name)).map(from);
-    return all.filter(({ account }) => !excluded(account));
   }
-  const reached = ({ account, user, visitor }: Who, name: string) => doers(name).some(did => (account !== null ? did.account === account : user !== null ? did.user === user || (did.account !== null && did.account === userOf.get(user)?.account_id) : visitor !== null && did.visitor === visitor));
+  /** What an account did that is left out of the reports was done by that account, and by nobody else. */
+  const reached = ({ account, user, visitor }: Who, name: string) => doers(name).some(did => (account !== null ? did.account === account : !excluded(did.account) && (user !== null ? did.user === user || (did.account !== null && did.account === userOf.get(user)?.account_id) : visitor !== null && did.visitor === visitor)));
   function person(who: Who, { key, test, values }: Wanted): boolean {
     if (key === "reached") return values.some(value => reached(who, value)) === (test === "is");
     if (key === "visits") {
@@ -143,7 +143,7 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
   }
   return {
     excluded, whoSaid, person, said, lacks, silent, visit: (visit: Visit, wanted: Wanted[]) => !excluded(visit.account_id) && wanted.every(item => ofVisit(visit, item)),
-    account: (account: Account, wanted: Wanted[]) => !account.excluded && wanted.every(item => ofAccount(account, item)),
+    account: (account: Account, wanted: Wanted[], out = false) => account.excluded === out && wanted.every(item => ofAccount(account, item)),
     /** Something that belongs to an account, or to nobody. */
     linked: (id: string | null, wanted: Wanted[]) => (id === null ? wanted.every(item => unknown(item) && item.key !== "visits" && !item.key.startsWith("account:")) : !excluded(id) && wanted.every(item => ofAccount(accountOf.get(id)!, item))),
     /** A user by their account, and by their first visit when they have none. */

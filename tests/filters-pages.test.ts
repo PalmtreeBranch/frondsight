@@ -108,6 +108,8 @@ describe("the pages about events", () => {
 describe("the pages about accounts", () => {
   it("accounts: the list and the numbers above it", () => agree(any, async filters => ({ list: (await listAccounts(world.site, { perPage: 1_000, filters })).rows.map(({ id }) => id).sort(), all: (await accountCounts(world.site, filters)).all }),
     wanted => { const list = world.accounts.filter(account => plain.account(account, wanted)).map(({ id }) => id).sort(); return { list, all: list.length }; }), 120_000);
+  it("and those that are left out, by what they did themselves", () => agree(any, async filters => ({ list: (await listAccounts(world.site, { status: "excluded", perPage: 1_000, filters })).rows.map(({ id }) => id).sort(), all: (await accountCounts(world.site, filters)).excluded }),
+    wanted => { const list = world.accounts.filter(account => plain.account(account, wanted, true)).map(({ id }) => id).sort(); return { list, all: list.length }; }), 120_000);
   it("the figures of the overview: who did something, signed up and paid in the period", () => agree(any, async filters => accountTotals(world.site, range.from, range.to, filters), wanted => {
     const mine = world.accounts.filter(account => plain.account(account, wanted)), did = (test: (event: Happened) => boolean) => mine.filter(({ id }) => world.events.some(event => event.account_id === id && within(event.ts) && test(event))).length;
     return { active: did(event => event.source !== "stripe" && !/^(trial|subscription)_/.test(event.name)), created: mine.filter(({ created_at }) => within(created_at)).length, paying: did(event => (event.revenue ?? 0) > 0) };
