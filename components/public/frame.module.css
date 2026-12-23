@@ -1,0 +1,35 @@
+/* What stands around the public pages. The field on top is the one of the sign-in page. */
+.page { --gutter: clamp(16px, 4vw, 32px); display: grid; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+.bar, .bottom { width: min(100% - 2 * var(--gutter), 1200px); margin-inline: auto; }
+.skip { --focus-outline: var(--background); --focus-outline-offset: -4px; }
+
+.top { --focus-outline: var(--brand-field-ink); background: var(--brand-field); color: var(--brand-field-ink); font-size: var(--text-base); }
+.bar { display: flex; min-height: 72px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; }
+.brand { display: inline-flex; min-height: 44px; align-items: center; gap: 10px; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; letter-spacing: -.03em; text-decoration: none; }
+.nav { display: flex; flex-wrap: wrap; gap: 0 clamp(8px, 2vw, 24px); margin-inline: -8px; }
+.nav a { display: inline-flex; min-height: 44px; align-items: center; padding: 0 8px; text-decoration: none; white-space: nowrap; }
+.nav a:hover, .nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+.main { min-width: 0; outline: 0; }
+
+.foot { border-top: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); }
+.bottom { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px clamp(40px, 10vw, 120px); padding-block: 48px 64px; }
+.imprint { display: grid; align-content: start; justify-items: start; gap: 4px; font-style: normal; overflow-wrap: anywhere; }
+.imprint strong { color: var(--foreground); font-weight: 500; }
+.imprint a { display: inline-flex; min-height: 32px; align-items: center; color: var(--foreground); }
+.links { display: grid; grid-template-columns: repeat(2, auto); gap: 0 clamp(32px, 6vw, 72px); list-style: none; margin: -6px 0 0; padding: 0; }
+.links a { display: inline-flex; min-height: 32px; align-items: center; text-decoration: none; }
+.links a:hover, .links a[aria-current] { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+
+@media (pointer: coarse) { .links a, .imprint a { min-height: 44px; } }
+@media (max-width: 40rem) { .bar { min-height: 60px; } .spare { display: none !important; } .bottom { grid-template-columns: minmax(0, 1fr); } .links { justify-content: start; } }
+
+/* On paper: black on white whichever theme is on, without what only a screen can use. */
+@media print {
+  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --border-strong: oklch(60% 0 0); --brand-field: white; --brand-field-ink: black; --brand-field-branch: black; color-scheme: light; }
+  /* The printer has margins of its own. */
+  .page { --gutter: 0px; }
+  .skip, .nav, .links { display: none; }
+  .foot { margin-top: 32px; }
+  .bottom { padding-block: 24px 0; }
+  .imprint { break-inside: avoid; }
+}

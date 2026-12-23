@@ -1,76 +1,125 @@
 import { one, sql, tx } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
-import { explainDatabaseError } from "../core/pg-errors.ts";
-import { siteById } from "../core/sites.ts";
+import { siteById, type Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
-import { dedupeId } from "../ingest/event.ts";
+import { dedupeId, tallyEvents, toCount } from "../ingest/event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest/identity.ts";
-import { saveLead } from "../ingest/leads.ts";
+import { LEAD, saveLead } from "../ingest/leads.ts";
+import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
-import { openSource, type Reader } from "./connection.ts";
-import { lineKey, linesOf, parseMapping, type Line } from "./mapping.ts";
+import { standing } from "../workspace/standing.ts";
+import type { Place } from "./address.ts";
+import { awaited, explain, locate, openSource, type Reader } from "./connection.ts";
+import { noRoom } from "./left.ts";
+import { cursorColumns, lineKey, linesOf, parseMapping, type Line, type Mapping } from "./mapping.ts";
 import { accountReader, eventReader, leadReader, type Copied, type LeadRow } from "./readers.ts";
-import { Changed, cursorOf, Growth, hold, linkPayers, markOf, saveCount, SAVE_CURSOR, type Reading, type Source } from "./reading.ts";
-import { columnTypes, countLost, lostRows, pages } from "./rows.ts";
+import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
+import { columnTypes, countLost, lostRows } from "./rows.ts";
+import { ASKED, askForRead, UNFINISHED } from "./status.ts";
 import { syncSubscriptions } from "./subscriptions.ts";
 
-export interface StreamStatus { source_id: string; stream: string; cursor_ts: string | null; rows_synced: number; updated_at: Date }
+export { listSources, sourceStatus, type StreamStatus } from "./status.ts";
 
-export const listSources = (siteId: string) => sql<Source>("select * from frondsight.sources where site_id = $1 order by created_at", [siteId]);
-export const sourceStatus = (siteId: string) => sql<StreamStatus>("select c.* from frondsight.source_cursors c join frondsight.sources s on s.id = c.source_id where s.site_id = $1 order by c.stream", [siteId]);
-
-/** How many events are new, and how many subscriptions and leads are new or have changed. */
-export interface News { events: number; subscriptions: number; leads: number }
 export interface SyncResult extends News { warnings: string[]; error?: string; skipped?: boolean }
 const nothing = (): News => ({ events: 0, subscriptions: 0, leads: 0 });
 
-export const syncSource = async (sourceId: string): Promise<SyncResult> => (await withLease(`sync:${sourceId}`, () => run(sourceId))) ?? { ...nothing(), warnings: [], skipped: true };
+const MINUTE = 60_000;
+/** On a hosted install a read makes room for others after so long, at the end of a page. What is not done in the time after that is broken off. */
+export const TURN = 2 * MINUTE;
+const TO_END = 3 * MINUTE, ONE = 55_000;
+
+/** Reads a database now. The pages of a hosted install only ask for it, and its background work reads. */
+export async function syncSource(sourceId: string): Promise<SyncResult> {
+  if (!hosted()) return readSource(sourceId);
+  const source = await one<{ site_id: string }>("select site_id from frondsight.sources where id = $1", [sourceId]);
+  if (source) await askForRead(source.site_id, sourceId);
+  return { ...nothing(), warnings: [], skipped: true };
+}
+/** Reads a database to its end, or on a hosted install for as long as its turn is. The next turn goes on from there. */
+export const readSource = async (sourceId: string, forMs = hosted() ? TURN : Infinity): Promise<SyncResult> => (await withLease(`sync:${sourceId}`, () => run(sourceId, forMs))) ?? { ...nothing(), warnings: [], skipped: true };
 /** After a change the read that was running stops at its next page, and this one takes over. A paused source stays paused. */
 export async function syncSoon(sourceId: string): Promise<void> {
+  // There the change itself has asked for it.
+  if (hosted()) return;
   for (let i = 0; i < 90; i++) {
     if (!(await one("select 1 from frondsight.sources where id = $1 and enabled", [sourceId])) || !(await syncSource(sourceId)).skipped) return;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 }
 
-async function run(sourceId: string): Promise<SyncResult> {
-  const source = await one<Source>("update frondsight.sources set last_started_at = now() where id = $1 returning *", [sourceId]);
-  if (!source) return { ...nothing(), warnings: [], skipped: true };
-  const warnings = new Set<string>(), news = nothing();
-  let reader: Reader | undefined;
+/** A round goes through all lines. One that had to stop goes on, unless it came upon an error: then the lines before that one are not kept waiting. */
+const SOURCE = `select s.*, ${ASKED} as asked, s.last_started_at is not null and s.last_error is null and ${UNFINISHED} as goes_on from frondsight.sources s where s.id = $1`;
+
+async function run(sourceId: string, forMs: number): Promise<SyncResult> {
+  const source = await one<Source>(SOURCE, [sourceId]), site = source && await siteById(source.site_id, true), news = nothing();
+  if (!source || !site) return { ...news, warnings: [], skipped: true };
+  // Where the month is full, what stopped are the events. Accounts and subscriptions still go on, so every read begins with those.
+  if (source.goes_on && await noRoom(site, "events")) source.goes_on = false;
+  await sql("update frondsight.sources set last_started_at = now() where id = $1", [sourceId]);
+  const warnings = new Set<string>(source.goes_on ? source.warnings : []), began = Date.now();
+  /** Whoever changed the source in the meantime does not hear what this read came upon. */
+  const end = async (error?: string, change = ""): Promise<SyncResult> => {
+    await sql(`update frondsight.sources set ${change} last_error = $4, warnings = $3 where id = $1 and version = $2`, [sourceId, source.version, JSON.stringify([...warnings]), error ?? null]);
+    return { ...news, warnings: [...warnings], ...(error === undefined ? {} : { error }) };
+  };
+  let place: Place, mapping: Mapping, reader: Reader | undefined, line: Line | undefined;
+  // Both say in words what is wrong.
+  try { place = locate(source); mapping = parseMapping(source.mapping); } catch (error) { return end((error as Error).message); }
   try {
-    const site = await siteById(source.site_id, true);
-    if (!site) throw new Error("The site no longer exists.");
-    const mapping = parseMapping(source.mapping), growth = new Growth();
-    reader = await openSource(source.url_env);
-    const read = { reader, site, source, warnings, growth };
-    // Accounts first, because the rest is about them. A lead comes last, so that it finds whoever signed up afterwards.
-    for (const stream of mapping.accounts ?? []) await syncAccounts(read, { kind: "accounts", stream });
-    for (const stream of mapping.subscriptions ?? []) news.subscriptions += await syncSubscriptions(read, { kind: "subscriptions", stream });
-    for (const stream of mapping.events ?? []) news.events += await syncEvents(read, { kind: "events", stream });
-    for (const stream of mapping.leads ?? []) news.leads += await syncLeads(read, { kind: "leads", stream });
+    const growth = new Growth(), todo = await linesToRead(source, site, mapping);
+    // Where nothing would be taken in, the database of a customer is left alone too.
+    line = todo[0]; await room(site, line?.kind ?? "accounts");
+    const from = reader = await openSource(place, ONE, hosted() ? began + forMs + TO_END : undefined);
+    const reading: Reading = { reader, site, source, warnings, news, growth, enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
+    for (line of todo) {
+      if (line !== todo[0] && reading.enough()) throw new Enough();
+      switch (line.kind) {
+        case "accounts": await syncAccounts(reading, line); break;
+        case "subscriptions": await syncSubscriptions(reading, line); break;
+        case "events": await syncEvents(reading, line); break;
+        case "leads": await syncLeads(reading, line);
+      }
+    }
     // Nothing is wrong with what was read when this cannot be answered.
     for (const line of linesOf(mapping)) { const lost = await countLost(reader.read, line).catch(() => 0); if (lost) warnings.add(lostRows(line, lost)); }
     await growth.end();
     await tx(db => attributeAccounts(db, site.id));
-    await sql("update frondsight.sources set last_ok_at = now(), last_error = null, warnings = $2 where id = $1", [sourceId, JSON.stringify([...warnings])]);
-    return { ...news, warnings: [...warnings] };
+    return await end(undefined, "last_ok_at = now(),");
   } catch (error) {
     if (error instanceof Changed) return { ...news, warnings: [], skipped: true };
-    const message = explainDatabaseError(error, source.url_env);
-    await sql("update frondsight.sources set last_error = $2, warnings = $3 where id = $1", [sourceId, message, JSON.stringify([...warnings])]);
-    return { ...news, warnings: [...warnings], error: message };
+    // Nothing is wrong, but the round is not complete either, so the alerts wait. It goes on with this line at the latest.
+    if (error instanceof Enough) { const name = line?.stream.name; if (name) await tx(db => open(db, source.id, [name])); return end(); }
+    return end(explain(error, place));
   } finally { await reader?.end(); }
+}
+
+/** Accounts first, because the rest is about them. A lead comes last, so that it finds whoever signed up afterwards. */
+async function linesToRead(source: Source, site: Site, mapping: Mapping): Promise<Line[]> {
+  const lines = linesOf(mapping), whole = hosted();
+  if (whole) {
+    const { past } = await standing(site.workspace_id), { full_at, asked } = source;
+    // There is more room now than when rows were left out, so those lines are read once more from the start.
+    if (full_at !== null && (past === null || past > full_at)) await tx(async db => {
+      await hold(db, source);
+      await db.query("update frondsight.source_cursors set cursor_ts = null, cursor_id = '' where source_id = $1 and coalesce(left_out->'days', '{}') <> '{}'", [source.id]);
+      await db.query("update frondsight.sources set full_at = null where id = $1", [source.id]);
+    });
+    // Somebody asked for it, so nothing is skipped.
+    if (asked) await tx(async db => { await hold(db, source); await open(db, source.id); });
+  }
+  const places = new Map((await sql<{ stream: string; cursor_id: string | null; fresh: boolean }>("select stream, cursor_id, updated_at > now() - interval '1 hour' as fresh from frondsight.source_cursors where source_id = $1", [source.id])).map(row => [row.stream, row]));
+  const isOpen = ({ stream }: Line) => places.get(stream.name)?.cursor_id !== null;
+  // A table without a cursor is read whole every time, and that often enough once an hour.
+  return lines.slice(source.goes_on ? Math.max(0, lines.findIndex(isOpen)) : 0).filter(line => !whole || cursorColumns(line.stream).length || isOpen(line) || !places.get(line.stream.name)?.fresh);
 }
 
 async function syncAccounts(reading: Reading, line: Line<"accounts">) {
   const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, params, read } = accountReader(site, stream, types, warnings);
-  let seen = 0;
-  for await (const rows of pages(reader, stream, types, select, params, await cursorOf(source, stream.name))) {
-    const now = new Date(), ready = rows.flatMap(row => read(row, now) ?? []);
+  for await (const page of turn(reading, line, types, select, params)) {
+    const now = new Date(), ready = page.rows.flatMap(row => read(row, now) ?? []);
     ready.sort((a, b) => (a.id < b.id ? -1 : 1));
-    await tx(async db => {
-      await hold(db, source);
+    await page.store(async db => {
       const gone = await goneAmong(db, site.id, { account: ready.map(item => item.id) }), pairs: [string, string][] = [];
       for (const { id, props, createdAt, excluded, source: from, customer } of ready) {
         if (gone("account", id)) continue;
@@ -80,31 +129,37 @@ async function syncAccounts(reading: Reading, line: Line<"accounts">) {
         if (customer) pairs.push([customer, id]);
       }
       await linkPayers(db, reading, line, pairs);
-      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, 0]);
+      return 0;
     });
-    seen += rows.length;
   }
-  if (seen) await saveCount(reading, line);
-  return seen;
 }
 
-type Keyed = Copied & { key: string };
+type Keyed = Copied & { id: string; key: string };
 
-async function syncEvents({ reader, site, source, warnings, growth }: Reading, { stream }: Line<"events">): Promise<number> {
-  const types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
-  let added = 0;
-  for await (const rows of pages(reader, stream, types, select, [], await cursorOf(source, stream.name))) {
-    const now = new Date(), unique = new Map<string, Keyed>();
-    for (const row of rows) { const event = read(row, now), key = prefix + dedupeId(String(row.__id)); if (event) unique.set(key, { ...event, key }); }
-    const fresh = await tx(async db => {
-      await hold(db, source);
+const LASTING = new Set<string>([LEAD, ...LIFECYCLE]);
+
+async function syncEvents(reading: Reading, line: Line<"events">) {
+  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  for await (const page of turn(reading, line, types, select)) {
+    const now = new Date(), since = keptSince(site, now), unique = new Map<string, Keyed>();
+    for (const row of page.rows) {
+      const event = read(row, now), id = dedupeId(String(row.__id));
+      if (!event) continue;
+      if (since && event.at < since && event.revenue === null && !LASTING.has(event.name)) { warnings.add(`${stream.name}: rows from before ${dayOf(since)} are left out, because this site keeps its events for ${site.retention_months} months.`); continue; }
+      unique.set(id, { ...event, id, key: prefix + id });
+    }
+    const full = await fullDays(site, [...unique.values()].map(event => event.at));
+    reading.news.events += await page.store(async (db, leave) => {
       const events = [...unique.values()], gone = await goneAmong(db, site.id, { account: events.map(event => event.account), user: events.map(event => event.user) });
-      const lonely = events.filter(event => !event.account && event.user).map(event => event.user);
+      const lonely = events.filter(event => !event.account && event.user).map(event => event.user), late = full.size ? events.filter(event => full.has(dayOf(event.at))).map(event => event.key) : [];
       const accountOf = new Map(lonely.length ? (await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, lonely])).rows.map(row => [row.id, row.account_id]) : []);
-      const touches = new Touches(), created = new Map<string, Date>(), kept: Keyed[] = [];
+      const turnedAway = new Set(late), touches = new Touches(), created = new Map<string, Date>(), kept: Keyed[] = [];
+      // What is there already takes no more room.
+      if (late.length) for (const { key } of (await db.query("select dedupe_key as key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, late])).rows) turnedAway.delete(key);
       for (const event of events) {
         const user = gone("user", event.user) ? null : event.user, account = event.account ?? accountOf.get(user) ?? null;
         if (gone("account", event.account) || (!user && !account)) continue;
+        if (turnedAway.has(event.key)) { leave(event.at, event.id); continue; }
         kept.push({ ...event, user, account });
         touches.add(account, user, event.at);
         if (account && event.name === site.signup_event) { const known = created.get(account); created.set(account, known && known < event.at ? known : event.at); }
@@ -113,49 +168,44 @@ async function syncEvents({ reader, site, source, warnings, growth }: Reading, {
       if (kept.length) {
         const column = (key: keyof Keyed) => kept.map(event => (key === "props" ? JSON.stringify(event.props) : event[key]));
         // A changed row updates its event, so a status or an amount that is filled in later is not lost.
-        fresh = (await db.query(
+        const { rows } = await db.query(
           `insert into frondsight.events as e (site_id, ts, name, source, user_id, account_id, props, revenue, currency, dedupe_key)
            select $1, t.ts, t.name, 'sync', t.user_id, t.account_id, t.props::jsonb, t.revenue, t.currency, t.key
            from unnest($2::timestamptz[], $3::text[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::text[], $9::text[]) as t (ts, name, user_id, account_id, props, revenue, currency, key)
            on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = excluded.account_id, user_id = excluded.user_id
            where (e.ts, e.name, e.props, e.revenue, e.currency, e.account_id, e.user_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, excluded.account_id, excluded.user_id)
-           returning (xmax = 0) as added`,
-          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), column("revenue"), column("currency"), column("key")])).rows.filter(row => row.added).length;
+           ${toCount("e", true) || "returning case when xmax <> 0 then 1 end as before"}`,
+          [site.id, column("ts"), column("name"), column("user"), column("account"), column("props"), column("revenue"), column("currency"), column("key")]);
+        tallyEvents(db, hosted() ? rows : []);
+        fresh = rows.filter(row => row.before === null).length;
       }
       await touches.save(db, site.id, source.id);
       for (const [account, at] of created) await markCreated(db, site.id, account, at);
-      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, fresh]);
       return fresh;
     });
-    added += fresh; await growth.add(fresh);
   }
-  return added;
 }
 
-async function syncLeads(reading: Reading, line: Line<"leads">): Promise<number> {
-  const { reader, site, source, warnings, growth } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = leadReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
-  let seen = 0, changed = 0;
-  for await (const rows of pages(reader, stream, types, select, [], await cursorOf(source, stream.name))) {
+async function syncLeads(reading: Reading, line: Line<"leads">) {
+  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = leadReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  for await (const page of turn(reading, line, types, select)) {
     const now = new Date(), unique = new Map<string, LeadRow>();
-    for (const row of rows) { const lead = read(row, now); if (lead) unique.set(prefix + lead.id, lead); }
-    const saved = await tx(async db => {
-      await hold(db, source);
+    for (const row of page.rows) { const lead = read(row, now); if (lead) unique.set(prefix + lead.id, lead); }
+    const full = await fullDays(site, [...unique.values()].map(lead => lead.at));
+    reading.news.leads += await page.store(async (db, leave) => {
       const ids = [...unique.keys()], leads = [...unique.values()], gone = await goneAmong(db, site.id, { lead: ids, account: leads.map(lead => lead.account), user: leads.map(lead => lead.user) });
       const told = new Map((await db.query("select id, told from frondsight.leads where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.told as string | null])), accounts = new Set<string>();
       let saved = 0;
       for (const [id, lead] of unique) {
         const mark = markOf(lead), user = gone("user", lead.user) ? null : lead.user;
         if (told.get(id) === mark || gone("lead", id) || gone("account", lead.account) || (lead.user && !user && !lead.account)) continue;
+        if (!told.has(id) && full.has(dayOf(lead.at))) { leave(lead.at, lead.id); continue; }
         const { accountId } = await saveLead(db, site, { id, source: "sync", at: lead.at, kind: lead.kind, status: lead.status, path: lead.path, props: lead.props, userId: user, accountId: lead.account, visit: lead.visit, attribution: lead.source, database: source.id, mark }, now);
         if (accountId) accounts.add(accountId);
         saved++;
       }
       for (const id of accounts) await attributeAccounts(db, site.id, id);
-      await db.query(SAVE_CURSOR, [source.id, stream.name, rows[rows.length - 1].__cursor, 0]);
       return saved;
     });
-    seen += rows.length; changed += saved; await growth.add(saved);
   }
-  if (seen) await saveCount(reading, line);
-  return changed;
 }

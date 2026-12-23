@@ -1,6 +1,6 @@
-import { sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import type { Status } from "../ingest/subscriptions.ts";
+import { ask } from "./ask.ts";
 import type { Model } from "./attribution-math.ts";
 import { epoch, follow, isMoneyBy, NONE, pathOf, share, wonBefore, type MoneyBy } from "./attribution.ts";
 import { isoDate, slotsOf, type Range } from "./range.ts";
@@ -31,9 +31,9 @@ function sameDayIn(timeZone: string): SameDay {
 async function load(site: Site) {
   const tied = "left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.currency = $2 and not coalesce(a.excluded, false)", values = [site.id, site.currency];
   const [found, changes] = await Promise.all([
-    sql<Sub>(`select s.id, s.account_id as account, s.customer_id as customer, s.plan, s.status, s.monthly::float8 as monthly, ${epoch("s.started_at")} as started, ${epoch("s.trial_ends_at")} as trial, ${epoch("s.ends_at")} as ends, ${epoch("s.ended_at")} as ended, s.props
+    ask<Sub>(site.id, `select s.id, s.account_id as account, s.customer_id as customer, s.plan, s.status, s.monthly::float8 as monthly, ${epoch("s.started_at")} as started, ${epoch("s.trial_ends_at")} as trial, ${epoch("s.ends_at")} as ends, ${epoch("s.ended_at")} as ended, s.props
       from frondsight.subscriptions s ${tied} order by s.status in ('active', 'late') desc, s.started_at desc, s.id limit ${MAX_SUBSCRIPTIONS + 1}`, values),
-    sql<{ id: string; at: number; monthly: number; plan: string | null }>(`select c.subscription_id as id, ${epoch("c.at")} as at, c.monthly::float8 as monthly, c.plan
+    ask<{ id: string; at: number; monthly: number; plan: string | null }>(site.id, `select c.subscription_id as id, ${epoch("c.at")} as at, c.monthly::float8 as monthly, c.plan
       from frondsight.subscription_changes c join frondsight.subscriptions s on s.site_id = c.site_id and s.id = c.subscription_id ${tied} and c.monthly is not null and c.how <> 'planned' and c.at <= now() order by c.subscription_id, c.at`, values),
   ]);
   const subs = new Map(found.slice(0, MAX_SUBSCRIPTIONS).map(sub => [sub.id, sub])), lines = new Map<string, Line>();
@@ -79,7 +79,7 @@ export interface RecurringReport extends RecurringTotals {
 
 export async function recurringReport(site: Site, range: Range, options: { by?: RecurringBy; model?: Model; limit?: number } = {}): Promise<RecurringReport> {
   const { by = "plan", model = "first", limit = 25 } = options, from = range.from.getTime(), to = range.to.getTime(), now = Date.now();
-  const [data, currencies] = await Promise.all([load(site), sql<RecurringReport["left"]["currencies"][number]>(
+  const [data, currencies] = await Promise.all([load(site), ask<RecurringReport["left"]["currencies"][number]>(site.id,
     "select s.currency, count(*) as subscriptions, sum(s.monthly)::float8 as monthly from frondsight.subscriptions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.currency <> $2 and s.status in ('active', 'late') and s.monthly > 0 and not coalesce(a.excluded, false) group by 1 order by 1", [site.id, site.currency])]);
   const { subs, lines, moves, short, sameDay } = data, { rows, truncated } = await split(site, data, range, by, model);
 
@@ -109,7 +109,7 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
 
   const changed = [...moves.values()].flat().filter(move => move.at >= from && move.at < to).sort((a, b) => b.at - a.at || (a.payer < b.payer ? -1 : 1)), latest = changed.slice(0, limit);
   const wanted = [...new Set([...first.map(item => item.accountId), ...latest.map(move => (move.payer.startsWith("a:") ? move.payer.slice(2) : null))])].filter(id => id !== null);
-  const props = new Map((wanted.length ? await sql<{ id: string; props: Record<string, unknown> }>("select id, props from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, wanted]) : []).map(row => [row.id, row.props]));
+  const props = new Map((wanted.length ? await ask<{ id: string; props: Record<string, unknown> }>(site.id, "select id, props from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, wanted]) : []).map(row => [row.id, row.props]));
 
   const over = site.short_days ? [] : [...moves.values()].flatMap(stretches), soon = over.filter(([start, end]) => end - start < SHORT * DAY).length;
   const unlinked = { payers: 0, monthly: 0 };
@@ -150,12 +150,12 @@ async function split(site: Site, { subs, lines, moves, sameDay }: Loaded, range:
 }
 const some = (figures: Figures) => !!(figures.opening || figures.closing || Object.values(figures.moves).some(move => move.payers));
 
-export const hasSubscriptions = async (siteId: string): Promise<boolean> => (await sql("select 1 from frondsight.subscriptions where site_id = $1 limit 1", [siteId])).length > 0;
+export const hasSubscriptions = async (siteId: string): Promise<boolean> => (await ask(siteId, "select 1 from frondsight.subscriptions where site_id = $1 limit 1", [siteId])).length > 0;
 /** What subscriptions come with besides their plan, such as how often they are billed. */
-export const subscriptionKeys = async (siteId: string): Promise<string[]> => (await sql<{ key: string }>("select key from (select props from frondsight.subscriptions where site_id = $1 order by started_at desc limit 5000) s, jsonb_object_keys(s.props) as key group by key order by count(*) desc, key limit 30", [siteId])).map(row => row.key);
+export const subscriptionKeys = async (siteId: string): Promise<string[]> => (await ask<{ key: string }>(siteId, "select key from (select props from frondsight.subscriptions where site_id = $1 order by started_at desc limit 5000) s, jsonb_object_keys(s.props) as key group by key order by count(*) desc, key limit 30", [siteId])).map(row => row.key);
 
 export interface OwnSubscription { id: string; customer: string | null; plan: string | null; status: Status; currency: string; monthly: number; started: Date; trialEnds: Date | null; canceled: Date | null; ends: Date | null; ended: Date | null; props: Record<string, unknown> }
 /** Every subscription of one account, the ones that run first. */
-export const accountSubscriptions = (siteId: string, accountId: string) => sql<OwnSubscription>(`
+export const accountSubscriptions = (siteId: string, accountId: string) => ask<OwnSubscription>(siteId, `
   select s.id, s.customer_id as customer, s.plan, s.status, s.currency, s.monthly::float8 as monthly, s.started_at as started, s.trial_ends_at as "trialEnds", s.canceled_at as canceled, s.ends_at as ends, s.ended_at as ended, s.props
   from frondsight.subscriptions s where s.site_id = $1 and s.account_id = $2 order by s.status = 'ended', s.started_at desc limit 50`, [siteId, accountId]);

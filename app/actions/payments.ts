@@ -6,7 +6,6 @@ import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
-import { limits } from "@/lib/ingest/ratelimit.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
@@ -15,8 +14,6 @@ import { run, word } from "./run.ts";
 
 export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
   const { site } = await openSite(siteId, "admin");
-  // Every key is tried with a few requests to Stripe.
-  if (hosted() && !limits.connect.allow(site.workspace_id)) throw new Error("Too many tries. Wait a minute and try again.");
   await connectStripe(site.id, word(form.get("key"), 300));
   // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
   if (!hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));

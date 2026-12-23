@@ -1,9 +1,11 @@
+import { idsOf, nameRows, ORIGINS, type Kept } from "../ingest/campaign.ts";
 import { channelNamed, comparable, RULE_FIELDS, RULE_OPS, type ChannelRule } from "../ingest/channel.ts";
 import { cleanText } from "../ingest/privacy.ts";
+import { step } from "../query/ask.ts";
 import { roomFor } from "../workspace/caps.ts";
-import { Params, tx, type Queryable } from "./db.ts";
+import { one, Params, sql, tx, type Queryable } from "./db.ts";
 import { withLease } from "./lease.ts";
-import { forgetSite, siteById } from "./sites.ts";
+import { forgetSite, siteById, type Site } from "./sites.ts";
 
 export type RuleInput = Omit<ChannelRule, "id">;
 
@@ -20,10 +22,32 @@ export function parseRules(input: unknown): RuleInput[] {
   });
 }
 
+/** What the page about sources says for as long as a part of the history still stands under what it was called before. */
+export const sortingText = (site: Pick<Site, "unsorted_at">): string | null => (site.unsorted_at ? "The history is still being sorted. Until that is done, older visits can stand under the channel or the campaign they had before." : null);
+
+/** `alone` says that nothing else was waiting to be sorted. */
+export interface Note { mark: string; alone: boolean }
+/**
+ * Notes that what is recorded no longer fits the rules or the names of campaigns. Everybody who sorts goes by this note. Who
+ * began before it stops, and after a restart somebody goes on, because it is still there.
+ */
+export async function unsort(db: Queryable, siteId: string): Promise<Note> {
+  const { alone } = (await db.query("select unsorted_at is null as alone from frondsight.sites where id = $1 for no key update", [siteId])).rows[0] ?? {};
+  const { mark } = (await db.query("update frondsight.sites set unsorted_at = clock_timestamp() where id = $1 returning unsorted_at::text as mark", [siteId])).rows[0] ?? {};
+  return { mark, alone };
+}
+/** Takes the note away, unless there is a newer one. */
+export async function sorted(siteId: string, { mark }: Pick<Note, "mark">) {
+  await sql("update frondsight.sites set unsorted_at = null where id = $1 and unsorted_at = $2::timestamptz", [siteId, mark]);
+  forgetSite(siteId);
+}
+
 export async function saveRules(siteId: string, rules: RuleInput[]) {
   await tx(async db => {
-    // Two who save at once wait for each other here. The old rules are counted too, but with at most 50 at a time there is always room.
+    // The old rules are counted too, but with at most 50 at a time there is always room.
     await roomFor("rules", siteId, db, rules.length);
+    // It holds the site, so two who save at once come one after the other.
+    await unsort(db, siteId);
     await db.query("delete from frondsight.channel_rules where site_id = $1", [siteId]);
     for (const [position, rule] of rules.entries()) await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel, position) values ($1, $2, $3, $4, $5, $6)", [siteId, rule.field, rule.op, rule.value, rule.channel, position]);
   });
@@ -46,30 +70,45 @@ export async function sortSpend(db: Queryable, siteId: string, rules: RuleInput[
   await db.query(`update frondsight.spend set channel = ${channel} where site_id = ${params.add(siteId)} and channel is distinct from ${channel}`, params.values);
 }
 
-async function sort(db: Queryable, siteId: string, rules: RuleInput[]): Promise<number> {
+/** Sorts these visits with their events, or these accounts or leads. Gives back how many of them changed. */
+async function sortSome(db: Queryable, siteId: string, rules: RuleInput[], table: Kept, ids: string[]): Promise<number> {
+  // The names first, because a rule can ask for one. They are right already, unless somebody was stopped while they were carried over.
+  await nameRows(db, siteId, table, ids);
   // Without a rule that fits, a row goes back to what was worked out when it arrived.
-  const visits = new Params(), one = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "entry_path" }, visits)}, s.auto_channel, s.channel)`;
-  const changed = await db.query(`update frondsight.sessions s set channel = ${one} where s.site_id = ${visits.add(siteId)} and s.channel is distinct from ${one}`, visits.values);
-  await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.id = e.session_id and s.site_id = $1 and e.site_id = $1 and e.channel is distinct from s.channel", [siteId]);
-  for (const table of ["accounts", "leads"]) {
-    const params = new Params(), two = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: "landing_path" }, params)}, x.auto_channel, x.channel)`;
-    await db.query(`update frondsight.${table} x set channel = ${two} where x.site_id = ${params.add(siteId)} and x.channel is not null and x.channel is distinct from ${two}`, params.values);
-  }
-  await db.query("update frondsight.events e set channel = l.channel from frondsight.leads l where l.site_id = $1 and l.channel is not null and e.site_id = $1 and e.dedupe_key = 'l:' || l.id and e.channel is distinct from l.channel", [siteId]);
-  await sortSpend(db, siteId, rules);
-  return changed.rowCount ?? 0;
+  const params = new Params(), channel = `coalesce(${ruleSql(rules, { ...ORIGIN, landing_path: table === "sessions" ? "entry_path" : "landing_path" }, params)}, x.auto_channel, x.channel)`;
+  const { rowCount } = await db.query(`update frondsight.${table} x set channel = ${channel} where x.site_id = ${params.add(siteId)} and x.id = any(${params.add(ids)}) and x.channel is not null and x.channel is distinct from ${channel}`, params.values);
+  if (table === "sessions") await db.query("update frondsight.events e set channel = s.channel from frondsight.sessions s where s.site_id = $1 and s.id = any($2) and e.site_id = $1 and e.session_id = s.id and e.channel is distinct from s.channel", [siteId, ids]);
+  if (table === "leads") await db.query("update frondsight.events e set channel = l.channel from frondsight.leads l where l.site_id = $1 and l.id = any($2) and l.channel is not null and e.site_id = $1 and e.dedupe_key = 'l:' || l.id and e.channel is distinct from l.channel", [siteId, ids]);
+  return rowCount ?? 0;
 }
 
-/** Sorts everything recorded so far by the current rules. Returns undefined when another process is already doing it. */
+/** Other processes know the rules from before for up to ten seconds, and a page view takes a moment to be stored. */
+const KNOWN = 15;
+/**
+ * Sorts everything recorded so far by the current rules, a thousand visits at a time. When something is changed again in the
+ * middle of it, it stops, because whoever did that begins anew. A note that is not known everywhere yet stays: what comes in
+ * meanwhile needs a second look. Returns how many visits changed, or undefined when another process is already doing it.
+ */
 export const applyRules = (siteId: string) => withLease(`rules:${siteId}`, async () => {
-  const site = await siteById(siteId, true);
-  return site ? tx(db => sort(db, siteId, site.channel_rules), { slow: true }) : 0;
+  const noted = () => one(`select unsorted_at::text as mark, unsorted_at < clock_timestamp() - interval '${KNOWN} seconds' as known from frondsight.sites where id = $1`, [siteId]);
+  // The note comes first, so the rules are never older than it is.
+  const note = await noted(), site = await siteById(siteId, true);
+  let changed = 0;
+  if (!note || !site) return changed;
+  for (const table of Object.keys(ORIGINS) as Kept[]) for await (const ids of idsOf(siteId, table)) {
+    if ((await noted())?.mark !== note.mark) return changed;
+    const some = await step(siteId, db => sortSome(db, siteId, site.channel_rules, table, ids));
+    if (table === "sessions") changed += some;
+  }
+  await step(siteId, db => sortSpend(db, siteId, site.channel_rules));
+  if (note.known) await sorted(siteId, { mark: note.mark });
+  return changed;
 });
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
-/** Runs after the page has its answer. Other processes keep the old rules for up to ten seconds, so it looks a second time. */
+/** Runs after the page has its answer, and looks a second time once everybody knows the new rules. When it is stopped, the background work goes on with it. */
 export async function applyRulesSoon(siteId: string) {
   for (let i = 0; i < 60 && (await applyRules(siteId)) === undefined; i++) await wait(1_000);
-  await wait(12_000);
+  await wait((KNOWN + 1) * 1_000);
   await applyRules(siteId);
 }

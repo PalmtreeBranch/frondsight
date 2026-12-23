@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { publicUrl } from "./lib/core/env.ts";
+import { PUBLIC_PAGES } from "./components/public/pages.ts";
+import { hosted, publicUrl } from "./lib/core/env.ts";
 
 /**
  * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
@@ -26,6 +27,8 @@ export function proxy(request: NextRequest) {
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
   if (own.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  // next.config.ts keeps every page out of search engines. Here a service takes that back for the few that are there to be found.
+  if (hosted() && PUBLIC_PAGES.includes(request.nextUrl.pathname)) response.headers.set("x-robots-tag", "all");
   return response;
 }
 

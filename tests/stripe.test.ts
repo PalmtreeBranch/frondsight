@@ -228,6 +228,15 @@ describe("what is new", () => {
     expect(await sql("select status, ends_at, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", ends_at: new Date("2027-02-01T00:00:00Z"), ended_at: new Date("2027-02-01T00:00:10Z") }]);
   });
 
+  it("goes by the last of two things that were said about the same customer or plan", async () => {
+    const { buyer, sub, plans } = await begin(), was = structuredClone(sub), between = structuredClone(sub);
+    later(20); between.items.data[0].quantity = 3; sub.items.data[0].price = plans.pro; buyer.metadata = { account_id: "org_c" };
+    shop.add("/v1/events", event("customer.updated", { ...buyer, metadata: { account_id: "org_b" } }, ago(9 * MINUTE)), event("customer.updated", buyer, ago(8 * MINUTE)), event("customer.subscription.updated", between, ago(7 * MINUTE), { items: was.items }), event("customer.subscription.updated", sub, ago(5 * MINUTE), { items: between.items }));
+    await read();
+    expect(await money()).toEqual(["2026-11-01 invoice_paid 299 org_c", "2026-12-01 invoice_paid 299 org_c"]);
+    expect((await sql("select at, monthly from frondsight.subscription_changes order by at desc limit 1"))[0]).toEqual({ at: new Date("2026-12-22T12:15:00Z"), monthly: 599 });
+  });
+
   it("puts a payment right when its invoice turns up later, and follows refunds", async () => {
     const { buyer, sub, plans } = await begin();
     const paid = invoice(sub, [{ amount: 29900, from: "2026-12-22", to: "2027-01-22", price: plans.basic }], { paid_at: new Date().toISOString() }), pays = charge(29900, new Date().toISOString(), { customer: buyer.id, payment_intent: paid.payments.data[0].payment.payment_intent });

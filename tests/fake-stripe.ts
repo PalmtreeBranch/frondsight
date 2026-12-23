@@ -16,24 +16,33 @@ const LISTS: Record<string, { right: string; filters: string[] }> = {
 const HIDDEN: Record<string, string[]> = { invoice: ["payments"], price: ["tiers", "currency_options"] };
 const copy = <T>(value: T): T => structuredClone(value);
 
+/** An answer that is not the one that was hoped for. `after` is how many seconds it asks to wait, `to` where it wants to send the caller. */
+export interface Trouble { status: number; message?: string; code?: string; after?: number; to?: string; /** In place of JSON. */ text?: string; /** It begins, and never comes to an end. */ endless?: boolean }
+
 export class FakeStripe {
   readonly lists = new Map<string, any[]>(Object.keys(LISTS).map(path => [path, []]));
   readonly coupons = new Map<string, any>();
   readonly keys = new Set(["rk_live_working1234567890", "rk_live_another1234567890"]);
   readonly denied = new Set<string>();
-  /** Status codes for the next requests, before it answers normally again. */
-  readonly trouble: number[] = [];
+  /** What the next requests get, before it answers normally again. */
+  readonly trouble: (number | Trouble)[] = [];
   /** How far this Stripe's clock is ahead, in milliseconds. */
   ahead = 0;
   asked: string[] = [];
+  /** How it was asked, by method and host. */
+  readonly ways = new Set<string>();
   /** Runs before each answer, to change something in the middle of a read. */
   before?: (path: string) => unknown;
   private server?: Server;
+  private readonly sorted = new Map<string, { given: any[]; list: any[] }>();
 
   async start(port = 0): Promise<string> {
     this.server = createServer(async (request, response) => {
+      this.ways.add(`${request.method} ${request.headers.host}`);
       const url = new URL(request.url!, "http://stripe.test"), answer = await this.answer(request.method!, url, request.headers.authorization ?? "");
-      response.writeHead(answer.status, { "content-type": "application/json", date: new Date(Date.now() + this.ahead).toUTCString() }).end(JSON.stringify(answer.body));
+      response.writeHead(answer.status, { "content-type": "application/json", date: new Date(Date.now() + this.ahead).toUTCString(), ...answer.headers });
+      if (!answer.endless) return void response.end(answer.text ?? JSON.stringify(answer.body));
+      const more = setInterval(() => response.write(" "), 10); response.on("close", () => clearInterval(more));
     });
     await new Promise<void>(resolve => this.server!.listen(port, "127.0.0.1", resolve));
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
@@ -43,12 +52,21 @@ export class FakeStripe {
   add(path: string, ...objects: any[]) { this.lists.get(path)!.push(...objects); return objects[0]; }
   find(id: string): any { for (const list of this.lists.values()) { const found = list.find(item => item.id === id); if (found) return found; } return this.coupons.get(id); }
 
-  private async answer(method: string, url: URL, authorization: string): Promise<{ status: number; body: any }> {
+  /** The newest first. A large list is put in order once, and not for every page of it. */
+  private inOrder(path: string): any[] {
+    const given = this.lists.get(path)!, known = this.sorted.get(path);
+    if (known && known.given.length === given.length && known.given.every((item, index) => item === given[index])) return known.list;
+    const list = [...given].sort((a, b) => b.created - a.created);
+    if (list.length > 5_000) this.sorted.set(path, { given: [...given], list });
+    return list;
+  }
+
+  private async answer(method: string, url: URL, authorization: string): Promise<{ status: number; body?: any; text?: string; endless?: boolean; headers?: Record<string, string> }> {
     const error = (status: number, message: string, code?: string) => ({ status, body: { error: { type: "invalid_request_error", message, ...(code ? { code } : {}) } } });
     this.asked.push(`${url.pathname}${decodeURIComponent(url.search)}`);
     await this.before?.(url.pathname);
-    const status = this.trouble.shift();
-    if (status) return error(status, "Try again later");
+    const next = this.trouble.shift(), trouble = typeof next === "number" ? { status: next } : next;
+    if (trouble) return { ...error(trouble.status, trouble.message ?? "Try again later", trouble.code), text: trouble.text, endless: trouble.endless, headers: { ...(trouble.after ? { "retry-after": String(trouble.after) } : {}), ...(trouble.to ? { location: trouble.to } : {}) } };
     const key = authorization.replace("Bearer ", "");
     if (!this.keys.has(key)) return error(401, `Invalid API Key provided: ${key.slice(0, 11)}*****`);
     if (method !== "GET") return error(405, "This account can only be read");
@@ -60,11 +78,11 @@ export class FakeStripe {
 
     const expand = url.searchParams.getAll("expand[]"), deep = expand.find(item => item.split(".").length > 4);
     if (deep) return error(400, `You cannot expand more than 4 levels of a property. The property you expanded is ${deep}.`);
-    const id = path && url.pathname.length > path.length ? url.pathname.slice(path.length + 1) : null;
+    const id = path && url.pathname.length > path.length ? decodeURIComponent(url.pathname.slice(path.length + 1)) : null;
     for (const name of new Set(url.searchParams.keys())) if (![...(id ? [] : ["limit", "starting_after", "ending_before", ...filters]), "expand"].includes(name.replace(/\[.*$/, ""))) return error(400, `Received unknown parameter: ${name}`, "parameter_unknown");
     if (id) { const found = this.lists.get(path!)!.find(item => item.id === id); return found ? { status: 200, body: this.show(found, expand) } : error(404, `No such object: '${id}'`, "resource_missing"); }
 
-    let all = lines ? this.find(lines[1])?.lines.data ?? [] : [...this.lists.get(path!)!].sort((a, b) => b.created - a.created);
+    let all = lines ? this.find(lines[1])?.lines.data ?? [] : this.inOrder(path!);
     const given = (name: string) => url.searchParams.get(name), gte = given("created[gte]"), lt = given("created[lt]"), types = url.searchParams.getAll("types[]"), state = given("status");
     if (gte) all = all.filter((item: any) => item.created >= Number(gte));
     if (lt) all = all.filter((item: any) => item.created < Number(lt));
@@ -97,6 +115,25 @@ export class FakeStripe {
     // What an opened reference holds itself stays an id, unless that was asked for too.
     return shown;
   }
+}
+
+/** What nobody expects in a field: a hole, another kind of thing, a number without end, and text that Postgres or a page could choke on. */
+const UNKIND = [undefined, null, "", `\u0000\ud800'"\\$1%\u202e</script>${"x".repeat(9_000)}`, 0, -1, 1.5, 1e300, true, [], {}, [null, 7, "x", {}], { id: 7, data: 7 }, { data: [null, 7, "x", {}, [[]]] }];
+function* places(value: any, path: string[] = []): Generator<string[]> { if (value && typeof value === "object") for (const name of Object.keys(value)) { yield [...path, name]; yield* places(value[name], [...path, name]); } }
+/**
+ * The same thing over and over, each time with one place in it broken. Each has an id of its own, apart from those whose id is
+ * what is broken, and those come first. `share` leaves only every so many of them, and still each place and each way.
+ */
+export function brokenIn(object: any, share = UNKIND.length): any[] {
+  const all = [...places(object)].flatMap((path, place) => UNKIND.flatMap((value, index) => {
+    if ((place + index) % share) return [];
+    const one = copy(object); let at = one;
+    for (const name of path.slice(0, -1)) at = at[name];
+    if (path.join() !== "id" && one.id) one.id += `_${path.join("_")}_${index}`.replaceAll("[]", "");
+    if (value === undefined) delete at[path.at(-1)!]; else at[path.at(-1)!] = value;
+    return one;
+  }));
+  return all.sort((a, b) => Number(typeof a.id === "string" && a.id.length > 1) - Number(typeof b.id === "string" && b.id.length > 1));
 }
 
 /* The things in it, in the shape of version 2026-12-16. */

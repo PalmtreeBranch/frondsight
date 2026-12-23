@@ -1,6 +1,7 @@
-import { one, Params, sql } from "../core/db.ts";
+import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ORIGINS, valueLabel, type Origin } from "../labels.ts";
+import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
 import { notExcluded } from "./filters.ts";
 import { slotsOf, type Range } from "./range.ts";
@@ -8,7 +9,7 @@ import { slotsOf, type Range } from "./range.ts";
 /** Who an event is counted by. A click on the website often comes from a visitor who has no account yet. */
 export type Who = "account" | "visitor";
 const WHO: Record<Who, string> = { account: "e.account_id", visitor: "e.visitor_id" };
-export const whoOf = async (siteId: string, name: string): Promise<Who> => (await one<{ known: boolean }>("select coalesce(bool_or(account_id is not null), false) as known from (select account_id from frondsight.events where site_id = $1 and name = $2 order by ts desc limit 500) x", [siteId, name]))!.known ? "account" : "visitor";
+export const whoOf = async (siteId: string, name: string): Promise<Who> => (await askOne<{ known: boolean }>(siteId, "select coalesce(bool_or(account_id is not null), false) as known from (select account_id from frondsight.events where site_id = $1 and name = $2 order by ts desc limit 500) x", [siteId, name]))!.known ? "account" : "visitor";
 
 const KINDS = Object.keys(ORIGINS) as Origin[];
 const BITS = `bit_or(case e.source ${KINDS.map((origin, i) => `when '${origin}' then ${1 << i}`).join(" ")} end)`;
@@ -22,17 +23,17 @@ export interface EventList { rows: EventRow[]; /** What came in during the perio
 
 /** Everything that happened in a period except page views, from every place events come from. */
 export async function eventList(site: Site, range: Range): Promise<EventList> {
-  const ask = <T>(from: Date, to: Date, write: (events: string, params: Params) => string) => {
+  const read = <T>(from: Date, to: Date, write: (events: string, params: Params) => string) => {
     const params = new Params(), text = write(`frondsight.events e where e.site_id = ${params.add(site.id)} and e.name <> '$pageview' and e.ts >= ${params.add(from)} and e.ts < ${params.add(to)} and ${notExcluded("e")}`, params);
-    return sql<T>(text, params.values);
+    return ask<T>(site.id, text, params.values);
   };
   const [points, people, before] = await Promise.all([
-    ask<{ name: string; at: string; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
+    read<{ name: string; at: string; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
       select name, ${words("slot")}, count, last, origins from (select e.name, ${slot(range, params, site)} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2) x`),
     // One row per event and account first: counting those is much faster than telling accounts apart in one go.
-    ask<{ name: string; accounts: number; visitors: number }>(range.from, range.to, events => `
+    read<{ name: string; accounts: number; visitors: number }>(range.from, range.to, events => `
       select name, count(account) as accounts, count(visitor) as visitors from (select e.name, e.account_id as account, e.visitor_id as visitor from ${events} group by grouping sets ((e.name, e.account_id), (e.name, e.visitor_id))) x group by 1`),
-    ask<{ name: string; count: number; last: Date }>(range.previousFrom, range.previousTo, events => `select e.name, count(*) as count, max(e.ts) as last from ${events} group by 1`),
+    read<{ name: string; count: number; last: Date }>(range.previousFrom, range.previousTo, events => `select e.name, count(*) as count, max(e.ts) as last from ${events} group by 1`),
   ]);
   const slots = new Map(slotsOf(range, site.timezone).map(({ at }, i) => [at, i])), counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
   const rows = new Map<string, Omit<EventRow, "origins"> & { origins: number }>();
@@ -60,13 +61,13 @@ const NOTHING: EventTotals = { count: 0, accounts: 0, visitors: 0, revenue: 0 };
 
 /** One event over time, and undefined when it never came in. */
 export async function eventReport(site: Site, range: Range, name: string): Promise<EventReport | undefined> {
-  const known = await one<{ first: Date | null; last: Date | null }>("select min(ts) as first, max(ts) as last from frondsight.events where site_id = $1 and name = $2", [site.id, name]);
+  const known = await askOne<{ first: Date | null; last: Date | null }>(site.id, "select min(ts) as first, max(ts) as last from frondsight.events where site_id = $1 and name = $2", [site.id, name]);
   if (!known?.last) return undefined;
   const figures = (params: Params) => `count(*) as count, count(distinct e.account_id) as accounts, count(distinct e.visitor_id) as visitors, coalesce(sum(e.revenue) filter (where e.currency = ${params.add(site.currency)}), 0)::float8 as revenue`;
   const within = (part: { from: Date; to: Date }, params: Params) => `frondsight.events e where e.site_id = ${params.add(site.id)} and e.name = ${params.add(name)} and e.ts >= ${params.add(part.from)} and e.ts < ${params.add(part.to)} and ${notExcluded("e")}`;
-  const whole = (part: { from: Date; to: Date }) => { const params = new Params(); return one<EventTotals & { origins: number | null }>(`select ${figures(params)}, ${BITS} as origins from ${within(part, params)}`, params.values); };
+  const whole = (part: { from: Date; to: Date }) => { const params = new Params(); return askOne<EventTotals & { origins: number | null }>(site.id, `select ${figures(params)}, ${BITS} as origins from ${within(part, params)}`, params.values); };
   const line = async (part: Range) => {
-    const params = new Params(), rows = await sql<EventTotals & { at: string }>(`select ${words("slot")}, count, accounts, visitors, revenue from (select ${slot(part, params, site)} as slot, ${figures(params)} from ${within(part, params)} group by 1) x`, params.values);
+    const params = new Params(), rows = await ask<EventTotals & { at: string }>(site.id, `select ${words("slot")}, count, accounts, visitors, revenue from (select ${slot(part, params, site)} as slot, ${figures(params)} from ${within(part, params)} group by 1) x`, params.values);
     const found = new Map(rows.map(row => [row.at, row]));
     return slotsOf(part, site.timezone).map(({ at }) => found.get(at) ?? { at, ...NOTHING });
   };
@@ -107,7 +108,7 @@ export async function splitEvent(site: Site, range: Range, name: string, by: str
     const params = new Params(), key = own ?? theirs, value = key === undefined ? EVENT_BY[by as keyof typeof EVENT_BY].value : `${own === undefined ? "a" : "e"}.props->>${params.add(key)}`;
     const from = `frondsight.events e ${value.includes("a.") ? "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id" : ""}
       where e.site_id = ${params.add(site.id)} and e.name = ${params.add(name)} and e.ts >= ${params.add(range.from)} and e.ts < ${params.add(range.to)} and ${notExcluded("e")}`;
-    return sql<T>(write(value, from, params), params.values);
+    return ask<T>(site.id, write(value, from, params), params.values);
   };
   const list = (write: (value: string, params: Params) => string, order: string) => read<EventValue & { values: number }>((value, from, params) => `
     with each as (select ${write(value, params)} as value, ${WHO[who]} as who, count(*) as times from ${from} group by 1, 2)
@@ -134,7 +135,7 @@ export async function splitEvent(site: Site, range: Range, name: string, by: str
 export interface EventAccount { id: string; props: Record<string, unknown> | null; count: number; first: Date; last: Date; revenue: number }
 
 /** Who did it most in the period. */
-export const eventAccounts = (site: Site, range: Range, name: string, limit: number) => sql<EventAccount>(`
+export const eventAccounts = (site: Site, range: Range, name: string, limit: number) => ask<EventAccount>(site.id, `
   select x.*, a.props from (select e.account_id as id, count(*) as count, min(e.ts) as first, max(e.ts) as last, coalesce(sum(e.revenue) filter (where e.currency = $5), 0)::float8 as revenue from frondsight.events e
     where e.site_id = $1 and e.name = $2 and e.ts >= $3 and e.ts < $4 and e.account_id is not null and ${notExcluded("e")} group by 1 order by 2 desc, 4 desc, 1 limit $6) x
   left join frondsight.accounts a on a.site_id = $1 and a.id = x.id order by x.count desc, x.last desc, x.id`, [site.id, name, range.from, range.to, site.currency, limit]);
@@ -142,7 +143,7 @@ export const eventAccounts = (site: Site, range: Range, name: string, limit: num
 export interface LatestEvent { id: number; ts: Date; source: string; path: string | null; account_id: string | null; account_props: Record<string, unknown> | null; props: Record<string, unknown>; revenue: number | null; currency: string | null }
 
 /** The newest ones as they came in, to see whether what a site sends arrives whole. */
-export const latestEvents = (site: Site, range: Range, name: string, limit = 20) => sql<LatestEvent>(`
+export const latestEvents = (site: Site, range: Range, name: string, limit = 20) => ask<LatestEvent>(site.id, `
   select x.*, a.props as account_props from (select e.id, e.ts, e.source, e.path, e.account_id, e.props, e.revenue, e.currency from frondsight.events e
     where e.site_id = $1 and e.name = $2 and e.ts >= $3 and e.ts < $4 and ${notExcluded("e")} order by e.ts desc, e.id desc limit $5) x
   left join frondsight.accounts a on a.site_id = $1 and a.id = x.account_id order by x.ts desc, x.id desc`, [site.id, name, range.from, range.to, limit]);

@@ -1,5 +1,6 @@
-import { Params, sql } from "../core/db.ts";
+import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { ask } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
 import { notExcluded } from "./filters.ts";
 import type { Range } from "./range.ts";
@@ -29,10 +30,10 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery): P
       select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units join frondsight.events e on ${column} = units.unit where ${inside}
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
   };
-  const ask = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return sql<T>(text, params.values); };
+  const read = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return ask<T>(site.id, text, params.values); };
   const [starts, paths] = await Promise.all([
-    ask<{ value: string; count: number }>(params => `${base(params)} select step as value, count(distinct unit) as count from folded group by 1 order by 2 desc, 1 limit 100`),
-    ask<{ steps: string[]; count: number; units: number }>(params => {
+    read<{ value: string; count: number }>(params => `${base(params)} select step as value, count(distinct unit) as count from folded group by 1 order by 2 desc, 1 limit 100`),
+    read<{ steps: string[]; count: number; units: number }>(params => {
       const from = base(params, start), at = start ? params.add(start) : null;
       return `${from},
       anchored as (select f.* ${at ? `, min(ts) filter (where step = ${at}) over (partition by unit) as anchor` : ", min(ts) over (partition by unit) as anchor"} from folded f),
