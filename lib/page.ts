@@ -12,6 +12,7 @@ import { making, pagesWait } from "./core/waits.ts";
 import { withTime, type Added } from "./href.ts";
 import { limits } from "./ingest/ratelimit.ts";
 import { placesTold, type PlacesTold } from "./places/told.ts";
+import { busyText } from "./query/busy.ts";
 import { filtersFor, testsOf, type Asked, type Subject } from "./query/filters.ts";
 import { periodOf } from "./query/period.ts";
 import { headingOf, type Range } from "./query/range.ts";
@@ -45,13 +46,13 @@ pagesWait(() => (cacheSignal() ? reader().signal : null));
 export const viewFor = cache(async (memberId: string, siteId: string): Promise<View> => viewOf(await prefsOf(memberId), siteId));
 
 /** What a page starts with. `query` is what its address says, together with what was filled in from how somebody left the site. */
-export interface Opened { member: Insider; site: Site; query: Query; range: Range & { /** What was filled in, for `rangeProps`. */ added: Added }; view: View }
+export interface Opened { /** As the browser asked for it. */ address: string; member: Insider; site: Site; query: Query; range: Range & { /** What was filled in, for `rangeProps`. */ added: Added }; view: View }
 /**
  * Every page of a site starts here: somebody who is signed in, a site of theirs, and the search parameters. A site that they
  * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine.
  */
 export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<Opened> {
-  const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]), render = cacheSignal(), address = (await headers()).get("x-path");
+  const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]), render = cacheSignal(), address = (await headers()).get("x-path") ?? "";
   if (render && address) making(member.id, address, reader(), render);
   const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role } = found ?? notFound();
   if (options.role === "admin" && role !== "admin") notFound();
@@ -59,7 +60,22 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
   // A copy, because what is remembered comes in, and `narrowed` takes out what no longer exists.
   const own = { ...query }, added = withTime(own, view);
-  return { member: { ...member, role }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
+  return { address, member: { ...member, role }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
+}
+
+/** A list that comes after the figures of its page. */
+export interface Coming<T> { /** What the browser asked for, to say that nobody waits any more. */ address: string; come: Promise<Came<T>> }
+/** The list, or why there is none, or that whoever asked had gone on before it was there. */
+export interface Came<T> { list?: T; said?: string; left?: true }
+/**
+ * For a list that takes longer than the figures of its page. They are shown without it, and it follows in its own place, see
+ * `useComing`. When there is too much going on for it, it says so there and takes nothing else along.
+ */
+export function later<T>({ address }: Pick<Opened, "address">, work: Promise<T>): Coming<T> {
+  const { signal } = reader(), come = work.then((list): Came<T> => ({ list }), (error): Came<T> => { const said = busyText(error); if (said) return { said }; if (signal.aborted) return { left: true }; throw error; });
+  // Nobody looks at it before the figures are there.
+  come.catch(() => {});
+  return { address, come };
 }
 
 /** For <RangePicker>. It goes by the clock of the server, so both say the same. */

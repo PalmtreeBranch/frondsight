@@ -8,7 +8,7 @@ import { saveSubscription } from "../lib/ingest/subscriptions.ts";
 import { productTotals } from "../lib/query/accounts.ts";
 import { isSourceBy, sourceReport, UNKNOWN } from "../lib/query/attribution.ts";
 import { DIMENSIONS, type Filters } from "../lib/query/filters.ts";
-import { FIGURES, listRows, outcomes, type Outcome } from "../lib/query/outcomes.ts";
+import { broughtBy, FIGURES, listRows, outcomes, type Outcome } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { breakdown, isOptional, webOverview, type BreakdownKey } from "../lib/query/web.ts";
 
@@ -56,6 +56,8 @@ describe("what visits brought", () => {
     const site = await crowd(11), all = await outcomes(site, range, { by: KEYS, goal: "demo" }), product = await productTotals(site, range.from, range.to);
     expect(round(all.totals)).toMatchObject({ leads: product.leads, signups: product.created, revenue: product.revenue }); for (const figure of FIGURES) expect([figure, all.totals[figure] > 0]).toEqual([figure, true]);
     expect(round(await outcomes(site, range, { goal: "demo" }).then(alone => alone.totals))).toEqual(round(all.totals));
+    // The same in two steps, for a page that shows its figures first.
+    const { figures, lists } = broughtBy(site, range, { by: KEYS, goal: "demo" }), first = await figures; expect([round(first.totals), first.points]).toEqual([round(all.totals), all.points]); expect((await lists).by).toEqual(all.by);
     for (const by of KEYS) {
       if (!isSourceBy(by)) continue;
       const sources = await sourceReport(site, range, { by, goal: "demo" }), rows = all.by.get(by)!;

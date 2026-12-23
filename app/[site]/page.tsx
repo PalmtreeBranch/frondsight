@@ -15,12 +15,12 @@ import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { later, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/query/accounts.ts";
 import { filterLabel } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
-import { choiceRows, outcomes } from "@/lib/query/outcomes.ts";
+import { broughtBy, choiceRows, outcomes } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -64,13 +64,15 @@ export default async function Overview({ params, searchParams }: { params: Promi
   // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
   const cards = CARDS.map(card => { const tabs: BreakdownTab[] = card.name === "places" && credit ? [...card.tabs, ...PLACES] : card.tabs; return { ...card, title: card.name === "places" && credit ? "Places" : card.title, tabs, open: (tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? tabs[0]).key }; }), open = cards.map(card => card.open);
-  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? open : [], filters, goal }) : null;
-  const [web, came, past, product, earlier, recurring, names, counted, noted, ...lists] = await Promise.all([
-    webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
+  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal }) : null;
+  const figures = Promise.all([
+    webOverview(site, range, filters), brought?.figures ?? null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
     only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
     any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
-    ...open.map(key => choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought, viewer })),
   ]);
+  // The lists take longest. They wait in line behind the figures, and each comes into its card when it is there.
+  const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought: brought?.lists, viewer }))) : [];
+  const [web, came, past, product, earlier, recurring, names, counted, noted] = await figures;
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
@@ -98,7 +100,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
-        {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} first={{ by: open, rows: lists[i] }} />)}
+        {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} />)}
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={carry(`/${site.id}/sources`, query)}>Sources</Link> can share it out in other ways.</p>}
       {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}

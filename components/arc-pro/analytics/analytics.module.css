@@ -547,6 +547,9 @@
   & .insight .bar[data-tone="bars"] { background: color-mix(in oklab, var(--bar-first) 16%, transparent); }
   & .listRow[data-still], & .cellButton[data-still] { cursor: default; color: var(--text-secondary); }
   & .listRow[data-still]:hover { background: transparent; }
+  /* A list that is on its way has the room of its rows already, so nothing moves when it comes. The one from before steps back until then. */
+  & .ghost { height: 10px; border-radius: var(--radius-control); background: color-mix(in oklab, var(--border-strong) 38%, var(--surface)); }
+  & .insight[data-old] :is(.list, .world) { opacity: .5; transition: opacity var(--duration-fast) var(--ease-standard) 150ms; }
   /* Others are chosen, and this one is there to be added. */
   & .listRow[data-out] { color: var(--text-secondary); }
 

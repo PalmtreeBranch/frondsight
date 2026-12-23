@@ -1,7 +1,7 @@
 "use client";
 
 /* Arc Pro component. Licensed separately from the rest of this repository. See components/arc-pro/LICENSE.md. */
-import { useEffect, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown02Icon, ArrowUp02Icon } from "@hugeicons/core-free-icons";
@@ -12,6 +12,9 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { useAim, useQuery } from "@/components/app/controls";
 import { Download } from "@/components/app/download";
+import { useComing } from "@/components/app/use-coming.ts";
+import { ui } from "@/components/app/ui";
+import { usePart } from "@/components/app/use-query.ts";
 import { useRemembered } from "@/components/app/use-remembered.ts";
 import { useViewOf } from "@/components/app/use-view";
 import type { Result } from "@/lib/aim.ts";
@@ -21,6 +24,7 @@ import { flagOf, valueLabel } from "@/lib/labels.ts";
 import { UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { isDimension, MOST_VALUES } from "@/lib/query/filters.ts";
+import type { Came, Coming } from "@/lib/page.ts";
 import type { ListRow } from "@/lib/query/outcomes.ts";
 import type { BreakdownKey } from "@/lib/query/web.ts";
 import { rateOf } from "./metric-board";
@@ -32,7 +36,7 @@ const nameOf = (by: BreakdownKey, value: string) => (by === "event" && value !==
 const brought = (row: ListRow, result: Result) => row.brought?.[result.key] ?? 0;
 /** How wide the column of a result is, so that its name and its amounts have room. */
 const beside = ({ label, unit }: Result) => Math.min(104, Math.max(unit === "money" ? 72 : 64, Math.ceil(label.length * 6.6)));
-interface List { id: string; rows?: ListRow[]; failed?: boolean }
+interface List { id: string; rows?: ListRow[]; failed?: boolean; /** Why there is no list. */ said?: string; /** The one from before, while the next is on its way. */ old?: boolean }
 
 /** Only whoever looks at the map loads the shapes of the countries. */
 const CountryMap = dynamic(() => import("@/components/map/country-map").then(module => module.CountryMap), { ssr: false, loading: () => <p className={styles.empty} aria-busy="true">Loading…</p> });
@@ -43,33 +47,45 @@ export interface BreakdownTab { key: BreakdownKey; label: string }
 const RESULT = "result", UP = " up";
 /**
  * One question per card: five answers, each a filter for the whole page, and the full list one click away. Next to its
- * visitors, a row says what they brought. Which result that is follows the chart. The list of the tab `first.by` comes with
- * the page, which knows from `name` what somebody had open the last time. With `map`, countries can be seen on a map as well,
- * and whoever prefers that finds it again the next time.
+ * visitors, a row says what they brought. Which result that is follows the chart. The list of the tab `by` comes with the page,
+ * a while after its figures. The page knows from `name` what somebody had open the last time. With `map`, countries can be seen
+ * on a map as well, and whoever prefers that finds it again the next time.
  */
-export function BreakdownCard({ siteId, name, title, tabs, first, empty, results = [], aim = null, currency = "EUR", map = false, added = {} }: { siteId: string; /** What its tab and its order are kept under. */ name: string; title: string; tabs: BreakdownTab[]; first: { by: BreakdownKey; rows: ListRow[] }; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean; /** What the page filled in for its address. */ added?: Added }) {
-  const search = useSearchParams(), [kept, keepTab] = useViewOf("tabs", name), [order, setOrder] = useViewOf("sorts", name), chosen = kept === null ? tabs[0].key : tabs.find(({ key }) => key === kept)?.key ?? first.by, [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), [result] = useAim(results, aim), byResult = order?.replace(UP, "") === RESULT;
+export function BreakdownCard({ first, ...card }: CardProps & { first: Coming<ListRow[]> }) {
+  return <Suspense fallback={<Waiting {...card} address={first.address} />}><Listed {...card} first={first} /></Suspense>;
+}
+function Waiting({ address, ...card }: CardProps & { address: string }) { usePart(true, address); return <Card {...card} />; }
+function Listed({ first, ...card }: CardProps & { first: Coming<ListRow[]> }) { const [came, coming] = useComing(first); return <Card {...card} came={came} coming={coming} />; }
+
+interface CardProps { siteId: string; /** What its tab and its order are kept under. */ name: string; title: string; tabs: BreakdownTab[]; /** The tab whose list the page brings. */ by: BreakdownKey; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean; /** What the page filled in for its address. */ added?: Added }
+/** The card without a list, with the one that came, or while the next is `coming` with the one from before. */
+function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, empty, results = [], aim = null, currency = "EUR", map = false, added = {} }: CardProps & { came?: Came<ListRow[]>; coming?: boolean }) {
+  const search = useSearchParams(), { pending } = useQuery(), [kept, keepTab] = useViewOf("tabs", name), [order, setOrder] = useViewOf("sorts", name), chosen = kept === null ? tabs[0].key : tabs.find(({ key }) => key === kept)?.key ?? brings, [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), [result] = useAim(results, aim), byResult = order?.replace(UP, "") === RESULT;
   const [loaded, setLoaded] = useState<List>({ id: "" }), [all, setAll] = useState<List>({ id: "" });
   // Which result is shown changes nothing about the numbers, so it asks for nothing.
   const asked = completed(search, added); asked.delete("aim"); asked.set("by", tab); asked.set("choose", "1"); if (results.length) asked.set("results", "1");
   // In one order, because the page writes what it filled in into its address, which must not ask for the same list again.
   asked.sort();
-  const id = asked.toString(), own = mapped || tab !== first.by, need = mapped ? 300 : 6;
-  const read = async (limit: number) => { const response = await fetch(`/api/app/${siteId}/breakdown?${id}&limit=${limit}`); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
+  // A list that was left before it was there is asked for again when somebody comes back to its page.
+  const id = asked.toString(), own = mapped || tab !== brings || (!!came?.left && !coming && !pending), need = mapped ? 300 : 6;
+  const read = async (limit: number, signal?: AbortSignal) => { const response = await fetch(`/api/app/${siteId}/breakdown?${id}&limit=${limit}`, { signal }); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
   useEffect(() => {
     if (!own) return;
-    let stopped = false;
-    read(need).then(rows => { if (!stopped) setLoaded({ id: `${need} ${id}`, rows }); }, () => { if (!stopped) setLoaded({ id: `${need} ${id}`, failed: true }); });
-    return () => { stopped = true; };
+    const waits = new AbortController(), { signal } = waits;
+    read(need, signal).then(rows => { if (!signal.aborted) setLoaded({ id: `${need} ${id}`, rows }); }, () => { if (!signal.aborted) setLoaded({ id: `${need} ${id}`, failed: true }); });
+    return () => waits.abort();
   }, [id, own, need]); // eslint-disable-line react-hooks/exhaustive-deps
-  const state: List = own ? (loaded.id === `${need} ${id}` ? loaded : { id, rows: tab === first.by ? first.rows : undefined }) : { id, rows: first.rows }, sorted = byResult && result;
+  // What stood there for this tab stays until the next is there. The page brings another tab when that one was open the last time.
+  const [stood, setStood] = useState<{ by: BreakdownKey; mapped: boolean; rows: ListRow[] }>(), before = stood?.by === tab && stood.mapped === mapped ? stood.rows : undefined;
+  const state: List = own ? (loaded.id === `${need} ${id}` ? loaded : { id, rows: before ?? (tab === brings && !coming ? came?.list : undefined), old: true }) : coming || came?.left ? { id, rows: before, old: true } : { id, rows: came?.list, said: came?.said }, sorted = byResult && result;
+  if (state.rows && !state.old && before !== state.rows) setStood({ by: tab, mapped, rows: state.rows });
   const rows = sorted ? state.rows && [...state.rows].filter(row => brought(row, sorted)).sort((a, b) => brought(b, sorted) - brought(a, sorted) || b.visitors - a.visitors) : state.rows?.filter(row => row.visitors);
   // What is chosen stands in sight, however few come from there, in the place that it has anyway.
   const named = search.getAll(tab), first5 = rows?.slice(0, 5), far = rows?.slice(5).filter(row => named.includes(row.value)).slice(0, 5) ?? [], top = far.length ? [...first5!.filter(row => named.includes(row.value)), ...first5!.filter(row => !named.includes(row.value))].slice(0, 5 - far.length) : first5, seen = far.length ? rows!.filter(row => top!.includes(row) || far.includes(row)) : first5;
   const showAll = () => { setOpen(true); if (all.id !== id || !all.rows) { setAll({ id }); read(500).then(list => setAll({ id, rows: list }), () => setAll({ id, failed: true })); } };
   const label = tabs.find(item => item.key === tab)!.label;
 
-  return <section className={`${styles.card} ${styles.insight}`} aria-label={title} style={result && { "--beside": `${beside(result)}px` } as CSSProperties}>
+  return <section className={`${styles.card} ${styles.insight}`} aria-label={title} data-old={state.rows && state.old ? "" : undefined} style={result && { "--beside": `${beside(result)}px` } as CSSProperties}>
     <div className={styles.cardHead}>
       <h2 className={styles.cardTitle}>{title}</h2>
       {(tabs.length > 1 || map) && <SegmentedControl className={styles.cardTabs} label={title} options={[...tabs.map(item => ({ value: item.key as string, label: tabs.length > 1 ? item.label : "List" })), ...(map ? [{ value: "map", label: "Map" }] : [])]} value={mapped ? "map" : tab}
@@ -78,8 +94,8 @@ export function BreakdownCard({ siteId, name, title, tabs, first, empty, results
     <div className={styles.insightCols}><span>{mapped ? "Shaded by" : label}</span>
       {result ? [{ label: "Visitors", on: !sorted, set: () => setOrder(null) }, { label: result.label, on: !!sorted, set: () => setOrder(RESULT) }].map(column => <button key={column.label} type="button" className={styles.colSort} aria-pressed={column.on} title={`${mapped ? "Shade" : "Sort"} by ${column.label.toLowerCase()}`} onClick={column.set}><span>{column.label}</span></button>) : <><span>Visitors</span><span>{EXTRA[tab] ?? "Share"}</span></>}
     </div>
-    {mapped && !state.failed ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} />
-    : <Rows rows={seen} failed={state.failed} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
+    {mapped && !state.failed && !state.said ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} />
+    : <Rows rows={seen} failed={state.failed} said={state.said} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
     {(state.rows?.length ?? 0) > 0 && ((rows?.length ?? 0) > 5 || result) && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} aria-label={`Show all: ${title.toLowerCase()}`} onClick={showAll}>Show all</Button>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description="Choose a row to filter the whole page by it. Another one is added to it." className={styles.wideDialog}>
       <div className={styles.screen}><FullList list={all.id === id ? all : { id }} by={tab} label={label} empty={empty} results={results} result={result} order={order} onOrder={setOrder} currency={currency} href={`/api/app/${siteId}/export?${id}&report=breakdown`} onPick={() => setOpen(false)} /></div>
@@ -93,11 +109,11 @@ function usePick(by: BreakdownKey, onPick?: () => void) {
   return (value: string) => { const on = chosen.includes(value); return { on, /** Others are chosen, so this one does not count. */ out: !on && chosen.length > 0 && isDimension(by), does: on ? (chosen.length > 1 ? "Take this out of the filter" : "Remove this filter") : chosen.length ? "Add this to the filter" : "Filter by this", pick: () => { onPick?.(); set({ [by]: on ? chosen.filter(item => item !== value) : [...chosen, value].slice(-MOST_VALUES) }); } }; };
 }
 
-function Rows({ rows, failed, by, empty, result, sorted, currency }: { rows?: ListRow[]; failed?: boolean; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
+function Rows({ rows, failed, said, by, empty, result, sorted, currency }: { rows?: ListRow[]; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
   const pick = usePick(by), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
-  if (failed) return <p className={styles.empty} role="alert">This list could not be read. Reload the page to try again.</p>;
+  if (failed || said) return <p className={styles.empty} role="alert">{said ?? "This list could not be read. Reload the page to try again."}</p>;
   return <ul className={styles.list} aria-busy={!rows}>
-    {!rows ? <li className={styles.empty}>Loading…</li> : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
+    {!rows ? [46, 38, 42, 30, 34].map((width, i) => <li key={i}><div className={styles.listRow} data-still=""><span className={styles.ghost} style={{ width: `${width}%` }} />{!i && <span className={ui.unseen}>Loading…</span>}</div></li>) : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
       const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row.value), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
       const inside = <>
         <span className={styles.bar} data-tone={sorted ? "bars" : undefined} style={{ transform: `scaleX(${Math.max(0, size(row) / most).toFixed(4)})` }} aria-hidden="true" />

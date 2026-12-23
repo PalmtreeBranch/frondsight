@@ -22,8 +22,13 @@ let last = -Infinity;
 const listeners = new Set<() => void>(), PAUSE = 300, PATIENCE = 2_000, LONGEST = 60_000;
 let timer: ReturnType<typeof setTimeout> | undefined, later: ReturnType<typeof setTimeout> | undefined;
 
+/** Lists that come after the figures of a page which is there already, with the address that their page was asked for under. */
+const parts = new Map<object, string>();
+
 const addressOf = ({ path, query }: Ahead) => (query ? `${path}?${query}` : path);
-const same = (a: Ahead | null, b: Ahead | null) => a?.path === b?.path && a?.query === b?.query;
+/** The order in which an address names things says nothing. */
+const inOrder = (query: string) => { const search = new URLSearchParams(query); search.sort(); return search.toString(); };
+const same = (a: Ahead | null, b: Ahead | null) => a === b || (!!a && !!b && a.path === b.path && inOrder(a.query) === inOrder(b.query));
 function goTo(to: Ahead | null) {
   if (to === ahead) return;
   ahead = to; clearTimeout(timer);
@@ -32,27 +37,32 @@ function goTo(to: Ahead | null) {
   listeners.forEach(tell => tell());
 }
 /** Next goes on receiving a page that another press has replaced, so the server would work it out to its end. A shared page belongs to nobody in particular. */
-function left(page: Ahead) {
-  if (!page.path.startsWith("/share/")) fetch(`/api/app/${page.path.split("/")[1]}/leave`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ address: addressOf(page) }) }).catch(() => {});
+function left(address: string) {
+  if (!address.startsWith("/share/")) fetch(`/api/app/${address.split(/[/?]/)[1]}/leave`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) }).catch(() => {});
+}
+/** Neither the page that is on its way is wanted any more, nor what is still to come of the one that is there. */
+function leave() {
+  const addresses = new Set(parts.values());
+  if (asked) addresses.add(addressOf(asked));
+  asked = null; parts.clear(); addresses.forEach(left);
 }
 function plan() {
   clearTimeout(later);
   if (!next) return;
   // Somebody has come back to what is on its way already.
   if (asked && same(asked, ahead)) { next = null; return; }
+  // Or to what is there.
+  if (!asked && same(ahead, { path: window.location.pathname, query: window.location.search })) { next = null; goTo(null); return; }
   const wait = Math.max(next.ready, asked ? asked.at + PATIENCE : 0) - Date.now();
   if (wait > 0) { later = setTimeout(plan, wait); return; }
   const { ask } = next;
   next = null;
-  if (asked) left(asked);
+  leave();
   ask();
 }
 const came = () => { asked = null; plan(); };
-/** Somebody goes on to another page. Neither the one that is on its way nor the one after it is wanted any more. */
-export function goesOn() {
-  clearTimeout(later); next = null;
-  if (asked) { left(asked); asked = null; }
-}
+/** Somebody goes on to another page. */
+export function goesOn() { clearTimeout(later); next = null; leave(); }
 function followed(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
   if (link && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.getAttribute("target") && !link.hasAttribute("download") && !link.getAttribute("href")!.startsWith("#")) goesOn();
@@ -65,6 +75,10 @@ function subscribe(tell: () => void) {
   return () => { listeners.delete(tell); if (!listeners.size) { window.removeEventListener("popstate", back); document.removeEventListener("click", followed, true); } };
 }
 const now = () => ahead, none = () => null;
+/** Says for as long as it is on its way that a part of a page is. */
+export function usePart(coming: boolean, address: string): void {
+  useEffect(() => { if (!coming || !address) return; const part = {}; parts.set(part, address); return () => { parts.delete(part); }; }, [coming, address]);
+}
 /** Whether another address of this page is on its way. */
 export const waitsFor = (path: string) => ahead?.path === path;
 

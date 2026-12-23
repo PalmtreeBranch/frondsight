@@ -5,9 +5,10 @@ import { signedIn } from "./signed-in.ts";
 import { POST as LEAVE } from "../app/api/app/[site]/leave/route.ts";
 import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
 import { sql as question } from "../lib/core/db.ts";
-import { Gate } from "../lib/core/gate.ts";
+import { Busy, Gate } from "../lib/core/gate.ts";
 import { kept } from "../lib/core/kept.ts";
 import { leave, making, pagesWait, waiting, whileWaited } from "../lib/core/waits.ts";
+import { later } from "../lib/page.ts";
 import { alone, ask, patiently } from "../lib/query/ask.ts";
 import { busyText, isTooMuch } from "../lib/query/busy.ts";
 
@@ -95,6 +96,12 @@ describe("a page that somebody leaves", () => {
     for (const site of ["s1", "nowhere"]) expect(await tell(eve, { address: "/s1?range=12m" }, site)).toBe(404); for (const body of ["", "{", "5", "null", {}, { address: 5 }, { address: "http://[" }, { address: `/${"x".repeat(21_000)}` }]) expect(await tell(me, body), JSON.stringify(body).slice(0, 40)).toBe(400);
     expect(mine.ended()).toBe(false); expect(await tell(me, { address: "/s1?range=12m" })).toBe(204); expect(mine.ended()).toBe(true); expect(await tell(me, { address: "/s1?range=12m" })).toBe(204); mine.over();
   });
+});
+
+it("a list that comes after its page says why there is none, and a fault is still one", async () => {
+  const come = <T>(work: Promise<T>) => { const list = later({ address: "/s1?range=7d" }, work); expect(list.address).toBe("/s1?range=7d"); return list.come; };
+  expect(await come(Promise.resolve([1]))).toEqual({ list: [1] }); expect(await come(Promise.reject(new Busy()))).toEqual({ said: busyText(new Busy()) });
+  await expect(come(Promise.reject(new Error("x")))).rejects.toThrow("x");
 });
 
 it("a list ends with the request that asks for it", async () => {

@@ -32,7 +32,18 @@ export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, r
  * A page and an event get what the visits brought in which they were seen. So a row always says what the whole report says
  * once it is narrowed to that row. The rows of these two lists add up to more than the total, because a visit has many pages.
  */
-export async function outcomes(site: Site, range: Range, options: { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model } = {}): Promise<Outcomes> {
+export const outcomes = async (site: Site, range: Range, options: Asked = {}): Promise<Outcomes> => { const { made, whole } = await bring(site, range, options); await whole(); return made; };
+/** The same in two steps: the `figures` first, and the `lists` when every visit was looked at again for its pages and events. */
+export function broughtBy(site: Site, range: Range, options: Asked = {}): { figures: Promise<Outcomes>; lists: Promise<Outcomes> } {
+  const first = bring(site, range, options), figures = first.then(({ made }) => made), lists = first.then(async ({ made, whole }) => { await whole(); return made; });
+  // Whoever asks for the lists says what became of them, and that may be later.
+  lists.catch(() => {});
+  return { figures, lists };
+}
+
+interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model }
+/** `whole` fills in the lists of pages and events, which are empty until then. */
+async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
   const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Dimension => key !== "page" && key !== "event"), deep = by.filter(key => key === "page" || key === "event");
   const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
@@ -58,13 +69,13 @@ export async function outcomes(site: Site, range: Range, options: { by?: readonl
   // A payment counts for the way that made its payer a customer, whenever it comes in.
   for (const { who, won, slot, revenue, gross, fresh, refunds } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds }, won === null ? [] : way(who, won), slot);
 
-  if (visits.size) await Promise.all(deep.map(async key => {
+  const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
       `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'${key === "page" ? "" : `
        union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
     for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; }
-  }));
-  return { totals, points, by: lists, truncated };
+  })); };
+  return { made: { totals, points, by: lists, truncated }, whole };
 }
 
 export interface ListRow extends BreakdownRow { brought?: Outcome }
