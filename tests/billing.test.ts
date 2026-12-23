@@ -1491,6 +1491,8 @@ describe("what a page says", () => {
     const small = (now: Usage, busiest: number) => viewOf(rowOf({}, {}), now, busiest, true, today).offers.filter(({ interval }) => interval === "month").map(({ current, small }) => [current, small]);
     expect(small(used(10), 700_000)).toEqual([[false, "Your busiest month had 700,000 events."], [true, "Your busiest month had 700,000 events."], [false, null]]);
     expect(small(used(10, { bytes: 1_100 * M }), 10)).toEqual([[false, "What came in this month takes up 1,100 MB, and this plan has room for 200 MB."], [true, "What came in this month takes up 1,100 MB, and this plan has room for 1,000 MB."], [false, null]]);
+    // What fits to the last event and the last byte fits.
+    expect(small(used(10, { bytes: 1_000 * M }), 500_000).map(([, why]) => why === null)).toEqual([false, true, true]);
   });
 
   it("says what fills a month, and what is still taken in", async () => {
