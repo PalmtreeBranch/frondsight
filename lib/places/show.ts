@@ -7,7 +7,7 @@ import { fold } from "./place.ts";
  * named when more than 100,000 people live there. Whatever shows, sends or gives out single visits asks here: lists, pages,
  * files, reports, messages, raw rows and dots on a map. What is not in the list counts as small. Totals may show every place.
  *
- * Only for the server: the list has 165 kB.
+ * Only for the server: the list has 160 kB.
  */
 export interface Whereabouts { country?: string | null; region?: string | null; city?: string | null }
 /** `lat` and `lon` are the middle of what is named, in tenths of a degree: the same for everybody from there. */
