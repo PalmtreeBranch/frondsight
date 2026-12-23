@@ -8,12 +8,13 @@ import { pool, tx } from "../lib/core/db.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
+import { touchUser } from "../lib/ingest/identity.ts";
 import { hide, RIGHTS, stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, disconnectStripe, stripeState } from "../lib/stripe/connect.ts";
 import { readDueStripe } from "../lib/stripe/due.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { askStripeSoon, readStripe, readStripeSoon, type TurnOptions } from "../lib/stripe/run.ts";
-import { refusal, written } from "../lib/usage/meter.ts";
+import { refusal, storing, written } from "../lib/usage/meter.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 
 /* The Stripe accounts of customers on a hosted install. What a payment means is told in stripe.test.ts, and all of it goes for both. */
@@ -54,11 +55,13 @@ async function fill(day: string, events = 1e9) {
 }
 const makeRoom = async () => { for (const [day, events] of others) await fill(day, -events); };
 const refused = async () => (await written(true), Object.fromEntries((await sql("select to_char(day, 'YYYY-MM-DD') as day, refused from frondsight.usage where workspace_id = $1 and refused <> 0 order by day", [workspace])).map(row => [row.day, row.refused])));
-/** The one rule about counting: what `usage` says is what is there. */
-async function counted() {
-  await written(true);
+/** The one rule about counting: what `usage` says is what is there, in all and on each day. */
+async function counted(now = true) {
+  if (now) await written(true);
   const [found] = await sql("select coalesce(sum(events), 0) as events, coalesce(sum(browser), 0) as browser, coalesce(sum(bytes), 0) as bytes from frondsight.usage where workspace_id = $1", [workspace]), there = await recount(workspace);
   expect({ ...found, events: found.events - [...others.values()].reduce((sum, events) => sum + events, 0) }).toEqual(there);
+  const days = await sql("select to_char(day, 'YYYY-MM-DD') as day, events from frondsight.usage where workspace_id = $1 order by 1", [workspace]);
+  expect(days.map(row => [row.day, row.events - (others.get(row.day) ?? 0)]).filter(([, events]) => events)).toEqual((await sql("select to_char(e.ts at time zone 'UTC', 'YYYY-MM-DD') as day, count(*) as events from frondsight.events e join frondsight.sites s on s.id = e.site_id where s.workspace_id = $1 group by 1 order by 1", [workspace])).map(row => [row.day, row.events]));
   return there.events;
 }
 /** Everything that came from Stripe. */
@@ -173,6 +176,46 @@ describe("the past on a hosted install", () => {
     await connect(); await through({ forMs: -1 }); expect([await stored(), await counted(), await refused()]).toEqual(before);
     // The same with another key for the same account, without taking the first one away.
     await connect(OTHER); await through(); expect([await stored(), await counted(), await refused()]).toEqual(before);
+  });
+  it("counts a page in the moment in which it is written, so not even a crash comes between the two", async () => {
+    shopWith(); await fill("2026-05-01"); await connect(); do { await counted(false); } while ((await read({ forMs: -1 })).more); const left = await refused(); expect(Object.values(left).reduce((sum: number, count) => sum + (count as number), 0)).toBe((await stripeState("s1"))!.left);
+    await disconnectStripe("s1"); await counted(false);
+  });
+  it("moves the count along when a payment turns out to be of another day, or of another account", async () => {
+    const paid = shop.add("/v1/charges", charge(5_000, "2026-12-01T00:01:00Z")); shop.add("/v1/checkout/sessions", session("2026-11-30T23:58:00Z", { amount_total: 5_000, payment_intent: paid.payment_intent }));
+    await connect(); await through({ forMs: -1 }); expect((await stored()).events.map(row => [row.name, row.ts])).toEqual([["checkout_paid", new Date("2026-12-01T00:01:00Z")]]);
+    // Somebody bought straight from a page. Their account is the customer in Stripe, until the customer says whose it is.
+    const site = (await siteById("s1", true))!, buyer = customer("2026-12-02"); await recordStripe(site, event("checkout.session.completed", session("2026-12-02", { amount_total: 7_000, customer: buyer.id, client_reference_id: "fs_visit_0b0e0d2c-5f0a-4f51-9d8a-2f3c1f0a9b77", payment_intent: "pi_visit" }), "2026-12-02"));
+    await storing(site, db => touchUser(db, "s1", { id: "u1", accountId: buyer.id, first: site.created_at, trusted: true })); await counted(); expect(await sql("select id from frondsight.accounts")).toEqual([{ id: buyer.id }]);
+    await recordStripe(site, event("customer.updated", { ...buyer, metadata: { account_id: "a-much-longer-name-of-an-account" } }, "2026-12-03")); await counted(); expect(await sql("select a.id, u.id as user from frondsight.accounts a join frondsight.users u on u.account_id = a.id")).toEqual([{ id: "a-much-longer-name-of-an-account", user: "u1" }]);
+  });
+  it("lets nobody count a payment that a full month has no room for, not even in the middle of a page", async () => {
+    for (let day = 1; day <= 20; day++) shop.add("/v1/charges", charge(1_000 + day, `2026-12-${String(day).padStart(2, "0")}`)); await connect();
+    shop.before = async path => { if (path === "/v1/charges") await fill("2026-12-20"); };
+    expect(await read()).toMatchObject({ stopped: true }); expect((await stored()).events).toEqual([]); expect(await refused()).toEqual({}); expect(await link()).toMatchObject({ stage: "charges", after_id: null }); shop.before = undefined;
+    await makeRoom(); await through(); expect(await counted()).toBe(20);
+  });
+  it("keeps all parts of an invoice that is there, and only the ones that find room of a new one", async () => {
+    const part = (amount: number, at: string, payment: string) => ({ id: `inpay_${payment}`, object: "invoice_payment", amount_paid: amount, status: "paid", payment: { type: "payment_intent", payment_intent: payment }, status_transitions: { paid_at: seconds(at) } });
+    const bill = (id: string) => shop.add("/v1/invoices", invoice(null, [{ amount: 9_000, from: "2026-03-01", to: "2026-04-01", price: price(9_000), fee: true }], { id, payments: { object: "list", has_more: false, data: [part(4_000, "2026-03-01", `${id}_a`), part(5_000, "2026-12-03", `${id}_b`)] } }));
+    const known = bill("in_known"); await connect(); await through(); expect((await stored()).events.map(row => row.revenue).sort()).toEqual([40, 50]); await fill("2026-03-10");
+    known.payments.data.push(part(1_000, "2026-03-05", "in_known_c")); known.amount_paid = 10_000; const fresh = bill("in_fresh"); vi.setSystemTime(NOW.getTime() + 30 * MINUTE); forget();
+    shop.add("/v1/events", event("invoice.paid", known, ago(MINUTE)), event("invoice.paid", fresh, ago(MINUTE))); await through(); await counted();
+    expect((await stored()).events.map(row => [row.dedupe_key.replace(/\/.*/, ""), row.revenue])).toEqual([["st:in_fresh", 50], ["st:in_known", 40], ["st:in_known", 50], ["st:in_known", 10]]);
+  });
+  it("counts what a sandbox brings, and takes all of it back when the real key comes", async () => {
+    const TEST = "rk_test_working1234567890"; shop.keys.add(TEST); shopWith(); await connectStripe("s1", TEST, quick); await through(); expect(await counted()).toBeGreaterThan(100); expect(await stripeState("s1")).toMatchObject({ test: true });
+    await connect(); expect(await counted()).toBe(0); expect((await stored()).customers).toEqual([]); await through(); expect(await counted()).toBeGreaterThan(100);
+    await expect(connectStripe("s1", TEST, quick)).rejects.toThrow(/sandbox, and this site already has real payments/); await disconnectStripe("s1"); await expect(connectStripe("s1", TEST, quick)).rejects.toThrow(/sandbox/); await counted();
+  });
+  it("puts what a webhook said about refunds right, and counts each of them once", async () => {
+    const site = (await siteById("s1", true))!, paid = shop.add("/v1/charges", charge(9_000, "2026-12-01")), told = (id: string, total: number, before: number) => recordStripe(site, { ...event("charge.refunded", { ...paid, amount_refunded: total }, "2026-12-05", { amount_refunded: before }), id });
+    await told("evt_back1", 1_000, 0); await told("evt_back2", 3_000, 1_000); await told("evt_back2", 3_000, 1_000); expect(await counted()).toBe(2);
+    const [one, two] = [refund(paid, 1_000, "2026-12-04"), refund(paid, 2_000, "2026-12-05")]; shop.add("/v1/refunds", one, two); await connect(); await through(); expect((await stored()).events.map(row => row.revenue).sort()).toEqual([-10, -20, 90]);
+    two.status = "failed"; vi.setSystemTime(NOW.getTime() + 30 * MINUTE); forget(); shop.add("/v1/events", event("refund.failed", two, ago(MINUTE))); await through(); expect((await stored()).events.map(row => row.revenue).sort()).toEqual([-10, 90]); await counted();
+  });
+  it("cannot read a key that was written with another secret, and says what helps", async () => {
+    await connect(); await sql("update frondsight.stripe_connections set key_enc = 'v1:broken'"); expect(await read()).toEqual({ error: "The stored key cannot be read any more. Paste it again." }); expect(shop.asked).toEqual([]); await connect(); expect((await through()).round).toEqual({ more: false });
   });
   it("writes a page down with its place or not at all", async () => {
     shopWith(); await connect(); while ((await link()).stage !== "charges") await read({ forMs: -1 });
