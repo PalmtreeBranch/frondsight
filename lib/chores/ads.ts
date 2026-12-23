@@ -1,7 +1,7 @@
 import { tellOnce, type Broken } from "../ads/broken.ts";
 import { CLICK_DAYS, dropClickIds } from "../ads/conversions.ts";
 import { META_CHORE, META_MEND, metaState, readMeta, type MetaState, type MetaWhy, type Reading } from "../ads/meta.ts";
-import { afterTelling, missedCosts, QUIET, type Listening } from "../ads/quiet.ts";
+import { afterTelling, metaQuiet, missedCosts, QUIET, type Listening } from "../ads/quiet.ts";
 import type { Site } from "../core/sites.ts";
 import { date } from "../format.ts";
 import { standing } from "../workspace/standing.ts";
@@ -14,7 +14,7 @@ const PART: ReadonlySet<MetaWhy> = new Set(["right", "currency", "wrong", "large
 export function metaTrouble({ problem, since, okAt, until, accounts }: MetaState, now: Date, zone: string): Broken | null {
   const go = { go: "sources?view=spend", label: "Open ad spend" }, heard = okAt ?? since;
   if (problem && (META_MEND.has(problem.why) || PART.has(problem.why))) return { key: `meta:${problem.why}`, subject: PART.has(problem.why) && accounts.filter(({ chosen }) => chosen).length > 1 ? "Some costs of Meta do not come" : "Costs of Meta have stopped", text: problem.text, ...go };
-  if (problem && problem.why !== "choose" && heard && now.getTime() - heard.getTime() >= LATE) return { key: `meta:late:${heard.toISOString().slice(0, 10)}`, subject: "Costs of Meta have stopped", text: `The last costs of Meta came on ${date(heard, zone)}. ${problem.text}`, ...go };
+  if (problem && problem.why !== "choose" && heard && now.getTime() - heard.getTime() >= LATE) return { key: `meta:late:${heard.toISOString().slice(0, 10)}`, subject: okAt ? "Costs of Meta have stopped" : "Costs of Meta do not come", text: `${metaQuiet(okAt, heard, zone)} ${problem.text}`, ...go };
   if (until && until.getTime() - now.getTime() < SOON) return { key: `meta:until:${until.toISOString().slice(0, 10)}`, subject: "Costs of Meta will stop soon", text: `The token for Meta ends on ${date(until, zone)}. Make a new one as in step 7 and paste it before that, and the costs go on.`, ...go };
   return null;
 }

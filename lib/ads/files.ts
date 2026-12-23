@@ -20,33 +20,37 @@ export function decode(bytes: Uint8Array): string {
 }
 
 interface Line { cells: string[]; /** Its number in the file, from 1. */ at: number }
-/** The lines of a table that have something in them. A cell in quotes can hold the separator, a quote written twice, and a new line. */
-function linesOf(text: string, separator: string, most = Infinity): Line[] {
+/** No name and no amount is longer, and no table of an ad platform is as wide. Whatever goes beyond is skipped, because somebody can make a file that takes the longest to read. */
+const CELL = 2_000, WIDE = 1_000, QUOTED = 20_000;
+/** The first `most` lines of a table that have something in them. A cell in quotes can hold the separator, a quote written twice, and a new line. */
+function linesOf(text: string, separator: string, most: number): Line[] {
   const lines: Line[] = [], length = text.length, sign = separator.charCodeAt(0);
   const end = (from: number) => { let i = from; for (; i < length; i++) { const code = text.charCodeAt(i); if (code === sign || code === 10) break; } return i; };
+  /** What stands in quotes. A quote that nobody closes, or not for a long time, is only a sign. Otherwise it would swallow the rest of the file. */
+  const quoted = (from: number): { cell: string; next: number } | null => {
+    for (let cell = "", next = from + 1; ;) {
+      const quote = text.indexOf('"', next);
+      if (quote < 0 || quote - from > QUOTED) return null;
+      cell += text.slice(next, quote); next = quote + 1;
+      if (text[next] !== '"') return { cell, next };
+      cell += '"'; next++;
+    }
+  };
   let cells: string[] = [], line = 1, began = 1;
-  const done = () => { if (cells.some(Boolean)) lines.push({ cells, at: began }); cells = []; };
   for (let i = 0; i <= length && lines.length < most; i++) {
-    let from = i, cell = "", stop: number;
-    while (text[from] === " ") from++;
-    // A quote that nobody closes is only a sign. Otherwise it would swallow the rest of the file.
-    if (text[from] === '"' && text.indexOf('"', from + 1) > 0) {
-      let next = from + 1;
-      for (;;) {
-        const quote = text.indexOf('"', next);
-        if (quote < 0) { cell += text.slice(next); next = length; break; }
-        cell += text.slice(next, quote); next = quote + 1;
-        if (text[next] !== '"') break;
-        cell += '"'; next++;
-      }
-      stop = end(next); cell += text.slice(next, stop);
-      for (let n = cell.indexOf("\n"); n >= 0; n = cell.indexOf("\n", n + 1)) line++;
-    } else { stop = end(i); cell = text.slice(i, stop); }
-    cells.push(cell.trim());
+    // A spreadsheet can write a million lines with nothing but separators.
+    if (!cells.length) { let next = i; while (text.charCodeAt(next) === sign || text.charCodeAt(next) === 32) next++; if (text.charCodeAt(next) === 10) { i = next; began = ++line; continue; } }
+    let from = i;
+    while (text.charCodeAt(from) === 32) from++;
+    const inside = text[from] === '"' ? quoted(from) : null, begin = inside?.next ?? i;
+    let stop = end(begin);
+    const cell = (inside?.cell ?? "") + text.slice(begin, Math.min(stop, begin + CELL));
+    if (inside) for (let n = cell.indexOf("\n"); n >= 0; n = cell.indexOf("\n", n + 1)) line++;
+    cells.push(cell.slice(0, CELL).trim());
+    if (cells.length >= WIDE) { stop = text.indexOf("\n", stop); if (stop < 0) stop = length; }
     i = stop;
-    if (i >= length || text.charCodeAt(i) === 10) { done(); began = ++line; }
+    if (i >= length || text.charCodeAt(i) === 10) { if (cells.some(Boolean)) lines.push({ cells, at: began }); cells = []; began = ++line; }
   }
-  if (cells.length) done();
   return lines;
 }
 
@@ -115,10 +119,11 @@ export interface CostFile {
 }
 
 const DATE = /\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/g, SLASHED = /^(\d{1,2})[/-](\d{1,2})[/-]\d{4}\b/;
+/** A line above the columns as one text. A period fits into the beginning. */
+const spoken = ({ cells }: Line) => cells.filter(Boolean).join(", ").slice(0, 300);
 /** The period that stands above the columns: "December 21, 2026 - December 22, 2026" or "Report Time: 12/21/2026, 12/22/2026". */
 function periodIn(above: readonly Line[], slashes?: Slashes): [from: string, to: string] | null {
-  for (const { cells } of above) {
-    const text = cells.filter(Boolean).join(", ");
+  for (const text of above.map(spoken)) {
     for (const halves of [text.split(/\s+-\s+|\s*[–—]\s*/), text.match(DATE) ?? []]) {
       const [from, to] = halves.map(half => dayIn(half, slashes));
       if (halves.length === 2 && from && to && from <= to) return [from, to];
@@ -133,7 +138,7 @@ export function readCostFile(file: Uint8Array | string, site: CostSite, defaults
   let text: string;
   try { text = typeof file === "string" ? file : decode(file); } catch (error) { return { ...result, problems: [(error as Error).message] }; }
   text = text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
-  const layout = layoutOf(text), lines = linesOf(text, layout.separator), top = lines[layout.head], places: Places = { ...layout.places, ...defaults.columns };
+  const layout = layoutOf(text), lines = linesOf(text, layout.separator, layout.head + MOST_ROWS + 2), top = lines[layout.head], places: Places = { ...layout.places, ...defaults.columns };
   if (!top) return { ...result, problems: ["This file is empty."] };
   const heads = top.cells, platform = defaults.platform ?? platformIn(heads), notes = new Set<string>();
   Object.assign(result, { heads, platform });
@@ -154,10 +159,10 @@ export function readCostFile(file: Uint8Array | string, site: CostSite, defaults
   if (places.amount === undefined) return { ...result, problems: ["There is no column with an amount. The first line should name the columns, such as: date, source, campaign, amount."] };
   // A cell with a dash in it says as little as an empty one.
   const body = lines.slice(layout.head + 1), above = lines.slice(0, layout.head), of = ({ cells }: Line, column: CostColumn) => { const cell = places[column] === undefined ? "" : cells[places[column]] ?? ""; return blank(cell) ? "" : cell; };
-  if (body.length > MOST_ROWS) return { ...result, problems: [`These are ${body.length.toLocaleString("en")} lines. Bring in at most ${MOST_ROWS.toLocaleString("en")} at a time, such as a shorter period.`] };
+  if (body.length > MOST_ROWS) return { ...result, problems: [`This file has more than ${MOST_ROWS.toLocaleString("en")} lines. Bring in a shorter period, or campaigns instead of ads.`] };
 
   // 3/4/2026 means two days. Another date in the same file can say which, and so can today, because nobody has paid for tomorrow.
-  const slashed = [...body.flatMap(line => [of(line, "from"), of(line, "to")]), ...above.flatMap(({ cells }) => cells.join(", ").match(DATE) ?? [])].map(cell => SLASHED.exec(cell)).filter(found => !!found);
+  const slashed = [...body.flatMap(line => [of(line, "from"), of(line, "to")]), ...above.flatMap(line => spoken(line).match(DATE) ?? [])].map(cell => SLASHED.exec(cell)).filter(found => !!found);
   const unclear = slashed.find(([, a, b]) => +a !== +b), latest = new Date(now.getTime() + DAY).toISOString().slice(0, 10), past = (way: Slashes) => slashed.every(([cell]) => (dayIn(cell, way) ?? "9") <= latest);
   const ways = (["dmy", "mdy"] as const).filter(way => slashed.every(([, a, b]) => +(way === "dmy" ? b : a) <= 12)), left = ways.filter(past), slashes = !unclear ? "dmy" : defaults.slashes ?? (ways.length === 1 ? ways[0] : left.length === 1 ? left[0] : undefined);
   if (unclear && !slashes) return { ...result, ask: { text: unclear[0], dmy: dayIn(unclear[0], "dmy") ?? "", mdy: dayIn(unclear[0], "mdy") ?? "" } };

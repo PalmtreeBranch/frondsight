@@ -58,6 +58,8 @@ const WHY: Partial<Record<Platform, string>> = {
 const labelOf = (source: string | null): string => { const platform = platformOf(source); return platform ? PLATFORM[platform].label.replace(/ \(.*/, "") : source || "an unnamed source"; };
 /** What to say about a source that has stopped, on the page and in the message. `last` is when it came for the last time. */
 export const quietText = (source: string, last: Date | string, zone: string) => `The last costs of ${labelOf(source)} came on ${date(last, zone)}. ${WHY[platformOf(source)!] ?? "Look at the program that sends them."}`;
+/** The same about Meta, which we ask ourselves. `okAt` is null when nothing ever came. */
+export const metaQuiet = (okAt: Date | null, since: Date, zone: string) => (okAt ? `The last costs of Meta came on ${date(okAt, zone)}.` : `No costs have come since Meta was connected on ${date(since, zone)}.`);
 
 const signsOf = (siteId: string) => sql<{ source: string; last_at: Date }>("select detail as source, last_at from frondsight.signals where site_id = $1 and kind = $2 order by detail", [siteId, KIND]);
 /** One round for a site: what is remembered after it, and what somebody has to be told, all of it in one message. */
@@ -93,7 +95,7 @@ export async function costSources(site: Site, now = new Date()): Promise<CostSou
         from frondsight.spend where site_id = $1 and first_day <= $3 and last_day >= $2 group by 1, 2) c group by 1) r on r.source is not distinct from a.source`, [site.id, from, today]),
     signsOf(site.id), choreRow(QUIET, site.id),
     sourceNames(alone, site.id),
-    one<{ at: Date; ok_at: Date | null }>("select coalesce(ok_at, created_at) as at, ok_at from frondsight.outside where site_id = $1 and service = 'meta_ads'", [site.id]),
+    one<{ ok_at: Date | null; created_at: Date }>("select ok_at, created_at from frondsight.outside where site_id = $1 and service = 'meta_ads'", [site.id]),
   ]);
   const state = row?.state as Partial<Listening> | undefined, found = new Map<string | null, CostSource>();
   const at = (source: string | null) => { if (!found.has(source)) { const platform = platformOf(source); found.set(source, { source, platform, label: platform ? PLATFORM[platform].label : source ?? "Without a source", by: "hand", first: null, last: null, amount: 0, campaigns: 0, sign: null, quiet: null }); } return found.get(source)!; };
@@ -104,7 +106,7 @@ export async function costSources(site: Site, now = new Date()): Promise<CostSou
     if (one && byItself(one)) here.by = "program";
     if (one && overdue({ ...one, day: later(one.day, isoDate(last_at, site.timezone)) }, state!.since!, today)) here.quiet = quietText(source, last_at, site.timezone);
   }
-  if (meta) Object.assign(at(names.get(PLATFORM.meta.source) ?? PLATFORM.meta.source), { by: "us", sign: meta.ok_at, quiet: now.getTime() - meta.at.getTime() >= 3 * DAY ? `The last costs of ${labelOf("meta")} came on ${date(meta.at, site.timezone)}.` : null });
+  if (meta) Object.assign(at(names.get(PLATFORM.meta.source) ?? PLATFORM.meta.source), { by: "us", sign: meta.ok_at, quiet: now.getTime() - (meta.ok_at ?? meta.created_at).getTime() >= 3 * DAY ? metaQuiet(meta.ok_at, meta.created_at, site.timezone) : null });
   return [...found.values()].sort((a, b) => b.amount - a.amount || ((b.last ?? "") > (a.last ?? "") ? 1 : -1));
 }
 

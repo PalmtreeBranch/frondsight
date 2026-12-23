@@ -156,7 +156,8 @@ describe("Meta in the background", () => {
   it("knows what to say", () => {
     const now = new Date("2026-12-23T12:00:00Z"), state = { label: "", connected: true, accounts: [{ id: "1", name: "Acme", currency: "SEK", zone: "UTC", chosen: true, last: null }], problem: null, reading: false, since: new Date("2026-12-01T00:00:00Z"), okAt: new Date("2026-12-22T04:00:00Z"), next: null, until: null, rest: null, doubled: [] }, say = (over: object) => metaTrouble({ ...state, ...over }, now, "UTC");
     expect(say({})).toBeNull(); expect(say({ problem: { why: "choose", text: "Choose." }, okAt: null })).toBeNull(); expect(say({ problem: { why: "later", text: "Later." } })).toBeNull();
-    expect(say({ problem: { why: "later", text: "Later." }, okAt: new Date("2026-12-20T12:00:00Z") })).toMatchObject({ key: "meta:late:2026-12-20", text: "The last costs of Meta came on 20 Dec 2026. Later." });
+    expect(say({ problem: { why: "later", text: "Later." }, okAt: new Date("2026-12-20T12:00:00Z") })).toMatchObject({ key: "meta:late:2026-12-20", subject: "Costs of Meta have stopped", text: "The last costs of Meta came on 20 Dec 2026. Later." });
+    expect(say({ problem: { why: "later", text: "Later." }, okAt: null })).toMatchObject({ key: "meta:late:2026-12-01", subject: "Costs of Meta do not come", text: "No costs have come since Meta was connected on 1 Dec 2026. Later." });
     expect(say({ problem: { why: "right", text: "Right." } })).toMatchObject({ key: "meta:right", subject: "Costs of Meta have stopped", text: "Right." }); expect(say({ problem: { why: "right", text: "Right." }, accounts: [...state.accounts, { ...state.accounts[0], id: "2" }] })).toMatchObject({ subject: "Some costs of Meta do not come" });
     expect(say({ until: new Date("2027-01-06T12:00:01Z") })).toBeNull(); expect(say({ until: new Date("2027-01-06T11:00:00Z") })).toMatchObject({ key: "meta:until:2027-01-06" });
   });
