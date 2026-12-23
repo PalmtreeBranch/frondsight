@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hmac } from "../lib/core/secret.ts";
+import { encrypt, hmac } from "../lib/core/secret.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { nextTry, TRIES, type Outcome } from "../lib/hooks/outcome.ts";
 import { decryptPush, encryptPush, goodKeys, headerFor, pairOf, pushKeys, readVapid, vapid } from "../lib/push/crypto.ts";
@@ -317,6 +317,17 @@ describe("what the service answers", () => {
     expect(outcome.state).toBe("gone");
     expect(await deviceHere(member.id, next.address.endpoint)).toBe(device.id);
     expect((await row(device.id)).failed_since).toBeNull();
+  });
+  it("is never asked for at an address of somebody else, also when one lies in the table", async () => {
+    const called: string[] = [], { member, browser, device } = await withPhone(), site = await makeSite("s1");
+    // Everything outside would arrive here, so nothing but the list can stop it.
+    holder.__frondsightOutside = { instead: to => { called.push(to.hostname); return service.url; } };
+    for (const host of ["evil.example.com", "fcm.googleapis.com.example.com", "push.apple.com"]) {
+      const { keys } = browser.address;
+      await sql("update frondsight.push_devices set address_enc = $2, failed_since = null where id = $1", [device.id, encrypt(JSON.stringify({ endpoint: browser.address.endpoint.replace("fcm.googleapis.com", host), ...keys }))]);
+      expect((await tellPhones(site, member.id, words)).state, host).toBe("refused");
+    }
+    expect([called, browser.came]).toEqual([[], []]);
   });
   it("never comes when the name of a maker leads into a network of its own", async () => {
     const { member } = await set();
