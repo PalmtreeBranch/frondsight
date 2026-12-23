@@ -134,8 +134,15 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
   const ofVisit = (visit: Visit, item: Wanted) => (people(item.key) ? person(whoSaid(visit), item) : item.key === "page" || item.key === "event" ? deep(visit, item) : field(visit, item));
   const unknown = ({ test }: Wanted) => test === "not" || test === "hasnt";
   const ofAccount = (account: Account, item: Wanted) => (people(item.key) ? person({ account: account.id, user: null, visitor: null }, item) : item.key === "page" || item.key === "event" ? unknown(item) : field(account, item));
+  /** Whether an account cannot say anything about a field: without a channel nobody saw the visit that brought it, and the rest can be missing alone. */
+  const lacks = (id: string | null, key: string) => { const account = id === null ? undefined : accountOf.get(id); return !account || (key in REST ? account[REST[key]] : account.channel) === null; };
+  /** Of how many of these rows nobody knows what a filter wants that leaves them out. `mute` says so for one row and one field. */
+  function silent(rows: ((key: string) => boolean)[], wanted: Wanted[]) {
+    const asked = [...new Set(wanted.filter(({ key, test, values }) => (key in FROM || key in REST || key === "service" || key === "entry") && (test === "has" || (test === "is" && !values.includes(NONE)))).map(({ key }) => key))].sort(), many = rows.filter(mute => asked.some(mute)).length;
+    return many ? { keys: asked.filter(key => rows.some(mute => mute(key))), many, of: rows.length } : null;
+  }
   return {
-    excluded, whoSaid, person, said, visit: (visit: Visit, wanted: Wanted[]) => !excluded(visit.account_id) && wanted.every(item => ofVisit(visit, item)),
+    excluded, whoSaid, person, said, lacks, silent, visit: (visit: Visit, wanted: Wanted[]) => !excluded(visit.account_id) && wanted.every(item => ofVisit(visit, item)),
     account: (account: Account, wanted: Wanted[]) => !account.excluded && wanted.every(item => ofAccount(account, item)),
     /** Something that belongs to an account, or to nobody. */
     linked: (id: string | null, wanted: Wanted[]) => (id === null ? wanted.every(item => unknown(item) && item.key !== "visits" && !item.key.startsWith("account:")) : !excluded(id) && wanted.every(item => ofAccount(accountOf.get(id)!, item))),

@@ -13,6 +13,7 @@ import { FunnelView } from "@/components/app/funnel-view";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
+import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -23,7 +24,7 @@ import { propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
-import { getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
+import { entityNoun, getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
 import { known } from "@/lib/query/known.ts";
 import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
@@ -81,27 +82,30 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const { filters, bar, any } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now, filters), runBefore(site, funnel, range, now, filters), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
-  const names: Names = funnel.entity === "account" ? { one: site.account_noun, many: plural(site.account_noun) } : funnel.entity === "user" ? { one: "user", many: "users" } : { one: "visitor", many: "visitors" }, noun = (n: number) => (n === 1 ? names.one : names.many);
+  const one = entityNoun(site, funnel), names: Names = { one, many: plural(one) }, noun = (n: number) => (n === 1 ? names.one : names.many);
+  // Where nobody started who fits the filters, a drawing of zeros says less than what is in the way. Those of whom nobody knows whether they fit did start.
+  const { silent } = result, blank = any && !entered, unsaid = silent !== null && silent.many === silent.of;
   const watchable = admin && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
   const [stopped, events] = await Promise.all([owned && lost[step] && !hidden ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
-    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
+    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     <FilterBar {...bar} />
-    {any && !entered && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} />}
+    <UnknownAccounts silent={silent} noun={one} />
+    {blank && !unsaid && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} />}
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
-    <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
+    {!blank && <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />}
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
-    <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: range.versus === "year" ? "Compared with a year before" : "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
+    {!blank && <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: range.versus === "year" ? "Compared with a year before" : "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
       {steps.map((row, i) => <tr key={i} data-current={i === step && i < steps.length - 1 && lost[step] ? "" : undefined}>
         <td>{i < steps.length - 1 ? <Link href={`${withQuery(path, query, { step: String(i + 1), all: null })}#stopped`} scroll={false} className={ui.rowLink}>{i + 1}. {row.label}</Link> : <strong className={ui.rowLink}>{i + 1}. {row.label}</strong>}</td>
         <td className={ui.num}>{count(row.count)}</td><td className={ui.num}>{i ? percent(row.fromPrevious) : ""}</td>
         {comparable && <td className={ui.num}>{i ? <Delta range={range} share value={row.fromPrevious} previous={past.steps[i].fromPrevious} /> : <Delta range={range} value={row.count} previous={past.steps[i].count} />}</td>}
         <td className={ui.num}>{percent(row.fromStart)}</td><td className={ui.num}>{row.medianSeconds === null ? "" : duration(row.medianSeconds)}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.dropped) : ""}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.waiting) : ""}</td>
       </tr>)}
-    </Table>
+    </Table>}
 
     {entered > 0 && <div id="stopped"><Section title={`Stopped after "${steps[step].label}"`} hint={lost[step] ? `${count(lost[step])} ${noun(lost[step])} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
       action={lost[step] > 0 && <div className={ui.row}>{owned && !hidden && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}

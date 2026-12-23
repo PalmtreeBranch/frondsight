@@ -10,6 +10,7 @@ import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
+import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -18,7 +19,7 @@ import { accountName } from "@/lib/names.ts";
 import { fromAddress, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { eventAccounts, eventReport, latestEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
+import { eventAccounts, eventReport, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
 import { known, knownProps } from "@/lib/query/known.ts";
 import { chartPeriod } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
@@ -35,7 +36,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
-  const [split, accounts, latest, names] = await Promise.all([splitEvent(site, range, name, by, who, 100, filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters), member.role === "admin" ? known(site.id) : null]);
+  const [split, accounts, latest, names, silent] = await Promise.all([splitEvent(site, range, name, by, who, 100, filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters), member.role === "admin" ? known(site.id) : null, silentEvents(site, range, filters, name)]);
   const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
@@ -47,6 +48,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
       {names && <LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { start: name })}>Make a funnel</LinkButton>}
       {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
     <FilterBar {...bar} />
+    <UnknownAccounts silent={silent} noun="event" />
     {any && nothing}
     {!(any && nothing && !previous.count) && <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />}

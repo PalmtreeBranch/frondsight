@@ -46,7 +46,9 @@ A filter that a report cannot follow stands struck through, with the reason belo
 | Search terms | Everything but the page, the country, the device and where somebody came from. Google tells no more. |
 | Bots | All of them. Bots are not visitors. |
 
-Of an account that nobody ever saw on the website, nobody knows the country or the source. Reports that go by accounts say how many those are. Nobody is listed one by one while a filter leads to a place where few people live. The totals stay.
+Of an account that nobody ever saw on the website, nobody knows the country or the source, and the same goes for what your server sends about it. A report says how many are left out for that reason.
+
+Nobody is listed one by one while a filter leads to a place where few people live. The totals stay.
 
 Whoever may not see customers cannot filter by them either: not by what an account is, and not by who signed up, sent a lead or paid.
 

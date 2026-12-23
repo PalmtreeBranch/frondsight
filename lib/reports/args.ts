@@ -1,6 +1,6 @@
 import type { Site } from "../core/sites.ts";
 import type { Viewer } from "../share/view.ts";
-import { silentAccounts, silentWords } from "../query/accounts.ts";
+import { silentAccounts, silentWords, type Silent } from "../query/accounts.ts";
 import { cleanValue, FILTER_KEYS, filtersFor, isFilterName, MOST_SIGNS, MOST_VALUES, parseName, propOf, testsOf, whyNot, type Filters, type Subject } from "../query/filters.ts";
 import { fitWithout, neverSeen, type Counted } from "../query/nothing.ts";
 import type { Range } from "../query/range.ts";
@@ -54,11 +54,10 @@ export async function narrowedBy(site: Pick<Site, "id">, args: Record<string, an
   return { filters: await whom(site, viewer, filters), any: Object.keys(filters).length > 0, note: part.length ? { filtersFollowedInPart: Object.fromEntries(part.map(({ name, why }) => [name, why])) } : {} };
 }
 
-/** For an answer that goes by accounts: of how many nobody knows what the filters ask. */
-export async function notKnown(site: Site, filters: Filters): Promise<{ notKnown?: string }> {
-  const silent = await silentAccounts(site, filters);
-  return silent ? { notKnown: silentWords(silent, site.account_noun) } : {};
-}
+/** Of how many of those that an answer is about nobody knows what the filters ask. `noun` is what they are. */
+export const unknownIn = (silent: Silent | null, noun: string): { notKnown?: string } => (silent ? { notKnown: silentWords(silent, noun) } : {});
+/** The same for an answer that goes by accounts. */
+export const notKnown = async (site: Site, filters: Filters) => unknownIn(await silentAccounts(site, filters), site.account_noun);
 
 /**
  * For an answer that came out `empty`: which filter is in the way. `named` is the one event that it is about. Whoever reads a zero otherwise cannot tell a value that they
@@ -67,7 +66,7 @@ export async function notKnown(site: Site, filters: Filters): Promise<{ notKnown
 export async function nothingFits(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, of: Counted, empty: boolean, named?: string): Promise<{ nothingFits?: string }> {
   const tests = testsOf(filters);
   if (!empty || !tests.length) return {};
-  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without }, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of === "visitors" ? neverSeen(site.id, names) : null]);
+  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without }, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
   if (all) return {};
   if (from) return { nothingFits: `${LIST.format(names)} ${names.length > 1 ? "come" : "comes"} from ${from} and ${names.length > 1 ? "belong" : "belongs"} to no visit. The filter reached finds everybody who ever did it.` };
   if (!without) return { nothingFits: tests.length > 1 ? "Whichever filter is left out, nothing fits the others." : `Without ${tests[0].name} there is nothing either.` };

@@ -4,7 +4,7 @@ import { plural, type Site } from "../core/sites.ts";
 import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
 
 export interface AccountRow {
@@ -128,18 +128,20 @@ export async function accountTotals(site: Site, from: Date, to: Date, filters: F
       (select count(distinct e.account_id) ${did} and e.revenue > 0 and e.currency = ${params.add(site.currency)}) as paying`, params.values))!;
 }
 
-/** Accounts of which nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and a page that goes by accounts says so. */
-export interface Silent { keys: FilterKey[]; accounts: number; of: number }
-export async function silentAccounts(site: Pick<Site, "id">, filters: Filters): Promise<Silent | null> {
-  const asked = new Map(testsOf(filters).filter(({ test }) => test !== "not" && test !== "hasnt").flatMap(({ key }) => { const silent = silentSql(key, "a"); return silent ? [[key, silent] as const] : []; })), tests = [...asked.values()];
-  if (!tests.length) return null;
-  const row = (await askOne<{ accounts: number; of: number; each: number[] }>(site.id, `select count(*) filter (where ${tests.join(" or ")}) as accounts, count(*) as of, array[${tests.map(test => `count(*) filter (where ${test})`).join(", ")}]::int[] as each from frondsight.accounts a where a.site_id = $1 and not a.excluded`, [site.id]))!;
-  return row.accounts ? { keys: [...asked.keys()].filter((_, i) => row.each[i] > 0), accounts: row.accounts, of: row.of } : null;
+/** Those of whom nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and what goes by accounts says so. */
+export interface Silent { /** What nobody knows. */ keys: FilterKey[]; many: number; of: number }
+/** Counts them in `from`, with the tests of `silentTests`. */
+export async function silentIn(siteId: string, asked: [FilterKey, string][], from: string, values: unknown[]): Promise<Silent | null> {
+  if (!asked.length) return null;
+  const row = (await askOne<{ many: number; of: number; each: number[] }>(siteId, `select count(*) filter (where ${asked.map(([, test]) => test).join(" or ")}) as many, count(*) as of, array[${asked.map(([, test]) => `count(*) filter (where ${test})`).join(", ")}]::int[] as each from ${from}`, values))!;
+  return row.many ? { keys: asked.flatMap(([key], i) => (row.each[i] > 0 ? [key] : [])), many: row.many, of: row.of } : null;
 }
+export const silentAccounts = (site: Pick<Site, "id">, filters: Filters) => silentIn(site.id, silentTests(filters, key => silentSql(key, "a")), "frondsight.accounts a where a.site_id = $1 and not a.excluded", [site.id]);
 const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
-/** What an account lacks, in words. Where it came from is all known or not at all, by whether its first visit is. */
-const lacks = (keys: FilterKey[]) => LIST.format([...new Set(keys.map(key => (groupOf(key) === "from" || key === "entry" ? "visit that brought them" : filterLabel(key).toLowerCase())))]);
-/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what the site calls an account. */
-export const silentWords = ({ keys, accounts, of }: Silent, noun: string): string => (accounts === of ? `Nobody knows the ${lacks(keys)} for any of your ${plural(noun)}, so none can be shown here.` : `For ${count(accounts)} of ${count(of)} ${plural(noun)} nobody knows the ${lacks(keys)}, so they are left out.`);
+/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what they are, such as what the site calls an account. Where one came from is all known or not at all, by whether its first visit is. */
+export function silentWords({ keys, many, of }: Silent, noun: string): string {
+  const what = LIST.format([...new Set(keys.map(key => (groupOf(key) === "from" || key === "entry" ? "visit behind them" : filterLabel(key).toLowerCase())))]);
+  return many === of ? `Nobody knows the ${what} for any of these ${plural(noun)}, so none can be shown here.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows the ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
+}
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

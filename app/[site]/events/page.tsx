@@ -9,21 +9,22 @@ import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { SearchBox } from "@/components/app/search-box";
 import { cx, Delta, Download, Page, Section, Table, ui, type Head } from "@/components/app/ui";
+import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { eventList, pickEvents } from "@/lib/query/events.ts";
+import { eventList, pickEvents, silentEvents } from "@/lib/query/events.ts";
 
 export const metadata: Metadata = { title: "Events" };
 
 export default async function Events({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), path = `/${site.id}/events`, now = Date.now(), nouns = plural(site.account_noun), { filters, bar, any } = await narrowed(site, member, query, "events"), { rows, missing } = await eventList(site, range, filters);
+  const { site, member, range, query } = await openPage(params, searchParams), path = `/${site.id}/events`, now = Date.now(), nouns = plural(site.account_noun), { filters, bar, any } = await narrowed(site, member, query, "events"), [{ rows, missing }, silent] = await Promise.all([eventList(site, range, filters), silentEvents(site, range, filters)]);
   const page = { title: "Events", lead: "Everything that happened besides page views, from every place that sends to this site.", actions: <>{rows.length > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "events" })} />}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></> };
-  const none = any && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" none="No events in this period." />;
-  if (!rows.length && !missing.length) return <Page {...page}><FilterBar {...bar} />{none || <EmptyState icon={<Icon icon={CursorMagicSelection02Icon} size={20} />} title="No events in this period" description="Page views count on their own. Send an event for anything else worth knowing, such as a signup, an order or an export." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Send an event</LinkButton>} />}</Page>;
+  const unknown = <UnknownAccounts silent={silent} noun="event" />, none = any && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" none="No events in this period." />;
+  if (!rows.length && !missing.length) return <Page {...page}><FilterBar {...bar} />{unknown}{none || <EmptyState icon={<Icon icon={CursorMagicSelection02Icon} size={20} />} title="No events in this period" description="Page views count on their own. Send an event for anything else worth knowing, such as a signup, an order or an export." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Send an event</LinkButton>} />}</Page>;
 
   const found = (Object.keys(ORIGINS) as Origin[]).filter(origin => rows.some(row => row.origins.includes(origin))), origin = found.find(item => item === text(query.origin)), q = text(query.q)?.trim() ?? "";
   const listed = pickEvents(rows, { origin, q, sort: text(query.sort) }), sort = (["accounts", "visitors", "last"] as const).find(key => key === text(query.sort)) ?? "count", has = { accounts: rows.some(row => row.accounts), visitors: rows.some(row => row.visitors) };
@@ -32,6 +33,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   const to = (name: string) => carry(`${path}/${encodeURIComponent(name)}`, query);
   return <Page {...page}>
     <FilterBar {...bar} />
+    {unknown}
     {(found.length > 1 || rows.length > 8 || q) && <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}>
       {found.length > 1 ? <div className={ui.tableScroll}><QueryTabs name="origin" label="Sent from" fallback="all" value={origin ?? "all"} options={[{ value: "all", label: `All ${count(rows.length)}` }, ...found.map(value => ({ value, label: `${ORIGINS[value]} ${count(rows.filter(row => row.origins.includes(value)).length)}` }))]} /></div> : <span />}
       {(rows.length > 8 || q) && <SearchBox label="Search events" placeholder="Name" />}

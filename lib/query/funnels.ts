@@ -3,7 +3,8 @@ import type { Site } from "../core/sites.ts";
 import { ask, askOne, workOut } from "./ask.ts";
 import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow } from "./funnel-math.ts";
-import { columnOf, DIMENSIONS, eventSql, notExcluded, type Dimension, type Filters } from "./filters.ts";
+import type { Silent } from "./accounts.ts";
+import { columnOf, DIMENSIONS, eventSql, notExcluded, silentEvent, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export type Entity = "account" | "user" | "visitor" | "mixed";
@@ -41,6 +42,8 @@ export function parseFunnel(input: any): FunnelDraft {
 }
 
 export const stepLabel = (step: Step) => step.label || conditionLabel(step);
+/** What one of those who go through a funnel is called. */
+export const entityNoun = (site: Pick<Site, "account_noun">, { entity }: Pick<FunnelShape, "entity">) => (entity === "account" ? site.account_noun : entity === "user" ? "user" : "visitor");
 
 const ENTITY_SQL: Record<Entity, string> = {
   account: "e.account_id", user: "e.user_id", visitor: "e.visitor_id",
@@ -52,7 +55,7 @@ export interface FunnelStepResult {
   /** Stopped here with the window closed, and stopped here with time left. */
   dropped: number; waiting: number; medianSeconds: number | null;
 }
-export interface FunnelResult { steps: FunnelStepResult[]; entered: number; completed: number; /** From the first step to the last, for those who finished. */ medianSeconds: number | null; small: boolean; truncated: boolean; segments: { value: string; counts: number[] }[]; progress: FunnelProgress[] }
+export interface FunnelResult { steps: FunnelStepResult[]; entered: number; completed: number; /** From the first step to the last, for those who finished. */ medianSeconds: number | null; small: boolean; truncated: boolean; segments: { value: string; counts: number[] }[]; progress: FunnelProgress[]; /** Of how many who started nobody knows what the filters ask. They are left out. */ silent: Silent | null }
 
 /** What a funnel can be split by: where somebody came from, the device, or a property of the account. */
 export type Split = Dimension | `prop:${string}`;
@@ -73,8 +76,8 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   // When somebody does the same step many times in a row, only the first and the last time can change the outcome, so the
   // rest is not read. An event that fits several steps is always read, and so is everything when the order is free.
   // Of two first steps in the same moment, the later id is the later one, whatever is asked about them.
-  const passes = eventSql(params, site.id, filters, "m"), who = passes.length ? ", id, site_id, session_id, account_id, user_id, visitor_id" : "", order = passes.length ? ", id" : "";
-  const rows = await ask<FunnelRow & { passes?: boolean }>(site.id, `
+  const passes = eventSql(params, site.id, filters, "m"), who = passes.length ? ", id, site_id, session_id, account_id, user_id, visitor_id" : "", order = passes.length ? ", id" : "", lacks = silentEvent(filters, "m"), first = "inside and mask & 1 = 1";
+  const rows = await ask<FunnelRow & { passes?: boolean; lacks?: boolean[] | null }>(site.id, `
     with found as (
       select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside${who.replaceAll(", ", ", e.")}
       from frondsight.events e where e.site_id = ${siteParam} and e.ts >= ${early} and e.ts < ${late} and (${tests.join(" or ")}) and ${notExcluded("e")}
@@ -82,12 +85,17 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
       select entity, at, mask, inside${who}, lag((mask, inside)) over w as before, lead((mask, inside)) over w as after, (mask, inside) as this from found where entity is not null
       window w as (partition by entity collate "C" order by at, (mask & -mask)${order})
     )
-    select entity, at, mask${passes.length ? `, case when inside and mask & 1 = 1 then ${passes.map(test => `coalesce(${test}, false)`).join(" and ")} end as passes` : ""} from marked m
+    select entity, at, mask${passes.length ? `, case when ${first} then ${passes.map(test => `coalesce(${test}, false)`).join(" and ")} end as passes` : ""}${lacks.length ? `, case when ${first} then array[${lacks.map(([, test]) => test).join(", ")}] end as lacks` : ""} from marked m
     where ${funnel.ordering === "any" ? "true" : "(mask & (mask - 1)) <> 0 or before is distinct from this or after is distinct from this"}
     order by entity collate "C", at, (mask & -mask)${order} limit ${MAX_ROWS + 1}`, params.values);
 
   const truncated = rows.length > MAX_ROWS, total = funnel.steps.length;
-  const progress = walk(rows, total, windowMs, { from: range.from.getTime(), to: range.to.getTime() }, funnel.ordering, passes.length ? row => !!rows[row].passes : undefined);
+  const silent = lacks.map(() => 0); let started = 0, unknown = 0;
+  const progress = walk(rows, total, windowMs, { from: range.from.getTime(), to: range.to.getTime() }, funnel.ordering, passes.length ? row => {
+    const { passes: fits, lacks: missing } = rows[row]; started++;
+    if (missing?.includes(true)) { unknown++; missing.forEach((yes, i) => { if (yes) silent[i]++; }); }
+    return !!fits;
+  } : undefined);
   const count = funnel.steps.map((_, i) => progress.filter(entry => entry.reached > i).length), seconds = (entry: FunnelProgress, a: number, b: number) => Math.abs(entry.times[b] - entry.times[a]) / 1000;
   const steps = funnel.steps.map((step, i): FunnelStepResult => {
     const stopped = i === total - 1 ? [] : progress.filter(entry => entry.reached === i + 1), waiting = stopped.filter(entry => isWaiting(entry, windowMs, now)).length;
@@ -99,6 +107,7 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   return {
     steps, entered: count[0], completed: count[total - 1], medianSeconds: total > 1 ? median(progress.filter(entry => entry.reached === total).map(entry => seconds(entry, 0, total - 1))) : null,
     small: count[0] < SMALL_BASE, truncated, segments: by && progress.length ? split(progress, total, await splitValues(site, funnel.entity, by, range)) : [], progress,
+    silent: unknown ? { keys: lacks.flatMap(([key], i) => (silent[i] ? [key] : [])), many: unknown, of: started } : null,
   };
 }
 

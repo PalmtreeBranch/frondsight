@@ -1,9 +1,10 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ORIGINS, valueLabel, type Origin } from "../labels.ts";
+import { silentIn } from "./accounts.ts";
 import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
-import { eventsWhere, type Filters } from "./filters.ts";
+import { eventsWhere, silentEvent, type Filters } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import { slotsOf, type Range } from "./range.ts";
 
@@ -24,6 +25,12 @@ export interface EventList { rows: EventRow[]; /** What came in during the perio
 
 /** Events of one name, or of every name but page views. The filters ask for the visit of an event, and for one without a visit the visit that brought its account. */
 const which = (params: Params, site: Site, { from, to }: { from: Date; to: Date }, filters: Filters, name?: string, beside = "") => `frondsight.events e ${beside} where e.name ${name === undefined ? "<> '$pageview'" : `= ${params.add(name)}`} and ${eventsWhere(params, site.id, from, to, filters)}`;
+
+/** Of how many events in the period, or how many of one name, nobody knows what the filters ask. They come from a server, about an account that nobody saw on the website. */
+export function silentEvents(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, name?: string) {
+  const params = new Params(), asked = silentEvent(filters, "e");
+  return asked.length ? silentIn(site.id, asked, which(params, site, range, {}, name), params.values) : Promise.resolve(null);
+}
 
 /** Everything that happened in a period except page views, from every place events come from. */
 export async function eventList(site: Site, range: Range, filters: Filters = {}): Promise<EventList> {

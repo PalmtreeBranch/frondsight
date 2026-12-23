@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, stop } from "./helpers.ts";
 import { filtersOf, judge, makeWorld, mixed, singles, type Happened, type Judge, type User, type Visit, type Wanted, type World } from "./plain.ts";
-import { accountCounts, accountTotals, listAccounts, silentAccounts } from "../lib/query/accounts.ts";
+import { accountCounts, accountTotals, listAccounts, silentAccounts, type Silent } from "../lib/query/accounts.ts";
 import { MODELS, type Model } from "../lib/query/attribution-math.ts";
 import { moneyReport, NONE, SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
-import { eventAccounts, eventList, eventReport, latestEvents, splitEvent } from "../lib/query/events.ts";
+import { eventAccounts, eventList, eventReport, latestEvents, silentEvents, splitEvent } from "../lib/query/events.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
 import { whyNot, type FilterKey, type Filters, type Subject } from "../lib/query/filters.ts";
@@ -33,6 +33,7 @@ beforeAll(async () => {
 afterAll(stop);
 
 const within = (at: Date | null) => at !== null && at >= range.from && at < range.to, round = (value: number) => Math.round(value * 1e6) / 1e6, visitsOf = (wanted: Wanted[]) => world.visits.filter(visit => within(visit.started_at) && plain.visit(visit, wanted)), eventsOf = (wanted: Wanted[]) => world.events.filter(event => within(event.ts) && plain.event(event, wanted));
+const sorted = (found: Silent | null) => found && { ...found, keys: [...found.keys].sort() as string[] };
 const count = <T>(list: T[], of: (item: T) => string | null) => { const found: Record<string, number> = {}; for (const item of list) { const key = of(item); if (key !== null) found[key] = (found[key] ?? 0) + 1; } return found; };
 const group = <T>(list: T[], of: (item: T) => (string | null)[]) => { const found = new Map<string, T[]>(); for (const item of list) for (const key of new Set(of(item))) if (key !== null) found.set(key, [...(found.get(key) ?? []), item]); return found; };
 /** Runs a page with each of the filters, every other time with the people looked up before, and compares what it says. */
@@ -81,21 +82,26 @@ describe("the pages about events", () => {
     return { totals: { count: list.length, accounts: Object.keys(accounts).length, visitors: plain.visitors(list.filter(event => event.visitor_id) as unknown as Visit[]), revenue: list.reduce((sum, event) => sum + (event.revenue ?? 0), 0) }, days: list.length, split: count(list, event => event.source), who: Object.entries(accounts).sort(), latest: list.map(({ id }) => id).sort((a, b) => a - b) };
   }), 120_000);
 
+  it("and of how many of them nobody knows what was asked", async () => {
+    const mute = (event: Happened) => (key: string) => !event.session_id && plain.lacks(event.account_id, key);
+    await agree(any, async filters => sorted(await silentEvents(world.site, range, filters)), wanted => plain.silent(world.events.filter(event => event.name !== "$pageview" && within(event.ts) && !plain.excluded(event.account_id)).map(mute), wanted));
+    await agree(any, async filters => sorted(await silentEvents(world.site, range, filters, "invoice_paid")), wanted => plain.silent(world.events.filter(event => event.name === "invoice_paid" && within(event.ts) && !plain.excluded(event.account_id)).map(mute), wanted));
+  }, 120_000);
+
   const FUNNELS: [string, FunnelShape][] = [
     ["visitors, in order", { entity: "visitor", ordering: "sequential", window_hours: 72, steps: [{ page: "/blog*" }, { event: "signup" }] }],
     ["accounts, in order", { entity: "account", ordering: "sequential", window_hours: 240, steps: [{ event: "demo_booked" }, { event: "invoice_paid" }] }],
     ["accounts, in any order", { entity: "account", ordering: "any", window_hours: 240, steps: [{ page: "/pricing" }, { event: "invoice_paid" }, { event: "call" }] }],
     ["everybody, one step", { entity: "mixed", ordering: "sequential", window_hours: 24, steps: [{ event: "call" }] }],
   ];
-  it.each(FUNNELS)("a funnel of %s: by the visit of the first step that counts", (_, funnel) => agree(any, async filters => (await runFunnel(world.site, funnel, range, undefined, world.now, filters)).progress.map(({ entity, reached }) => [entity, reached]), wanted => {
+  it.each(FUNNELS)("a funnel of %s: by the visit of the first step that counts", (_, funnel) => agree(any, async filters => { const { progress, silent } = await runFunnel(world.site, funnel, range, undefined, world.now, filters); return { people: progress.map(({ entity, reached }) => [entity, reached]), silent: sorted(silent) }; }, wanted => {
     const fits = (event: Happened, step: FunnelShape["steps"][number]) => (step.page ? event.name === "$pageview" && event.path !== null && (step.page.endsWith("*") ? event.path.startsWith(step.page.slice(0, -1)) : event.path === step.page) : event.name === step.event);
     const who = (event: Happened) => (funnel.entity === "visitor" ? event.visitor_id : funnel.entity === "account" ? event.account_id : event.account_id ? `a:${event.account_id}` : event.visitor_id ? `v:${event.visitor_id}` : null);
     const list = world.events.flatMap(event => { const entity = who(event), mask = funnel.steps.reduce((sum, step, i) => sum + (fits(event, step) ? 1 << i : 0), 0); return entity !== null && mask && !plain.excluded(event.account_id) ? [{ event, entity, mask, at: event.ts.getTime() }] : []; })
       .sort((a, b) => (a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : 0) || a.at - b.at || (a.mask & -a.mask) - (b.mask & -b.mask) || a.event.id - b.event.id);
-    return walk(list as FunnelRow[], funnel.steps.length, funnel.window_hours * 3_600_000, { from: +range.from, to: +range.to }, funnel.ordering).filter(entry => {
-      // The counted start is looked up again by its time, which no two starts of one somebody share here.
-      const start = list.find(row => row.entity === entry.entity && row.at === entry.entered && row.mask & 1)!; return plain.event(start.event, wanted);
-    }).map(({ entity, reached }) => [entity, reached]);
+    // The counted start is looked up again by its time, which no two starts of one somebody share here.
+    const all = walk(list as FunnelRow[], funnel.steps.length, funnel.window_hours * 3_600_000, { from: +range.from, to: +range.to }, funnel.ordering).map(entry => ({ ...entry, start: list.find(row => row.entity === entry.entity && row.at === entry.entered && row.mask & 1)!.event }));
+    return { people: all.filter(({ start }) => plain.event(start, wanted)).map(({ entity, reached }) => [entity, reached]), silent: plain.silent(all.map(({ start }) => key => !start.session_id && plain.lacks(start.account_id, key)), wanted) };
   }), 120_000);
 });
 
@@ -106,13 +112,7 @@ describe("the pages about accounts", () => {
     const mine = world.accounts.filter(account => plain.account(account, wanted)), did = (test: (event: Happened) => boolean) => mine.filter(({ id }) => world.events.some(event => event.account_id === id && within(event.ts) && test(event))).length;
     return { active: did(event => event.source !== "stripe" && !/^(trial|subscription)_/.test(event.name)), created: mine.filter(({ created_at }) => within(created_at)).length, paying: did(event => (event.revenue ?? 0) > 0) };
   }), 120_000);
-  it("and of how many accounts nobody knows what was asked", async () => {
-    const FROM = ["channel", "service", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "entry"], HAS: Record<string, "country" | "region" | "device" | "browser" | "os" | "hostname"> = { country: "country", region: "region", device: "device", browser: "browser", os: "os", host: "hostname" }, here = world.accounts.filter(({ excluded }) => !excluded);
-    await agree(any, async filters => { const found = await silentAccounts(world.site, filters); return found && { ...found, keys: found.keys.sort() as never[] }; }, wanted => {
-      const asks = wanted.filter(({ test }) => test === "is" || test === "has").map(({ key }) => key).filter(key => FROM.includes(key) || key in HAS), dumb = (key: string) => (account: World["accounts"][number]) => (FROM.includes(key) ? account.channel : account[HAS[key]]) === null, list = here.filter(account => asks.some(key => dumb(key)(account)));
-      return list.length ? { keys: [...new Set(asks)].filter(key => here.some(dumb(key))).sort() as never[], accounts: list.length, of: here.length } : null;
-    });
-  }, 120_000);
+  it("and of how many accounts nobody knows what was asked", () => agree(any, async filters => sorted(await silentAccounts(world.site, filters)), wanted => plain.silent(world.accounts.filter(({ excluded }) => !excluded).map(({ id }) => key => plain.lacks(id, key)), wanted)), 120_000);
   it("journeys: every account that did something", () => agree(any, async filters => (await journeys(world.site, range, { unit: "account", show: "events", depth: 4, start: "demo_booked" }, filters)).total,
     wanted => world.accounts.filter(account => plain.account(account, wanted) && world.events.some(event => event.account_id === account.id && within(event.ts) && event.name === "demo_booked")).length), 120_000);
   it("retention: accounts since they began, and users since they were first seen", async () => {

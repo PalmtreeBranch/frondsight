@@ -378,4 +378,8 @@ export function silentSql(key: FilterKey, alias: string): string | null {
   const column = COLUMNS.account[key];
   return column ? `${alias}.${column} is null` : null;
 }
+/** What the filters want of a row that it may not be able to say, each with the test for that. One that leaves something out, or that asks for what nobody knows, lets such a row in, so there nothing is missing. */
+export const silentTests = (filters: Filters, silent: (key: FilterKey) => string | null): [FilterKey, string][] => [...new Map(testsOf(filters).flatMap(({ key, test, values }) => { const sql = leaves(test) || (test === "is" && values.includes(NONE)) ? null : silent(key); return sql ? [[key, sql] as const] : []; }))];
+/** The same for a row of events called `alias`: it belongs to no visit, and its account cannot say it either. */
+export const silentEvent = (filters: Filters, alias: string) => silentTests(filters, key => { const silent = silentSql(key, "b"); return silent && `(${alias}.session_id is null and not exists (select 1 from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id and not (${silent})))`; });
 export const accountsWhere = (params: Params, siteId: string, filters: Filters, alias = "a"): string => [`${alias}.site_id = ${params.add(siteId)}`, `not ${alias}.excluded`, ...accountSql(params, siteId, filters, alias)].join(" and ");
