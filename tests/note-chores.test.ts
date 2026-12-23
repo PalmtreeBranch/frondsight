@@ -328,7 +328,8 @@ describe("sites that sent somebody for the first time", () => {
     const { notes } = await listNotes(site, {}, member);
     expect(notes).toMatchObject([{ kind: "source", text: "First visitors from blog.example.org", link: null, word: "blog.example.org", by: "self", at: "2026-12-10T08:00:01.000Z", day: "2026-12-10" }]);
     expect(await hosts_()).toEqual({ "blog.example.org": "2026-12-10" });
-    await visits("blog.example.org", "2026-12-11");
+    // A day is looked through once. What is brought along for it later is no news.
+    await visits("blog.example.org", "2026-12-11"); await visits("late.example.org", "2026-12-10");
     await runChore(newSites, site, { now: night("2026-12-12"), state });
     expect((await written()).map(([, text]) => text)).toEqual(["First visitors from today.example.org", "First visitors from blog.example.org"]);
     // Done twice, nothing is there twice.

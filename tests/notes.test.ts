@@ -8,11 +8,25 @@ import { noteTables } from "./note-tables.ts";
 
 const { isFrom, linkIsPersonal, linkOf, serviceFor, SERVICES, serviceOf, titleOf } = await import("../lib/notes/links.ts");
 const { guarded, holdsWord, instant, line, plain, subject, typeOf } = await import("../lib/notes/texts.ts");
+const { tx } = await import("../lib/core/db.ts");
 const { addNote, changeNote, countNotes, deleteNote, hideNote, listNotes, namesOf, noteById, PER_DAY, PER_SITE, saveFound } = await import("../lib/notes/store.ts");
 
 const holder = globalThis as unknown as { __frondsightOutside?: Outside };
 const member = memberView("editor"), key: By = { kind: "key", id: "k1", name: "Build" }, app: By = { kind: "app", id: "a1", name: "Assistant" };
 let site: Site, person: By;
+
+/** Lets all of them go at the same moment: nobody can write before each has looked at what is there. */
+async function atOnce<T>(...runs: (() => Promise<T>)[]): Promise<T[]> {
+  let all!: Promise<T[]>;
+  await tx(async db => {
+    await db.query("lock table frondsight.notes in share mode");
+    all = Promise.all(runs.map(run => run())); all.catch(() => {});
+    const waiting = async () => (await db.query("select count(*)::int as n from pg_locks where not granted and database = (select oid from pg_database where datname = current_database())")).rows[0].n as number;
+    for (let tries = 0; tries < 500 && await waiting() < runs.length; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+    expect(await waiting()).toBe(runs.length);
+  });
+  return all;
+}
 
 beforeAll(noteTables);
 beforeEach(async () => {
@@ -165,9 +179,12 @@ describe("a note by hand", () => {
     expect((await addNote(site, { ...page, day: "2026-12-02" }, person)).added).toBe(false);
     await sql("update frondsight.notes set created_at = now() - interval '11 minutes'");
     expect((await addNote(site, { ...page, day: "2026-12-02" }, person)).added).toBe(true);
+    // Twice so quickly that neither had seen the other.
+    const twice = () => addNote(site, { ...page, day: "2026-12-03" }, person);
+    expect((await atOnce(twice, twice)).map(({ added }) => added).sort()).toEqual([false, true]);
   });
-  it("of a program is written once for each key, also by ten at the same moment", async () => {
-    const tries = await Promise.all(Array.from({ length: 10 }, () => addNote(site, { text: "Version 2", kind: "release", key: "build-7" }, key)));
+  it("of a program is written once for each key, also by five at the same moment", async () => {
+    const send = () => addNote(site, { text: "Version 2", kind: "release", key: "build-7" }, key), tries = await atOnce(send, send, send, send, send);
     expect(tries.filter(({ added }) => added)).toHaveLength(1);
     expect(new Set(tries.map(({ note }) => note!.id)).size).toBe(1);
     expect((await addNote(site, { text: "Version 2", kind: "release", key: "build-8" }, key)).added).toBe(true);
@@ -286,6 +303,12 @@ describe("what comes in by itself", () => {
     expect(await saveFound(site, from, commits(5, 200), { now: new Date(Date.now() + 86_400_000) })).toEqual({ added: 5, left: 0 });
     expect(await saveFound(site, other, commits(150, 1_000), { past: true })).toEqual({ added: PER_DAY, left: 50 });
     expect(await state(other.id)).toMatchObject({ came: { n: 40, left: 10 } });
+  });
+  it("is no more than that when two sources send at the same moment", async () => {
+    const from = await github(), other = await github();
+    const both = await atOnce(() => saveFound(site, from, commits(60)), () => saveFound(site, other, commits(60, 100)));
+    expect(both.map(({ added }) => added).sort()).toEqual([40, 60]);
+    expect((await sql("select count(*) as n from frondsight.notes"))[0].n).toBe(PER_DAY);
   });
   it("makes room for itself when a site is full, and never at the cost of what a person wrote", async () => {
     const from = await github();
