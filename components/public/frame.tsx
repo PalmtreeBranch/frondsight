@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { Mark } from "@/components/app/mark";
 import { cx, ui } from "@/components/app/ui";
+import { signInPath } from "@/lib/auth/rules.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { operator, ownSite, supportEmail } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
@@ -17,7 +18,9 @@ import { signedIn } from "./signed-in.ts";
 export async function PublicFrame({ children }: { children: ReactNode }) {
   const [head, inside] = await Promise.all([headers(), signedIn()]), here = head.get("x-path")?.split("?")[0], service = hosted(), site = service && ownSite();
   const link = (href: string, label: string) => <a href={href} aria-current={here === href ? "page" : here?.startsWith(`${href}/`) ? "true" : undefined}>{label}</a>;
-  const docs = link("/docs", "Docs"), news = link("/news", "What is new"), door = !service ? <a href="/">Back to FrondSight</a> : inside ? <a href="/">Open FrondSight</a> : link("/login", "Sign in");
+  const docs = link("/docs", "Docs"), news = link("/news", "What is new"), door = !service ? <a href="/">Back to FrondSight</a> : inside ? <a href="/">Open FrondSight</a>
+    // Whoever signs in while they read on goes on reading there, with the lines for their own site.
+    : /^\/(docs|news)(\/|$)/.test(here ?? "") ? <a href={signInPath(head.get("x-path"))} rel="nofollow">Sign in</a> : link("/login", "Sign in");
   return <div className={styles.page}>
     <a className={cx(ui.skip, styles.skip)} href="#content">Skip to the content</a>
     <header className={styles.top} data-arc-density="comfortable">

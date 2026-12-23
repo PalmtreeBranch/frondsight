@@ -144,7 +144,7 @@ describe("the pages", () => {
     await reset(); await makeMember(); const stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
     for (const path of ["/docs", "/docs/attribution", "/docs/install/next", "/docs/there-is-none"]) { expect(await open(path, stranger), path).toBe(`/login?next=${encodeURIComponent(path)}`); expect(await open(path, member), path)[path.endsWith("none") ? "toBe" : "toContain"](path.endsWith("none") ? 404 : "Back to FrondSight"); }
     off = hostedOn();
-    for (const path of ["/docs", "/docs/attribution", "/docs/install/next"]) expect(await open(path, stranger), path).toContain('href="/pricing"');
+    for (const path of ["/docs", "/docs/attribution", "/docs/install/next"]) { const html = await open(path, stranger); expect(html, path).toContain('href="/pricing"'); expect(html, path).toContain(`href="/login?next=${encodeURIComponent(path)}" rel="nofollow">Sign in</a>`); expect(html, path).not.toContain('href="/login"'); }
     for (const path of ["/docs/there-is-none", "/docs/README", "/docs/install/nothing", "/docs/../package", "/docs/attribution/x"]) expect(await open(path, stranger), path).toBe(404);
   });
   it("show nothing of a service on an install of one's own", async () => {
@@ -195,7 +195,8 @@ describe("the examples", () => {
     html = await open("/docs/tracking", browser); expect(tag(html)).toBe("your-site-id"); expect(html).not.toContain("settings?tab="); expect(html).toContain('<option value="two2">Two</option>');
     html = await open("/docs/tracking?site=two2", browser); expect(tag(html)).toBe("two2"); expect(html).toContain('href="/two2/settings?tab=install"'); expect(html).toContain('href="/docs/server?site=two2"'); expect(html).not.toMatch(/href="\/docs\/server"/);
     for (const asked of ["theirs1", "no-such-1", "<script>"]) { html = await open(`/docs/tracking?site=${encodeURIComponent(asked)}`, browser); expect(tag(html), asked).toBe("your-site-id"); expect(html).not.toContain("Theirs"); expect(html).not.toContain(asked); }
-    html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).not.toMatch(/one1|One </);
+    // The sign-in leads back to the address that somebody opened. Nothing else says that there is such a site.
+    const back = `/login?next=${encodeURIComponent("/docs/tracking?site=one1")}`; html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).toContain(back); expect(html.replaceAll(back, "")).not.toMatch(/one1|One </);
   });
   it("lead to other files of the repository at GitHub, and to what the install hands out itself here", () => {
     expect(leads("server.md#answers", "tracking")).toBe("/docs/server#answers"); expect(leads("../tracking.md#events", "install/next")).toBe("/docs/tracking#events"); expect(leads("../sdk/frondsight.mjs", "server")).toBe("/sdk/frondsight.mjs");
