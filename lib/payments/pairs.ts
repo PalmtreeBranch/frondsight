@@ -8,7 +8,8 @@
  *      happens far more often than it would by chance. Many shops never tell their provider who is paying, so there is
  *      nothing else to go by
  *
- * Each payment is one half of one pair at most. Nothing here asks the database.
+ * Each payment is one half of one pair at most. Only a number leaves no doubt what it is about, so what the shop tells under
+ * the same one again is that payment too. Nothing here asks the database.
  */
 import { PROVIDERS, type Provider } from "./names.ts";
 
@@ -39,7 +40,7 @@ export function numberIn(source: string, key: string | null): string | null {
   return key && mark && key.startsWith(mark) ? key.slice(mark.length).split(/[/:]/)[0] || null : null;
 }
 
-type Couple<A, B> = [A, B];
+type Couple<A, B> = [own: A, theirs: B, word?: string];
 const same = (a: Half, b: Half) => a.amount === b.amount && a.currency === b.currency;
 /** Where the first one stands that is not before this moment, in a list that is sorted by time. */
 function placeOf(list: readonly Half[], at: number): number {
@@ -49,10 +50,10 @@ function placeOf(list: readonly Half[], at: number): number {
 }
 /** The ones within so long of a moment, on both sides of it. */
 const around = <T extends Half>(list: readonly T[] = [], at: number, within: number): T[] => list.slice(placeOf(list, at - within), placeOf(list, at + within + 1));
-/** Each of them once, and the closest first. */
-function closest<A extends Half, B extends Half>(couples: Couple<A, B>[]): Couple<A, B>[] {
+/** Each of them once, and the closest first. Without `once` one of theirs can be the other half of several. */
+function closest<A extends Half, B extends Half>(couples: Couple<A, B>[], once = true): Couple<A, B>[] {
   const own = new Set<A>(), theirs = new Set<B>(), gap = ([a, b]: Couple<A, B>) => Math.abs(a.at - b.at);
-  return couples.toSorted((x, y) => gap(x) - gap(y)).filter(([a, b]) => !own.has(a) && !theirs.has(b) && own.add(a) && theirs.add(b));
+  return couples.toSorted((x, y) => gap(x) - gap(y)).filter(([a, b]) => !own.has(a) && !(once && theirs.has(b)) && own.add(a) && theirs.add(b));
 }
 const timesOf = <T>(list: T[]) => { const times = new Map<T, number>(); for (const item of list) times.set(item, (times.get(item) ?? 0) + 1); return times; };
 const mean = (list: number[]) => list.reduce((sum, value) => sum + value, 0) / list.length;
@@ -62,16 +63,19 @@ const CLOSE = 2 * MINUTE;
 const MOVED = [DAY, -DAY, 2 * DAY, -2 * DAY];
 export const REACH = 2 * DAY + CLOSE;
 
-export function pairsOf<A extends Half, B extends Half>(own: readonly A[], theirs: readonly B[]): Pair<A, B>[] {
-  const left = new Set(own.filter(item => item.amount)), free = new Set(theirs.filter(item => item.amount)), pairs: Pair<A, B>[] = [];
+/** `used` are the ids of those of theirs that have found their other half on an earlier page. */
+export function pairsOf<A extends Half, B extends Half>(own: readonly A[], theirs: readonly B[], used: ReadonlySet<string> = new Set()): Pair<A, B>[] {
+  const left = new Set(own.filter(item => item.amount)), free = new Set(theirs.filter(item => item.amount && !used.has(item.id))), pairs: Pair<A, B>[] = [];
   const keep = (couples: Couple<A, B>[], sure: (a: A, b: B) => boolean) => { for (const [a, b] of couples) { left.delete(a); free.delete(b); pairs.push({ own: a, theirs: b, sure: sure(a, b) }); } };
   const groups = (name: (item: Half) => string, which: (item: B) => boolean = () => true) => { const all = Map.groupBy([...free].filter(which), name); for (const list of all.values()) list.sort((a, b) => a.at - b.at); return all; };
 
   const words = new Map<string, B[]>();
-  for (const item of free) for (const word of item.words) { const list = words.get(word); if (list) list.push(item); else words.set(word, [item]); }
+  for (const item of theirs) if (item.amount) for (const word of item.words) { const list = words.get(word); if (list) list.push(item); else words.set(word, [item]); }
   // Nothing but digits can be the number of anything, so then the amount has to be the same too.
   const fits = (a: A, b: B, word: string) => Math.sign(a.amount) === Math.sign(b.amount) && (/\D/.test(word) || same(a, b));
-  keep(closest([...left].flatMap(a => a.words.flatMap(word => (words.get(word) ?? []).filter(b => fits(a, b, word)).map((b): Couple<A, B> => [a, b])))), () => true);
+  const named = [...left].flatMap(a => a.words.flatMap(word => (words.get(word) ?? []).filter(b => fits(a, b, word)).map((b): Couple<A, B> => [a, b, word])));
+  keep(closest(named.filter(([, b]) => free.has(b))), () => true);
+  keep(closest(named.filter(([a, b, word]) => left.has(a) && /\D/.test(word!) && (a.amount > 0 || same(a, b))), false), () => true);
 
   const whose = groups(item => `${item.amount} ${item.currency} ${item.who ?? ""}`);
   keep(closest([...left].flatMap(a => (a.who === null ? [] : around(whose.get(`${a.amount} ${a.currency} ${a.who}`), a.at, DAY).map((b): Couple<A, B> => [a, b])))), () => true);

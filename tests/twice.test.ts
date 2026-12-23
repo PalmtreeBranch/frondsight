@@ -13,6 +13,7 @@ import { disconnectProvider } from "../lib/payments/connect.ts";
 import { tieCustomer } from "../lib/payments/owner.ts";
 import { pairsOf, wordsOf, type Half } from "../lib/payments/pairs.ts";
 import { areDifferent, countBoth, countOnce, lookTwice, toldAll, twiceOf } from "../lib/payments/twice.ts";
+import { twiceWords } from "../lib/payments/words.ts";
 import { storing } from "../lib/usage/meter.ts";
 
 /* One payment that is told by the shop itself and by the company that took the money. */
@@ -43,6 +44,19 @@ describe("two payments are one", () => {
     expect(pairs([back, own], [theirs, given])).toEqual([[back.id, given.id, true], [own.id, theirs.id, true]]);
     // The number of an order can be the number of anything.
     expect(pairs([half(START, 25, { words: ["1042"] })], [half(START + 9 * DAY, 49, { words: ["1042"] })])).toEqual([]);
+  });
+
+  it("by their number also when the shop tells of one several times, line by line or from two places", () => {
+    const lines = [half(START, 20, { words: ["pi_3MtwBwLkdIwHu7"] }), half(START, 29, { words: ["pi_3MtwBwLkdIwHu7"] })], theirs = half(START + MINUTE, 49, { words: ["in_1MtHbELkdIwHu7", "pi_3MtwBwLkdIwHu7"] });
+    expect(pairs(lines, [theirs])).toEqual(lines.map(item => [item.id, theirs.id, true]));
+    // On a later page of the same look, or told by the other one of the two.
+    expect(pairsOf([lines[1]], [theirs], new Set([theirs.id]))).toMatchObject([{ own: lines[1], theirs, sure: true }]);
+    expect(pairsOf([half(START, 49)], [half(START, 49, { id: "taken" })], new Set(["taken"]))).toEqual([]);
+    // Two refunds of one payment name the same payment. A second one over another amount is one that nobody has told of yet.
+    const back = [half(START + DAY, -10, { words: ["pi_3MtwBwLkdIwHu7"] }), half(START + 2 * DAY, -5, { words: ["pi_3MtwBwLkdIwHu7"] })], given = half(START + DAY, -10, { words: ["re_3MtwBwLkdIwHu7", "pi_3MtwBwLkdIwHu7"] });
+    expect(pairs(back, [theirs, given])).toEqual([[back[0].id, given.id, true]]);
+    // The number of an order can be the number of anything, so two orders of one amount are not one order.
+    expect(pairs([half(START, 25, { words: ["1042"] }), half(START + 9 * DAY, 25, { words: ["1042"] })], [half(START, 25, { words: ["1042"] })])).toHaveLength(1);
   });
 
   it("by the same amount for the same account within a day, each of them once", () => {
@@ -114,6 +128,19 @@ describe("on a site", () => {
     expect(await seen()).toMatchObject({ once: false, out: 0, found: { payments: 1, amounts: { EUR: 49 } } });
   });
 
+  it("counts once as well when the server and the database of a shop both tell of what Stripe knows", async () => {
+    await makeSite("s1", { currency: "EUR" }); await stripe();
+    // One names the number at Stripe, and the other two only their own.
+    await send(paid("in_1MtHbELkdIwHu7", 49, inDays(-3)), paid("order-17", 20, inDays(-2)));
+    for (const [id, revenue, days] of [["in_1MtHbELkdIwHu7", 49, -3], ["17", 20, -2]] as const) await told({ source: "sync", dedupe: `2f1a0c1e-0000-4000-8000-000000000009:invoices:${id}`, revenue, ts: inDays(days), accountId: "acme" });
+    await told({ dedupe: "st:in_1MtHbELkdIwHu7", revenue: 49, ts: inDays(-3), accountId: "acme" }); await told({ dedupe: "st:in_2NtHbELkdIwHu7", revenue: 20, ts: inDays(-2), accountId: "acme" });
+    expect(await total()).toEqual({ n: 6, sum: 207 });
+    const { found } = await seen(); expect(found).toMatchObject({ payments: 4, amounts: { EUR: 138 }, providers: ["stripe"], alone: 0 }); expect(found!.own.toSorted()).toEqual(["server", "sync"]);
+    expect(twiceWords(found!)).toEqual({ title: "4 payments came from your server or your database and from Stripe", text: "Both are counted, so revenue is EUR 138 too high." });
+    await countOnce(await site(), true); expect(await total()).toEqual({ n: 2, sum: 69 }); expect(await twiceOf("s1")).toMatchObject({ out: 4, found: { payments: 0, alone: 0 } });
+    await countBoth(await site()); expect(await total()).toEqual({ n: 6, sum: 207 });
+  });
+
   it("leaves the past alone when nobody asked for it, and says that it still counts twice", async () => {
     await makeSite("s1", { currency: "EUR" }); await stripe();
     await send(paid("1", 49, inDays(-3))); await told({ dedupe: "st:in_1MtHbELkdIwHu7", revenue: 49, ts: inDays(-3), accountId: "acme" });
@@ -174,8 +201,11 @@ describe("on a site", () => {
     // More of what Stripe had is read in the meantime.
     await many("stripe", "st:in_", "where i > 1300");
     expect(await seen()).toMatchObject({ out: 2600, found: { payments: 0 } }); expect((await total()).n).toBe(2600);
-    await countBoth(await site()); await look(); expect(await twiceOf("s1")).toMatchObject({ out: 0, working: null }); expect((await total()).n).toBe(5200);
-  }, 30_000);
+    // And the database of the shop has all of them too.
+    await many("sync", "2f1a0c1e-0000-4000-8000-000000000009:invoices:"); expect((await total()).n).toBe(5200); await toldAll("s1"); await look(); for (let turn = 0; turn < 20 && (await twiceOf("s1")).working; turn++) await look();
+    expect(await twiceOf("s1")).toMatchObject({ out: 5200, working: null, found: { payments: 0, alone: 0 } }); expect((await total()).n).toBe(2600);
+    await countBoth(await site()); await look(); expect(await twiceOf("s1")).toMatchObject({ out: 0, working: null }); expect((await total()).n).toBe(7800);
+  }, 60_000);
 
   it("changes its mind in the middle, and the last word counts", async () => {
     await makeSite("s1", { currency: "EUR" }); await stripe();

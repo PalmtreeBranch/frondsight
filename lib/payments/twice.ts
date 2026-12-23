@@ -67,7 +67,7 @@ export interface Found {
 interface Scan extends Found {
   /** It goes through everything since the first day and takes amounts off. */ whole: boolean; since: string | null; after: Place | null;
   /** The times between which a provider told of everything it had. */ told: [from: number, to: number] | null;
-  /** Payments of theirs that have found their other half, and can stand around the next page once more. */ used: [id: string, at: number][];
+  /** Payments of theirs that have found their other half, by who told of that one, and can stand around the next page once more. */ used: [id: string, at: number, by: Mine["source"]][];
 }
 /** How it stands, in the row of the chore. What a person says changes `said`, and whoever is at work then does not write over it. */
 interface State {
@@ -141,12 +141,13 @@ async function step(site: Site, { state: known, once, reading }: Row, now: Date)
   let page = scan.told ? await ownPage(site.id, scan.since, scan.after) : [], more = page.length === STEP, theirs: Theirs[] = [];
   // Half of the page is half of the time, and has half as many around it. That is for a shop that sells the same thing all day long.
   while (page.length && (theirs = await around(site.id, page)).length > MANY && page.length > 1) { page = page.slice(0, page.length >> 1); more = true; }
-  const used = new Set(scan.used.map(([id]) => id)), others = page.length ? await named(site.id, page, new Set(theirs.flatMap(({ words }) => words))) : [];
-  const pairs = pairsOf(page, [...new Map([...theirs, ...others].filter(({ id }) => !used.has(id)).map(item => [item.id, item])).values()]), paired = new Set(pairs.map(({ own }) => own));
+  const others = page.length ? await named(site.id, page, new Set(theirs.flatMap(({ words }) => words))) : [], all = [...new Map([...theirs, ...others].map(item => [item.id, item])).values()];
+  // The server and the database of a shop can both tell of the same payment. So each of them is held against the provider's by itself.
+  const pairs = (["server", "sync"] as const).flatMap(by => pairsOf(page.filter(({ source }) => source === by), all, new Set(scan.used.flatMap(([id, , before]) => (before === by ? [id] : []))))), paired = new Set(pairs.map(({ own }) => own));
   const together = pairs.filter(since(state.apart)), here = together.filter(({ own }) => own.counts !== null), twice = here.filter(({ own, theirs }) => !own.excluded && !theirs.excluded), bought = twice.filter(({ own }) => own.amount > 0);
   const [from, to] = scan.told ?? [0, 0], alone = reading ? [] : page.filter(item => !paired.has(item) && !item.excluded && item.amount > 0 && item.at >= from && item.at < to && (!once || item.counts === null)), oldest = page.at(-1);
   const next: Scan = {
-    ...scan, after: oldest ? [oldest.place, oldest.id] : scan.after, used: oldest ? [...scan.used, ...pairs.map(({ theirs: { id, at } }): [string, number] => [id, at])].filter(([, at]) => at <= oldest.at + REACH) : [],
+    ...scan, after: oldest ? [oldest.place, oldest.id] : scan.after, used: oldest ? [...scan.used, ...pairs.map(({ own, theirs: { id, at } }): Scan["used"][number] => [id, at, own.source])].filter(([, at]) => at <= oldest.at + REACH) : [],
     payments: scan.payments + bought.length, amounts: add(scan.amounts, twice.map(({ own }) => [own.counts, own.into])), providers: [...new Set([...scan.providers, ...twice.map(({ theirs }) => theirs.source)])], own: [...new Set([...scan.own, ...twice.map(({ own }) => own.source)])],
     some: [...scan.some, ...bought.toSorted((a, b) => b.own.at - a.own.at).map(({ own, theirs }): [string, string] => [own.id, theirs.id])].slice(0, 5), alone: scan.alone + alone.length, aloneAmounts: add(scan.aloneAmounts, alone.map(({ counts, into, amount, currency }) => (counts === null ? [amount, currency] : [counts, into]))),
   };

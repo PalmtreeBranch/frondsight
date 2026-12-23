@@ -11,8 +11,8 @@ export const named = (providers: readonly string[]): string => and.format(provid
 export const whose = (provider: Provider): string => { const name = PROVIDERS[provider]; return `${name}${name.endsWith("s") ? "'" : "'s"}`; };
 /** "EUR 686 and USD 40". What comes to nothing, or to less, is left out. */
 export const sums = (amounts: Sums): string => and.format(Object.entries(amounts).filter(([, amount]) => amount >= .005).map(([currency, amount]) => money(amount, currency)));
-/** Where the shop tells of its own payments. */
-export const ownPlaces = (own: readonly string[]): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : "your server and your database");
+/** Where the shop tells of its own payments. With `or` for payments that each came from one of the two. */
+export const ownPlaces = (own: readonly string[], or = false): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : `your server ${or ? "or" : "and"} your database`);
 
 /** How often a provider is asked what is new. */
 export const oftenWords = (minutes: number): string => `What is new comes every ${minutes === 1 ? "minute" : `${minutes} minutes, and every minute while somebody looks at Live`}.`;
@@ -40,5 +40,5 @@ export function ordersWords(orders: Partial<Record<Provider, number>>): string |
 /** Payments that count twice, in two sentences. */
 export function twiceWords({ payments, own, providers, amounts }: Pick<Found, "payments" | "own" | "providers" | "amounts">): { title: string; text: string } {
   const sum = sums(amounts);
-  return { title: `${payments === 1 ? "One payment" : `${count(payments)} payments`} came from ${ownPlaces(own)} and from ${named(providers)}`, text: sum ? `Both are counted, so revenue is ${sum} too high.` : "Both are counted." };
+  return { title: `${payments === 1 ? "One payment" : `${count(payments)} payments`} came from ${ownPlaces(own, true)} and from ${named(providers)}`, text: sum ? `Both are counted, so revenue is ${sum} too high.` : "Both are counted." };
 }
