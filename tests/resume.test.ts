@@ -14,6 +14,7 @@ import { readDueSources } from "../lib/sync/due.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
 import { parseMapping, startFrom, startOf } from "../lib/sync/mapping.ts";
+import { Enough, fullDays } from "../lib/sync/reading.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
 import { askForRead, listSources, sourceStatus } from "../lib/sync/status.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
@@ -320,6 +321,8 @@ describe("the database of a customer", () => {
     await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Test'"); forgetStanding(site.workspace_id);
     await read(id); expect(seen.opened).toHaveLength(1); expect(await listed()).toMatchObject({ doing: "stopped", last_error: null, warnings: ["This workspace is suspended, so nothing is taken in."] });
     await expect(askForRead("s1", id)).rejects.toThrow("This workspace is suspended, so nothing is taken in."); expect((await sourceOf(id)).wanted_at).toBeNull();
+    // When that happens while a page is on its way, the read stops there too. Rows that were left out instead would only come back with a larger plan.
+    await expect(fullDays(site, [inDays(-400)])).rejects.toBeInstanceOf(Enough);
     await sql("update frondsight.workspaces set suspended_at = null, suspended_for = null"); await larger(1_000_000);
     expect(await read(id)).toMatchObject({ events: 500 });
   });
@@ -347,6 +350,8 @@ describe("the database of a customer", () => {
     const id = await give(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] })); await read(id); expect(await events()).toBe(6);
     const plain = await give(only("notes")); expect((await read(plain)).warnings).toEqual([expect.stringMatching(/^notes: rows from before 20\d\d-\d\d-\d\d are left out, because this site keeps its events for 12 months\.$/)]);
     expect([await events(), await refused()]).toEqual([9, {}]);
+    // An install of your own reads all of them, as it always did.
+    back(); expect(await readSource(await connect(only("notes")))).toMatchObject({ events: 6, warnings: [] });
   });
 
   it("makes room for somebody who waits in front of a screen", async () => {
