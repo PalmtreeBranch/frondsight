@@ -1,0 +1,342 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
+import type { Block, Item, Part, Text, Words } from "../lib/legal/shape.ts";
+import type { TextName } from "../lib/legal/texts.ts";
+import { at, hostedOn, insert, reset, sql, stop } from "./helpers.ts";
+
+const { chosen, OFFICIAL } = await import("../lib/legal/clauses.ts");
+const { EVENT_KB, facts, NO_BACKUPS } = await import("../lib/legal/facts.ts");
+const { plain, plainText } = await import("../lib/legal/shape.ts");
+const { CHANGED, legalFile, legalText, legalTexts, NOT_READY } = await import("../lib/legal/texts.ts");
+const { LegalPage, legalMetadata } = await import("../components/public/legal.tsx");
+const { plans } = await import("../lib/billing/plans.ts");
+const { checkPassword } = await import("../lib/auth/rules.ts");
+const { cleanId, cleanProps } = await import("../lib/ingest/privacy.ts");
+const { dropOldSalts } = await import("../lib/ingest/identity.ts");
+afterAll(stop);
+let off = () => {};
+afterEach(() => { off(); off = () => {}; vi.resetModules(); vi.doUnmock("../lib/billing/plans.ts"); });
+const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
+
+const NAMES: TextName[] = ["terms", "privacy", "dpa"];
+const FREE = { BILLING_STRIPE_KEY: "none", BILLING_STRIPE_WEBHOOK_SECRET: undefined };
+/** The settings that change what the texts say, one kind of install a line. */
+const INSTALLS: Record<string, Record<string, string | undefined>> = {
+  "Stripe sells": {},
+  "we sell and Stripe works out the VAT": { BILLING_TAX: "automatic" },
+  "we sell without VAT": { BILLING_TAX: "off" },
+  "nothing to buy": FREE,
+  "none wherever it is allowed": { OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none" },
+  "none, no backups and nothing to buy": { ...FREE, OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none", BACKUP_DAYS: "0" },
+  "backups for a day, and a site of its own": { BACKUP_DAYS: "1", OWN_SITE: "abcdefghijkl" },
+  "companies inside and outside the EEA": { SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Email. | Standard contractual clauses, Decision (EU) 2021/914; Example Hosting GmbH | Finland | A second copy of the backups" },
+};
+const party = { company: "Acme A/S", country: "Denmark", address: "Example Road 2, 1000 Copenhagen", number: "12 34 56 78", acceptedBy: "jo@example.com" };
+const PARTIES = { "nobody yet": undefined, "a party": party, "a party without an address": { company: "Acme A/S", country: "Denmark", acceptedBy: "jo@example.com" } };
+/** Every text on every kind of install, for nobody and for a customer. */
+function everywhere(look: (text: Text, about: { name: TextName; where: string; settings: Record<string, string | undefined> }) => void) {
+  for (const [install, settings] of Object.entries(INSTALLS)) {
+    service(settings);
+    for (const [who, party] of Object.entries(PARTIES)) for (const name of NAMES) look(legalText(name, party, at("2027-01-05T12:00:00Z"))!, { name, where: `${name}, ${install}, ${who}`, settings });
+  }
+}
+
+const inItems = (items: Item[]): Words[] => items.flatMap(({ mark, label, words, list }) => [mark, label, words, ...inItems(list ?? [])].filter(there => there !== undefined));
+const inBlock = (block: Block): Words[] => (typeof block === "string" || Array.isArray(block) ? [block] : "list" in block ? inItems(block.list) : [...block.head, ...block.rows.flat()]);
+const parts = (all: Part[]): Part[] => all.flatMap(part => [part, ...parts(part.parts ?? [])]);
+/** Every piece of a text in the order in which it is read. */
+const pieces = (text: Text): Words[] => [text.title, ...text.blocks.flatMap(inBlock), ...parts(text.parts).flatMap(({ number, title, blocks }) => [number, title, ...blocks.flatMap(inBlock)].filter((there): there is Words => !!there))];
+const links = (text: Text) => pieces(text).flatMap(words => (typeof words === "string" ? [] : words.filter(word => typeof word !== "string")));
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+/** What a reader sees of some markup. */
+const seen = (html: string) => flat(html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+const page = (name: TextName) => renderToStaticMarkup(createElement(LegalPage, { name }));
+
+test("the clauses are those of the Commission, word for word", () => {
+  // Decision (EU) 2021/915, from Section I to Annex I, with all its options. Taken from the copy of the EU Publications Office.
+  expect(sha(flat(OFFICIAL))).toBe("53a7f315b8e63ebf7d401907b90b19d566e99b820516e761568236e3239a10e7");
+  const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u);
+  everywhere((text, { name, where }) => {
+    if (name !== "dpa") return;
+    // What is given out is the official text with our four choices, and nothing else is different.
+    const given = plainText(text), clauses = given.slice(given.indexOf("SECTION I\n"), given.indexOf("ANNEX I\n"));
+    expect(sha(flat(clauses)), where).toBe("a75aa796d2538f7aa2a8ad8a660581758501966df3618bec9e5fa3436609a89b");
+    expect(clauses, where).not.toMatch(/OPTION|SPECIFY|[[\]]/);
+  });
+  // The words that were left out are the options we did not take, and the one that came in is the number of days.
+  const [before, after] = [words(OFFICIAL), words(chosen)];
+  expect(before.length - after.length).toBeGreaterThan(100);
+  expect(after.filter(word => !before.includes(word))).toEqual(["30", "days"]);
+  expect(chosen).toContain("ensure compliance with Article 28(3) and (4) of Regulation (EU) 2016/679");
+  expect(chosen).toContain("GENERAL WRITTEN AUTHORISATION: The processor has the controller’s general authorisation");
+  expect(chosen).toContain("at least 30 days in advance");
+  expect(chosen).toContain("Docking clause");
+  for (const article of ["32", "33(3)", "34", "33 and 34"]) expect(chosen).toMatch(new RegExp(`Articles? ${article.replace(/[()]/g, "\\$&")} (of|and)`));
+});
+
+test("the page, the file and what is stored with an agreement have the same words in the same order", async () => {
+  const squash = (text: string) => text.replace(/\s+/g, "");
+  everywhere((text, { name, where }) => {
+    // Plain text adds dashes to lists, and names the column in front of each cell of a table.
+    const whole = plainText(text), columns = [...text.blocks, ...parts(text.parts).flatMap(part => part.blocks)].flatMap(block => (typeof block === "object" && "head" in block ? block.head : []));
+    let last = 0;
+    for (const words of pieces(text)) if (!columns.includes(words as string)) { last = whole.indexOf(plain(words), last); expect(last, `${where}: ${plain(words)}`).toBeGreaterThanOrEqual(0); }
+    expect(whole.endsWith("\n") && !whole.endsWith("\n\n"), where).toBe(true);
+    if (name === "privacy") return;
+    expect(legalTexts(where.endsWith("nobody yet") ? undefined : where.endsWith("a party") ? party : PARTIES["a party without an address"], at("2027-01-05T12:00:00Z"))[name], where).toBe(whole);
+  });
+  for (const [install, settings] of Object.entries(INSTALLS)) {
+    service(settings);
+    for (const name of NAMES) {
+      const text = legalText(name)!, html = page(name), body = html.slice(html.lastIndexOf("</nav>")), head = html.slice(0, html.indexOf("<nav"));
+      expect(squash(seen(body)), `${name}, ${install}`).toBe(squash(pieces({ ...text, title: "", blocks: [] }).map(plain).join("")));
+      expect(squash(seen(head)), `${name}, ${install}`).toBe(squash(`${pieces({ ...text, parts: [] }).map(plain).join("")}Save as a text file`));
+      const file = legalFile(name);
+      expect([file.status, file.headers.get("content-type"), file.headers.get("content-disposition")]).toEqual([200, "text/plain; charset=utf-8", `attachment; filename="${text.title.toLowerCase().replaceAll(" ", "-")}-${CHANGED}.txt"`]);
+      expect(await file.text()).toBe(plainText(text));
+    }
+  }
+});
+
+test("no setting leaves a hole, a wrong link or an anchor that leads nowhere", () => {
+  everywhere((text, { name, where, settings }) => {
+    const all = pieces(text), ids = parts(text.parts).map(part => part.id), own = parts(text.parts.filter(part => !part.id.startsWith("section-")));
+    for (const words of all) {
+      const said = plain(words);
+      expect(said, where).toMatch(/\S/);
+      expect(said, where).not.toMatch(/undefined|null|NaN|\[object|\$\{|\s\s|^\s|\s$|\s[.,;:)]|\.\.|,,/);
+    }
+    for (const { id, blocks } of own) {
+      expect(blocks.length + (text.parts.find(part => part.id === id)?.parts?.length ?? 0), `${where}: ${id}`).toBeGreaterThan(0);
+      for (const block of blocks) if (typeof block === "string" || Array.isArray(block)) expect(plain(block), where).toMatch(/[.:]$/);
+      for (const block of blocks) if (typeof block === "object" && "list" in block) expect(block.list.length, `${where}: ${id}`).toBeGreaterThan(0);
+      // Our own words keep to the voice of the product.
+      expect(blocks.flatMap(inBlock).map(plain).join(" "), where).not.toMatch(/[—!]/);
+    }
+    expect(new Set(ids).size, where).toBe(ids.length);
+    const to = links(text).map(link => link.to);
+    expect(to, where).toContain("mailto:support@example.com");
+    for (const link of to) {
+      const [path, anchor] = link.split("#"), other = path.slice(1).split("?")[0] as TextName;
+      if (/^mailto:/.test(link)) expect(link).toBe("mailto:support@example.com");
+      else if (/^https:/.test(link)) expect(link).toBe("https://stripe.com/privacy");
+      else {
+        if (path) expect(NAMES, `${where}: ${link}`).toContain(other);
+        if (anchor) expect(path ? parts(legalText(other)!.parts).map(part => part.id) : ids, `${where}: ${link}`).toContain(anchor);
+      }
+    }
+    // "none" says that there is nothing to name, and is never shown as if it were a name.
+    if (settings.OPERATOR_VAT === "none") expect(plainText(text), where).not.toMatch(/: none$|VAT number/im);
+  });
+});
+
+test("each text follows who sells, what is counted and whether there are backups", () => {
+  const say = (name: TextName) => plainText(legalText(name)!);
+  service();
+  expect(say("terms")).toMatch(/Stripe sells the plans in its own name, through its service Link\. LINK\.COM stands on your card statement/);
+  expect(say("privacy")).toMatch(/Stripe is the seller and is responsible/);
+  for (const name of NAMES) expect(say(name)).toContain("Acme AB");
+  service({ BILLING_TAX: "automatic" });
+  expect(say("terms")).toMatch(/You buy from Acme AB\. Stripe takes the payment\./);
+  expect(say("terms")).toMatch(/Where VAT applies, it is added at checkout/);
+  for (const name of NAMES) expect(say(name)).not.toMatch(/LINK\.COM|through its service Link|is the seller/);
+  service({ BILLING_TAX: "off" });
+  expect(say("terms")).toMatch(/No VAT is added/);
+  expect(say("terms") + say("privacy")).not.toMatch(/LINK\.COM|Where VAT applies|the VAT number and/);
+  // Without billing there is nothing to buy, to renew or to lose for not paying.
+  service(FREE);
+  for (const name of NAMES) expect(say(name), name).not.toMatch(/€|\b[Tt]rial\b|Stripe takes|service Link|[Ii]nvoice|[Cc]heckout|\b[Pp]rices?\b|Plan tab/);
+  // Where there are no backups, nothing speaks of them as if there were, and the two texts that somebody accepts say so.
+  service({ BACKUP_DAYS: "0" });
+  for (const name of NAMES) expect(say(name).replace(NO_BACKUPS, "").replace(/is in no backup|Servers and backups/g, ""), name).not.toMatch(/back(ed|s)? ?up|back the data up|\b0 days/i);
+  for (const name of ["terms", "dpa"] as const) expect(say(name), name).toContain(NO_BACKUPS);
+  expect(say("dpa")).toContain("What is deleted is in no backup.");
+  service();
+  for (const name of NAMES) { expect(say(name), name).toMatch(/gone from our backups/); expect(say(name), name).not.toContain(NO_BACKUPS); }
+  service({ SUBPROCESSORS: "none" });
+  expect(say("dpa")).toMatch(/ANNEX IV\nList of sub-processors\n\nThere are none\./);
+  service({ OWN_SITE: "abcdefghijkl" });
+  expect(say("privacy")).toMatch(/stats\.example\.com\/privacy\?frondsight=ignore/);
+  service();
+  expect(say("privacy")).not.toMatch(/frondsight=ignore|We count the visits/);
+});
+
+test("the agreement names the customer and the operator, whatever somebody typed", () => {
+  service();
+  const odd = { company: "<b>[OPTION 1] & Söhne</b> $1 $&", country: "Åland", address: "1 \"Quoted\" Street", number: "[SPECIFY TIME PERIOD]", acceptedBy: "jo@example.com" }, { terms, dpa } = legalTexts(odd, at("2027-01-05T23:59:59Z"));
+  for (const text of [terms, dpa]) { expect(text).toContain(odd.company); expect(text).toContain(odd.number); expect(text).toContain("5 January 2027"); }
+  expect(dpa).toContain("Address: 1 \"Quoted\" Street, Åland\n");
+  expect(flat(dpa)).toContain(flat(chosen));
+  expect(dpa).toMatch(/Controller\(s\):\n\nName: <b>.*\n[^]*Processor\(s\):\n\nName: Acme AB\n/);
+  service({ OPERATOR_NAME: "Acme & <i>Sons</i>" });
+  expect(page("terms")).toContain("Acme &amp; &lt;i&gt;Sons&lt;/i&gt;");
+});
+
+test("every number comes from what enforces it", async () => {
+  // Another set of numbers has to change every sentence that names one of them.
+  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
+  const others = [{ id: "starter", name: "Starter", events: 111_000, month: 6, year: 66 }, { id: "growth", name: "Growth", events: 555_000, month: 13, year: 143 }, { id: "scale", name: "Scale", events: 1_111_000, month: 21, year: 231 }];
+  const all = (name: TextName, texts: { legalText: typeof legalText }) => pieces({ ...texts.legalText(name, undefined, at("2027-01-05T12:00:00Z"))!, parts: texts.legalText(name)!.parts.filter(part => !part.id.startsWith("section-")) }).map(plain);
+  service({ OWN_SITE: "abcdefghijkl", BACKUP_DAYS: "41" });
+  const before = Object.fromEntries(NAMES.map(name => [name, all(name, { legalText })])), saidBefore = Object.values(facts());
+  vi.resetModules();
+  vi.doMock("../lib/billing/plans.ts", async original => ({ ...(await original<object>()), ...odd, plans: others }));
+  const changed = await import("../lib/legal/texts.ts"), said = Object.values((await import("../lib/legal/facts.ts")).facts());
+  // Amounts of money, and numbers with a unit behind them. "After 60" stands without one, right behind days.
+  const AMOUNTS = /€[\d,.]*\d|(?:\b\d[\d,]*|\b(?:one|two|three|four|five|ten|eleven|twelve)) (?:days?|months?|hours?|years?|weeks?|minutes?|times|events?|sites|people|characters|properties|kB)\b|(?:after|for) \d+(?=[.,])/g, fixed = new Set<string>();
+  const compare = (was: string[], is: string[], where: string) => {
+    expect(is.length, where).toBe(was.length);
+    was.forEach((text, i) => { const [a, b] = [text, is[i]].map(text => text.match(AMOUNTS) ?? []); expect(b.length, text).toBe(a.length); a.forEach((amount, n) => { if (amount === b[n]) fixed.add(amount); }); });
+  };
+  for (const name of NAMES) compare(before[name], all(name, changed), name);
+  compare(saidBefore, said, "facts");
+  // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "50 people", "50 sites", "90 days", "one day", "one year", "twelve months", "two days"]);
+});
+
+test("the numbers that stand in other files are the ones we name", async () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  expect(read("lib/workspace/caps.ts")).toMatch(/PER_WORKSPACE = \{ sites: 50, people: 50,/);
+  // A month is full by size as well. The meter has the number since the commit "Count what is stored where it is written".
+  const room = /EVENT_BYTES = ([\d_]+)/.exec(read("lib/usage/meter.ts"))?.[1];
+  if (room) expect(Number(room.replaceAll("_", ""))).toBe(EVENT_KB * 1_000);
+  expect(() => checkPassword("123456789")).toThrow("at least 10 characters");
+  expect(checkPassword("1234567890")).toBe("1234567890");
+  expect(Object.keys(cleanProps(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`p${i}`, i]))).props)).toHaveLength(30);
+  expect(cleanProps({ fits: "a ".repeat(100), long: "a ".repeat(101), mail: "jo@example.com", phone: "+46 70 123 45 67", email: "x", message: "x" }).props).toEqual({ fits: "a ".repeat(100) });
+  expect(cleanId("jo@example.com")).toEqual({ id: null, rejected: true });
+  // Two days after the day of a salt nothing can be worked out from it any more.
+  await reset();
+  for (const day of ["2027-01-03", "2027-01-04", "2027-01-05"]) await insert("daily_salts", { day, salt: day });
+  await dropOldSalts(Date.parse("2027-01-05T00:01:00Z"));
+  expect((await sql("select day::text from frondsight.daily_salts order by day")).map(row => row.day)).toEqual(["2027-01-04", "2027-01-05"]);
+  // One sentence says how a year is priced, for every plan.
+  expect(new Set(plans.map(plan => plan.year / plan.month)).size).toBe(1);
+  service();
+  expect(facts().yearly).toBe("A year costs as much as ten months.");
+});
+
+/** Where people read about each table that keeps something about them, the words there, and all its columns. */
+const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
+  // What customers send us about their visitors and customers.
+  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign country device browser os"],
+  events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency dedupe_key"],
+  accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id"],
+  users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
+  leads: ["dpa", "Leads: An id, the kind, the time", "site_id id source at kind kind_key visitor_id session_id user_id account_id path status props channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path campaign_id told"],
+  subscriptions: ["dpa", "From your Stripe account: Payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told"],
+  subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly plan how"],
+  stripe_customers: ["dpa", "Which customer at Stripe is which account of yours", "site_id customer_id account_id made_by"],
+  spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at"],
+  alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
+  erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
+  signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
+  daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
+  // What we know about our own customers and their people.
+  members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
+  workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
+  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id name kind prefix hash created_at last_used_at created_by"],
+  oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
+  oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at"],
+  mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
+  invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
+  agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
+  trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
+  billing: ["privacy", "the number under which Stripe knows you", "workspace_id customer_id subscription_id checkout_id plan interval events status period_end cancel_at past_due_since checked_at"],
+  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after"],
+  operator_notes: ["privacy", "It can name a workspace or an email address", "key text noted_at sent_at"],
+  removed: ["privacy", "we keep its random id and the day", "kind id at"],
+};
+/** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
+const NOBODY = "alert_rules campaigns channel_rules former_sources funnels leases links migrations notices source_cursors sources stripe_connections usage".split(" ");
+
+test("every table is told about, and every column of those that keep something about people", async () => {
+  await reset(); service();
+  const tables = await sql<{ name: string; columns: string[] }>("select table_name as name, array_agg(column_name::text order by ordinal_position) as columns from information_schema.columns where table_schema = 'frondsight' group by 1");
+  const there = tables.map(table => table.name), known = [...Object.keys(TOLD), ...NOBODY];
+  expect({ added: there.filter(name => !known.includes(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
+  for (const { name, columns } of tables.filter(table => TOLD[table.name])) {
+    const [text, words, known] = TOLD[name];
+    expect(plainText(legalText(text)!), name).toContain(words);
+    expect(columns.filter(column => !known.split(" ").includes(column)), `frondsight.${name} has a new column. If it keeps something about people, the words "${words}" in lib/legal/${text}.ts have to name it. Then write it down here.`).toEqual([]);
+  }
+});
+
+test("the terms name every file that can be downloaded, and no other", async () => {
+  service();
+  const [, list] = /There is one for each of these: (.*)\./.exec(plainText(legalText("terms")!))!, named = list.toLowerCase().split(/, (?:and )?/), files = new URL("../lib/workspace/download.ts", import.meta.url);
+  expect(new Set(named).size).toBe(named.length);
+  // The files themselves are made on another branch, and this list was written from there.
+  if (!existsSync(files)) return;
+  const { FILES } = await import(files.href) as { FILES: { title: string }[] };
+  expect(named).toHaveLength(FILES.length);
+  for (const { title } of FILES) expect(named.filter(name => name.includes(title.toLowerCase())), title).not.toEqual([]);
+});
+
+test("no page, fact or text says what we do not do", () => {
+  // Words that promise more than the law allows us to, or that are not true of this code.
+  const NEVER = /anonymous|GDPR[- ]compliant|no personal data|no consent|cookie banner|never stored|for good\b/i;
+  everywhere((text, { where }) => { expect(plainText(text), where).not.toMatch(NEVER); for (const [name, text] of Object.entries(facts())) expect(text, name).not.toMatch(NEVER); });
+  // Nothing says or suggests that a lawyer has looked at them.
+  everywhere((text, { where }) => expect(plainText(text), where).not.toMatch(/lawyer|legal advice|certified|audited|approved by/i));
+  const files = readdirSync(new URL("../components/public", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file));
+  expect(files).toContain("legal.tsx");
+  for (const file of files) expect(readFileSync(new URL(`../components/public/${file}`, import.meta.url), "utf8"), file).not.toMatch(NEVER);
+});
+
+test("facts are whole sentences, and empty where there is nothing to say", () => {
+  for (const [install, settings] of Object.entries(INSTALLS)) {
+    service(settings);
+    for (const [name, text] of Object.entries(facts())) if (text) { expect(text, `${name}, ${install}`).toMatch(/^[A-Z][^—!]*\.$/); expect(text, `${name}, ${install}`).not.toMatch(/undefined|null|NaN|\s\s/); }
+  }
+  service(FREE);
+  const { price, over, ...rest } = facts();
+  expect({ price, over }).toEqual({ price: "There are no plans here, and nothing to pay.", over: "There is no monthly limit on events." });
+  // Where nothing is sold, no other fact speaks of plans, of trials or of paying us.
+  for (const [name, text] of Object.entries(rest)) expect(text, name).not.toMatch(/\b(plans?|trials?|renews?|cancel|VAT|checkout|charged|euros)\b|LINK\.COM/i);
+});
+
+test("while nobody has said who runs the service there is no text, and never one with a gap", async () => {
+  for (const missing of ["OPERATOR_NAME", "OPERATOR_ADDRESS", "OPERATOR_NUMBER", "OPERATOR_LAW", "SUPPORT_EMAIL", "DATA_REGION", "SUBPROCESSORS", "BACKUP_DAYS"]) {
+    service({ [missing]: undefined });
+    expect(() => legalTexts(party), missing).toThrow(NOT_READY);
+    for (const name of NAMES) {
+      expect(legalText(name)).toBeUndefined();
+      expect(seen(page(name))).toBe(`Not ready yet ${NOT_READY}`);
+      expect(legalMetadata(name)).toEqual({ title: "Not ready yet" });
+      expect([legalFile(name).status, await legalFile(name).text()]).toEqual([503, NOT_READY]);
+    }
+  }
+  service();
+  expect(legalMetadata("terms")).toMatchObject({ title: "Terms of service", robots: { index: true, follow: true } });
+});
+
+test("an install that somebody runs for themselves has none of these pages", async () => {
+  service(); off(); off = () => {};
+  for (const name of NAMES) {
+    expect(() => page(name)).toThrow(expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }));
+    expect(() => legalMetadata(name)).toThrow(expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }));
+    expect(legalFile(name).status).toBe(404);
+    for (const file of [`${name}/page.tsx`, `${name}/text/route.ts`]) expect(readFileSync(new URL(`../app/(public)/${file}`, import.meta.url), "utf8"), file).toMatch(/^export const dynamic = "force-dynamic";$/m);
+  }
+});
+
+test("plain Node gives the same texts, so the commands for the operator can use them", () => {
+  service();
+  const code = `const { legalTexts } = await import("./lib/legal/texts.ts"); process.stdout.write(JSON.stringify(legalTexts(${JSON.stringify(party)}, new Date("2027-01-05T12:00:00Z"))));`;
+  expect(JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: fileURLToPath(new URL("..", import.meta.url)), env: process.env, encoding: "utf8" }))).toEqual(legalTexts(party, at("2027-01-05T12:00:00Z")));
+});
+
+test("the date at the top belongs to these words", () => {
+  const words: string[] = [];
+  everywhere(text => words.push(plainText(text)));
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("a889735c1542ac00d9b93a2f13299ef781ffa4f6a25ab7759fd4c816cccca402");
+  expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
+});
