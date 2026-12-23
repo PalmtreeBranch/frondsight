@@ -10,7 +10,7 @@ import { eraseAccount } from "../lib/ingest/erase.ts";
 import { addDevice } from "../lib/push/devices.ts";
 import { pushKey } from "../lib/push/send.ts";
 import { openChats } from "./chat-services.ts";
-import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, UA } from "./helpers.ts";
+import { hostedOn, insert, keepInside, makeMember, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
 import { openPushService } from "./push-service.ts";
 import { signedIn } from "./signed-in.ts";
@@ -18,7 +18,7 @@ import { signedIn } from "./signed-in.ts";
 const holder = globalThis as unknown as { __frondsightOutside?: Outside };
 let chats: Awaited<ReturnType<typeof openChats>>, push: Awaited<ReturnType<typeof openPushService>>, box: Awaited<ReturnType<typeof openMailbox>>, undo: () => void;
 beforeAll(async () => { chats = await openChats(); push = await openPushService((undo = hostedOn(), pushKey())); box = await openMailbox(); undo(); undo = hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" }); });
-beforeEach(async () => { await reset(); box.letters.length = 0; holder.__frondsightOutside = { instead: to => push.instead(to) ?? chats.instead(to) }; });
+beforeEach(async () => { await reset(); await keepInside(); box.letters.length = 0; holder.__frondsightOutside = { instead: to => push.instead(to) ?? chats.instead(to) }; });
 afterAll(async () => { delete holder.__frondsightOutside; await chats.close(); await push.close(); await box.close(); undo(); await stop(); });
 
 const ADDRESS = "https://hooks.example.com/in", waiting = () => sql("select place, attempts, delivered_at is not null as sent, try_at is not null as again, about from frondsight.sent order by id");

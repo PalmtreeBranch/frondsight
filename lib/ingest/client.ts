@@ -34,6 +34,19 @@ const PRIVATE = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[0
 export const isPrivate = (ip: string) => PRIVATE.test(ip.replace(/^::ffff:(?=\d)/i, ""));
 let warned = false;
 
+/** Visitors whose address was said by the server of a customer, which passes their visits on. See `lib/through/path.ts`. */
+const behind = new WeakMap<Headers, string>();
+/**
+ * What is known of a visitor behind such a server: the name of the browser and the address, and nothing else that it sent along.
+ * Without an address the visitor is somebody at an address that nobody has, so at least no country is made up for them.
+ */
+export function visitorBehind(headers: Headers, address: string | null | undefined): { headers: Headers; address: string | null } {
+  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null, browser = headers.get("user-agent");
+  if (browser) clean.set("user-agent", browser);
+  behind.set(clean, known ?? "0.0.0.0");
+  return { headers: clean, address: known };
+}
+
 const named = (headers: Headers) => { const own = process.env.CLIENT_IP_HEADER?.trim() ?? ""; return /^[a-z0-9-]+$/i.test(own) ? plainIp(headers.get(own)) : null; };
 
 /**
@@ -42,6 +55,7 @@ const named = (headers: Headers) => { const own = process.env.CLIENT_IP_HEADER?.
  * there come from the same addresses. They carry `cf-worker`, which they cannot take away.
  */
 export function clientIp(headers: Headers): string {
+  const told = behind.get(headers); if (told) return told;
   const own = named(headers); if (own) return own;
   const ip = throughProxies(headers);
   return (!headers.has("cf-worker") && isCloudflare(ip) && plainIp(headers.get("cf-connecting-ip"))) || ip;

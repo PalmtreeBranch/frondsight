@@ -1,10 +1,10 @@
-# Takes out who was visiting, what comes after a question mark, and the id of a customer's customer.
+# Takes out who was visiting, what comes after a question mark, the id of a customer's customer, and keys.
 (nobody) {
 	request>remote_ip delete
 	request>remote_port delete
 	request>client_ip delete
 	request>headers delete
-	request>uri regexp "(\?|/accounts/|/api/hooks/|/share/).*" ""
+	request>uri regexp "(\?|/accounts/|/api/hooks/|/share/|/p/).*" ""
 	error regexp "\S+->\S+" ""
 }
 
@@ -45,7 +45,7 @@
 		lb_try_duration 60s
 		# A page view is sent only once. When the app went away in the middle of it, it goes there again. The app counts it once.
 		lb_retry_match method GET
-		lb_retry_match path /api/e
+		lb_retry_match path /api/e /p/*/e
 		request_buffers 64KiB
 		transport http {
 			keepalive off

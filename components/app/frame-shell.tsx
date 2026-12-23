@@ -11,7 +11,7 @@ import { useService } from "./providers";
 export interface FramePlace extends Place { admin: boolean; open: boolean; sites: { id: string; name: string }[] }
 
 export function FrameShell({ email, places, at, children }: { email: string; places: FramePlace[]; at?: string; children: ReactNode }) {
-  const go = useGo(), pathname = usePathname(), { support } = useService();
+  const go = useGo(), pathname = usePathname(), { hosted, support } = useService();
   // With only one there is never a question which one is meant.
   const here = places.find(place => place.id === at) ?? (places.length === 1 ? places[0] : undefined);
   const paths = new Map<string, string>(), item = (id: string, label: string, icon: ScreenShellIcon, path: string) => { paths.set(id, path); return { id, label, icon }; };
@@ -20,7 +20,9 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
     ...place.sites.map(site => (place.open ? item(`site:${site.id}`, site.name, icons.site, `/${site.id}`) : item(`site:${site.id}`, `${site.name} settings`, icons.settings, `/${site.id}/settings`))),
     ...(place.admin && place.open ? [item(`add:${place.id}`, "Add a site", icons.add, `/new?workspace=${place.id}`)] : []),
   ];
-  const nav = [...(here ? [page(here)] : []), item("account", "Your account", icons.account, "/account"), ...(support ? [{ id: "help", label: "Help", icon: icons.help }] : [])];
+  const known = places.flatMap(place => place.sites), every = known.length > 1 ? [item("sites", "All sites", icons.sites, "/sites")] : [];
+  if (!hosted) return <OwnFrame email={email} places={places} known={known} every={every} paths={paths} active={pathname === "/sites" ? "sites" : ""} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, icons.site, `/${site.id}`)))}>{children}</OwnFrame>;
+  const nav = [...every, ...(here ? [page(here)] : []), item("account", "Your account", icons.account, "/account"), ...(support ? [{ id: "help", label: "Help", icon: icons.help }] : [])];
   const sections = here ? [{ id: "sites", label: "Sites", items: sites(here) }].filter(section => section.items.length) : places.map(place => ({ id: place.id, label: place.name, items: [page(place), ...sites(place)] }));
   return <MemberShell skip="Skip to the page" activeId={pathname === "/new" ? `add:${here?.id}` : [...paths].find(([, path]) => path === pathname)?.[0] ?? ""}
     workspace={{
@@ -29,6 +31,21 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}
     email={email} detail={here && (here.admin ? "Admin" : "Viewer")} places={here ? [here] : places}>
+    {children}
+  </MemberShell>;
+}
+
+type Item = { id: string; label: string; icon: ScreenShellIcon };
+/** The same on an install of one's own, which has neither workspaces to choose from nor a page for an account. */
+function OwnFrame({ email, places, known, every, items, paths, active, children }: { email: string; places: FramePlace[]; known: { id: string; name: string }[]; every: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
+  const go = useGo(), admin = places.some(place => place.admin);
+  return <MemberShell skip="Skip to the page" activeId={active}
+    workspace={{
+      name: "FrondSight", mark: <Mark />, options: known.map(({ id, name }) => ({ id, name, mark: <SiteTile name={name} /> })), activeId: "", onSelect: id => go(`/${id}`),
+      actions: admin ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go("/new") }] : [],
+    }}
+    nav={every} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
+    email={email} detail={admin ? "Admin" : "Viewer"} places={[]} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
     {children}
   </MemberShell>;
 }

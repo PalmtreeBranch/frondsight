@@ -60,7 +60,7 @@ describe("an install that somebody runs for themselves", () => {
   it("stays out of search engines", async () => {
     service({ HOSTED: undefined });
     for (const path of PUBLIC_PAGES) expect(proxy(new NextRequest(`https://stats.example.com${path}`)).headers.get("x-robots-tag"), path).toBeNull();
-    const everywhere = (await config.headers!()).find(rule => rule.source === "/:path*")!;
+    const everywhere = (await config.headers!()).find(rule => rule.source === "/((?!widget/).*)")!;
     expect(everywhere.headers).toContainEqual({ key: "x-robots-tag", value: "noindex" });
   });
 });

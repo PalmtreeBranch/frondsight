@@ -135,7 +135,7 @@ describe("the menu of a site", () => {
     await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(shell.workspace.options).toMatchObject([{ name: "A", detail: "a.example" }]);
     expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "Dark theme", "Sign out"]); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
     await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
-    await open(ann, "b"); expect(shell.workspace.options.map(site => [site.name, site.detail])).toEqual([["A", "First · a.example"], ["C", "First"], ["B", "Second · räksmörgås.example"]]); expect(shell.workspace.actions).toBeUndefined(); expect(shell.account.detail).toBe("Viewer");
+    await open(ann, "b"); expect(shell.workspace.options.map(site => [site.name, site.detail])).toEqual([["A", "First · a.example"], ["C", "First"], ["B", "Second · räksmörgås.example"]]); expect(labels(shell.workspace.actions)).toEqual(["All sites"]); expect(shell.account.detail).toBe("Viewer");
   });
   it("shows no number and offers no new site while nothing can be read", async () => {
     off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(shell.workspace.actions).toBeUndefined(); expect(labels(shell.account.menu)).toContain("Workspace");

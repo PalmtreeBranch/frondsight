@@ -101,7 +101,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
-| `data-api` | Sends to another address, for a proxy of your own in front of an install of your own. The proxy has to pass on [the visitor's address](hosting.md#behind-a-proxy-you-already-run). |
+| `data-api` | Sends the visits to another address, such as one [on your own site](#through-your-own-site) that passes them on. |
 
 ## Addresses that hold a secret
 
@@ -129,10 +129,33 @@ Open your site once with `?frondsight=ignore` after the address, in every browse
 
 **Settings → Exclusions** leaves visits out by a list, also for people who cannot change the code of a page: single pages (`/pricing`), everything below one (`/admin/*`), hosts (`staging.example.com`, `*.example.com`), IP addresses and ranges (`203.0.113.0/24`), and countries. It holds from the moment you save it. What was counted before stays, and what comes from your server with a key is never left out. FrondSight keeps how many were left out on a day and why, and nothing else about them.
 
+## Through your own site
+
+Many ad blockers stop a script that comes from another domain. When your own site passes the script and the visits on, they come from your domain, and the visits that are missing today are counted. **Settings → Tracking → Through your own site** has the text to copy, with your address and key filled in, for Next.js, Express, Nginx, Caddy, Apache, PHP and WordPress, Cloudflare Workers, Netlify, Vercel, Nuxt, SvelteKit, Astro and React Router. It also has the tag that goes with it:
+
+```html
+<script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
+<script defer src="/stats/f.js" data-site="your-site-id" data-api="/stats/e"></script>
+```
+
+For any other server, pass two addresses on:
+
+| On your site | Goes to |
+| --- | --- |
+| `GET /stats/f.js` | `https://analytics.example.com/p/<key>/f.js` |
+| `POST /stats/e` | `https://analytics.example.com/p/<key>/e`, with the same body |
+
+Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-Address` with the IP address of the visitor. FrondSight sees only your server, so without that header there is no region, and people with the same browser count as one. Leave out `Cookie` and `Authorization`: they are nobody else's business.
+
+- The key belongs to one site. Whoever has it can make up visits there and can read nothing, so it stays on your server. When the `APP_SECRET` of an install changes, copy the text again.
+- To try it, open `https://www.example.com/stats/f.js`. Some code shows up. Then open your site: Settings says when a visit came this way.
+- An answer of `404` with the header `x-frondsight: wrong-key` means that the key was cut off, or belongs to another site than the one in `data-site`.
+- With a content security policy, `'self'` in `script-src` and `connect-src` is enough.
+
 ## When nothing arrives
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
-- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it.
+- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the visits go [through your own site](#through-your-own-site).
 - The browser console on your site says why a visit was left out, for example on localhost.
 - [On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.

@@ -16,6 +16,8 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { ConnectedApps, type AppRow } from "@/components/app/connected-apps";
 import { QueryTabs } from "@/components/app/controls";
 import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/install-guide";
+import { ThroughSite } from "@/components/settings/through";
+import { passed, pathKey } from "@/lib/through/path.ts";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { BotsSettings } from "@/components/settings/bots";
@@ -117,6 +119,8 @@ async function Install({ siteId, stopped, origin, signup, noun, keys, editable }
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
       <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}
       <p className={ui.hint}>To leave your own visits out, open your site once with <span className={ui.code}>?frondsight=ignore</span> after the address, in every browser you use. <span className={ui.code}>?frondsight=count</span> brings them back.</p></Section>
+    {editable && <Section title="Through your own site" hint="Many ad blockers stop a script that comes from another domain. When your own site passes it on, the visits that are missing today are counted.">
+      <details><summary className={ui.link}>Show how</summary><ThroughSite siteId={siteId} target={`${origin}/p/${pathKey(siteId)}`} last={passed(siteId)} now={Date.now()} /></details></Section>}
     <Section title={`Tell it who the ${noun} is`} hint="Use the ids from your own database. Never send names, emails or phone numbers."><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("track", "report_exported", { format: "pdf" });`} /><CodeBlock language="js" filename="On sign-out" code={`frondsight("reset");`} /></Section>
     <Section title="Leads" hint="A form that is sent, a demo that is booked, a phone number that is tapped."><p>Mark those places with one attribute, and see which visits bring them and which of them become customers. <Link className={ui.link} href={`/${siteId}/leads?view=setup`}>Get the tag</Link></p></Section>
     <Section title="From your server" hint="The most reliable way to record what matters: no ad blocker or closed tab can lose it."><Keys siteId={siteId} keys={keys} kind="write" origin={origin} editable={editable} />

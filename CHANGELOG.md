@@ -22,6 +22,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - FrondSight can say how likely each account is to pay, learned from what your own customers did before they paid. It says how good that is, and gives no figure when it is no better than chance. Switch it on in Settings.
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
 - Fifteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
+- A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
+- A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
 - The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.

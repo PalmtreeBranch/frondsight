@@ -4,7 +4,7 @@ import type { Member } from "@/lib/auth/session.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { FrameShell } from "./frame-shell";
 
-/** The frame around the pages of a service that belong to no site, with everything that is theirs. `workspace` is the id of the one that the page is about. */
+/** The frame around the pages that belong to no site, with everything that is theirs. `workspace` is the id of the one that the page is about. */
 export async function Frame({ member, workspace, children }: { member: Pick<Member, "id" | "email">; workspace?: string; children: ReactNode }) {
   const [workspaces, sites] = await Promise.all([workspacesFor(member.id), sitesFor(member.id)]);
   // Only what is shown goes to the browser. The row of a workspace also holds what the operator wrote down about it.

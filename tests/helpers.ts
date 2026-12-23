@@ -110,3 +110,6 @@ export const at = (text: string) => new Date(text);
 export const admin = async (text: string) => { const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect(); try { return await client.query(text); } finally { await client.end(); } };
 export const stop = () => pool().end();
 export { sql };
+
+/** No test may ask a real server. Reading the lists of bots is the one work that begins without any setting, so it has to wait here. After `reset()`. */
+export const keepInside = () => sql("insert into frondsight.chores (id, next_at) values ('bots', '2100-01-01')");

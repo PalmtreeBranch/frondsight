@@ -9,11 +9,13 @@ import { standing } from "@/lib/workspace/standing.ts";
 export const dynamic = "force-dynamic";
 export const generateMetadata = (): Metadata => (hosted() ? frontMetadata() : {});
 
-/** Leads to the first site that can be read, and without one to what has to happen before there is one. */
+/** Leads to the site that can be read, to all of them when there are several, and without one to what has to happen before there is one. */
 export default async function Home() {
   const member = hosted() ? await currentMember() : await requireMember();
   if (!member) return <FrontPage />;
-  for (const site of await sitesFor(member.id)) if ((await standing(site.workspace_id)).reports) redirect(`/${site.id}`);
+  const open: string[] = [];
+  for (const site of await sitesFor(member.id)) if ((await standing(site.workspace_id)).reports) open.push(site.id);
+  if (open.length) redirect(open.length > 1 ? "/sites" : `/${open[0]}`);
   if (!hosted()) redirect("/new");
   const places = await workspacesFor(member.id), run = places.filter(place => place.role === "admin");
   for (const place of run) if ((await standing(place.id)).reports) redirect(`/new?workspace=${place.id}`);

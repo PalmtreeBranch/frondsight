@@ -10,6 +10,8 @@ const config: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   serverExternalPackages: ["pg", "nodemailer"],
+  // The script again, for a site that passes it on by itself. See `lib/through/path.ts`.
+  rewrites: async () => [{ source: "/p/:key/f.js", destination: "/f.js" }],
   async headers() {
     const shared = [{ key: "access-control-allow-origin", value: "*" }, { key: "cross-origin-resource-policy", value: "cross-origin" }];
     return [
@@ -19,6 +21,7 @@ const config: NextConfig = {
         { key: "x-robots-tag", value: "noindex" }, { key: "permissions-policy", value: "camera=(), microphone=(), geolocation=()" },
       ] },
       { source: "/f.js", headers: [...shared, { key: "cache-control", value: "public, max-age=3600, stale-while-revalidate=86400" }] },
+      { source: "/p/:key/f.js", headers: [{ key: "cache-control", value: "public, max-age=3600" }] },
       { source: "/sdk/:path*", headers: shared },
       // A proxy in between that keeps an old one would keep it on every phone.
       { source: "/sw.js", headers: [{ key: "cache-control", value: "no-cache, no-store, must-revalidate" }] },
