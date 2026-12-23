@@ -123,8 +123,10 @@ describe("buying", () => {
     expect((await buy(await with_("scale", until), "starter")).trial_end).toBe(end);
     expect((await buy(await with_("starter", until), "growth")).status).toBe("active");
     expect((await buy(await with_("starter", null), "growth")).status).toBe("active");
-    await expect(startCheckout(await with_("growth", null), "growth", "month", JO)).rejects.toThrow("has as much as this plan for free");
     expect((await buy(await with_("growth", inDays(-1)), "growth")).status).toBe("active");
+    // Stripe lets nobody wait for longer than two years.
+    expect((await buy(await with_("growth", inDays(699)), "growth")).status).toBe("trialing");
+    for (const free of [null, inDays(701), inDays(4_000)]) await expect(startCheckout(await with_("growth", free), "growth", "month", JO)).rejects.toThrow("has as much as this plan for free");
   });
 
   it("never sells a second plan", async () => {

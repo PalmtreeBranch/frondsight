@@ -9,7 +9,8 @@
  *   before the work began is not kept. The same key with other parameters is refused, and so is one that is in use right now.
  * - a restricted key: /keys/restricted-api-keys. The answer to a request that lacks a right names it. Writing includes reading.
  * - checkouts: /api/checkout/sessions/create and /expire. Open for 24 hours, and only an open one can be expired. A trial ends
- *   48 hours from now at the earliest. What Managed Payments refuses: /payments/managed-payments/update-checkout.
+ *   48 hours from now at the earliest, and after two years at the latest: /billing/subscriptions/trials/free-trials.
+ *   What Managed Payments refuses: /payments/managed-payments/update-checkout.
  * - statuses: /billing/subscriptions/overview. The most recent invoice that is not void decides, so paying or voiding it can
  *   make an overdue subscription active again. A canceled one stays canceled, and its open invoices can still be paid by hand.
  * - cancelling: /billing/subscriptions/cancel, /billing/subscriptions/billing-mode/compare. With flexible billing the portal sets
@@ -303,6 +304,7 @@ export class FakeBilling {
     if (!price.active) throw new Refusal(400, "The price specified is inactive. This field only accepts active prices.", "price_inactive", "line_items[0][price]");
     if (!product.active) throw new Refusal(400, "The product is not active.", "product_inactive", "line_items");
     if (trial && Number(trial) < seconds() + 48 * HOUR) throw new Refusal(400, "The `trial_end` date has to be at least 2 days in the future.", undefined, "subscription_data[trial_end]");
+    if (trial && Number(trial) > seconds() + 730 * DAY) throw new Refusal(400, "A trial can be two years long at most.", undefined, "subscription_data[trial_end]");
     if (p.automatic_tax?.enabled === "true" && p.customer && p.customer_update?.address !== "auto") throw new Refusal(400, "Automatic tax calculation in Checkout requires a valid address on the Customer. Add `customer_update[address]=auto`.", undefined, "automatic_tax");
     const id = next("cs_test");
     const session = {
