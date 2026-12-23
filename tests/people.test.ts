@@ -179,15 +179,18 @@ describe("an invitation", () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), lena = await person("lena@example.com");
     for (const email of ["new@example.com", "sam@example.com", "third@example.com"]) await asked(boss, workspace, email);
     const mine = async (email: string) => (await invitationsFor(email))[0]?.id;
-    const before = await everything();
+    const before = await everything(), id = await mine("sam@example.com"), third = await mine("third@example.com"), dead = "x".repeat(43);
     // Somebody else's, or no id at all, changes nothing and says nothing.
-    for (const which of [{ memberId: lena.id, id: await mine("sam@example.com") }, { memberId: sam.id, id: STRANGE }, { memberId: STRANGE, id: await mine("sam@example.com") }, { memberId: sam.id, id: undefined }, { signup: "x".repeat(43), id: await mine("third@example.com") }]) await decline(which);
-    for (const token of ["x".repeat(43), "x", undefined]) await expect(decline({ token })).rejects.toThrow(DEAD.invitation);
+    for (const [me, which] of [[lena.id, { id }], [STRANGE, { id }], [undefined, { id }], [sam.id, { id: STRANGE }], [sam.id, { id: undefined }], [sam.id, { id: third }], [sam.id, { id, signup: dead }]] as const) await decline(me, which);
+    // Nor does it help to send along who one would like to be.
+    const forged = { id, memberId: sam.id, email: "sam@example.com" }; await decline(lena.id, forged); await expect(accept(lena.id, forged)).rejects.toThrow(DEAD.invitation);
+    for (const token of [dead, "x", undefined]) await expect(decline(sam.id, { token })).rejects.toThrow(DEAD.invitation);
     expect(await everything()).toEqual(before);
-    await decline({ token: linkTo("new@example.com") });
-    await decline({ memberId: sam.id, id: await mine("sam@example.com") });
+    await decline(undefined, { token: linkTo("new@example.com") });
+    await decline(sam.id, { id, signup: "" });
     askToSignUp({ email: "third@example.com", headers }, later); await answered();
-    await decline({ signup: linkTo("third@example.com"), id: await mine("third@example.com") });
+    // The page of the link is about that address, whoever is signed in there.
+    await decline(sam.id, { signup: linkTo("third@example.com"), id: third });
     expect(await openInvitations(workspace)).toEqual([]);
     expect(await sql("select 1 from frondsight.members where email not in ('boss@example.com', 'sam@example.com', 'lena@example.com')")).toEqual([]);
   });
@@ -199,9 +202,9 @@ describe("an invitation that is sent again", () => {
     expect(await joinPage(old)).toBeDefined();
     await inviteAgain(boss.id, workspace, id);
     // The page with the old link stood open all the while.
-    await expect(decline({ token: old })).rejects.toThrow(DEAD.invitation);
+    await expect(decline(undefined, { token: old })).rejects.toThrow(DEAD.invitation);
     expect(await openInvitations(workspace)).toHaveLength(1);
-    await decline({ token: linkTo("new@example.com") });
+    await decline(undefined, { token: linkTo("new@example.com") });
     expect(await openInvitations(workspace)).toEqual([]);
   });
   it("does not come back for somebody who declines or deletes their account at that moment", async () => {
@@ -527,7 +530,7 @@ describe("an install for one team", () => {
     const workspace = await homeWorkspace(), boss = await person("boss@example.com", "admin", workspace), row = await insert("invitations", { workspace_id: workspace, email: "new@example.com", role: "admin", token_hash: sha256("x".repeat(43)), invited_by: boss.id, expires_at: inDays(3) }), before = await everything(), token = "x".repeat(43);
     for (const press of [
       () => invite(boss.id, workspace, { email: "x@example.com", role: "viewer" }), () => inviteAgain(boss.id, workspace, row.id), () => withdraw(boss.id, workspace, row.id), () => join({ token, password: PASSWORD, headers }),
-      () => accept(boss.id, { token }), () => accept(boss.id, { id: row.id }), () => decline({ token }), () => leave(boss.id, workspace), () => rename(boss.id, workspace, "Mine"),
+      () => accept(boss.id, { token }), () => accept(boss.id, { id: row.id }), () => decline(boss.id, { token }), () => leave(boss.id, workspace), () => rename(boss.id, workspace, "Mine"),
     ]) await expect(press()).rejects.toThrow(NOT_OFFERED);
     expect([await joinPage(token), await everything(), box.letters]).toEqual([undefined, before, []]);
   });

@@ -121,7 +121,7 @@ export async function join(given: { token: unknown; password: unknown; headers: 
   const hash = await hashPassword(checkPassword(given.password));
   return tx(db => goIn(db, { token: given.token as string }, () => newMember(db, page.email, hash)));
 }
-/** Somebody who is signed in accepts, with the link or from the list on their own pages. */
+/** Somebody who is signed in accepts, with the link or from the list on their own pages. `which` can be what a browser sent. */
 export async function accept(memberId: string, which: { token: unknown } | { id: unknown }): Promise<{ workspace: string }> {
   mustBeHosted();
   const page = "token" in which ? await joinPage(which.token, memberId) : undefined;
@@ -136,9 +136,9 @@ export async function accept(memberId: string, which: { token: unknown } | { id:
  * address goes at once, and nobody is told. From a list it is no error when the invitation is gone already. A link that no
  * longer works is one: a newer mail can have taken its place while the page stood open, and then the address is still here.
  */
-export async function decline(which: { token: unknown } | { memberId: string; id: unknown } | { signup: unknown; id: unknown }): Promise<void> {
+export async function decline(memberId: string | undefined, which: { token: unknown } | { id: unknown; /** The link of the page on which the list stands. */ signup?: unknown }): Promise<void> {
   mustBeHosted();
-  const email = "memberId" in which ? (await one("select email from frondsight.members where id = $1", [which.memberId]))?.email : "signup" in which ? (await lookAt("signup", which.signup))?.email : undefined;
-  const gone = await sql(`delete from frondsight.invitations i where ${WHICH} returning 1`, values("token" in which ? { token: isToken(which.token) ? which.token : undefined } : { id: isUuid(which.id) ? which.id : undefined, email }));
-  if ("token" in which && !gone.length) throw dead("invitation");
+  const linked = "token" in which, email = linked ? undefined : which.signup ? (await lookAt("signup", which.signup))?.email : (await one("select email from frondsight.members where id = $1", [memberId]))?.email;
+  const gone = await sql(`delete from frondsight.invitations i where ${WHICH} returning 1`, values(linked ? { token: isToken(which.token) ? which.token : undefined } : { id: isUuid(which.id) ? which.id : undefined, email }));
+  if (linked && !gone.length) throw dead("invitation");
 }
