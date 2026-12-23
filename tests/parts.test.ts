@@ -101,7 +101,8 @@ describe("what several messages tell of one payment", () => {
 });
 
 it("names the events that a webhook misses, once payments have come in without them", async () => {
-  const [one, two, three] = sites, heard = (site: Site, missed: string[]) => vi.waitFor(async () => expect(await missedEvents(site.id)).toEqual(missed), 5_000);
+  // A sign of life is written down once in ten seconds, also when the site was made anew in between. So these have names that no other test uses.
+  const [one, two, three] = await Promise.all(["heard1", "heard2", "heard3"].map(async id => { await makeSite(id); return (await siteById(id))!; })), heard = (site: Site, missed: string[]) => vi.waitFor(async () => expect(await missedEvents(site.id)).toEqual(missed), 5_000);
   expect(await missedEvents(one.id)).toEqual([]); const it = world(1), other = world(2), old = world(3);
   await recordStripe(one, it.cs("x", "a", 5_000)); await heard(one, ["payment_intent.succeeded"]); await recordStripe(one, it.bill("in1", 5_000)); await heard(one, ["payment_intent.succeeded", "invoice_payment.paid"]);
   await recordStripe(one, it.pi("b", 5_000)); await heard(one, ["invoice_payment.paid"]); await recordStripe(one, it.inpay("b", "in1", 5_000)); await heard(one, []);
