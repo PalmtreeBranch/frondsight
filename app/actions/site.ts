@@ -14,6 +14,7 @@ import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
+import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { closeSite } from "@/lib/workspace/close.ts";
 import { idOf, run, word } from "./run.ts";
@@ -101,7 +102,7 @@ export async function deleteSite(id: string, typed: string) {
     if (word(typed, 100) !== site.name) throw new Error(`Write "${site.name}" to confirm.`);
     // A service keeps it for some days, in case it was a mistake.
     if (hosted()) return closeSite(site.id, member.email);
-    await sql("delete from frondsight.sites where id = $1", [site.id]); forgetSite(site.id);
+    await tx(async db => { await endSearch(db, { sites: [site.id] }); await db.query("delete from frondsight.sites where id = $1", [site.id]); }); forgetSite(site.id);
   });
   if (result.ok) redirect("/");
   return result;

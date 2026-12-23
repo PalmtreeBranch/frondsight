@@ -15,6 +15,7 @@ import * as notes from "../app/actions/notes.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
+import * as search from "../app/actions/search.ts";
 import * as shares from "../app/actions/shares.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
@@ -99,6 +100,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   makeCostKey: site => ads.makeCostKey(site, "google"), connectMetaAds: site => ads.connectMetaAds(site, "x", "never"), chooseMetaAds: site => ads.chooseMetaAds(site, ["1"], false), readMetaAds: site => ads.readMetaAds(site, ""), endMetaAds: site => ads.endMetaAds(site, true), forgetCosts: site => ads.forgetCosts(site, "google"),
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
   shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
+  connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), endSearchConsole: site => search.endSearchConsole(site),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 
@@ -108,7 +110,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -137,7 +139,7 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing"];
+    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing", "endSearchConsole"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
@@ -226,8 +228,8 @@ describe("a page", () => {
 });
 
 describe("a route of the dashboard", () => {
-  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => name !== "download" && name !== "import");
-  // Files and pieces of an import are for admins only, so tests/data.test.ts and tests/import-page.test.ts have them.
+  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => !["download", "import", "search"].includes(name));
+  // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
   const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   beforeEach(service);

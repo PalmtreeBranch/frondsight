@@ -1,3 +1,4 @@
+import { endSearch } from "../search/connection.ts";
 import { cancelPlan, closeCheckout, endSubscription } from "../billing/billing.ts";
 import { CLOSE_DAYS, WARN_DAYS } from "../billing/plans.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
@@ -131,7 +132,11 @@ async function empty(siteId: string, end: number): Promise<boolean> {
 
 /** What was deleted is noted, so it can be deleted again after a backup was put back. */
 const NOTED = "on conflict (kind, id) do update set at = excluded.at";
-const dropSites = (db: Queryable, which: string, id: string, now: Date) => db.query(`with gone as (delete from frondsight.sites where ${which} returning id) insert into frondsight.removed (kind, id, at) select 'site', id, $2 from gone ${NOTED}`, [id, now]);
+const dropSites = async (db: Queryable, which: string, id: string, now: Date) => {
+  // What somebody allowed at Google ends with the last site that used it.
+  await endSearch(db, { sites: (await db.query(`select id from frondsight.sites where ${which}`, [id])).rows.map(row => row.id) });
+  return db.query(`with gone as (delete from frondsight.sites where ${which} returning id) insert into frondsight.removed (kind, id, at) select 'site', id, $2 from gone ${NOTED}`, [id, now]);
+};
 /** Deletes those of these people who are in no workspace. Whoever is being taken into one at this moment is waited for first, and then stays. */
 export async function dropPeople(db: Queryable, ids: string[], now: Date): Promise<void> {
   await db.query("select 1 from frondsight.members where id = any($1) order by id for update", [ids]);

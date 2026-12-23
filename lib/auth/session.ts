@@ -17,6 +17,8 @@ export async function startSession(member: Pick<Member, "id" | "session_epoch">)
   (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: SESSION_DAYS * 86_400 });
 }
 
+/** The sign-in of this browser as it stands in its cookie, for what has to come back to the same browser. */
+export const sessionText = async () => (await cookies()).get(COOKIE)?.value ?? "";
 export const endSession = async () => { (await cookies()).delete(COOKIE); };
 
 export async function currentMember(): Promise<Member | undefined> {

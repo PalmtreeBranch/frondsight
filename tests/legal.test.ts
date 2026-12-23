@@ -270,7 +270,8 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
   payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
-  outside: ["dpa", "of your ad account at Meta", "site_id service kind secret_enc settings key_until created_by created_at asked_at ok_at error"],
+  outside_answers: ["dpa", "how often Google showed your site and how often it was clicked", "site_id service question answer at"],
+  outside: ["dpa", "of your ad account at Meta, of Google Search Console", "site_id service kind secret_enc settings key_until created_by created_at asked_at ok_at error"],
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
@@ -383,6 +384,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c21829f96c23d7a069b54f5b1f894e87e076fc22bf611594193bbcc4a2b54ae0");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f9420a61f201b991175c81af3cbe92cca1071f78bcbaca2b57705d838c999e18");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

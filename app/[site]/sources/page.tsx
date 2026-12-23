@@ -1,3 +1,4 @@
+import { SearchTerms } from "@/components/search/terms";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SignpostIcon } from "@hugeicons/core-free-icons";
@@ -39,16 +40,16 @@ import { dayText } from "@/lib/history/plan.ts";
 import { listSpend } from "@/lib/spend.ts";
 
 export const metadata: Metadata = { title: "Sources" };
-const VIEWS = [{ value: "sources", label: "Sources" }, { value: "links", label: "Campaign links" }, { value: "spend", label: "Ad spend" }, { value: "rules", label: "Channel rules" }];
+const VIEWS = [{ value: "sources", label: "Sources" }, { value: "search", label: "Search terms" }, { value: "links", label: "Campaign links" }, { value: "spend", label: "Ad spend" }, { value: "rules", label: "Channel rules" }];
 const CREDIT = Object.entries(MODELS).map(([value, { label }]) => ({ value, label }));
 const BY = Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label }));
 
 export default async function Sources({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams), view = VIEWS.find(item => item.value === text(query.view))?.value ?? "sources", editable = member.role === "admin", sorting = sortingText(site);
-  return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{view === "sources" && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
+  return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{(view === "sources" || view === "search") && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
+    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 

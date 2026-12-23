@@ -18,19 +18,21 @@ import styles from "./analytics.module.css";
 export interface BoardMetric { key: string; label: string; unit: Metric["unit"]; lowerIsBetter?: boolean; /** What a pointer that rests on it is told. */ hint?: string }
 export interface BoardPoint { label: string; long: string; /** YYYY-MM-DD, for zooming. */ day: string; values: Record<string, number>; /** Empty where the earlier period was over already. */ previous: Record<string, number> }
 
+const oneDecimal = (value: number) => value.toLocaleString("en", { maximumFractionDigits: 1 });
 function write(unit: Metric["unit"], currency: string) {
   if (unit === "percent") return { format: (v: number) => percent(v, 1), axis: (v: number) => `${Math.round(v * 100)}%` };
   if (unit === "seconds") return { format: duration, axis: (v: number) => (v >= 3600 && v % 3600 === 0 ? `${v / 3600}h` : v >= 60 && v % 60 === 0 ? `${v / 60}m` : duration(v)) };
   if (unit === "money") return { format: (v: number) => money(v, currency), axis: short };
+  if (unit === "number") return { format: oneDecimal, axis: oneDecimal };
   return { format: count, axis: short };
 }
 
 /** With few cases, and beyond ten times as much, a change is written as a number and not as a percentage. */
 export function Change({ value, previous, unit, currency, lowerIsBetter }: { value: number; previous: number; unit: Metric["unit"]; currency: string; lowerIsBetter?: boolean }) {
   const difference = value - previous;
-  if (Math.abs(difference) < (unit === "seconds" ? .5 : .0005)) return <span className={styles.delta}>No change</span>;
+  if (Math.abs(difference) < (unit === "seconds" ? .5 : unit === "number" ? .05 : .0005)) return <span className={styles.delta}>No change</span>;
   const good = difference > 0 !== !!lowerIsBetter;
-  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
+  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : unit !== "number" && previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
   return <span className={styles.delta} data-good={good ? "" : undefined} data-bad={good ? undefined : ""}>{difference > 0 ? "+" : "−"}{text}</span>;
 }
 

@@ -1,3 +1,4 @@
+import { endSearch } from "../search/connection.ts";
 import { confirmPassword } from "../auth/password.ts";
 import type { Role } from "../auth/rights.ts";
 import { ALONE_DAYS } from "../billing/plans.ts";
@@ -58,6 +59,7 @@ export async function deleteAccount(memberId: string, password: unknown): Promis
     await db.query("delete from frondsight.invitations where email = $1", [email]);
     // A backup that is put back later would bring the account back too.
     await db.query("insert into frondsight.removed (kind, id) values ('member', $1) on conflict (kind, id) do update set at = now()", [memberId]);
+    await endSearch(db, { member: memberId });
     await db.query("delete from frondsight.members where id = $1", [memberId]);
     return changed;
   });

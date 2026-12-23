@@ -608,7 +608,7 @@ describe("work in the background", () => {
       const team = { ...site, alert_emails: ["team@example.com"] }, told = { state: { told: "search:ended" } };
       expect(await check.run(team, at())).toEqual(told); expect(await check.run(team, at(told.state))).toEqual(told);
       expect(box.letters).toHaveLength(1); expect(box.letters[0]).toMatchObject({ to: ["team@example.com"], headers: { subject: "Test: Search Console has stopped" } });
-      expect(box.letters[0].text).toContain("Google has ended this connection. Connect once more."); expect(box.letters[0].text).toContain("https://stats.example.com/s1/settings");
+      expect(box.letters[0].text).toContain("Google has ended this connection. Connect once more."); expect(box.letters[0].text).toContain("https://stats.example.com/s1/sources?view=search");
       await signIn(); expect(await check.run(team, at(told.state))).toEqual({ state: {} }); expect(box.letters).toHaveLength(1);
     } finally { await box.close(); delete process.env.SMTP_URL; delete process.env.MAIL_FROM; }
   });

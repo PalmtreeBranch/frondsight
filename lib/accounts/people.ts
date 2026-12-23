@@ -1,3 +1,4 @@
+import { endSearch } from "../search/connection.ts";
 import { sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
 import { isUuid, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
@@ -74,6 +75,8 @@ export const swapAddress = async (db: Queryable, workspaces: string[], email: st
 /** Ends a place in a workspace, and with it the person's connections there. The invitations they sent end too, and one that is still open for their own address, which would be a way back in. */
 async function endPlace(db: Queryable, place: Place, person: { id: string; email: string }): Promise<{ withdrawn: string[]; sites: string[] }> {
   const withdrawn = (await db.query("delete from frondsight.invitations where workspace_id = $1 and (invited_by = $2 or email = $3) returning email", [place.id, person.id, person.email])).rows.map(row => row.email);
+  // A connection to Search Console stands on the Google account of whoever made it, so it goes with them.
+  await endSearch(db, { member: person.id, workspace: place.id });
   await db.query("delete from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [place.id, person.id]);
   return { withdrawn, sites: await swapAddress(db, [place.id], person.email) };
 }
@@ -83,7 +86,7 @@ export async function removePerson(memberId: string, workspaceId: string, id: st
     const place = await hold(db, workspaceId, memberId, "admin"), person = await personIn(db, place, id);
     if (person?.id === memberId) throw new Error("You cannot remove yourself.");
     if (person && hosted()) return endPlace(db, place, person);
-    if (person) await db.query("delete from frondsight.members where id = $1", [person.id]);
+    if (person) { await endSearch(db, { member: person.id }); await db.query("delete from frondsight.members where id = $1", [person.id]); }
     return { withdrawn: [], sites: [] };
   });
   sites.forEach(forgetSite);

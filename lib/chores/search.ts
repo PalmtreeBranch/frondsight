@@ -11,7 +11,7 @@ const MEND: ReadonlySet<SearchWhy> = new Set(["ended", "key", "denied", "off"]);
 const SOON = 14 * 86_400_000;
 /** What to tell about a connection, or nothing. */
 export function searchTrouble({ problem, until }: SearchState, now: Date): Broken | null {
-  const go = { go: "settings", label: "Open the settings" };
+  const go = { go: "sources?view=search", label: "Open the search terms" };
   if (problem && MEND.has(problem.why)) return { key: `search:${problem.why}`, subject: "Search Console has stopped", text: problem.text, ...go };
   if (until && until.getTime() - now.getTime() < SOON) return { key: `search:until:${until.toISOString().slice(0, 10)}`, subject: "Search Console will stop soon", text: `The permission that was given at Google ends on ${date(until, "UTC")}. Connect once more before that, and the search terms stay.`, ...go };
   return null;
