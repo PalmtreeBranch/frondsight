@@ -87,7 +87,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         `A workspace that begins without a trial shows and collects nothing until it has a plan. Without one it is deleted after ${many(KEEP_DAYS, "day")} as well.`),
 
       part("moving", "Taking your data with you",
-        `${f.export}${paid ? " That also works while the reports are closed." : ""} Do it before you delete a site or the workspace, because it is closed from then on.`,
+        `${f.export}${paid ? " The download also works while the reports are closed." : ""} Download what you want to keep before you delete a site or the workspace, because it is closed from then on.`,
         "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers in Stripe, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, how your own database is read, and the settings of the site.",
         "Two things are not in them: what is secret, such as keys and the address of your database, and what only the service itself needs, such as how far a table was read, how many events were counted, and the marks of what you erased.",
         "Moving to another service costs nothing here, and you do not have to tell us before."),
