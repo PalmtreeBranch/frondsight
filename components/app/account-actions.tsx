@@ -6,7 +6,7 @@ import { useAct } from "./act";
 import { ConfirmDialog } from "./confirm";
 import { useToast } from "./providers";
 
-export function AccountActions({ siteId, accountId, noun, excluded, ask }: { /** Whom to ask, for somebody who may not erase one. */ ask?: ReactNode; siteId: string; accountId: string; noun: string; excluded: boolean }) {
+export function AccountActions({ siteId, accountId, noun, excluded, ask }: { /** Whom to ask, for somebody who may not erase one. Always given, or they press a button that refuses them. */ ask: ReactNode; siteId: string; accountId: string; noun: string; excluded: boolean }) {
   const [open, setOpen] = useState(false), { act } = useAct(), toast = useToast();
   return <>
     <DropdownMenu label="Actions" items={[

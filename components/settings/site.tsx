@@ -20,7 +20,7 @@ export interface SiteValues { id: string; name: string; hostnames: string[]; tim
 const EARLY = [[0, "Counts as lost"], [1, "Does not count within a day"], [3, "Does not count within 3 days"], [7, "Does not count within a week"], [14, "Does not count within 14 days"], [30, "Does not count within 30 days"]] as const;
 const KEEP = [[0, "For good"], [3, "3 months"], [6, "6 months"], [12, "1 year"], [24, "2 years"], [36, "3 years"], [60, "5 years"]] as const;
 /** `most` is how many months a service keeps, and with it goes that the guard for visitors' data stays on. `ask` says who can change what belongs to the data of the workspace, for somebody who cannot. */
-export function SiteForm({ site, nouns, events, most, counting, ask }: { ask?: ReactNode; site: SiteValues; nouns: string; events: string[]; most?: number; /** How far counting again has come, while it is at it. */ counting: { waits: true } | { waits: false; done: number; all: number } | null }) {
+export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Whom to ask, for somebody who may not say how long visits are kept. */ ask: ReactNode; site: SiteValues; nouns: string; events: string[]; most?: number; /** How far counting again has come, while it is at it. */ counting: { waits: true } | { waits: false; done: number; all: number } | null }) {
   const own = [...new Set([...events, ...(aimEvent(site.aim) ? [aimEvent(site.aim)!] : [])])];
   const keep = most ? KEEP.filter(([months]) => months === (site.retention_months ?? 0) || (months > 0 && months <= most)) : KEEP;
   return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">

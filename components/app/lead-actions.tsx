@@ -13,7 +13,7 @@ import { useToast } from "./providers";
 import { ui } from "./ui";
 
 /** What only a person can know about a lead: which account it became, or that it was a test. */
-export function LeadActions({ siteId, id, name, noun, accountId, tied, timezone, ask }: { /** Whom to ask, for somebody who may not remove one. */ ask?: ReactNode; siteId: string; id: string; /** Tells this lead apart from the others in the list. */ name: string; noun: string; accountId: string | null; /** Somebody said so, and not the visit. */ tied: boolean; timezone: string }) {
+export function LeadActions({ siteId, id, name, noun, accountId, tied, timezone, ask }: { /** Whom to ask, for somebody who may not remove one. Always given, or they press a button that refuses them. */ ask: ReactNode; siteId: string; id: string; /** Tells this lead apart from the others in the list. */ name: string; noun: string; accountId: string | null; /** Somebody said so, and not the visit. */ tied: boolean; timezone: string }) {
   const [tying, setTying] = useState(false), [removing, setRemoving] = useState(false), [chosen, setChosen] = useState(""), [accounts, setAccounts] = useState<{ id: string; name: string; at: string | null }[]>();
   const { busy, error, setError, act } = useAct(), toast = useToast(), Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const open = () => { setChosen(accountId ?? ""); setError(undefined); setTying(true); if (!accounts) act(() => leadAccounts(siteId), result => setAccounts(result.accounts)); };

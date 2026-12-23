@@ -41,7 +41,7 @@ export default async function Leads({ params, searchParams }: { params: Promise<
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const days = (value: number) => (value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
-async function Report({ site, range, query, editable, ask }: { site: Site; range: Range; query: Query; editable: boolean; ask?: ReactNode }) {
+async function Report({ site, range, query, editable, ask }: { site: Site; range: Range; query: Query; editable: boolean; ask: ReactNode }) {
   const path = `/${site.id}/leads`, noun = site.account_noun, nouns = plural(noun), filters = readFilters(query), page = pageNumber(query.p);
   const [kinds, keys, links, has] = await Promise.all([
     leadKinds(site.id), leadKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
@@ -97,7 +97,7 @@ async function Report({ site, range, query, editable, ask }: { site: Site; range
           <td>{lead.channel ? <span className={cx(ui.itemText, ui.slim)}><span>{lead.channel}</span>{(lead.source ?? lead.campaign ?? lead.referrer) && <span className={ui.cellSub}>{[lead.source ?? lead.referrer, lead.campaign].filter(Boolean).join(", ")}</span>}</span> : <span className={ui.muted}>Unknown</span>}</td>
           <td className={ui.nowrap}>{lead.status ?? <span className={ui.muted}>None yet</span>}</td>
           <td><Who site={site} lead={lead} became={report.became.get(lead.id)} /></td>
-          {editable && <td className={ui.num}><LeadActions siteId={site.id} id={lead.id} name={`${names[lead.kindKey] ?? lead.kind}, ${dateTime(lead.at, site.timezone)}`} noun={noun} accountId={lead.accountId} tied={lead.tied} timezone={site.timezone} /></td>}
+          {editable && <td className={ui.num}><LeadActions siteId={site.id} id={lead.id} name={`${names[lead.kindKey] ?? lead.kind}, ${dateTime(lead.at, site.timezone)}`} noun={noun} accountId={lead.accountId} tied={lead.tied} timezone={site.timezone} ask={ask} /></td>}
         </tr>)}
       </Table>
       <Pager page={page} perPage={PER_PAGE} total={report.listed.length} />

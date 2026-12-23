@@ -19,12 +19,12 @@ export interface ImportRow {
 const BADGES = { ready: ["success", "In"], moving: ["info", "On its way"], waiting: ["warning", "Not complete"], stopped: ["danger", "Stopped"], leaving: ["warning", "Going"] } as const;
 
 /** Everything that was brought in, how far it is, and what can be done with it. */
-export function ImportList({ siteId, editable, ask, rows }: { siteId: string; editable: boolean; /** Whom to ask, for somebody who may not take away what counts already. */ ask?: ReactNode; rows: ImportRow[] }) {
+export function ImportList({ siteId, editable, ask, rows }: { siteId: string; editable: boolean; /** Whom to ask, for somebody who may not take away what counts already. */ ask: ReactNode; rows: ImportRow[] }) {
   useRefresh(rows.some(({ state }) => state === "moving" || state === "leaving") ? 5_000 : null);
   return <div className={ui.stack}>{rows.map(row => <One key={row.id} siteId={siteId} editable={editable} ask={ask} row={row} />)}</div>;
 }
 
-function One({ siteId, editable, ask, row }: { siteId: string; editable: boolean; ask?: ReactNode; row: ImportRow }) {
+function One({ siteId, editable, ask, row }: { siteId: string; editable: boolean; ask: ReactNode; row: ImportRow }) {
   const { busy, error, act } = useAct(), toast = useToast(), [key, setKey] = useState(""), [tone, label] = BADGES[row.state];
   return <div className={ui.stack}>
     <div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{row.title}</strong><span className={ui.hint}>{row.said}</span></div>
