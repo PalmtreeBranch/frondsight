@@ -40,7 +40,9 @@ export function wholeDays({ from, to }: Pick<Range, "from" | "to">, timeZone: st
 
 export interface Asked { filters?: Filters; /** What a point of the chart stands for. */ per?: Bucket; /** The list that is asked for. */ list?: ListKey }
 /** What a rest row is for a test: some value, and never one that somebody asks for. So "is not" and "does not contain" let it through. */
-const tested = (column: string) => (column === "channel" ? "d.channel" : `(case when d.rest then chr(1) else d.${column} end)`);
+const tested = (column: string) => (column === "channel" ? "(case when d.rest then coalesce(d.channel, chr(1)) else d.channel end)" : `(case when d.rest then chr(1) else d.${column} end)`);
+/** The channel of a rest row is known when the tool told it. */
+const shown = (column: string) => (column === "value" ? `case when d.rest then '${OTHERS}' else d.value end` : column === "channel" ? `case when d.rest then coalesce(d.channel, '${OTHERS}') else d.channel end` : `d.${column}`);
 
 export interface PastSql {
   /** What stands behind "from", with `d` for a row. Without an answer no row passes. */ from: string;
@@ -53,7 +55,7 @@ export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, ran
   const of = (kind: Kind | null) => `frondsight.imported d join frondsight.imports i on i.id = d.import_id and i.ready and (i.days is null or i.days @> d.day) where ${kind === null || last < first ? "false"
     : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...tests.map(test => passes(params, tested(PLACE[test.key][1]), test))].join(" and ")}`;
   // With a filter the whole is everybody who passes, and without one it is every visitor. A list that has no answer here is only about visits, and so is its whole.
-  return { from: of(kind), value: column === "value" ? `case when d.rest then '${OTHERS}' else d.value end` : `d.${column}`, whole: () => of(kind && (tests.length ? kind : "all")) };
+  return { from: of(kind), value: shown(column), whole: () => of(kind && (tests.length ? kind : "all")) };
 }
 
 /** For a "union all" of the visits that pass, called `s`, and the sums beside them: the same six columns on both sides, and what a report makes of the two together. */

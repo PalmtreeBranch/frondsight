@@ -1,8 +1,8 @@
 import { each, howMany, joined, moveDay, shared, SOURCES, without, type Days, type Source } from "./rows.ts";
 import type { Look } from "./look.ts";
 
-/** An import that a site has already, and the days that count from it. One that is not ready yet knows its file by a mark, and how many pieces of it have arrived. */
-export interface Held { id: number; source: Source; days: Days; ready: boolean; rows: number; mark?: string; pieces?: number }
+/** An import that a site has already, and the days that count from it. One that is not ready yet knows its file or its website by a mark. */
+export interface Held { id: number; source: Source; days: Days; ready: boolean; rows: number; mark?: string }
 /** What a site has before something is brought in. `room` is null where there is no limit. */
 export interface There {
   today: string;
@@ -31,8 +31,8 @@ export function allowed(wanted: Days, there: Pick<There, "today" | "own" | "impo
   return { days: without(past, held.flatMap(({ days }) => days)), late: without(wanted, past), held, taken };
 }
 
-/** An upload of the same file that broke off. When somebody goes on with it, its days are the ones to begin with, and no plan is needed. */
-export const brokenOff = (look: Pick<Look, "mark">, there: Pick<There, "imports">): Held | undefined => there.imports.find(({ ready, mark, pieces }) => !ready && mark === look.mark && !!pieces);
+/** The same file or website, of which something has arrived before. When somebody goes on with it, its days are the ones to begin with, and no plan is needed. */
+export const brokenOff = (look: Pick<Look, "mark">, there: Pick<There, "imports">): Held | undefined => there.imports.find(({ ready, mark, rows }) => !ready && mark === look.mark && rows > 0);
 
 /** What would come in, without storing anything. The newest days come first, so it is the oldest ones that find no room. */
 export function planOf(look: Pick<Look, "days" | "stretches" | "mark">, there: There, { from, to, take = [] }: Choice = {}): Plan {

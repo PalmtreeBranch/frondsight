@@ -77,6 +77,12 @@ describe("sums of days", () => {
     expect(await list("country")).toEqual([["SE", 10], [OTHERS, 4], [null, 2]]);
     expect(await list("host")).toEqual([["example.com", 9]]);
     expect(await list("channel")).toEqual([["Direct", 50], ["Email", 23], ["Referral", 8]]);
+    // What another tool did not tell stands under no channel, and is none that somebody chose.
+    await sql("insert into frondsight.imported (import_id, site_id, day, kind, rest, visitors) select import_id, site_id, day, kind, true, 6 from frondsight.imported where utm_campaign = 'news'");
+    expect(await list("channel")).toEqual([["Direct", 50], ["Email", 23], ["Referral", 8], [OTHERS, 6]]);
+    expect((await pastSums(site, range, { filters: { "channel.not": "Direct" } }))[0].visitors).toBe(37);
+    expect((await pastSums(site, range, { filters: { channel: "(none)" } }))[0].visitors).toBe(0);
+    await sql("delete from frondsight.imported where kind = 'source' and channel is null");
     // Whether a small one had a campaign is not known, so it does not pass for one.
     expect(await list("utm_campaign")).toEqual([[null, 61], ["news", 20]]);
     const visitors = async (filters: Filters) => (await pastSums(site, range, { filters }))[0].visitors;

@@ -97,7 +97,8 @@ describe("an import", () => {
       ["5", "country", "SE", 8, 0, 0, 0, 0], ["5", "country", null, 2, 0, 0, 0, 0], ["5", "os", "macOS", 12, 12, 20, 5, 300], ["5", "page", "/a", 4, 4, 6, 0, 0],
       ...["7", "8"].flatMap(day => ["browser", "country", "os"].map(kind => [day, kind, null, ...(day === "7" ? [2, 2, 2, 2, 0] : [3, 0, 7, 0, 0])])),
     ]);
-    expect(await sql("select referrer_host, channel, visitors, visits, bounces from frondsight.imported where kind = 'source'")).toEqual([{ referrer_host: "google.com", channel: "Organic search", visitors: 3, visits: 3, bounces: 3 }]);
+    // The list of sources speaks for three of twelve visits, so nine came from somewhere else. That is not "directly", and not unknown to the other tool either.
+    expect((await sql("select day, referrer_host, channel, rest, visitors, visits, bounces from frondsight.imported where kind = 'source' order by day, rest")).map(row => Object.values(row))).toEqual([["2026-01-05", "google.com", "Organic search", false, 3, 3, 3], ["2026-01-05", null, null, true, 7, 9, 2], ["2026-01-07", null, null, true, 2, 2, 2], ["2026-01-08", null, null, true, 3, 0, 0]]);
     expect((await store.listImports(site))[0].rows).toBe((await rowsOf()).length);
   });
   it("adds up what is too much for a day, also when a page did not", async () => {
@@ -108,12 +109,13 @@ describe("an import", () => {
     const kinds = await sql("select kind, count(*) as n, count(*) filter (where rest) as rests, sum(visitors) as visitors, sum(pageviews) as pageviews from frondsight.imported group by 1 order by 1"), n = (length: number, most: number, more: number) => Array.from({ length }, (_, i) => 1 + (i % most)).reduce((a, b) => a + b, more);
     expect(kinds).toEqual([
       { kind: "all", n: 1, rests: 0, visitors: 9_000, pageviews: 18_000 }, { kind: "device", n: 1, rests: 0, visitors: 9_000, pageviews: 18_000 },
-      { kind: "page", n: 1_480, rests: 1, visitors: n(3_500, 9, 50), pageviews: 2 * n(3_500, 9, 50) }, { kind: "source", n: 1_481, rests: 2, visitors: n(2_000, 5, 105), pageviews: 2 * n(2_000, 5, 105) },
+      { kind: "page", n: 1_480, rests: 1, visitors: n(3_500, 9, 50), pageviews: 2 * n(3_500, 9, 50) }, { kind: "source", n: 1_482, rests: 3, visitors: 9_000, pageviews: 18_000 },
     ]);
     // The largest ones are those that stay.
     expect(await sql("select min(visitors) as n from frondsight.imported where kind = 'page' and not rest")).toEqual([{ n: 6 }]);
-    expect(await sql("select channel, visitors > 30 as more from frondsight.imported where kind = 'source' and rest order by 1")).toEqual([{ channel: "Email", more: true }, { channel: "Referral", more: true }]);
-    expect((await store.listImports(site))[0].rows).toBe(2_963);
+    expect(await sql("select channel, visitors > 30 as more from frondsight.imported where kind = 'source' and rest order by 1")).toEqual([{ channel: "Email", more: true }, { channel: "Referral", more: true }, { channel: null, more: true }]);
+    expect(await sql("select sum(visitors) as n from frondsight.imported where kind = 'source' and channel is not null")).toEqual([{ n: n(2_000, 5, 105) }]);
+    expect((await store.listImports(site))[0].rows).toBe(2_964);
   });
   it("stores nothing when somebody only looks", async () => {
     expect(await store.bringIn(site, await example(), { now: NOW, say: () => false })).toBeNull();
@@ -225,6 +227,10 @@ describe("the room for imports", () => {
       await sql("update frondsight.imports set rows = 199995 where id = $1", [id]);
       await insert("imports", { site_id: "b", source: "own", first_day: "2026-06-01", last_day: "2026-06-02", ready: true, rows: 50_000 });
       expect((await store.whatIsThere(b, NOW)).room).toEqual({ most: 200_000, left: 5 });
+      // What fits to the last row comes in.
+      const exact = await bring([["2026-03-01", "2026-03-05"]], { on: b });
+      expect((await store.whatIsThere(b, NOW)).room!.left).toBe(0);
+      await store.takeBack(b, exact.id);
       await expect(bring([["2026-03-01", "2026-03-06"]], { on: b })).rejects.toThrow("Your workspace has room for 200,000 rows of history during the trial. Choose fewer days, or take back an import that you no longer need.");
       // The piece that did not fit left nothing behind, and what does fit comes in.
       expect(await sql("select count(*) as n from frondsight.imported where site_id = 'b'")).toEqual([{ n: 0 }]);
@@ -236,7 +242,7 @@ describe("the room for imports", () => {
     } finally { back(); }
   });
   it("does not count what arrived of the same file before", async () => {
-    const opened = await csv(`date,visitors\n${Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, "0")},1\n`).join("")}`), look = await lookThrough(opened), there = { today: "2026-12-23", own: null, room: { most: 30, left: 10 }, imports: [{ id: 1, source: "csv" as const, days: [["2026-02-01", "2026-02-20"]] as Days, ready: false, rows: 15, mark: look.mark, pieces: 1 }] };
+    const opened = await csv(`date,visitors\n${Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, "0")},1\n`).join("")}`), look = await lookThrough(opened), there = { today: "2026-12-23", own: null, room: { most: 30, left: 10 }, imports: [{ id: 1, source: "csv" as const, days: [["2026-02-01", "2026-02-20"]] as Days, ready: false, rows: 15, mark: look.mark }] };
     expect(planOf(look, there)).toMatchObject({ rows: 25, full: 3 });
     expect(planOf(look, { ...there, imports: [{ ...there.imports[0], mark: "another" }] })).toMatchObject({ rows: 10, full: 18 });
   });

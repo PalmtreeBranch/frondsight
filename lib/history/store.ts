@@ -13,7 +13,7 @@ import { placeOf, rowFor, tidy, type Row } from "./clean.ts";
 import type { Opened } from "./files.ts";
 import { lookThrough, type Look } from "./look.ts";
 import { linesIn, piecesOf } from "./pieces.ts";
-import { allowed, planOf, type Choice, type Held, type Plan, type There } from "./plan.ts";
+import { allowed, dayText, planOf, type Choice, type Held, type Plan, type There } from "./plan.ts";
 import { COUNTS, DAY_ROWS, each, howMany, joined, KINDS, moveDay, shared, shares, SOURCES, without, type Days, type Kind, type Line, type Source } from "./rows.ts";
 
 /**
@@ -29,7 +29,10 @@ export interface Progress {
   /** The days it was made for. It gets them back when an import that took some of them goes. */ wants?: Days;
   /** Everything has arrived: so many pieces, and up to this day equal rows are added up. */ all?: number; settled?: string;
   /** It is being taken back. */ leaving?: true;
-  /** How far a reader with a key is, for itself and for the page, and until when it has to wait. */ cursor?: unknown; done?: number; of?: number; wait?: string; /** What it left out, in sentences. */ notes?: string[];
+  /** How far a reader with a key is: for itself, for the page, how many answers were stored, until when it has to wait, and how often it had to in a row. */
+  cursor?: unknown; done?: number; of?: number; step?: number; wait?: string; tries?: number;
+  /** From this day on everything is there, except the lists that it is reading just now. So it can count as it is when the key ends. */ whole?: string; open?: Kind[];
+  /** What it left out, in sentences, and the day from which on there was room. */ notes?: string[]; room?: string;
 }
 interface Stored { id: number; site_id: string; source: Source; first_day: string; last_day: string; days: string | null; ready: boolean; pieces: number[]; rows: number; timezone: string | null; secret_enc: string | null; state: Progress; error: string | null; created_at: Date }
 
@@ -61,20 +64,20 @@ async function ownDays(site: Site, ask: Ask, own: Stored | undefined): Promise<T
   return { first, visits: n, again: null };
 }
 
-/** How many rows a workspace has room for. What is being taken back does not count any more, and neither do our own sums. */
+/** How many rows a workspace has room for, and less than none are left when it has too many. What is being taken back does not count any more, and neither do our own sums. */
 async function roomOf(site: Site, ask: Ask): Promise<There["room"]> {
   if (!hosted()) return null;
   const [row] = await ask(`${WORKSPACE} where w.id = $1`, [site.workspace_id]), most = standingOf(row, row, billingReady()).state === "trial" ? ROOM.trial : ROOM.workspace;
   const [{ n }] = await ask("select coalesce(sum(i.rows), 0) as n from frondsight.imports i join frondsight.sites s on s.id = i.site_id where s.workspace_id = $1 and s.closed_at is null and i.source <> 'own' and not i.state ? 'leaving'", [site.workspace_id]);
-  return { most, left: Math.max(0, most - n) };
+  return { most, left: most - n };
 }
 
 const importsOf = (site: Site, ask: Ask): Promise<Stored[]> => ask("select * from frondsight.imports where site_id = $1 order by id desc", [site.id]);
-const heldBy = (one: Stored): Held => ({ id: one.id, source: one.source, days: daysOf(one), ready: one.ready, rows: one.rows, ...(one.ready ? {} : { mark: one.state.mark, pieces: one.pieces.length }) });
+const heldBy = (one: Stored): Held => ({ id: one.id, source: one.source, days: daysOf(one), ready: one.ready, rows: one.rows, ...(one.ready ? {} : { mark: one.state.mark }) });
 
 async function look(site: Site, ask: Ask, now: Date): Promise<There & { stored: Stored[] }> {
-  const stored = (await importsOf(site, ask)).filter(one => !one.state.leaving);
-  return { today: isoDate(now, site.timezone), own: await ownDays(site, ask, stored.find(({ source }) => source === "own")), imports: stored.map(heldBy), room: await roomOf(site, ask), stored };
+  const stored = (await importsOf(site, ask)).filter(one => !one.state.leaving), room = await roomOf(site, ask);
+  return { today: isoDate(now, site.timezone), own: await ownDays(site, ask, stored.find(({ source }) => source === "own")), imports: stored.map(heldBy), room: room && { ...room, left: Math.max(0, room.left) }, stored };
 }
 /** What a page has to know before somebody chooses a file: which days are there already, and how much room is left. */
 export async function whatIsThere(site: Site, now = new Date()): Promise<There> {
@@ -87,8 +90,9 @@ export interface Import {
   /** "arriving" as long as pieces or answers come in, "settling" while the last sums are made, "leaving" while it is being taken back. */
   status: "arriving" | "settling" | "ready" | "leaving";
   days: Days; rows: number; timezone: string | null;
-  /** Of a reader with a key: how far it is from 0 to 1, until when it waits, what went wrong last, and what it left out. */
+  /** Of a reader with a key: how far it is from 0 to 1, until when it waits, what went wrong last, and what it left out. An error without a time to wait for needs a person. */
   byKey: boolean; done: number | null; waits: string | null; error: string | null; notes: string[];
+  /** Whether it can count with what is there by now. */ enough: boolean;
   at: Date;
 }
 /** Everything that was brought in, the newest first, without our own sums. */
@@ -97,7 +101,8 @@ export async function listImports(site: Site): Promise<Import[]> {
     const { state } = one, status = state.leaving ? "leaving" : one.ready ? "ready" : state.all === undefined ? "arriving" : "settling";
     return {
       id: one.id, source: one.source, name: SOURCES[one.source], status, days: daysOf(one), rows: one.rows, timezone: one.timezone,
-      byKey: !!one.secret_enc, done: status === "arriving" && state.of ? Math.min(1, (state.done ?? 0) / state.of) : null, waits: state.wait ?? null, error: one.error, notes: state.notes ?? [], at: one.created_at,
+      byKey: !!one.secret_enc, done: status === "arriving" && state.of ? Math.min(1, (state.done ?? 0) / state.of) : null, waits: state.wait ?? null, error: one.error,
+      notes: [...(state.notes ?? []), ...(state.room ? [`There was room from ${dayText(state.room)} on.`] : [])], enough: status === "arriving" && !!state.whole, at: one.created_at,
     };
   });
 }
@@ -114,15 +119,19 @@ export interface Beginning {
 }
 /**
  * Makes room for an import, and gives back its id and which pieces of it are there already: when the same file is brought for
- * the same days once more, it goes on where it was. The days are looked at again here, whatever the page showed.
+ * the same days once more, it goes on where it was, and so does a reader that gets a new key for the same website. The days are
+ * looked at again here, whatever the page showed.
  */
 export async function beginImport(site: Site, { source, days, mark, take = [], by = null, timezone = null, secret, state = {} }: Beginning, now = new Date()): Promise<{ id: number; days: Days; pieces: number[] }> {
   return tx(async db => {
     await holdSite(db, site);
     const there = await look(site, within(db), now), open = there.stored.filter(one => !one.ready && one.source !== "own"), mine = allowed(joined(days), there, take).days, text = rangesOf(mine);
     if (!mine.length) throw new Error("There is no day left to bring in. FrondSight has all of them, or another import has.");
-    const same = open.find(one => one.state.mark === mark && one.source === source && !one.secret_enc && !secret);
-    if (same && rangesOf(daysOf(same)) === text) { await note(db, same.id, { take }); return { id: same.id, days: mine, pieces: same.pieces }; }
+    const same = open.find(one => one.state.mark === mark && one.source === source && !one.secret_enc === !secret);
+    if (same && rangesOf(daysOf(same)) === text) {
+      await db.query("update frondsight.imports set state = (state - '{wait,tries}'::text[]) || $2, error = null, secret_enc = coalesce($3, secret_enc) where id = $1", [same.id, JSON.stringify({ take }), secret ?? null]);
+      return { id: same.id, days: mine, pieces: same.pieces };
+    }
     // The same file for other days begins anew.
     if (same) await note(db, same.id, { leaving: true });
     if (hosted() && open.length - (same ? 1 : 0) >= UNFINISHED) throw new Error("Several imports of this site are not complete yet. Take one of them back first.");
@@ -144,11 +153,30 @@ async function add(db: Queryable, site: Site, one: Stored, lines: Line[]): Promi
   return rows.length;
 }
 /** Stands at the end of a transaction, because it holds the workspace: two at once cannot both take the last of the room. */
-async function checkRoom(db: Queryable, site: Site) {
-  if (!hosted()) return;
+async function roomLeft(db: Queryable, site: Site): Promise<{ left: number; full: Error } | null> {
+  if (!hosted()) return null;
   await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [site.workspace_id]);
-  const room = (await roomOf(site, within(db)))!;
-  if (!room.left) throw new Error(`Your workspace has room for ${room.most.toLocaleString("en")} rows of history${room.most === ROOM.trial ? " during the trial" : ""}. Choose fewer days, or take back an import that you no longer need.`);
+  const { most, left } = (await roomOf(site, within(db)))!;
+  return { left, full: new Error(`Your workspace has room for ${most.toLocaleString("en")} rows of history${most === ROOM.trial ? " during the trial" : ""}. Choose fewer days, or take back an import that you no longer need.`) };
+}
+
+/** Lets go of the days before `first`. */
+async function cutTo(db: Queryable, one: Stored, first: string): Promise<Days> {
+  const days = shared(daysOf(one), [[first, "9999-12-31"]]), { rowCount } = await db.query("delete from frondsight.imported where import_id = $1 and day < $2", [one.id, first]);
+  if (days.length) await setDays(db, one.id, days);
+  await db.query("update frondsight.imports set rows = rows - $2 where id = $1", [one.id, rowCount]);
+  return days;
+}
+/** A reader with a key finds out only on the way how much there is. When the room is full its oldest days go, with a few more than needed, because the next answer comes soon. */
+async function makeFit(db: Queryable, site: Site, one: Stored) {
+  const room = await roomLeft(db, site);
+  if (!room || room.left >= 0) return;
+  const { rows } = await db.query("select d.day, count(*) as n from frondsight.imported d where d.import_id = $1 group by 1 order by 1", [one.id]) as { rows: { day: string; n: number }[] };
+  let more = -room.left + Math.ceil(rows.reduce((sum, { n }) => sum + n, 0) / 20);
+  const last = rows.find(({ n }) => (more -= n) <= 0)?.day;
+  if (!last || last >= daysOf(one).at(-1)![1]) throw room.full;
+  await cutTo(db, one, moveDay(last, 1));
+  await note(db, one.id, { room: moveDay(last, 1) });
 }
 
 /** Stores one piece of a file. One that is there already is fine, so a page that heard nothing may send it again. */
@@ -162,28 +190,51 @@ export async function takePiece(site: Site, id: number, n: number, text: string)
     if (one.ready || one.pieces.includes(n) || n >= (one.state.all ?? Infinity)) return;
     const rows = await add(db, site, one, lines);
     await db.query("update frondsight.imports set pieces = array_append(pieces, $2::integer), rows = rows + $3 where id = $1", [id, n, rows]);
-    if (rows) await checkRoom(db, site);
+    const room = rows ? await roomLeft(db, site) : null;
+    if (room && room.left < 0) throw room.full;
   });
 }
-/** The same for a reader with a key: what one answer held, together with where it goes on from. Without a `cursor` everything has arrived. False when the import is no longer there. */
-export async function keepAnswer(site: Site, id: number, lines: Line[], { cursor, ...state }: Progress): Promise<boolean> {
+/**
+ * The same for a reader with a key: what one answer held, together with where it goes on from. Without a `cursor` everything has
+ * arrived. `from` is the number of the step that it began with, because two may ask for the same thing at the same moment, and only
+ * one of them may store it. `drop` are lists that turned out to be of no use. False when nothing was stored.
+ */
+export async function keepAnswer(site: Site, id: number, lines: Line[], { cursor, ...state }: Progress, { from = 0, drop = [] }: { from?: number; drop?: Kind[] } = {}): Promise<boolean> {
   return tx(async db => {
     const one = await holdImport(db, site, id);
-    if (!one || one.ready || one.state.leaving) return false;
-    const rows = await add(db, site, one, lines);
-    await db.query("update frondsight.imports set state = (state - 'wait') || $2, rows = rows + $3, error = null where id = $1", [id, JSON.stringify({ ...state, ...(cursor === undefined ? { all: 0 } : { cursor }) }), rows]);
-    if (rows) await checkRoom(db, site);
+    if (!one || one.ready || one.state.leaving || one.state.all !== undefined || (one.state.step ?? 0) !== from) return false;
+    const rows = await add(db, site, one, lines), { rowCount } = drop.length ? await db.query("delete from frondsight.imported where import_id = $1 and kind = any($2)", [id, drop]) : { rowCount: 0 };
+    await db.query("update frondsight.imports set state = (state - '{wait,tries,whole,open}'::text[]) || $2, rows = rows + $3, error = null where id = $1", [id, JSON.stringify({ ...state, step: from + 1, ...(cursor === undefined ? { all: 0 } : { cursor }) }), rows - rowCount!]);
+    if (rows) await makeFit(db, site, one);
     return true;
   });
 }
-/** Notes why a reader stopped for now, or for good. */
-export const noteTrouble = (site: Site, id: number, error: string, wait?: Date) => tx(db => db.query("update frondsight.imports set error = $3, state = state || $4 where id = $1 and site_id = $2 and not ready", [id, site.id, error.slice(0, 500), JSON.stringify(wait ? { wait: wait.toISOString() } : {})]));
+/** Notes why a reader stopped: until a moment, or until somebody does something about it. */
+export const noteTrouble = (site: Site, id: number, error: string, wait?: Date) => tx(db => db.query("update frondsight.imports set error = $3, state = (state - 'wait') || jsonb_build_object('tries', coalesce((state->>'tries')::integer, 0) + 1) || $4 where id = $1 and site_id = $2 and not ready", [id, site.id, error.slice(0, 500), JSON.stringify(wait ? { wait: wait.toISOString() } : {})]));
+/** Asks again at once, after somebody changed something at the other end. */
+export const tryAgain = (site: Site, id: number) => tx(db => db.query("update frondsight.imports set error = null, state = state - '{wait,tries}'::text[] where id = $1 and site_id = $2 and not ready", [id, site.id]));
+
+/**
+ * Lets an import count with what a reader has brought so far, for when the key ended in the middle. Days and lists that are not
+ * whole go. After it `finishImport` does the rest. It throws when nothing is whole yet.
+ */
+export async function countAsIs(site: Site, id: number): Promise<void> {
+  await tx(async db => {
+    const one = await holdImport(db, site, id);
+    if (!one || one.state.leaving) throw new Error(GONE);
+    if (one.ready || one.state.all !== undefined) return;
+    if (!one.state.whole) throw new Error("Not one day of this import is complete yet, so nothing of it can count.");
+    await cutTo(db, one, one.state.whole);
+    const { rowCount } = one.state.open?.length ? await db.query("delete from frondsight.imported where import_id = $1 and kind = any($2)", [id, one.state.open]) : { rowCount: 0 };
+    await db.query("update frondsight.imports set secret_enc = null, error = null, rows = rows - $2, state = (state - '{wait,tries,cursor,whole,open}'::text[]) || '{\"all\": 0}' where id = $1", [id, rowCount]);
+  });
+}
 
 const EQUAL = ["day", "kind", "value", "rest", "channel", "auto_channel", "referrer_host", ...TAGS];
 /** 2,147,483,647 is the most that an integer holds. */
 const sums = (from: string) => COUNTS.map(name => (name === "seconds" ? `sum(${from}.${name})::bigint` : `least(sum(${from}.${name}), 2147483647)::integer`)).join(", ");
-/** A visit has one of these. So when a list has fewer visits than the day, the others are not known. */
-const PARTS: Kind[] = ["country", "device", "browser", "os"];
+/** A visit has one of each. So when a list has fewer visits than the day, the others are not known, and of a source or a page not told. */
+const UNKNOWN: Kind[] = ["country", "device", "browser", "os"], UNTOLD: Kind[] = ["source", "entry", "exit"], PARTS = [...UNKNOWN, ...UNTOLD];
 /** Which of them this import has at all. A file without browsers says nothing about them, and not that they are unknown. */
 const partsOf = async (db: Queryable, site: Site, id: number): Promise<Kind[]> => (await db.query("select kind from unnest($3::text[]) as l (kind) where exists (select 1 from frondsight.imported d where d.site_id = $1 and d.kind = l.kind and d.import_id = $2)", [site.id, id, PARTS])).rows.map(({ kind }) => kind);
 /** So many days at once are less than a second of work, even when every one of them is full. */
@@ -200,8 +251,8 @@ async function settle(db: Queryable, site: Site, id: number, first: string, last
       known as (select d.day, d.kind, ${COUNTS.map(name => `sum(d.${name}) as ${name}`).join(", ")} from frondsight.imported d where ${here} and d.kind = any($6) group by 1, 2),
       left_over as (select w.day, l.kind, w.visits = 0 as bare, coalesce(k.visits, 0) = 0 and coalesce(k.visitors, 0) > 0 as plain, ${COUNTS.map(name => `greatest(0, w.${name} - coalesce(k.${name}, 0)) as ${name}`).join(", ")}
         from whole w cross join unnest($6::text[]) as l (kind) left join known k on k.day = w.day and k.kind = l.kind)
-    insert into frondsight.imported (import_id, site_id, day, kind, visitors, visits, pageviews, bounces, seconds) select $2, $1, day, kind, visitors, ${["visits", "pageviews", "bounces", "seconds"].map(name => `case when plain then 0 else ${name} end`).join(", ")}
-    from left_over where case when plain or bare then visitors > 0 else visits > 0 end`, [...all, parts]);
+    insert into frondsight.imported (import_id, site_id, day, kind, rest, visitors, visits, pageviews, bounces, seconds) select $2, $1, day, kind, kind = any($7), visitors, ${["visits", "pageviews", "bounces", "seconds"].map(name => `case when plain then 0 else ${name} end`).join(", ")}
+    from left_over where case when plain or bare then visitors > 0 else visits > 0 end`, [...all, parts, UNTOLD]);
   await db.query(`with doubles as (select ${EQUAL.map(name => `d.${name}`).join(", ")}, array_agg(d.id) as ids, ${COUNTS.map(name => `sum(d.${name}) as ${name}`).join(", ")} from frondsight.imported d where ${here} group by ${EQUAL.map(name => `d.${name}`).join(", ")} having count(*) > 1),
       gone as (delete from frondsight.imported d using (select unnest(ids) as id from doubles) x where d.id = x.id)
     insert into frondsight.imported (import_id, site_id, ${EQUAL.join(", ")}, ${COUNTS.join(", ")}) select $2, $1, ${EQUAL.join(", ")}, ${COUNTS.map(name => (name === "seconds" ? name : `least(${name}, 2147483647)`)).join(", ")} from doubles`, all);
@@ -216,6 +267,15 @@ async function settle(db: Queryable, site: Site, id: number, first: string, last
       insert into frondsight.imported (import_id, site_id, day, kind, rest, channel, auto_channel, ${COUNTS.join(", ")}) select $2, $1, $4, $3, true, g.channel, g.auto_channel, ${sums("g")} from gone g group by g.channel, g.auto_channel`, [site.id, id, kind, day, kept[i]]);
   }
   return count(folded ? await rows() : merged) - count(before);
+}
+
+/** Makes the rows of some days what they have to be while others are still being read, so that a crowded day takes no more room than it gets. */
+export async function settleDays(site: Site, id: number, first: string, last: string): Promise<void> {
+  for (let from = first; from <= last; from = moveDay(from, WINDOW)) await step(site.id, async db => {
+    const one = await holdImport(db, site, id);
+    if (!one || one.ready || one.state.leaving) return;
+    await db.query("update frondsight.imports set rows = rows + $2 where id = $1", [id, await settle(db, site, id, from, [moveDay(from, WINDOW - 1), last].sort()[0], await partsOf(db, site, id))]);
+  });
 }
 
 export type Finish = { ready: true; days: Days; /** Days that were free when it began, and are not any more. */ lost: Days } | { ready: false; /** How far it is, from 0 to 1. */ done: number; /** Pieces that have to be sent again. */ missing: number[] };
@@ -258,7 +318,7 @@ async function letCount(site: Site, id: number, now: Date): Promise<Finish> {
     for (const other of taken) await setDays(db, other.id, without(there.imports.find(({ id }) => id === other.id)!.days, days));
     await setDays(db, id, days);
     // Days that another import has by now come back to this one when that one goes.
-    await db.query("update frondsight.imports set ready = true, secret_enc = null, error = null, state = (state - '{mark,take,all,settled,cursor,done,of,wait}'::text[]) || $2 where id = $1", [id, JSON.stringify({ wants: wanted })]);
+    await db.query("update frondsight.imports set ready = true, secret_enc = null, error = null, state = (state - '{mark,take,all,settled,cursor,done,of,step,wait,tries,whole,open}'::text[]) || $2 where id = $1", [id, JSON.stringify({ wants: wanted })]);
     return { ready: true as const, days, lost: without(wanted, days), rows: one.rows };
   });
   forgetKept(site.id);
