@@ -1021,6 +1021,16 @@ create index stripe_customers_account on frondsight.stripe_customers (site_id, a
 -- When all of its past is read once more. The rules changed that say which payment is new, so every connection of before does that once, each at another time of the next day.
 alter table frondsight.stripe_connections add column again_at timestamptz default now() + random() * interval '1 day';
 alter table frondsight.payment_connections add column again_at timestamptz default now() + random() * interval '1 day';
+-- The page that buyers come back to can have the number of the checkout in its address. key is a hash of it, visit what the script calls the page view, and customer_id who paid. Whoever comes second finds both. It is kept for three days.
+create table frondsight.checkouts (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  key text not null,
+  visit text,
+  customer_id text,
+  at timestamptz not null default now(),
+  primary key (site_id, key)
+);
+create index checkouts_at on frondsight.checkouts (at);
 `,
   },
 ];

@@ -5,6 +5,7 @@ import type { Chore } from "./types.ts";
 const AGED: [table: string, old: string][] = [
   ["crawl_ids", "at < now() - interval '2 days'"], ["outside_answers", "at < now() - interval '6 hours'"], ["changes", "at < now() - interval '90 days'"],
   ["sent", "at < now() - interval '90 days'"], ["oauth_devices", "expires_at < now()"], ["usage_sites", "day < (now() at time zone 'UTC')::date - 62"],
+  ["checkouts", "at < now() - interval '3 days'"],
 ];
 /** In small steps, so nobody who writes into one of them waits for it. */
 const STEP = 5_000;

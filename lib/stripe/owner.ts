@@ -2,8 +2,9 @@ import type { Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
 import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
+import { freshCheckout } from "../payments/checkouts.ts";
 import { whoseOf } from "../payments/common.ts";
-import { Owners } from "../payments/owner.ts";
+import { HEARSAY, Owners } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -15,6 +16,8 @@ const writtenOn = (object: any): unknown[] => [object?.metadata, object?.subscri
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string) {
   if (from === to) return;
   const source = await sourceOf(db, siteId, from);
+  // Nobody knows when a number began that only stood in for an account, but its first visit or payment is here. An account that is much older did not come from there.
+  if (source && !source.began) source.began = (await db.query("select least((select min(started_at) from frondsight.sessions where site_id = $1 and account_id = $2), (select min(ts) from frondsight.events where site_id = $1 and account_id = $2)) as began", [siteId, from])).rows[0].began;
   await touchAccount(db, siteId, { id: to, trusted: true });
   for (const table of ["events", "sessions", "leads", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
   const { rows: people } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.account_id = $2 returning ${grown("users", "u", "before.id = u.id")}`, [siteId, from, to]);
@@ -44,7 +47,7 @@ export async function linkCustomer(db: Queryable, siteId: string, customer: stri
     tallyRoom(db, rows[0].grown);
   }
   // Payments can arrive before the event that says whose they are.
-  const old = corrected && before && before !== accountId ? before : null;
+  const old = (corrected || link?.made_by === HEARSAY) && before && before !== accountId ? before : null;
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);
   await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and (account_id is null or account_id = $4)", [siteId, customer, accountId, old]);
   // Somebody bought straight from a page, and got an account under the customer's own id. Now the real one is known.
@@ -88,7 +91,7 @@ export interface About {
 
 /** Whose this is, in the order that goes for every provider, see ../payments/owner.ts. Nothing when it belongs to somebody who was erased, or was ignored for good. */
 export async function ownerOf(db: Queryable, site: Site, object: any, { customer, at, pays, keys = [], payment = null, past = false }: About): Promise<Owner | null> {
-  const paid = { who: whoseOf(customer, writtenOn(object), undefined, site.privacy_guard), customer, at }, owners = await Owners.of(db, site, [paid], keys);
+  const paid = { who: whoseOf(customer, writtenOn(object), undefined, site.privacy_guard), customer, checkout: freshCheckout(idOf(object), at), at }, owners = await Owners.of(db, site, [paid], keys);
   if (keys.some(key => owners.gone("payment", key))) return null;
   const stored = keys.length ? (await db.query("select account_id from frondsight.events where site_id = $1 and dedupe_key = any($2) and account_id is not null union all select account_id from frondsight.subscriptions where site_id = $1 and id = any($2) and account_id is not null limit 1", [site.id, keys])).rows[0]?.account_id : undefined;
   const beside = !stored && payment ? (await db.query("select account_id from frondsight.events where site_id = $1 and source = 'stripe' and props ->> 'payment' = $2 and account_id is not null limit 1", [site.id, payment])).rows[0]?.account_id : undefined;

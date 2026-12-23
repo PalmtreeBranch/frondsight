@@ -48,7 +48,7 @@ function readTransaction(told: Told, object: any, test: boolean) {
   // `payments` holds the tries that failed as well, and the name on the card. No more than the time is taken from it.
   const at = must(timeOf(listOf(object.payments).find(payment => payment?.status === "captured")?.captured_at) ?? timeOf(object.billed_at) ?? timeOf(object.created_at), "It has no date."), whose = whoseOf(object.customer_id, [object.custom_data]);
   if (subscription) told.bills.push(...bills(object, subscription, currency));
-  if (!minor) { told.people.push({ ...whose, at }); return; }
+  if (!minor) { told.people.push({ ...whose, at, checkout: id }); return; }
   told.payments.push({ ...whose, id, at, amount: fromMinor(minor, currency), currency, reason: subscription ? REASON.get(object.origin) ?? "manual" : null, subscription, products: nameOf(listOf(details.line_items).map(thing)), checkout: id, test });
 }
 

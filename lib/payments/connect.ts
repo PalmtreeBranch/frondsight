@@ -12,7 +12,7 @@ import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
 import { customerOf } from "./common.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
-import { LONE } from "./owner.ts";
+import { LONE, OURS } from "./owner.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
@@ -39,7 +39,7 @@ async function forget(db: Queryable, siteId: string, provider: Other, all: boole
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   if (!all) return;
   await dropEvents(db, "site_id = $1 and source = $2", [siteId, provider]);
-  tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and made_by is null and starts_with(customer_id, $2) returning ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")])).rows.reduce((sum, row) => sum + row.bytes, 0));
+  tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and starts_with(customer_id, $2) returning ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")])).rows.reduce((sum, row) => sum + row.bytes, 0));
 }
 const known = (id: unknown): PaymentProvider => { const provider = providerBy(id); if (!provider) throw new Error("There is no payment provider by that name."); return provider; };
 /** How long somebody waits for the answer whether a key is good. */

@@ -46,7 +46,7 @@ function readOrder(told: Told, object: any, test: boolean) {
   const minor = Math.max(0, must(minorOf(object.total_amount), "It has no amount.") + (minorOf(object.applied_balance_amount) ?? 0));
   const whose = whoseOf(object.customer_id, [object.metadata, thing(object.subscription).metadata], thing(object.customer).external_id);
   if (subscription) told.bills.push(...bills(object, subscription, currency));
-  if (!minor) { told.people.push({ ...whose, at }); return; }
+  if (!minor) { told.people.push({ ...whose, at, checkout: idOf(object.checkout_id) }); return; }
   // One that moved here from another provider goes on with a renewal, unless it was still on trial when it moved.
   const moved = Boolean(thing(object.metadata).provider_subscription_id) && !thing(object.subscription).trial_start, reason = object.billing_reason === "subscription_create" ? "new" : object.billing_reason === "subscription_update" ? "change" : "renewal";
   told.payments.push({ ...whose, id, at, amount: fromMinor(minor, currency), currency, reason: subscription ? reason : null, ...(moved ? { goesOn: true } : {}), subscription, products: nameOf(object), checkout: idOf(object.checkout_id), test });
@@ -76,7 +76,7 @@ function readSubscription(told: Told, object: any, test: boolean, last?: any) {
     startedAt, trialEndsAt, canceledAt: timeOf(object.canceled_at), endsAt: timeOf(object.ends_at), endedAt: timeOf(object.ended_at), pausedAt: timeOf(object.paused_at) ?? (object.status === "trial_ended" ? trialEndsAt : null),
     // Beside the reason stands a comment that the customer typed. Nobody looks at that one here.
     why: WHY.has(object.customer_cancellation_reason) ? object.customer_cancellation_reason : object.status === "unpaid" ? "payment_failed" : null,
-    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved), at: timeOf(object.created_at) ?? startedAt } : null, test,
+    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved), at: timeOf(object.created_at) ?? startedAt } : null, checkout: idOf(object.checkout_id), test,
   });
 }
 

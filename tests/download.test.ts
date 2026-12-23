@@ -91,6 +91,7 @@ describe("what is in the files", () => {
     payment_connections: "only the keys are of use, and they are secrets", outside: "the sign-in of a person", outside_answers: "what somebody outside answered in the last hours", hooks: "the address is a secret", shares: "the address is the secret, and it shows nothing that is not in the other files",
     seen_hosts: "which sites had sent somebody before, which the visits say too", crawl_ids: "what was reported in the last two days, so nothing counts twice", site_names: "an address that leads here, for as long as it does", sent: "messages of the last weeks, and which alert was set off stands in sent_alerts",
     alert_queue: "what the alerts look at next", mail_stops: "about people who want no more mails", changes: "what keys changed belongs to the workspace", chores: "how far the work in the background got", usage_sites: "what counts towards the plan",
+    checkouts: "which page view a payment of the last three days came back to, which the visit says by then",
   };
   const LEFT: Record<string, string[]> = {
     // Secrets, where the site belongs, and how far its own work got.

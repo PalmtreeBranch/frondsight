@@ -6,7 +6,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
-import { LONE } from "../payments/owner.ts";
+import { LONE, OURS } from "../payments/owner.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { RIGHTS, SPARE, stripeClient, StripeProblem, type StripeClient } from "./client.ts";
 import { STAGES, takeBack, type Connection, type Stage } from "./run.ts";
@@ -32,7 +32,7 @@ async function forget(db: Queryable, siteId: string, all: boolean) {
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   // Those that also stand in a database of yours count from there again, so all of its rows are looked at once more.
   await db.query("update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from frondsight.sources s where s.id = c.source_id and s.site_id = $1 and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name)", [siteId]);
-  if (all) tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and made_by is null and customer_id !~ '^(polar:|paddle:|dodo:|creem:|wc_|shopify_)' returning ${sizeOf("stripe_customers")} as bytes`, [siteId])).rows.reduce((sum, row) => sum + row.bytes, 0));
+  if (all) tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and customer_id !~ '^(polar:|paddle:|dodo:|creem:|wc_|shopify_)' returning ${sizeOf("stripe_customers")} as bytes`, [siteId])).rows.reduce((sum, row) => sum + row.bytes, 0));
 }
 
 /** On a hosted install, whoever comes second is told so at once, instead of waiting for the first with a connection to the database in hand. */

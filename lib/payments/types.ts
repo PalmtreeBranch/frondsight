@@ -132,6 +132,8 @@ export interface Subscribed extends Whose {
   before: { id: string | null; at: Date } | null;
   /** The payment that it began with, for a provider that does not write the subscription on that one. */
   began?: string | null;
+  /** The number of the checkout that it began with, as `Payment` has it. */
+  checkout?: string | null;
   /** Nobody will say that the trial is over, so its end has to be believed. */
   byDates?: boolean;
   test: boolean;
@@ -147,7 +149,7 @@ export interface Bill {
 }
 
 /** Somebody who bought something for nothing, such as a trial. It is no payment, but it says which visit won this customer. */
-export interface Person extends Whose { at: Date }
+export interface Person extends Whose { at: Date; /** As `Payment` has it. */ checkout?: string | null }
 
 /** What was sent and could not be understood. `why` is always one of our own sentences. */
 export interface Unread { what: "payment" | "refund" | "dispute" | "subscription" | "message"; id: string | null; why: string }

@@ -589,6 +589,7 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   sent: ({ site, uuid }) => ({ site_id: site, rule_id: uuid, kind: "event", key: "x", place: "slack", account_id: "a1" }), alert_queue: ({ site }) => ({ site_id: site, event_id: 1 }), hooks: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", url_enc: "x", secret_enc: "x", created_by: member }),
   mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
   changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
+  checkouts: ({ site }) => ({ site_id: site, key: "x", visit: "x", customer_id: "cus_1" }),
 };
 /** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */
 const OTHERS = ["migrations", "leases", "daily_salts", "oauth_clients", "trials", "rates", "oauth_devices"];

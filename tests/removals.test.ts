@@ -113,7 +113,7 @@ const tables = async () => (await sql("select table_name as name from informatio
 /** Every row of every table as text, without what says nothing about what was taken away. */
 async function everything(): Promise<Map<string, string[]>> {
   const all = new Map<string, string[]>();
-  for (const table of await tables()) all.set(table, (await sql(`select (to_jsonb(t) - '{checked_at,version,asked_at,last_started_at,left_at}'::text[]${table === "removed" ? " - 'at'" : table === "events" || table === "alert_firings" ? " - 'id'" : table === "leases" ? " - 'until'" : ""})::text as row from frondsight.${table} t`)).map(row => row.row).sort());
+  for (const table of await tables()) all.set(table, (await sql(`select (to_jsonb(t) - '{checked_at,version,asked_at,again_at,last_started_at,left_at}'::text[]${table === "removed" ? " - 'at'" : table === "events" || table === "alert_firings" ? " - 'id'" : table === "leases" ? " - 'until'" : ""})::text as row from frondsight.${table} t`)).map(row => row.row).sort());
   return all;
 }
 
@@ -224,6 +224,6 @@ describe("the file", () => {
   it("covers every table that holds ids of a customer's customers", async () => {
     const known = (await sql("select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'frondsight' and column_name in ('account_id', 'user_id', 'customer_id') and table_name <> 'billing' order by 1")).map(row => row.place);
     // A new one belongs into HOLDS in scripts/removals.ts, and into this list.
-    expect(known).toEqual(["alert_firings.account_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
+    expect(known).toEqual(["alert_firings.account_id", "checkouts.customer_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
   });
 });

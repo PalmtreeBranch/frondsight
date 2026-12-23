@@ -19,9 +19,9 @@ import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
 import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
-import type { Visit } from "../ingest/visit.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
+import { freshCheckout } from "./checkouts.ts";
 import { customerOf, keyOf, round } from "./common.ts";
 import { Owners, tieCustomer, type Owner, type Paid } from "./owner.ts";
 import type { Dispute, Link, Other, Page, Payment, PaymentProvider, Product, Reason, Refund, Subscribed, Told, Whose } from "./types.ts";
@@ -54,8 +54,6 @@ export interface Keeping {
   /** Payments with test cards count too, for a connection to a sandbox. */
   tests?: boolean;
   room?: Room;
-  /** Told the numbers of new checkouts with their customers, it gives back the visits that came to the page after paying with such a number. */
-  checkouts?(db: Queryable, paid: { number: string; customer: string | null; at: Date }[]): Promise<Map<string, Visit>>;
   now?: Date;
 }
 /** What was new here, and what was left out and why. */
@@ -190,13 +188,10 @@ class Keeper {
   // ---- Whose it is ----
 
   private async findOwners(payments: Payment[], through: Payment[], subscriptions: Subscribed[], keys: string[]) {
-    const { whose, now } = this, people = this.told.people.filter(person => !this.since || person.at >= this.since), paid = (item: Payment): Paid => ({ who: item, customer: this.customer(item, item.id), checkout: item.checkout, at: item.at });
-    for (const payment of [...payments, ...through]) whose.set(payment, paid(payment));
-    for (const item of [...subscriptions, ...people]) whose.set(item, { who: item, customer: this.customer(item), at: item.at });
-    // The number of a checkout is remembered for three days.
-    const numbers = payments.flatMap(({ checkout, at, ...who }) => (checkout && now.getTime() - at.getTime() < 3 * DAY ? [{ number: checkout, customer: this.customer(who, who.id), at }] : []));
-    const visits = numbers.length ? await this.options.checkouts?.(this.db, numbers) : undefined;
-    this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, visits);
+    const { whose, now } = this, people = this.told.people.filter(person => !this.since || person.at >= this.since);
+    for (const payment of [...payments, ...through]) whose.set(payment, { who: payment, customer: this.customer(payment, payment.id), checkout: freshCheckout(payment.checkout, payment.at, now), at: payment.at });
+    for (const item of [...subscriptions, ...people]) whose.set(item, { who: item, customer: this.customer(item), checkout: freshCheckout(item.checkout, (item as Partial<Subscribed>).startedAt ?? item.at, now), at: item.at });
+    this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys);
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
     // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
