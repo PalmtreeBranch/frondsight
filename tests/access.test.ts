@@ -280,7 +280,8 @@ describe("an install of one's own", () => {
   });
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
     const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
-    for (const act of [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))]) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
+    const acts: (() => Promise<unknown>)[] = [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))];
+    for (const act of acts) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
     expect(await everything(ours)).toEqual(before);
     const open = async (who: Browser, tab: string) => String(await who.show((await import("../app/[site]/settings/page.tsx")).default, { site: "ours" }, { tab })), team = await open(vic, "team"); expect(team).toContain("ann@example.com"); expect(team).toContain("Everyone here can see every site of this install."); expect(await open(ann, "server")).toContain("This server"); expect(await open(ann, "site")).toContain("Drop values that look personal");
   });

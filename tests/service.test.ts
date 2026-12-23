@@ -76,7 +76,7 @@ const done = async (answer: Promise<any>) => { const said = await answer; expect
 const addSite = async (person: Browser, workspace: string, name = "Acme") => (await person.run(() => createSite(null, form({ name, hostnames: `${name.toLowerCase()}.example.com`, timezone: "Europe/Stockholm", currency: "SEK", workspace })))).slice(1) as string;
 /** Somebody comes along, makes a workspace with a site, and takes what a server and Claude need. */
 async function signUp(name = "anna"): Promise<Customer> {
-  const person = await signedIn(), email = `${name}@example.com`; await person.run(() => askForSignup(form({ email })));
+  const person = await signedIn(), email = `${name}@example.com`; await person.run(() => askForSignup(null, form({ email })));
   const id = (await person.run(() => welcome(null, form({ token: tokenFor(email), password: PASSWORD, company: "Acme AB", country: "Sweden", accepts: "on" })))).split("workspace=")[1], site = await addSite(person, id);
   await done(person.run(() => saveStripe(site, form({ secret: SECRET }))));
   return { person, email, id, site, write: (await done(person.run(() => createKey(site, "Server", "write")))).key, read: (await done(person.run(() => createKey(site, "Claude", "read")))).key, knocks: 0 };
