@@ -376,8 +376,10 @@ describe("the script at the door of a hosted install", () => {
       // Four are at the database. The rest are robots: they wait like everybody else, and cost nothing afterwards.
       for (let i = 0; i < 1_000; i++) all.push(post(view(), ip(i, i < 4 ? undefined : "Googlebot/2.1"))); await until(async () => expect(await blocked()).toBe(4));
       expect(await Promise.all([post(view(), ip(1_001)), post(view(), ip(1_002))])).toEqual(["503 busy", "503 busy"]); other = post(view({ s: "s2" }));
+      // Only what would have been an event is missing from the reports.
+      for (const [hit, headers] of [[view(), ip(1_003, "Googlebot/2.1")], [view({ n: "$ping" }), ip(1_004)], [view({ u: "https://elsewhere.example/" }), ip(1_005)]] as const) expect(await post(hit, headers)).toBe("503 busy");
     });
-    const answers = await Promise.all(all); expect([answers.filter(answer => answer === "202 ok").length, answers.filter(answer => answer === "202 bot").length]).toEqual([4, 996]); expect(await other!).toBe("202 ok"); expect(await stored()).toEqual({ events: 5, visits: 5 }); expect(await expectCounted(workspace)).toMatchObject({ events: 4 });
+    const answers = await Promise.all(all); expect([answers.filter(answer => answer === "202 ok").length, answers.filter(answer => answer === "202 bot").length]).toEqual([4, 996]); expect(await other!).toBe("202 ok"); expect(await stored()).toEqual({ events: 5, visits: 5 }); expect(await expectCounted(workspace)).toMatchObject({ events: 4 }); expect(await seen(workspace)).toEqual({ events: 4, refused: 0, slowed: 2 });
     expect(said.mock.calls).toEqual([["[frondsight] page views are turned away, because too many wait or the database does not answer."]]); expect(await post(view(), ip(1_003))).toBe("202 ok");
   });
   it("tries again when the connection was lost, and stores and counts everything once", async () => {
@@ -409,12 +411,18 @@ describe("the script at the door of a hosted install", () => {
     await gone!; expect(new Set(await Promise.all(all))).toEqual(new Set(["404 unknown-site"])); expect(await stays!).toBe("202 ok"); expect(await stored()).toEqual({ events: 1, visits: 1 }); expect((globalThis as any).__frondsightSites.get("s1")?.site).toBeUndefined();
     await written(true); expect(await sql("select workspace_id, events from frondsight.usage")).toEqual([{ workspace_id: other, events: 1 }]);
   });
-  it("waits for a database that is away, and gives up after a minute", async () => {
-    await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); const gone = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }); let tries = 0, later = 0;
-    const real = Date.now, failing = vi.spyOn(pool(), "query").mockImplementation((async () => { if (++tries > 2) later = 61_000; throw gone; }) as any); vi.spyOn(Date, "now").mockImplementation(() => real() + later);
-    expect(await post(view())).toBe("503 busy"); expect(tries).toBe(3); failing.mockRestore(); vi.mocked(Date.now).mockRestore();
+  it("waits for a database that is away, gives up after a minute, and says later what is missing", async () => {
+    const workspace = await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); const gone = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }); let tries = 0;
+    /** Sends one when everything that is remembered for ten seconds is out of date, and lets the minute pass at the third try. */
+    const away = async () => {
+      const real = Date.now; let later = 11_000; tries = 0; const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + later), failing = vi.spyOn(pool(), "query").mockImplementation((async () => { if (++tries > 2) later = 72_000; throw gone; }) as any);
+      const answer = await post(view()); failing.mockRestore(); clock.mockRestore(); return [answer, tries];
+    };
+    // Nobody knows yet whose site this is.
+    (globalThis as any).__frondsightSites.clear(); expect(await away()).toEqual(["503 busy", 3]); expect(await seen(workspace)).toEqual({ events: 0, refused: 0, slowed: 0 });
     // It is back after two tries, and nothing else ever makes it try again.
     tries = 0; const query = pool().query.bind(pool()) as (...args: unknown[]) => unknown; vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (++tries <= 2) throw gone; return query(...args); }) as any); expect(await post(view())).toBe("202 ok"); expect((await stored()).events).toBe(1); vi.mocked(pool().query).mockRestore();
+    expect(await away()).toEqual(["503 busy", 3]); expect(await seen(workspace)).toEqual({ events: 1, refused: 0, slowed: 1 });
     tries = 0; vi.spyOn(pool(), "connect").mockImplementation((async () => { tries++; throw Object.assign(new Error("syntax error"), { code: "42601" }); }) as any); await expect(post(view())).rejects.toThrow("syntax error"); expect(tries).toBe(1);
   });
 });

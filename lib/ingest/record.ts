@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
-import { forgetSite, siteById, type Site } from "../core/sites.ts";
+import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
@@ -51,6 +51,8 @@ export async function takeHit(text: string, headers: Headers): Promise<HitAnswer
   catch (error) {
     if (!isBusy(error)) throw error;
     sayBusy();
+    const site = lastKnown(from.site);
+    if (site) missed(site, hitOf(text)!, headers, now);
     return "busy";
   }
 }
@@ -75,9 +77,13 @@ async function take(hit: BrowserHit & { s: string }, headers: Headers, now = new
     catch (error) { if (!isGone(error)) throw error; forgetSite(site.id); return "unknown-site"; }
   }
   warnFull(site.id);
+  missed(site, hit, headers, now);
+  return "site-full";
+}
+/** Too much came at once, and a page sends nothing a second time. So the reports say on which day something is missing. */
+function missed(site: Site, hit: BrowserHit, headers: Headers, now: Date) {
   const seen = judge(site, hit, headers);
   if (typeof seen === "object" && isEvent(seen.name)) countUsage(site.workspace_id, now, { slowed: 1 });
-  return "site-full";
 }
 
 /** What is called how and happened where, or why it is nothing worth storing. */
