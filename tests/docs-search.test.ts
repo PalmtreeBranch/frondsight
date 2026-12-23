@@ -27,7 +27,7 @@ describe("looking something up", () => {
   });
   it("finds what a customer of a service asks about their plan, their people and themselves", () => {
     for (const [to, ...questions] of [
-      ["/docs/settings#plan-and-invoices", "invoice", "price", "free trial", "change my plan", "how do I cancel?", "cancel my subscription", "too many events", "credit card"], ["/docs/settings#people-and-invitations", "invite a colleague", "add a team member"],
+      ["/docs/settings#plan-and-invoices", "invoice", "price", "free trial", "change my plan", "how do I cancel?", "cancel my subscription", "too many events", "credit card"], ["/docs/settings#people-and-invitations", "invite a colleague", "add a team member", "remove a user", "make somebody an admin"], ["/docs/settings#workspace", "roles", "viewer role"], ["/docs/api#get-a-key", "api key"],
       ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "delete a site", "rename a site"], ["/docs/install#see-whether-it-works", "is the script working", "test the script"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
       ["/docs/tracking#leave-your-own-visits-out", "leave out a country", "exclude a country", "block a country", "spam"], ["/docs/figures#visits", "are bots counted?", "bot traffic"],
       // The names of others for our figures, and our own as they stand in the app.

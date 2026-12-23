@@ -91,8 +91,8 @@ const telling = (words: readonly string[]) => { const told = words.filter(word =
 const phraseOf = (words: readonly string[]) => (words.length > 1 ? ` ${words.join(" ")} ` : "");
 const SAYS = WORDS.flatMap(([says, means]) => says.split(", ").map(say => [namesIn(say), namesIn(means)] as const)).sort(([a], [b]) => b.length - a.length);
 
-/** One way to say something: every word of it has to be there, and a place that has them side by side counts double. */
-interface Way { words: Meant[]; phrase: string }
+/** One way to say something: every word of it has to be there, and a place that has them side by side counts double. `whole` is a name, which means something else when its words are apart. */
+interface Way { words: Meant[]; phrase: string; whole?: boolean }
 /** What a question asks for. Each thing can be said in several ways, and one of them is enough. */
 function thingsIn(question: string, all: Index): Way[][] {
   const things: Way[][] = [], way = (words: readonly string[], sure = 1, exactly = false): Way => ({ words: telling(words).map(word => meant(word, sure, all, exactly)), phrase: phraseOf(words) }), known = ({ words }: Way) => words.every(word => word.size);
@@ -100,7 +100,7 @@ function thingsIn(question: string, all: Index): Way[][] {
   // "do not track" has nothing but small words, and "delete a user" one too many. So what belongs together is looked for with them, and then without.
   // What needs a small word is a way of speaking, and counts for what it means alone.
   for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
-    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [...(say.some(small) ? [] : [way(say)]), way(means, .9)].filter(known); if (ways.length) things.push(ways); break; } }
+    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [...(say.some(small) ? [] : [{ ...way(say), whole: say.length > 1 }]), way(means, .9)].filter(known); if (ways.length) things.push(ways); break; } }
   for (const word of left) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
   return things;
 }
@@ -109,13 +109,13 @@ export function search(question: string, limit = 10): Found[] {
   const all = index(), things = thingsIn(question, all), worth = new Map<number, { score: number; things: number }>(); if (normal(question).replace(/[^\p{L}\p{N}]/gu, "").length < 2) return [];
   for (const ways of things) {
     const best = new Map<number, number>();
-    for (const { words, phrase } of ways) {
+    for (const { words, phrase, whole } of ways) {
       let together: Map<number, number> | undefined;
       for (const word of words) {
         const here = new Map<number, number>(); for (const [name, sure] of word) for (const [at, weight] of all.words.get(name)!) here.set(at, Math.max(here.get(at) ?? 0, weight * sure));
         const before = together; together = before ? new Map([...here].flatMap(([at, score]) => (before.has(at) ? [[at, before.get(at)! + score] as const] : []))) : here;
       }
-      for (const [at, score] of together ?? []) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (phrase && all.places[at].said.includes(phrase) ? 2 : 1)));
+      for (const [at, score] of together ?? []) { const side = phrase && all.places[at].said.includes(phrase); if (side || !whole) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (side ? 2 : 1))); }
     }
     for (const [at, score] of best) { const now = worth.get(at) ?? { score: 0, things: 0 }; worth.set(at, { score: now.score + score, things: now.things + 1 }); }
   }
