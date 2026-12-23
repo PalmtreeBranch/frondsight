@@ -7,7 +7,7 @@ import { accountPage, deleteAccount } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress } from "../lib/accounts/address.ts";
 import { accept, decline, invitationsFor, invite, inviteAgain, join, joinPage, openInvitations, withdraw } from "../lib/accounts/invitations.ts";
 import { DEAD } from "../lib/accounts/links.ts";
-import { changeRole, keysOf, leave, peopleOf, removePerson, rename } from "../lib/accounts/people.ts";
+import { changeRole, keysOf, leave, peopleOf, removePerson, rename, wayIn } from "../lib/accounts/people.ts";
 import { askToSignUp, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
 import { chosenReaders, notify, nowhere, readers } from "../lib/alerts/notify.ts";
 import { workspacesFor, type Role } from "../lib/auth/rights.ts";
@@ -351,6 +351,16 @@ describe("the people of a workspace", () => {
     }
     expect([await everything(), box.letters]).toEqual([before, []]);
     expect(await joinPage(token)).toBeDefined();
+  });
+  it("are led to the first site when they come in, to adding one, or to what the workspace says about itself", async () => {
+    const { workspace, boss } = await team(), lena = await person("lena@example.com", "viewer", workspace), other = await workspaceIn("active", { name: "Other" });
+    await insert("workspace_members", { workspace_id: other, member_id: lena.id, role: "admin" }); await makeSite("theirs", { workspace_id: other, created_at: inDays(-9) });
+    expect([await wayIn(boss.id, workspace), await wayIn(lena.id, workspace), await wayIn(lena.id, other)]).toEqual([`/new?workspace=${workspace}`, `/workspace/${workspace}`, "/theirs"]);
+    await makeSite("later", { workspace_id: workspace, created_at: inDays(-1) }); await makeSite("first", { workspace_id: workspace, created_at: inDays(-2) }); await makeSite("gone", { workspace_id: workspace, created_at: inDays(-3), closed_at: new Date() });
+    expect([await wayIn(boss.id, workspace), await wayIn(lena.id, workspace), await wayIn(boss.id, workspace.toUpperCase())]).toEqual(["/first", "/first", "/first"]);
+    // Nothing to read there, and nothing for whoever is not inside.
+    for (const state of ["ended", "new", "suspended"] as const) { const locked = await workspaceIn(state), sam = await person(`sam@${state}.example`, "admin", locked); await makeSite(`in-${state}`, { workspace_id: locked }); expect(await wayIn(sam.id, locked)).toBe(`/workspace/${locked}`); }
+    for (const id of [other, STRANGE, "x", await workspaceIn("closed")]) expect(await wayIn(boss.id, id)).toBe("/");
   });
   it("change their roles, though nobody their own, and invitations end with the role that sent them", async () => {
     const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace);

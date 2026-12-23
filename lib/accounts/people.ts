@@ -1,7 +1,8 @@
-import type { Role } from "../auth/rights.ts";
+import { sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
 import { isUuid, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetSite } from "../core/sites.ts";
+import { standing } from "../workspace/standing.ts";
 import { checkWorkspaceName } from "../workspace/workspaces.ts";
 import { mustBeHosted } from "./links.ts";
 
@@ -16,6 +17,14 @@ export const peopleOf = (workspaceId: string) => sql<Person>("select m.id, m.ema
 export interface MadeKey { id: string; name: string; kind: "read" | "write"; prefix: string; site_id: string; site: string; made_by: string | null }
 /** The keys of all sites of a workspace. They go on working when whoever made them goes, because servers use them, so the question before that names them. */
 export const keysOf = (workspaceId: string) => sql<MadeKey>("select k.id, k.name, k.kind, k.prefix, k.site_id, s.name as site, k.created_by as made_by from frondsight.api_keys k join frondsight.sites s on s.id = k.site_id where s.workspace_id = $1 and s.closed_at is null order by s.created_at, s.id, k.created_at", [workspaceId]);
+
+/** Where somebody goes who has just come into a workspace or made one: to its first site, to adding one, or to what the workspace says about itself. "/" would open the first one they are in. */
+export async function wayIn(memberId: string, workspaceId: string): Promise<string> {
+  const found = await workspaceFor(memberId, workspaceId);
+  if (!found) return "/";
+  const { workspace: { id }, role } = found, open = (await standing(id)).reports, site = open && (await sitesFor(memberId)).find(site => site.workspace_id === id);
+  return site ? `/${site.id}` : open && role === "admin" ? `/new?workspace=${id}` : `/workspace/${id}`;
+}
 
 export interface Place { id: string; name: string; role: Role }
 /**
