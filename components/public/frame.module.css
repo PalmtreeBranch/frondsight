@@ -22,4 +22,11 @@
 
 @media (pointer: coarse) { .links a, .imprint a { min-height: 44px; } }
 @media (max-width: 40rem) { .bar { min-height: 60px; } .spare { display: none !important; } .bottom { grid-template-columns: minmax(0, 1fr); } .links { justify-content: start; } }
-@media print { .skip, .nav, .links { display: none; } .top { background: none; color: inherit; } }
+
+/* On paper: black on white whichever theme is on, without what only a screen can use. */
+@media print {
+  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --border-strong: oklch(60% 0 0); --brand-field: white; --brand-field-ink: black; --brand-field-branch: black; color-scheme: light; }
+  /* The printer has margins of its own. */
+  .page { --gutter: 0px; }
+  .skip, .nav, .links { display: none; }
+}
