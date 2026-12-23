@@ -3,12 +3,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
 import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
+import { Part } from "@/components/app/part";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { plural } from "@/lib/core/sites.ts";
@@ -30,14 +32,13 @@ const PLACE = { browser: "your website", server: "your server", sync: "your data
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 export default async function EventPage({ params, searchParams }: { params: Params; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name);
+  const { address, site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name);
   if (name === "$pageview") redirect(carry(`/${site.id}`, query));
   const { filters, bar, any } = await narrowed(site, member, query, "events"), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
-  const [split, accounts, latest, names, silent] = await Promise.all([splitEvent(site, range, name, by, who, 100, filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters), member.role === "admin" ? known(site.id) : null, silentEvents(site, range, filters, name)]);
-  const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
+  const [names, silent] = await Promise.all([member.role === "admin" ? known(site.id) : null, silentEvents(site, range, filters, name)]), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
   const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." silent={silent} />;
@@ -52,7 +53,9 @@ export default async function EventPage({ params, searchParams }: { params: Para
     {any && nothing}
     {!(any && nothing && !previous.count) && <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />}
-    {nothing ? !any && nothing : <>
+    {nothing ? !any && nothing : <Part key={carry(path, query)} address={address} instead={busy => <Section title="In more detail">{busy ? <p className={ui.hint}>{busy}</p> : <div className={ui.card}><Skeleton label="Loading the details" lines={6} /></div>}</Section>}>{async () => {
+      const [split, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who, 100, filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters)]), { numbers } = split, amount = (value: number) => decimal(value);
+      return <>
       <Section title="In more detail" hint={numbers && <>Half of them were {amount(numbers.middle)} or less. The average is {amount(numbers.mean)}, the lowest {amount(numbers.low)}, the highest {amount(numbers.high)}, and together they make {amount(numbers.sum)}.</>} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "event", name, by })} />}>
         <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback={splits[0].value} value={by} options={splits} /></div>
         {by === "channel" && who === "account" && <p className={ui.hint}>This is the channel that brought each {site.account_noun}. The visit in which it happened can have another one.</p>}
@@ -72,6 +75,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
         {accounts.length > 0 && <Section title="Who did it most" hint={totals.accounts > accounts.length ? `The first ${accounts.length} of ${count(totals.accounts)}.` : "Everyone in this period."} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "event_accounts", name, by: null })} />}><div className={ui.card}><ul className={ui.list}>{accounts.map(row => <li key={row.id}>
           <span className={ui.itemText}><Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.id)}`, query)}>{accountName(site, row.id, row.props)}</Link><span className={ui.cellSub}>Last {ago(row.last, now).toLowerCase()}{row.revenue ? `, ${money$(row.revenue)}` : ""}</span></span><span>{count(row.count)}</span></li>)}</ul></div></Section>}
       </div>
-    </>}
+      </>;
+    }}</Part>}
   </Page>;
 }

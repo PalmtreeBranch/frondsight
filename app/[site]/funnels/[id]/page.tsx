@@ -76,7 +76,7 @@ function OverTime({ funnel, result, past, range, chosen, site, now: moment }: { 
 }
 
 export default async function FunnelPage({ params, searchParams }: { params: Params; searchParams: Search }) {
-  const { site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
+  const { address, site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
   if (!funnel) notFound();
   const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", admin = member.role === "admin", owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
   const { filters, bar, any } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now, filters), runBefore(site, funnel, range, now, filters), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
@@ -118,13 +118,13 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}
         </Table>{stopped.length > listed.length ? <p className={ui.hint}>The latest {listed.length} are shown. <Link className={ui.link} scroll={false} href={withQuery(path, query, { all: "1" })}>Show {lost[step] > LISTED ? `the latest ${LISTED}` : `all ${count(lost[step])}`}</Link></p> : lost[step] > listed.length && <p className={ui.hint}>The latest {listed.length} are shown. The file has all of them.</p>}</div>)}
-        <Part instead={busy => <div className={ui.card}>{busy && <h3 className={ui.cardTitle}>What they did instead</h3>}<p className={ui.hint} role="status">{busy ?? "Looking at what they did instead…"}</p></div>}>{() => didInstead({ site, funnel, progress, step, names })}</Part>
+        <Part address={address} instead={busy => <div className={ui.card}>{busy && <h3 className={ui.cardTitle}>What they did instead</h3>}<p className={ui.hint} role="status">{busy ?? "Looking at what they did instead…"}</p></div>}>{() => didInstead({ site, funnel, progress, step, names })}</Part>
       </div>}
     </Section></div>}
 
     {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} chosen={!!text(query.per)} site={site} now={now} /></Section>}
 
-    {entered > 0 && <Part instead={busy => busy ? <Section title="What goes together with finishing"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}>{() => common({ site, funnel, progress, names, now })}</Part>}
+    {entered > 0 && <Part address={address} instead={busy => busy ? <Section title="What goes together with finishing"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}>{() => common({ site, funnel, progress, names, now })}</Part>}
 
     {entered > 0 && <Section title="Who gets further" hint={by.startsWith("prop:") ? `By what each account has as its ${splitLabel} now.` : "By the first visit, or the first one that is known."} action={<div style={{ minWidth: 200 }}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={[...SPLITS.map(value => ({ value, label: DIMENSIONS[value].label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))]} /></div>}>
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>

@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, use, useEffect, useState } from "react";
-import type { Coming } from "@/lib/page.ts";
+import type { Coming as List } from "@/lib/page.ts";
 import { usePart } from "./use-query.ts";
 
 /**
@@ -8,7 +8,7 @@ import { usePart } from "./use-query.ts";
  * the old one stays until the next one is there, so nothing jumps and the focus keeps its place. The second answer says whether
  * what is shown is still the old one.
  */
-export function useComing<T>({ address, come }: Coming<T>) {
+export function useComing<T>({ address, come }: List<T>) {
   const [shown, show] = useState(come), coming = shown !== come;
   useEffect(() => {
     if (!coming) return;
@@ -21,3 +21,6 @@ export function useComing<T>({ address, come }: Coming<T>) {
   usePart(coming, address);
   return [use(shown), coming] as const;
 }
+
+/** Stands where a part of a page is still to come. */
+export function Coming({ address }: { address: string }) { usePart(true, address); return null; }

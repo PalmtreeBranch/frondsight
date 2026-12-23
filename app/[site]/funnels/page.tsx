@@ -18,7 +18,7 @@ import { entityNoun, listFunnels, runBefore, runFunnel, SMALL_BASE, stepLabel, t
 
 export const metadata: Metadata = { title: "Funnels" };
 export default async function Funnels({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, range, member, query } = await openPage(params, searchParams), funnels = await listFunnels(site.id), nouns = plural(site.account_noun), now = new Date();
+  const { address, site, range, member, query } = await openPage(params, searchParams), funnels = await listFunnels(site.id), nouns = plural(site.account_noun), now = new Date();
   const add = member.role === "admin" ? <LinkButton href={carry(`/${site.id}/funnels/new`, query)}>New funnel</LinkButton> : null;
   if (!funnels.length) return <Page title="Funnels"><EmptyState icon={<Icon icon={FilterIcon} size={20} />} title="No funnels yet" description={`A funnel shows how many ${nouns} get through your onboarding or checkout, and which ones stopped at each step.${add ? " FrondSight suggests the first ones from your own events." : ""}`} action={add} /></Page>;
   const { filters, bar, any } = await narrowed(site, member, query, "funnels");
@@ -32,7 +32,7 @@ export default async function Funnels({ params, searchParams }: { params: Promis
       </>;
       return <Link key={funnel.id} href={carry(`/${site.id}/funnels/${funnel.id}`, query)} className={ui.funnelCard}>
         {/* Each is worked out after the one before it, so the last of many can take minutes. With another period a card begins anew instead of showing the old numbers for as long. */}
-        <Part key={JSON.stringify(query)} instead={busy => card(busy ?? "Counting…")}>{async () => {
+        <Part key={JSON.stringify(query)} address={address} instead={busy => card(busy ?? "Counting…")}>{async () => {
           const one = entityNoun(site, funnel), many = plural(one), [{ steps, entered, completed, small, silent }, past] = await Promise.all([runFunnel(site, funnel, range, undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
           // Of none of them it is known whether they fit, so there is no number, not even a zero.
           if (allSilent(silent)) return card(<>{silentWords(silent, one)} {span(funnel.window_hours)} to finish.</>);
