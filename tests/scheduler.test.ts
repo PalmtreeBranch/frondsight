@@ -217,9 +217,9 @@ describe("a round over the sites of a hosted install", () => {
     await makeSite("s1", { retention_months: 12 }); alerts.mockImplementation(async () => nothing);
     await old(1); await round(); expect(await left()).toBe(0);
     await old(1); clock.now += 9 * MINUTE; await round(); expect(await left()).toBe(1); clock.now += 2 * MINUTE; await round(); expect(await left()).toBe(0);
-    // Every look at the clock takes four seconds now, so a round is over after two or three steps.
+    // Every look that this function takes at the clock takes four seconds now, so a round is over after two or three steps.
     await old(30_000); clock.now += 11 * MINUTE;
-    const now = vi.mocked(performance.now), steps = async () => { now.mockImplementation(() => { clock.now += /dropOldData/.test(new Error().stack!) ? 4 * SECOND : 0; return clock.now; }); await round(); now.mockImplementation(() => clock.now); return left(); };
+    const now = vi.mocked(performance.now), steps = async () => { now.mockImplementation(() => { clock.now += /dropOldData/.test(new Error().stack!.split("\n").find(line => line.includes("/lib/"))!) ? 4 * SECOND : 0; return clock.now; }); await round(); now.mockImplementation(() => clock.now); return left(); };
     const first = await steps(); expect(first).toBeLessThan(30_000); expect(first).toBeGreaterThan(0);
     clock.now += MINUTE; expect(await steps()).toBeLessThan(first);
     clock.now += MINUTE; await round(); expect(await left()).toBe(0);
