@@ -1,4 +1,6 @@
 import { createServer, type AddressInfo, type Socket } from "node:net";
+import { TLSSocket } from "node:tls";
+import type { Certificate } from "./certificates.ts";
 
 export interface Letter {
   /** What the mail server was told, not what stands in the message. */
@@ -14,8 +16,12 @@ export interface Mailbox {
   letters: Letter[];
   /** Says for each address whether it is turned away. `box.refuse = () => true` turns away everybody. */
   refuse: (address: string) => boolean;
+  /** Its answer to a line in place of the usual one, such as "535 wrong password" to one that begins with AUTH. */
+  instead: (line: string) => string | undefined;
   close(): Promise<void>;
 }
+/** Encrypted from the first word, as on port 465, or once somebody asks for it, as on 587. */
+export interface Secure { from: "start" | "later"; with: Certificate }
 
 const utf8 = (bytes: string) => Buffer.from(bytes, "latin1").toString("utf8");
 const readable = (body: string, how = "") => how === "base64" ? Buffer.from(body, "base64").toString("utf8")
@@ -36,8 +42,8 @@ function read(from: string, to: string[], data: string): Letter {
 }
 
 /** A mail server on this computer that keeps what it gets, so tests can read what somebody would have read. */
-export async function openMailbox(): Promise<Mailbox> {
-  const sockets = new Set<Socket>(), server = createServer(socket => {
+export async function openMailbox(secure?: Secure): Promise<Mailbox> {
+  const sockets = new Set<Socket>(), encrypted = (socket: Socket) => new TLSSocket(socket, { isServer: true, cert: secure!.with.cert, key: secure!.with.key }), talk = (socket: Socket, again = false) => {
     let waiting = "", from = "", to: string[] = [], inside = false;
     const say = (line: string) => socket.write(`${line}\r\n`);
     sockets.add(socket.setEncoding("latin1")); socket.on("close", () => sockets.delete(socket)).on("error", () => {});
@@ -46,8 +52,13 @@ export async function openMailbox(): Promise<Mailbox> {
       for (let end; (end = waiting.indexOf(inside ? "\r\n.\r\n" : "\r\n")) >= 0;) {
         const line = waiting.slice(0, end), address = /<([^>]*)>/.exec(line)?.[1] ?? "";
         waiting = waiting.slice(end + (inside ? 5 : 2));
+        const instead = inside ? undefined : box.instead(line);
         // A line of the message that begins with a dot comes with two of them.
         if (inside) { inside = false; box.letters.push(read(from, to, line.replace(/(^|\r\n)\.\./g, "$1."))); say("250 kept"); }
+        else if (instead) say(instead);
+        else if (secure && /^EHLO/i.test(line)) say(`250-mailbox\r\n${secure.from === "later" && !again ? "250-STARTTLS\r\n" : ""}250 AUTH PLAIN LOGIN`);
+        else if (secure && /^STARTTLS/i.test(line)) { say("220 go on"); socket.removeAllListeners("data"); return talk(encrypted(socket), true); }
+        else if (/^AUTH/i.test(line)) say("235 come in");
         else if (/^MAIL/i.test(line)) { from = address; to = []; say("250 fine"); }
         else if (/^RCPT/i.test(line)) { if (box.refuse(address)) say("550 nobody here has that name"); else { to.push(address); say("250 fine"); } }
         else if (/^DATA/i.test(line)) { inside = true; say("354 go on"); }
@@ -55,11 +66,11 @@ export async function openMailbox(): Promise<Mailbox> {
         else say("250 fine");
       }
     });
-    say("220 mailbox");
-  });
+    if (!again) say("220 mailbox");
+  }, server = createServer(socket => talk(secure?.from === "start" ? encrypted(socket) : socket));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const box: Mailbox = {
-    url: `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`, letters: [], refuse: () => false,
+    url: `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`, letters: [], refuse: () => false, instead: () => undefined,
     close: () => new Promise(resolve => { server.close(() => resolve()); for (const socket of sockets) socket.destroy(); }),
   };
   return box;
