@@ -58,7 +58,7 @@ if (id) {
 }
 ```
 
-Their visits go, with all that their browser sent and what your server said about a visit alone. What your server or a payment provider said about an account or a person stays, without its tie to the visit: these have ids of their own to be erased by. An account keeps where it came from. A browser that still has the id afterwards counts as a stranger, by the day.
+Their visits go, with all that their browser sent and what your server said about a visit alone. What your server or a payment provider said about an account or a person stays, without its tie to the visit: these have ids of their own to be erased by. An account keeps where it came from. A browser that still has the id afterwards counts as a stranger, by the day. If you know visitors [on several domains](tracking.md#one-visitor-on-several-domains), do this on each of them, because each keeps an id by itself.
 
 Everybody else has no id that lasts. Their visits cannot be found, and after two days nobody can say any more whose they were.
 
