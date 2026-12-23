@@ -134,6 +134,13 @@ describe("the start", () => {
       await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledOnce(), { timeout: 10_000 });
       expect(texts(said)).toEqual(["[frondsight] database ready"]); expect(texts(failed)).toHaveLength(1); expect(exit).not.toHaveBeenCalled();
     });
+    it("answers while its database takes its time", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {}); let open = () => {}; const opened = new Promise<void>(resolve => { open = resolve; }), address = new URL(direct), to = { port: Number(address.port || 5432), host: address.hostname };
+      door = createServer(client => { client.on("error", () => {}); void opened.then(() => { const database = connect(to).on("error", () => client.destroy()); client.pipe(database).pipe(client); }); });
+      address.hostname = "127.0.0.1"; address.port = String(await listen(door)); process.env.DATABASE_URL = address.href;
+      const started = performance.now(); await register(); expect(performance.now() - started).toBeLessThan(1_000); expect(startScheduler).not.toHaveBeenCalled();
+      open(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledOnce(), { timeout: 10_000 });
+    });
     describe("where the host puts it to sleep after each answer", () => {
       beforeEach(() => { process.env.VERCEL = "1"; }); afterEach(() => { delete process.env.VERCEL; });
       it("lets the first request wait until it is through, and begins nothing that goes on by itself", async () => {
