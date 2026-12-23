@@ -72,7 +72,7 @@ describe("one visit", () => {
     expect(shown).toContain("Same browser and network, same day"); expect(shown).toContain("They can be of several people."); expect(shown).toContain(id(2)); expect(await ann.show(Visit, { site: "s1", id: id(9) })).toBe(404); expect(await ann.show(Visit, { site: "s1", id: "1 or 1=1" })).toBe(404);
   });
   it("gives no money and no account to whoever may not see them", async () => {
-    await insert("accounts", { site_id: "s1", id: "acme", props: "{}" }); await visit(1, { at: 200, events: [["invoice_paid", 49]], account_id: "acme", user_id: "user-7" }); const found = (await visitOf(await site(), { ...ALL, money: false, accounts: false }, id(1)))!;
-    expect(found).toMatchObject({ account: null, user: null, paid: null, known: "day" }); expect(JSON.stringify(found)).not.toMatch(/acme|user-7|49/); expect((await listVisits(await site(), { ...ALL, money: false, accounts: false }, range)).visits![0]).toMatchObject({ account: null, paid: null });
+    await insert("accounts", { site_id: "s1", id: "acme", props: "{}" }); await visit(1, { at: 200, events: [["invoice_paid", 48151.62]], account_id: "acme", user_id: "user-7" }); const found = (await visitOf(await site(), { ...ALL, money: false, accounts: false }, id(1)))!;
+    expect(found).toMatchObject({ account: null, user: null, paid: null, known: "day" }); expect(JSON.stringify(found)).not.toMatch(/acme|user-7|48,?151/); expect((await listVisits(await site(), { ...ALL, money: false, accounts: false }, range)).visits![0]).toMatchObject({ account: null, paid: null });
   });
 });
