@@ -2,7 +2,7 @@
 
 A program can ask for every report that you see in FrondSight, and send it what your server knows. Both work over HTTP, with JSON and a key.
 
-In FrondSight, [each report and each address](#reports-and-addresses) has a page of its own below this chapter. Programs find the same at `https://analytics.example.com/api/v1/openapi.json`, without a key.
+In FrondSight, [each report and each address](#reports-and-addresses) has a page of its own below this chapter. Programs find the same at `https://analytics.example.com/api/v1/openapi.json` and need no key for it.
 
 ## Get a key
 

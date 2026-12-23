@@ -11,6 +11,7 @@
 .try :is(select, input, textarea) { width: 100%; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--text-sm); }
 .try textarea { padding-block: 8px; font-family: var(--font-code); line-height: 1.5; resize: vertical; }
 .try :is(select, input, textarea):hover { border-color: var(--field-hover); }
+.try :is(input, textarea):focus { border-color: var(--accent); }
 .filters { display: grid; justify-items: start; gap: 8px; }
 .filter { display: grid; grid-template-columns: minmax(0, 10rem); gap: 8px; width: 100%; }
 .filter:has(input) { grid-template-columns: minmax(0, 10rem) minmax(0, 9rem) minmax(0, 1fr) auto; }
