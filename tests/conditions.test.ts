@@ -43,6 +43,13 @@ describe("what a step or an alert looks for", () => {
       [{ event: "order", filters: [{ key: "plan", op: "is", value: " " }] }, 'Write a value for "plan".'], [{ event: "order", filters: [{ key: "total", op: "gt", value: "many" }] }, '"many" is not a number.'],
     ] as const) expect(() => parseCondition(input), JSON.stringify(input)).toThrow(message);
   });
+  it("takes no sign that Postgres refuses or nobody sees, and leaves nothing out in silence", async () => {
+    const long = `${"x".repeat(199)}😀`, condition = parseCondition({ event: "or\u0000der\u200b", filters: [{ key: "pl\u0000an", op: "is", value: `Pr\u0000o` }, { key: "note", op: "contains", value: long }] });
+    expect(condition).toEqual({ event: "order", filters: [{ key: "plan", op: "is", value: "Pro" }, { key: "note", op: "contains", value: "x".repeat(199) }] });
+    const params = new Params(), where = conditionSql(condition, params); expect(await sql(`select 1 from frondsight.events e where ${where} and $${params.add(JSON.stringify(condition)).slice(1)}::jsonb is not null`, params.values)).toEqual([]);
+    expect(parseCondition({ page: `pri\u0000cing/${"x".repeat(400)}` }).page).toHaveLength(300); expect(parseCondition({ page: "\u200b", event: "order" })).toEqual({ event: "order" });
+    for (const [filters, message] of [[{ plan: "pro" }, "filters must be a list"], ["plan", "filters must be a list"], [Array(6).fill({ key: "plan", op: "exists" }), "5 filters are the most."], [[null], "Choose a property"], [[{ key: { toString: 1 }, op: "is", value: "x" }], "Choose a property"], [[{ key: "plan", op: "is", value: { toString: 1 } }], 'Write a value for "plan".']] as const) expect(() => parseCondition({ event: "order", filters }), JSON.stringify(filters)).toThrow(message);
+  });
   it("leaves a half written filter out of the numbers until it says enough", () => {
     const written = (key: string, op: string, value?: string) => isWritten({ key, op, value } as PropFilter);
     expect([written("plan", "is", "pro"), written("plan", "exists"), written("total", "gt", "10")]).toEqual([true, true, true]);
