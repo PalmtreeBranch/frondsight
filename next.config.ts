@@ -19,6 +19,8 @@ const config: NextConfig = {
       ] },
       { source: "/f.js", headers: [...shared, { key: "cache-control", value: "public, max-age=3600, stale-while-revalidate=86400" }] },
       { source: "/sdk/:path*", headers: shared },
+      // The name of a picture changes with what is in it.
+      { source: "/pictures/:path*", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
 };

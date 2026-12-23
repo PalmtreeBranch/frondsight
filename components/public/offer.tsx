@@ -1,10 +1,26 @@
+import type { ReactNode } from "react";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { count } from "@/lib/format.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
-import styles from "./start.module.css";
+import styles from "./offer.module.css";
+import page from "./page.module.css";
+
+export const REPOSITORY = "https://github.com/PalmtreeBranch/frondsight";
+
+/** What it costs, the way in, and the way without us. */
+export function Offer({ heading: Heading, id, title, lead, more }: { heading: "h1" | "h2"; id: string; title: string; lead?: string; more?: ReactNode }) {
+  const fact = facts(), Own = Heading === "h1" ? "h2" : "h3";
+  return <section className={page.field} aria-labelledby={id}><div className={cx(page.inside, styles.offer)}>
+    <Heading id={id}>{title}</Heading>
+    {lead && <p className={styles.lead}>{lead}</p>}
+    <Prices />
+    <div className={styles.terms}><Start />{billingReady() && <p>{fact.vat} {fact.yearly} {more}</p>}</div>
+    <div className={styles.own}><Own>Or run it yourself</Own><p>{fact.selfhost} <a href={REPOSITORY}>Get the source code</a></p></div>
+  </div></section>;
+}
 
 /** The way in, and what trying it costs. While something is still missing it says so, because a button that leads to an error is worse. */
 export function Start() {
@@ -17,9 +33,9 @@ export function Start() {
 }
 
 /** What is sold. Nothing at all without billing. */
-export function Prices() {
+function Prices() {
   if (!billingReady()) return null;
-  return <div className={cx(ui.card, ui.flush)}><table className={styles.prices}>
+  return <div className={cx(ui.card, ui.flush)}><table className={cx(page.figures, styles.prices)}>
     <thead><tr><th scope="col">Plan</th><th scope="col">Events a month</th><th scope="col">By the month</th><th scope="col">By the year</th></tr></thead>
     <tbody>{plans.map(plan => <tr key={plan.id}><th scope="row">{plan.name}</th><td>{count(plan.events)}</td><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
   </table></div>;

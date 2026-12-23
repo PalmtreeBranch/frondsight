@@ -4,8 +4,7 @@ import { Mark } from "@/components/app/mark";
 import { cx, ui } from "@/components/app/ui";
 import { operator, ownSite, supportEmail } from "@/lib/operator.ts";
 import styles from "./frame.module.css";
-
-export const REPOSITORY = "https://github.com/PalmtreeBranch/frondsight";
+import { REPOSITORY } from "./offer";
 
 /**
  * What stands around every page that visitors of a hosted install can read. Its links are plain ones: each page is loaded as
