@@ -1,14 +1,15 @@
 "use server";
 import { refresh } from "next/cache";
+import * as invitations from "@/lib/accounts/invitations.ts";
+import { inviteAgain, withdraw } from "@/lib/accounts/invitations.ts";
+import { changeRole, leave, removePerson, rename } from "@/lib/accounts/people.ts";
 import { onlyHosted, onlySelfHosted, openWorkspace, type Role } from "@/lib/auth/access.ts";
 import { setPassword } from "@/lib/auth/password.ts";
 import { checkEmail } from "@/lib/auth/rules.ts";
 import { requireMember } from "@/lib/auth/session.ts";
-import { one, sql, tx, type Queryable } from "@/lib/core/db.ts";
-import { hosted } from "@/lib/core/env.ts";
+import { one, tx, type Queryable } from "@/lib/core/db.ts";
 import { hashPassword, randomToken } from "@/lib/core/secret.ts";
-import { forgetSite } from "@/lib/core/sites.ts";
-import { checkWorkspaceName, homeWorkspace } from "@/lib/workspace/workspaces.ts";
+import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { idOf, run } from "./run.ts";
 
 /** The people of a workspace, which on an install of one's own is everybody. */
@@ -49,35 +50,19 @@ export const resetPassword = async (id: string) => run(async () => {
   return { email: member.email, password };
 });
 
-/** On an install of one's own this deletes the person. On a service they lose this workspace, and keep their account and the others. The apps that they connected end with it, keys go on working. */
-export const removeMember = async (workspaceId: string, id: string) => run(async () => {
-  const { member: me, workspace } = await openWorkspace(workspaceId, "admin", { locked: "fine" }), whom = idOf(id);
-  if (me.id === whom) throw new Error("You cannot remove yourself.");
-  const changed = await tx(async db => {
-    const person = await hold(db, workspace.id, me.id, whom);
-    if (!person) return [];
-    if (!hosted()) { await db.query("delete from frondsight.members where id = $1", [person.id]); return []; }
-    await db.query("delete from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [workspace.id, person.id]);
-    return (await db.query("update frondsight.sites set alert_emails = array_remove(alert_emails, $2) where workspace_id = $1 and $2 = any(alert_emails) returning id", [workspace.id, person.email])).rows.map(site => site.id as string);
-  });
-  changed.forEach(forgetSite); refresh();
-});
-export const setRole = async (workspaceId: string, id: string, role: Role) => run(async () => {
-  const { member: me, workspace } = await openWorkspace(workspaceId, "admin", { locked: "fine" }), whom = idOf(id), next: Role = role === "admin" ? "admin" : "viewer";
-  if (me.id === whom) throw new Error("Another admin has to change your role.");
-  await tx(async db => {
-    const person = await hold(db, workspace.id, me.id, whom);
-    if (!person) return;
-    await db.query("update frondsight.workspace_members set role = $3 where workspace_id = $1 and member_id = $2", [workspace.id, person.id, next]);
-    // An invitation is worth as much as whoever sent it. When somebody is removed, the database takes theirs along.
-    if (next !== "admin") await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2", [workspace.id, person.id]);
-  });
-  refresh();
-});
+/* From here on the engine decides and refuses. `locked: "fine"`: all of this also works in a locked workspace, and `invite` refuses there by itself. */
 
-/** The name that the workspace goes by, in the menu and in mails. An install of one's own has only one, which has no name that anybody sees. */
-export const renameWorkspace = async (workspaceId: string, name: string) => run(async () => {
-  onlyHosted(); const { workspace } = await openWorkspace(workspaceId, "admin", { locked: "fine" }), given = checkWorkspaceName(name);
-  await sql("update frondsight.workspaces set name = $2 where id = $1", [workspace.id, given]); refresh();
-  return { name: given };
+const inside = (workspaceId: string, role?: "admin") => openWorkspace(workspaceId, role, { locked: "fine" });
+
+export const removeMember = async (workspaceId: string, id: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); await removePerson(member.id, workspace.id, id); refresh(); });
+export const setRole = async (workspaceId: string, id: string, role: Role) => run(async () => { const { member, workspace } = await inside(workspaceId, "admin"); await changeRole(member.id, workspace.id, id, role); refresh(); });
+export const invite = async (workspaceId: string, form: FormData) => run(async () => {
+  onlyHosted(); const { member, workspace } = await inside(workspaceId, "admin"), asked = await invitations.invite(member.id, workspace.id, { email: form.get("email"), role: form.get("role") });
+  refresh();
+  return asked;
 });
+export const resendInvitation = async (workspaceId: string, id: string) => run(async () => { onlyHosted(); const { member, workspace } = await inside(workspaceId, "admin"), asked = await inviteAgain(member.id, workspace.id, id); refresh(); return asked; });
+export const withdrawInvitation = async (workspaceId: string, id: string) => run(async () => { onlyHosted(); const { member, workspace } = await inside(workspaceId, "admin"), gone = await withdraw(member.id, workspace.id, id); refresh(); return gone; });
+export const renameWorkspace = async (workspaceId: string, name: string) => run(async () => { onlyHosted(); const { member, workspace } = await inside(workspaceId, "admin"), named = await rename(member.id, workspace.id, name); refresh(); return named; });
+/** No refresh(): the page of the workspace is gone for them. The button leads to /account. */
+export const leaveWorkspace = async (workspaceId: string) => run(async () => { onlyHosted(); const { member, workspace } = await inside(workspaceId); return leave(member.id, workspace.id); });
