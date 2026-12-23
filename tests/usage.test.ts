@@ -286,7 +286,7 @@ describe("the lines in front of what comes with a key", () => {
 
 describe("the script at the door of a hosted install", () => {
   const post = async (hit: object, headers = from()) => { const answer = await openE(new Request("http://localhost/api/e", { method: "POST", headers, body: JSON.stringify(hit) })); return `${answer.status} ${answer.headers.get("x-frondsight")}`; };
-  const view = (more: object = {}) => ({ s: "s1", n: "$pageview", u: "https://acme.com/", k: randomUUID(), ...more }), ip = (n: number) => from(`10.${n >> 16}.${(n >> 8) & 255}.${n & 255}`);
+  const view = (more: object = {}) => ({ s: "s1", n: "$pageview", u: "https://acme.com/", k: randomUUID(), ...more }), ip = (n: number, ua?: string) => from(`10.${n >> 16}.${(n >> 8) & 255}.${n & 255}`, ua);
   const stored = async () => (await sql("select (select count(*) from frondsight.events) as events, (select count(*) from frondsight.sessions) as visits"))[0];
   const seen = async (workspace: string) => { await written(true); return (await sql("select coalesce(sum(events), 0) as events, coalesce(sum(refused), 0) as refused, coalesce(sum(slowed), 0) as slowed from frondsight.usage where workspace_id = $1", [workspace]))[0]; };
   const open = async (...args: Parameters<typeof workspaceIn>) => { const workspace = await workspaceIn(...args); await makeSite("s1", { workspace_id: workspace, hostnames: ["acme.com"] }); return workspace; };
@@ -337,10 +337,11 @@ describe("the script at the door of a hosted install", () => {
   it("turns away what comes on top of a thousand that wait for one site, and says so in the log", async () => {
     const workspace = await open("active"), said = vi.spyOn(console, "error").mockImplementation(() => {}); await makeSite("s2"); const all: Promise<string>[] = []; let other: Promise<string>;
     await held(async () => {
-      for (let i = 0; i < 1_000; i++) all.push(post(view(), ip(i))); await until(async () => expect(await blocked()).toBe(4));
+      // Four are at the database. The rest are robots: they wait like everybody else, and cost nothing afterwards.
+      for (let i = 0; i < 1_000; i++) all.push(post(view(), ip(i, i < 4 ? undefined : "Googlebot/2.1"))); await until(async () => expect(await blocked()).toBe(4));
       expect(await Promise.all([post(view(), ip(1_001)), post(view(), ip(1_002))])).toEqual(["503 busy", "503 busy"]); other = post(view({ s: "s2" }));
     });
-    expect(new Set(await Promise.all(all))).toEqual(new Set(["202 ok"])); expect(await other!).toBe("202 ok"); expect(await stored()).toEqual({ events: 1_001, visits: 1_001 }); expect(await expectCounted(workspace)).toMatchObject({ events: 1_000 });
+    const answers = await Promise.all(all); expect([answers.filter(answer => answer === "202 ok").length, answers.filter(answer => answer === "202 bot").length]).toEqual([4, 996]); expect(await other!).toBe("202 ok"); expect(await stored()).toEqual({ events: 5, visits: 5 }); expect(await expectCounted(workspace)).toMatchObject({ events: 4 });
     expect(said.mock.calls).toEqual([["[frondsight] page views are turned away, because too many wait or the database does not answer."]]); expect(await post(view(), ip(1_003))).toBe("202 ok");
   });
   it("tries again when the connection was lost, and stores and counts everything once", async () => {
