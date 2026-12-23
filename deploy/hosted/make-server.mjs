@@ -183,7 +183,8 @@ async function main() {
   await step("Key for signing in", server ? "stays the one that the server was made with" : key && "is there", `added, from ${file}`, async () => {
     key = (await call("POST", "/ssh_keys", { name: `${name} ${print.slice(0, 11)}`, public_key: asked.key, labels: LABELS })).ssh_key;
   });
-  await step("Firewall", firewall && "is there", "made, and lets in 22, 80 and 443 over TCP, and a ping", async () => {
+  const before = !server || server.public_net.firewalls?.some(({ id }) => id === firewall?.id);
+  await step("Firewall", firewall && (before ? "is there" : "is there, but the server is not behind it. Its page in the console can change that"), "made, and lets in 22, 80 and 443 over TCP, and a ping", async () => {
     const rule = (protocol, port, description) => ({ direction: "in", source_ips: ["0.0.0.0/0", "::/0"], protocol, port, description });
     const rules = [rule("tcp", "22", "Signing in"), rule("tcp", "80", "Certificates, and the way to 443"), rule("tcp", "443", "The service"), rule("icmp", undefined, "Ping")];
     const said = await call("POST", "/firewalls", { name, rules, labels: LABELS, ...(server && { apply_to: [{ type: "server", server: { id: server.id } }] }) });

@@ -99,6 +99,8 @@ describe.concurrent("the second time", () => {
   test("it puts a firewall in front of the server again when there is none", async ({ desk: { company, run, complete } }) => {
     await run(ALL); company.firewalls.length = 0; company.servers[0].public_net.firewalls = [];
     expect((await run(ALL)).code).toBe(0); complete();
+    // Somebody can have a reason to take it away. So it is said, and not changed.
+    company.servers[0].public_net.firewalls = []; expect((await run(ALL)).step("Firewall")).toBe("is there, but the server is not behind it. Its page in the console can change that"); expect(company.servers[0].public_net.firewalls).toEqual([]);
   });
   // An answer that is lost on the way back is the hard case, because the thing is there and nobody was told.
   it.each<[string, Trouble]>([["refused", { status: 503, code: "unavailable" }], ["lost on the way there", "lost before"], ["lost on the way back", "lost after"]])("it goes on where it stopped, whichever request was %s", async (_words, trouble) => {
