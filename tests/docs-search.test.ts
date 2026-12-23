@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { hostedOn, makeMember, reset, stop } from "./helpers.ts";
 
 afterAll(stop);
-let off = () => {}; afterEach(() => { off(); off = () => {}; });
+let off = () => {}; afterEach(() => { off(); off = () => {}; vi.useRealTimers(); });
 const first = (question: string) => search(question)[0]?.to, places = (question: string) => search(question).map(({ to }) => to), lineOf = (question: string, at = 0) => search(question)[at].line.map(([text]) => text).join("");
 
 describe("looking something up", () => {
@@ -82,6 +82,8 @@ describe("the page and the list below the field", () => {
   });
   it("turn one address away that asks all the time, and nobody else", async () => {
     off = hostedOn({ TRUSTED_PROXY_HOPS: "1" }); const stranger = await signedIn(), from = (ip: string) => ({ "x-forwarded-for": ip }); let last = 200;
+    // All in one moment: a machine with a lot to do would take so long that some are allowed again.
+    vi.useFakeTimers({ toFake: ["Date"] });
     for (let i = 0; i < 61; i++) last = (await ask(stranger, "mrr", from("203.0.113.9"))).status;
     expect(last).toBe(429); expect((await ask(stranger, "mrr", from("203.0.113.10"))).status).toBe(200);
     stranger.headers.set("x-forwarded-for", "203.0.113.9"); expect(words(await open(stranger, "mrr"))).toContain("That was a lot of searches in a short time.");
