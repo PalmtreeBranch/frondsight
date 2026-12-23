@@ -64,7 +64,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         tax === "automatic" && "The VAT is worked out from the address and the VAT number that you give at checkout.",
         "The first payment is taken when the plan begins, and each further one at the start of its month or year. The Plan tab of your workspace leads to your invoices and to the way you pay.",
         `${f.renews} We do not write to you before that.`,
-        `${f.change} When more is left than the new one costs, the rest counts towards your next payments. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
+        `${f.change} When more is left than the new one costs, the rest counts towards your next payments, also those of a later plan. It is not paid out. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
         `${f.failed} If it is still open then, the plan ends, and the open invoice with it. If you dispute a payment at your bank, the plan ends at once.`),
 
       part("leaving", "Cancelling and leaving",
