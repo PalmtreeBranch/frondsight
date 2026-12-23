@@ -1,0 +1,103 @@
+/** What the cards of a database and of Stripe say on both kinds of install, and that nothing secret comes to the browser with them. */
+import { signedIn } from "./signed-in.ts";
+import { hostedOn, inDays, insert, makeMember, makeSite, reset, stop, workspaceIn } from "./helpers.ts";
+import { createElement, type ComponentType } from "react";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Settings from "../app/[site]/settings/page.tsx";
+import { Providers } from "../components/app/providers.tsx";
+import { hosted } from "../lib/core/env.ts";
+import { encrypt } from "../lib/core/secret.ts";
+import type { State } from "../lib/workspace/standing.ts";
+
+/** What the parts that run in the browser are given. All of it stands in the page, shown or not. */
+const { given, watched } = vi.hoisted(() => { const given: unknown[] = []; return { given, watched: (parts: Record<string, any>) => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, (props: object) => { given.push(props); return part(props); }])) }; });
+vi.mock("@/components/app/source-card", async real => watched(await real<object>()));
+vi.mock("@/components/app/source-builder", async real => watched(await real<object>()));
+vi.mock("@/components/app/stripe-card", async real => watched(await real<object>()));
+
+const SECRET = "open-sesame", NOTE = "They owe us money", ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+let off = () => {};
+beforeEach(reset);
+afterEach(() => { const all = JSON.stringify(given.splice(0)); off(); off = () => {}; expect(all).toContain("siteId"); for (const text of [SECRET, NOTE, '_enc"']) expect(all).not.toContain(text); });
+afterAll(stop);
+
+/** A site with its admin, in a workspace of a service that stands like this, or on an install of one's own. `tab` gives the words of a tab in its settings, and where the links there lead. */
+async function siteIn(state?: State, extra?: Record<string, unknown>) {
+  if (state) off = hostedOn();
+  const workspace = state && await workspaceIn(state, extra); await makeSite("s1", workspace ? { workspace_id: workspace } : {}); const jo = await signedIn(await makeMember("jo@example.com", "admin", workspace)); jo.finishes = false;
+  return { workspace, plans: `/workspace/${workspace}`, tab: async (name: "database" | "stripe") => {
+    const html: string = await jo.show(props => createElement(Providers, { service: { hosted: hosted(), support: "support@example.com" }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: name });
+    for (const text of [SECRET, NOTE]) expect(html).not.toContain(text);
+    return { words: html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " "), links: [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]) };
+  } };
+}
+/** More than any plan has room for, also with what is kept free for payments. */
+const fill = (workspace?: string) => insert("usage", { workspace_id: workspace, day: inDays(0), events: 100_000_000 });
+const LOCKED: [name: string, state: State, extra: Record<string, unknown>, why: RegExp][] = [
+  ["whose trial is over", "ended", {}, /trial of this workspace has ended/g], ["that takes nothing in any more", "ended", { ended_at: inDays(-20) }, /trial of this workspace has ended/g],
+  ["that never had a plan", "new", {}, /no plan yet/g], ["that is suspended", "suspended", { suspended_for: NOTE }, /workspace is suspended/g],
+];
+
+describe("the card of a database", () => {
+  const mapping = JSON.stringify({ events: [{ name: "orders", table: "shop.orders", id: "id", cursor: "at", time: "at", event: "ordered", account: "team_id" }] }), wrong = "The user name or the password is wrong.", place = "frondsight_reader@db.example.com:5432/shop";
+  const source = (over: Record<string, unknown> = {}) => insert("sources", { site_id: "s1", name: "Shop", mapping, created_at: ago(9_000), ...(hosted() ? { address_enc: encrypt(`postgres://${place.replace("@", `:${SECRET}@`)}`) } : { url_env: "SOURCE_SHOP_URL" }), ...over });
+
+  it.each<[name: string, row: Record<string, unknown>, says: string[], never: string[]]>([
+    ["waits for its first turn", {}, ["Is read for the first time in a moment", " On ", "Read now"], ["Failing"]],
+    ["waits after a change", { wanted_at: ago(0), last_started_at: ago(4), last_ok_at: ago(3) }, ["Is read in a moment", "Read now"], ["first time"]],
+    ["is read for the first time", { last_started_at: ago(1) }, ["Reading for the first time"], ["Failing"]],
+    ["has been read", { last_started_at: ago(3), last_ok_at: ago(2) }, ["Last read 2 min ago"], ["first time"]],
+    ["failed", { last_started_at: ago(1), last_ok_at: ago(3), last_error: wrong }, ["Tried again in 4 minutes", "Failing", "The last read failed", wrong, "Read now"], []],
+    ["is paused, whatever was wrong with it before", { enabled: false, last_started_at: ago(1), last_error: wrong }, ["Nothing is read until you resume it", "Paused", "Resume"], ["Failing", wrong, "Read now"]],
+  ])("says how one is doing that %s", async (_, row, says, never) => {
+    const { tab } = await siteIn("active"); await source(row); const { words } = await tab("database");
+    for (const text of [place, "Connect another database", ...says]) expect(words).toContain(text); for (const text of never) expect(words).not.toContain(text);
+  });
+
+  it("calls a full month what it is, and not a failure", async () => {
+    const { workspace, plans, tab } = await siteIn("active"); await source({ last_started_at: ago(1) }); await fill(workspace);
+    const { words, links } = await tab("database"); expect(words).toMatch(/Waiting .*Nothing is read right now.*far more than its plan holds/); expect(words).not.toMatch(/Failing|failed/); expect(links).toContain(plans);
+  });
+
+  it.each(LOCKED)("leaves only the way out in a workspace %s", async (_, state, extra, why) => {
+    const { plans, tab } = await siteIn(state, extra); await source({ last_started_at: ago(3), last_ok_at: ago(2) }); const { words, links } = await tab("database");
+    expect(words.match(why)).toHaveLength(1); expect(words).toContain("Manage"); expect(words).not.toMatch(/Read now|Look at the tables|Connect another/);
+    // One link is in the head of the page. A plan does not help somebody who is suspended.
+    expect(links.filter(link => link === plans)).toHaveLength(state === "suspended" ? 1 : 2);
+  });
+
+  it("says that there is no room for one more before somebody looks for an address", async () => {
+    const { tab } = await siteIn("trial"); await source(); await source({ name: "Billing" }); const { words } = await tab("database");
+    expect(words).toContain("During the trial a workspace has room for 2 databases. Choose a plan to add more."); expect(words).not.toContain("Connect another");
+  });
+
+  it("asks for an address on a service, and says where it calls from", async () => {
+    const { tab } = await siteIn("active"); process.env.OUTGOING_IP = "203.0.113.7"; const { words } = await tab("database");
+    expect(words).toMatch(/Address of your database.*Where to find it.*let 203\.0\.113\.7 through/); expect(words).not.toMatch(/\.env|SOURCE_/);
+  });
+
+  it("asks for a setting on an install of one's own, and keeps the words it had there", async () => {
+    const { tab } = await siteIn(); await source({ last_started_at: ago(5), last_error: wrong }); const { words } = await tab("database");
+    expect(words).toMatch(/Not read yet.*Failing.*Sync now.*The last sync failed/); expect(words).not.toMatch(/Tried again|Read now|Address of your database/);
+  });
+});
+
+describe("the card of Stripe", () => {
+  const link = (over: Record<string, unknown> = {}) => insert("stripe_connections", { site_id: "s1", key_enc: encrypt(`rk_live_${SECRET}`), key_end: "7890", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
+
+  it("says when a key fails", async () => {
+    const { tab } = await siteIn("active"); await link({ error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }); const { words } = await tab("stripe");
+    expect(words).toMatch(/with the key that ends in 7890.*Failing.*Ask now.*Stripe could not be read.*does not know this key any more/); expect(words).not.toContain("Waiting");
+  });
+
+  it("calls a full month what it is, and not a failure of the key", async () => {
+    const { workspace, plans, tab } = await siteIn("active"); await link({ stage: "invoices", ok_at: null, counts: '{"customers": 91}' }); await fill(workspace); const { words, links } = await tab("stripe");
+    expect(words).toMatch(/Waits until this workspace has room again.*Waiting.*Nothing is read from Stripe right now/); expect(words).not.toMatch(/Failing|could not be read|Reading everything/); expect(links).toContain(plans);
+  });
+
+  it.each(LOCKED)("leaves only the way out in a workspace %s", async (_, state, extra, why) => {
+    const { plans, tab } = await siteIn(state, extra), before = await tab("stripe"); expect(before.words).toMatch(why); expect(before.words).not.toMatch(/Open Stripe|Restricted key|webhook/i);
+    await link(); const { words, links } = await tab("stripe"); expect(words.match(why)).toHaveLength(1); expect(words).toContain("Manage"); expect(words).not.toMatch(/Ask now|webhook/i);
+    expect(links.filter(link => link === plans)).toHaveLength(state === "suspended" ? 1 : 2);
+  });
+});
