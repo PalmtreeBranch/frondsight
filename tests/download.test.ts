@@ -1,10 +1,12 @@
+import { crc32, inflateRawSync } from "node:zlib";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pool } from "../lib/core/db.ts";
 import { isBusy } from "../lib/core/gate.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { closeSite } from "../lib/workspace/close.ts";
-import { download, FILES, mayDownload, type Days } from "../lib/workspace/download.ts";
+import { download, EVERYTHING, FILES, mayDownload, type Days } from "../lib/workspace/download.ts";
+import { zip } from "../lib/zip.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 
 let off = () => {}, n = 0;
@@ -238,5 +240,43 @@ describe("who may, and how many at a time", () => {
   it("ends at thirty files in a row", async () => {
     const { site, me } = await shop(); vi.spyOn(Date, "now").mockReturnValue(Date.now()); for (let i = 0; i < 100; i++) mayDownload(site, "links"); for (let i = 0; i < 30; i++) await get(me, site, "links");
     const error = await download(me, site, "links").catch(error => error); expect(error.message).toBe("This workspace has downloaded a lot of files in the last hour. Try again in a few minutes."); expect(isBusy(error)).toBe(true); expect(() => mayDownload(site, "links")).toThrow("in the last hour"); expect(limits.download.allow("somebody else")).toBe(true);
+  });
+});
+
+/** The files in an archive, found the way a program finds them: through the list at its end. */
+function unpack(archive: Uint8Array, most = 0xffffffff): Record<string, string> {
+  const file = Buffer.from(archive), far = (at: number) => Number(file.readBigUInt64LE(at)), end = file.lastIndexOf("PK\x05\x06"), found: Record<string, string> = {}; let at = file.readUInt32LE(end + 16); if (at === 0xffffffff) at = far(far(end - 12) + 48);
+  for (let left = file.readUInt16LE(end + 10); left > 0; left--) {
+    expect(file.toString("latin1", at, at + 4)).toBe("PK\x01\x02"); const title = file.readUInt16LE(at + 28), more = file.readUInt16LE(at + 30), rest = at + 46 + title, name = file.toString(file.readUInt16LE(at + 8) & 0x800 ? "utf8" : "latin1", at + 46, rest), [size, packed, start] = more ? [far(rest + 4), far(rest + 12), far(rest + 20)] : [file.readUInt32LE(at + 24), file.readUInt32LE(at + 20), file.readUInt32LE(at + 42)]; expect(!!more, name).toBe(Math.max(size, packed, start) >= most);
+    expect(file.toString("utf8", start + 30, start + 30 + title)).toBe(name); const from = start + 30 + title + file.readUInt16LE(start + 28), text = inflateRawSync(file.subarray(from, from + packed)); expect([text.length, crc32(text)], name).toEqual([size, file.readUInt32LE(at + 16)]);
+    // What reads it from the front finds the same after the file.
+    expect([file.toString("latin1", from + packed, from + packed + 4), file.readUInt32LE(from + packed + 4)]).toEqual(["PK\x07\x08", crc32(text)]); found[name] = text.toString(); at = rest + more;
+  }
+  return found;
+}
+const whole = async (stream: ReadableStream<Uint8Array>) => new Response(stream).bytes();
+
+describe("everything in one archive", () => {
+  it("has every file as it would come on its own, and counts as one download", async () => {
+    const { site, me } = await shop({ timezone: "Europe/Stockholm" }); await fill(site); await events(site, 6_000); vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    for (const days of [{}, { from: "2027-03-02", to: "" }, { from: "2027-03-01", to: "2027-03-01" }]) {
+      const alone: Record<string, string> = {}; for (const { table } of FILES) { const file = await download(me, site, table, days); alone[file.name] = await text(file.stream); limits.download.allow(site.workspace_id, -1); }
+      const file = await download(me, site, EVERYTHING, days), today = new Date().toLocaleDateString("sv-SE", { timeZone: site.timezone }); expect([file.name, file.type, file.size]).toEqual([`acme-${days.from ? `${days.from}-to-` : ""}${days.to || today}.zip`, "application/zip", undefined]);
+      const files = unpack(await whole(file.stream)); expect(Object.keys(files)).toEqual(Object.keys(alone)); expect(files).toEqual(alone); limits.download.allow(site.workspace_id, -1);
+    }
+    for (let i = 0; i < 29; i++) limits.download.allow(site.workspace_id); await whole((await download(me, site, EVERYTHING)).stream); expect(() => mayDownload(site, EVERYTHING)).toThrow("in the last hour");
+    for (const days of [{ from: "2027-02-30" }, { from: "2027-03-02", to: "2027-03-01" }]) expect(() => mayDownload(site, EVERYTHING, days)).toThrow();
+  });
+  it("is there for a site that has nothing yet", async () => { const { site, me } = await shop(), files = Object.entries(unpack(await whole((await download(me, site, EVERYTHING)).stream))); expect(files).toHaveLength(FILES.length); expect(files.filter(([, file]) => file).map(([name]) => name)).toEqual([expect.stringMatching(/^acme-settings-/)]); });
+  it("keeps its place from the first file to the last, reads when the browser asks, and gives the place back however it ends", async () => {
+    const { site, me } = await shop(); await fill(site); await events(site, 6_000); const asked = questions(), reader = (await download(me, site, EVERYTHING)).stream.getReader(); let parts = 0;
+    for (let part = await reader.read(); !part.done; part = await reader.read()) { parts++; expect(() => mayDownload(site, "links"), `after ${parts}`).toThrow(SECOND); const before = asked.length; await new Promise(resolve => setImmediate(resolve)); expect(asked.length).toBe(before); } expect(parts).toBeGreaterThan(3 * FILES.length); mayDownload(site, "links");
+    const left = (await download(me, site, EVERYTHING)).stream.getReader(); await left.read(); await left.read(); await left.cancel(); mayDownload(site, "links");
+    const lost = (await download(me, site, EVERYTHING)).stream.getReader(); await lost.read(); await sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [me]); await expect((async () => { while (!(await lost.read()).done); })()).rejects.toThrow("no longer for whoever downloads it"); mayDownload(site, "links");
+  });
+  it("can be larger than four bytes can say", async () => {
+    // Four gigabytes would take a minute here, so a smaller number stands for the largest one.
+    const pages = async function* (...texts: string[]) { for (const text of texts) yield Buffer.from(text); }, files = () => [{ name: "käse-日本.jsonl", pages: pages("one\n".repeat(99), "two\n") }, { name: "empty.jsonl", pages: pages("") }, { name: "none.jsonl", pages: pages() }], wanted = { "käse-日本.jsonl": `${"one\n".repeat(99)}two\n`, "empty.jsonl": "", "none.jsonl": "" };
+    for (const most of [undefined, 1, 100, 150]) { const parts: Uint8Array[] = []; for await (const part of zip(files(), new Date("2027-03-01T10:20:31Z"), most)) parts.push(part); expect(unpack(Buffer.concat(parts), most), String(most)).toEqual(wanted); }
   });
 });
