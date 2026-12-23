@@ -24,7 +24,7 @@ Account and user ids are still personal data under GDPR when you can connect the
 
 ## Keep less
 
-**Settings → Site → Keep visits and events** deletes them after the time you choose. Payments, accounts and leads stay, so revenue adds up over the years. A lead keeps the campaign it came from, and nothing else about its visit.
+**Settings → Site → Keep visits and events** deletes them after the time you choose. Payments, accounts and leads stay, so revenue adds up over the years. A lead keeps where its visit came from and the page it began on, and nothing else about that visit. Say so in your privacy policy.
 
 ## Delete someone
 
