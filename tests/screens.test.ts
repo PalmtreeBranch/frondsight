@@ -1,6 +1,7 @@
 /** What a service shows, and where: the start, the page of a workspace, the frames with their menus, and the sentences that an install of one's own says in another way. */
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { runInNewContext } from "node:vm";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as people from "../app/actions/people.ts";
@@ -13,6 +14,7 @@ import Home from "../app/page.tsx";
 import WorkspacePage, { generateMetadata } from "../app/workspace/[id]/page.tsx";
 import { Frame } from "../components/app/frame.tsx";
 import { Providers } from "../components/app/providers.tsx";
+import { setTheme } from "../components/app/theme.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import * as billing from "../lib/billing/billing.ts";
 import { hosted } from "../lib/core/env.ts";
@@ -152,6 +154,16 @@ describe("a new site", () => {
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
     const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An admin has to add the first site."); await makeSite("shop");
     const told = await show(vic, New); expect(words(told)).toContain("Only an admin can do this."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+  });
+});
+
+describe("the theme", () => {
+  // It stands in the head of every page as text, so nothing from around it may be missing there.
+  it("is the chosen one, or else the one of the system, and light when neither can be read", () => {
+    const theme = (chosen: string | null, dark: boolean, broken = false) => {
+      const root = { dataset: {} as { theme?: string } }; runInNewContext(`(${setTheme})()`, { document: { documentElement: root }, localStorage: { getItem: () => { if (broken) throw new Error("private window"); return chosen; } }, matchMedia: () => ({ matches: dark }) }); return root.dataset.theme;
+    };
+    expect([theme(null, true), theme(null, false), theme("light", true), theme("dark", false), theme("blue", true), theme(null, true, true)]).toEqual(["dark", "light", "light", "dark", "dark", "light"]);
   });
 });
 
