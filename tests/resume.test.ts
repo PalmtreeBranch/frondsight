@@ -187,6 +187,18 @@ describe("a read that stops at the end of a page", () => {
     expect(first + (await readSource(id)).subscriptions).toBe(71); expect(await running()).toBe(74);
   });
 
+  it("does not trouble whoever changed the mapping in the meantime with what it came upon", async () => {
+    await makeSite(); await fill({ orgs: 10, notes: 10 });
+    const id = await connect(only("orgs", "notes")), client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    try {
+      // The read waits for the notes. When it gets to them they are gone, and nobody wants to have them read any more.
+      await client.query("begin; lock table turns.notes in access exclusive mode"); const reading = readSource(id);
+      await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 50 });
+      await changeSource("s1", id, { name: "Shop", url_env: "SOURCE_TURNS_URL", mapping: only("orgs") });
+      await client.query("alter table turns.notes rename to away; commit"); expect((await reading).error).toBeDefined(); expect(await sourceOf(id)).toMatchObject({ last_error: null, last_ok_at: null });
+    } finally { await client.end(); await admin("alter table turns.away rename to notes"); }
+  });
+
   it("keeps what it had to say until the round is complete, and starts at the top after an error", async () => {
     await makeSite(); await fill({ orgs: 1_200, notes: 1_200 }); await admin("update turns.orgs set owner = 'jo@example.com' where id = 5");
     const id = await connect(only("orgs", "notes")), said = expect.arrayContaining([expect.stringMatching(/^orgs: some account ids look like personal data/)]);
@@ -231,8 +243,8 @@ describe("the database of a customer", () => {
   const day = (date: Date) => date.toISOString().slice(0, 10), LAST_YEAR = [-400, -390, -380, -370, -360].map(inDays);
 
   it("leaves out what has no more room, says how much, and counts it once however often it is read", async () => {
-    await begin(100); await notesOn(LAST_YEAR, 1_000);
-    const id = await give(only("notes")), days = { [day(LAST_YEAR[3])]: 1_000, [day(LAST_YEAR[4])]: 1_000 };
+    await begin(100); await notesOn(LAST_YEAR, 1_000); await fill({ orgs: 10 });
+    const id = await give(only("orgs", "notes")), days = { [day(LAST_YEAR[3])]: 1_000, [day(LAST_YEAR[4])]: 1_000 };
     // There is room for 2,400 from before the workspace was made, and that is looked at before every page.
     expect(await read(id)).toMatchObject({ events: 3_000 });
     expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at]).toEqual([3_000, days, { days }, 2_400]);
@@ -244,10 +256,13 @@ describe("the database of a customer", () => {
     // One that is written down only now, with a date from back then, is left out too. Nobody can tell whether it is new, so the number stays.
     await notesOn([LAST_YEAR[0]], 1); await admin("update turns.notes set updated_at = now() where id = 5001"); await read(id);
     expect(await refused()).toEqual({ ...days, [day(LAST_YEAR[0])]: 1 });
+    // For the same room nothing is read from the start, so this one is not come upon.
+    await notesOn([LAST_YEAR[1]], 1); await read(id); expect(await refused()).toEqual({ ...days, [day(LAST_YEAR[0])]: 1 });
 
-    // A larger plan has room for all of them, so everything is read again from the start.
-    await larger(1_000); expect(await read(id)).toMatchObject({ events: 2_001 });
-    expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at, (await listed()).warnings]).toEqual([5_001, {}, { days: {} }, null, []]);
+    // A larger plan has room for all of them, so everything is read again from the start. Only where something was left out, though.
+    await admin(`insert into turns.orgs values (9000, 'o_late', 'pro', ${OLD} - interval '1 day')`); await larger(1_000); expect(await read(id)).toMatchObject({ events: 2_002 });
+    expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at, (await listed()).warnings]).toEqual([5_002, {}, { days: {} }, null, []]);
+    expect(await sql("select 1 from frondsight.accounts where id = 'o_late'")).toEqual([]);
     expect(await read(id)).toMatchObject({ events: 0 });
   });
 
