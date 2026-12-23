@@ -425,6 +425,11 @@ describe("what is due", () => {
     // Somebody else became an admin. It is not lost.
     await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
   });
+  it("waits with the one message that nobody took, and with no other to the same people", async () => {
+    const id = await workspaceIn("trial", { trial_ends_at: after(2) }); await join(id); box.refuse = () => true; await care(); box.refuse = () => false;
+    await insert("usage", { workspace_id: id, day: day(NOW), events: 800_000 }); await care(after(1 / 288)); expect(mail()).toEqual(['jo@example.com: "Acme" has used 80% of its events for this month']);
+    await care(after(1.1 / 24)); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" ends on 7 March 2027']);
+  });
   it("stops as well when the mail server refuses us as the sender, because that is about every message", async () => {
     const server = await strict(/^MAIL/i);
     for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); await care(); server.close();
@@ -498,6 +503,10 @@ describe("a workspace with which something goes wrong", () => {
   it("keeps no other from its message", async () => {
     const look = unlucky(), real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>; for (let i = 0; i < 3; i++) await join(await workspaceIn("trial", { trial_ends_at: after(2) }), `person-${i}@example.com`);
     vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).endsWith("where w.id = $1 and w.closed_at is null")) look((args[1] as string[])[0]); return real(...args); }) as never); await care(); expect(mail()).toHaveLength(2);
+  });
+  it("keeps no other from its message, also when only its own address is refused", async () => {
+    let dead = ""; box.refuse = address => (dead ||= address) === address; for (let i = 0; i < 3; i++) await join(await workspaceIn("trial", { trial_ends_at: after(2) }), `person-${i}@example.com`);
+    await care(); expect(mail()).toHaveLength(2);
   });
   it("keeps no other from being closed when its time is over", async () => {
     const look = unlucky(); for (let i = 0; i < 3; i++) await insert("notices", { workspace_id: await workspaceIn("ended", { ...old, ended_at: before(60) }), kind: "deleting", period: day(before(60)), sent_at: before(14) });
