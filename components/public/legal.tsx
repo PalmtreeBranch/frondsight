@@ -63,7 +63,7 @@ const Blocks = ({ blocks }: { blocks: Block[] }): ReactNode => blocks.map((block
   </table>;
 });
 function List({ items }: { items: Item[] }) {
-  if (items[0]?.label) return <dl>{items.map(({ label, words }) => <div key={label}><dt>{label}</dt><dd><Say words={words} /></dd></div>)}</dl>;
+  if (items[0]?.label) return <dl>{items.map(({ label, words }, i) => <div key={i}><dt>{label}</dt><dd><Say words={words} /></dd></div>)}</dl>;
   return <ul className={cx(items[0]?.mark && styles.marked)}>{items.map(({ mark, words, list }, i) => <li key={i}>{mark && <span>{mark} </span>}<div><Say words={words} />{list && <List items={list} />}</div></li>)}</ul>;
 }
 const Say = ({ words }: { words: Words }): ReactNode => (typeof words === "string" ? words : words.map((word, i) => (typeof word === "string" ? word : <a key={i} className={ui.link} href={word.to}>{word.text}</a>)));

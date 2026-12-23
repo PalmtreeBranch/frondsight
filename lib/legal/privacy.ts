@@ -6,6 +6,8 @@ import { lines, mailTo, numbered, part, points, say, type Given, type Text, type
 
 /** Why something may be kept, in the words of article 6 of the GDPR. */
 const CONTRACT = "(Article 6(1)(b) of the GDPR)", LAW = "(Article 6(1)(c) of the GDPR)", INTEREST = "(Article 6(1)(f) of the GDPR)";
+/** The operator writes these words, with a full stop or without. */
+const stop = (text: string) => text.replace(/\.?$/, ".");
 const kept = (what: Words, why: Words, ground: Words, long: Words, from?: Words) => lines({ What: what, "Where from": from, "What for": why, "On what ground": ground, "How long": long });
 
 /**
@@ -13,7 +15,7 @@ const kept = (what: Words, why: Words, ground: Words, long: Words, from?: Words)
  * whoever pays. What customers send us about their own visitors stands in the data processing agreement.
  */
 export function privacy({ who, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors, abroad = us.filter(company => company.basis);
+  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors;
   const dpa = { text: "data processing agreement", to: "/dpa" }, measures = { text: "Annex III", to: "/dpa#annex-3" }, stripe = { text: "stripe.com/privacy", to: "https://stripe.com/privacy" };
   return {
     title: "Privacy",
@@ -86,9 +88,8 @@ export function privacy({ who, changed }: Given): Text {
 
       part("recipients", "Who gets it",
         us.length ? "These companies handle data for us, and may use it for nothing else:" : `No other company handles this data for us${paid ? ", apart from Stripe" : ""}.`,
-        us.length > 0 && { head: ["Company", "Country", "What for"], rows: us.map(({ name, country, purpose }) => [name, country, purpose]) },
-        abroad.length > 0 && say`When data goes to a country outside the European Economic Area, this is the ground. Write to ${mail} if you want a copy of it.`,
-        abroad.length > 0 && { list: abroad.map(({ name, basis }) => ({ label: name, words: basis! })) },
+        us.length > 0 && { list: us.map(({ name, country, purpose, basis }) => ({ label: name, words: [purpose, `Country: ${country}`, ...(basis ? [`Ground for handing data to this country: ${basis}`] : [])].map(stop).join(" ") })) },
+        us.some(company => company.basis) && say`A ground is named where data goes to a country outside the European Economic Area. Write to ${mail} if you want a copy of it.`,
         paid && "Stripe takes the payments. It handles data in other countries too, also outside the European Economic Area, and its own notice says on what ground.",
         "An app that you connect, such as Claude, can read the reports of the sites that you pick for it.",
         "Authorities get what a law makes us hand over.",

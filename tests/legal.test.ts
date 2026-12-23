@@ -34,7 +34,7 @@ const INSTALLS: Record<string, Record<string, string | undefined>> = {
   "none wherever it is allowed": { OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none" },
   "none, no backups and nothing to buy": { ...FREE, OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none", BACKUP_DAYS: "0" },
   "backups for a day, and a site of its own": { BACKUP_DAYS: "1", OWN_SITE: "abcdefghijkl" },
-  "companies inside and outside the EEA": { SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Email | Standard contractual clauses, Decision (EU) 2021/914" },
+  "companies inside and outside the EEA": { SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Email. | Standard contractual clauses, Decision (EU) 2021/914; Example Hosting GmbH | Finland | A second copy of the backups" },
 };
 const party = { company: "Acme A/S", country: "Denmark", address: "Example Road 2, 1000 Copenhagen", number: "12 34 56 78", acceptedBy: "jo@example.com" };
 const PARTIES = { "nobody yet": undefined, "a party": party, "a party without an address": { company: "Acme A/S", country: "Denmark", acceptedBy: "jo@example.com" } };
@@ -277,6 +277,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("4c75db966d6fbc5eb81ac0480abe547f93ae8900a6e3c4b3b10ecd27218477a6");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("6a12a3a39a5863ae67e063aac1fac5142b0add3b4b91e9d1b4b0669eb2b258d0");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

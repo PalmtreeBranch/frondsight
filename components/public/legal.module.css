@@ -39,7 +39,7 @@
 .text dl > div { display: grid; grid-template-columns: minmax(0, 11.5rem) minmax(0, 1fr); gap: 2px 20px; padding-block: 10px; }
 .text dl > div + div { border-top: 1px solid var(--border); }
 .text dt { color: var(--text-secondary); }
-.text table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.text table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 .text :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; font-weight: 400; }
 .text thead th { color: var(--text-secondary); font-size: var(--text-sm); }
 .text :is(th, td):last-child { padding-right: 0; }
