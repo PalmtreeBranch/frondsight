@@ -121,7 +121,9 @@ Railway, Render, Fly, Coolify and others can build the `Dockerfile`. Give it a P
 
 ## On Vercel or another serverless host
 
-This should work, but it is not covered by the tests. Set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, sends alerts and summaries, and does the small work in the background, so an alert comes as soon as the next call.
+Good enough to try it, and not for every day yet. The app builds and runs there, and page views arrive, also with the database at Supabase. Two things go wrong when the host puts an instance to sleep: one that falls asleep while it starts can keep all others waiting, and after a pause a page can hang for up to two minutes on a connection that is gone. For every day, take a server or a host for containers.
+
+To try it, set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every minute with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, sends alerts and summaries, and does the small work in the background, so an alert comes with the next call. The first read of a large database takes longer there, because it goes on only while a call runs.
 
 ## Regions and cities
 

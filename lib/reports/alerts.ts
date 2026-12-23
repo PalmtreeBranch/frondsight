@@ -38,7 +38,7 @@ function inside(value: unknown, name: string): Record<string, unknown> {
   return found as Record<string, unknown>;
 }
 /** What each kind takes, and what a condition does. */
-const TAKES: Record<Kind, readonly string[]> = { event: ["event", "once", "only"], payment: ["which", "from", "only"], trial: ["what", "only"], traffic: ["jump", "stop"], stuck: ["after", "until", "hours"], quiet: ["event", "days"], likely: [], shield: [], broken: [] };
+const TAKES: Partial<Record<Kind, readonly string[]>> = { event: ["event", "once", "only"], payment: ["which", "from", "only"], trial: ["what", "only"], traffic: ["jump", "stop"], stuck: ["after", "until", "hours"], quiet: ["event", "days"] };
 const HAPPENS = ["event", "page"], ONLY = ["field", "op", "value"];
 /** A slip in a condition is refused like one in any other field. Left out in silence, the alert would tell far more than somebody asked for. */
 function conditionsOf(kind: Kind, value: unknown): Record<string, unknown> {
@@ -46,7 +46,7 @@ function conditionsOf(kind: Kind, value: unknown): Record<string, unknown> {
     const wrong = value && typeof value === "object" ? Object.keys(value).find(name => !known.includes(name)) : undefined;
     if (wrong !== undefined) throw new Error(`There is no field called ${JSON.stringify(wrong.slice(0, 80))} in ${where}. ${known.length ? `The fields are ${new Intl.ListFormat("en").format(known)}.` : "It takes none."}`);
   };
-  fields(given, TAKES[kind], `the conditions of ${kind}`);
+  fields(given, TAKES[kind] ?? [], `the conditions of ${kind}`);
   for (const name of ["once", "jump", "stop"]) if (given[name] !== undefined) yes(given[name], name);
   if (given.only !== undefined && !Array.isArray(given.only)) throw new Error('only must be a list, for example [{"field":"country","op":"is","value":"SE"}].');
   for (const one of (given.only ?? []) as unknown[]) fields(one, ONLY, "only");
