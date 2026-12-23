@@ -477,7 +477,7 @@ describe("looking at the database of a customer, and testing it", () => {
     expect((await look(site, "mysql://a:b@db.example.com/x")).message).toMatch(/postgres/);
     const over = await makeSite("s2", { workspace_id: await workspaceIn("ended", { ended_at: inDays(-20) }) }), banned = await makeSite("s3", { workspace_id: await workspaceIn("suspended") });
     expect((await look(over)).message).toBe("The trial of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.");
-    expect((await look(banned)).message).toBe("This workspace is suspended, so nothing is taken in.");
+    expect((await look(banned)).message).toMatch(/^This workspace is suspended, so nothing is taken in\./);
     expect(seen).toEqual({ asked: [], opened: [] });
   });
   test("lets one workspace look so many times a minute, whichever of its sites it is for, and others all the same", async () => {

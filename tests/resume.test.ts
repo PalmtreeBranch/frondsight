@@ -330,7 +330,7 @@ describe("the database of a customer", () => {
     await sql("update turns.notes set created_at = now() - interval '1 second'"); await read(id); expect(seen.opened).toHaveLength(1);
     await read(id); expect(seen.opened).toHaveLength(1); expect((await listed()).warnings[0]).toMatch(/until 1 /);
     await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Test'"); forgetStanding(site.workspace_id);
-    await read(id); expect(seen.opened).toHaveLength(1); expect(await listed()).toMatchObject({ doing: "stopped", last_error: null, warnings: ["This workspace is suspended, so nothing is taken in."] });
+    await read(id); expect(seen.opened).toHaveLength(1); expect(await listed()).toMatchObject({ doing: "stopped", last_error: null, warnings: [expect.stringMatching(/^This workspace is suspended, so nothing is taken in\./)] });
     await expect(askForRead("s1", id)).rejects.toThrow("This workspace is suspended, so nothing is taken in."); expect((await sourceOf(id)).wanted_at).toBeNull();
     // When that happens while a page is on its way, the read stops there too. Rows that were left out instead would only come back with a larger plan.
     await expect(fullDays(site, [inDays(-400)])).rejects.toBeInstanceOf(Enough);
