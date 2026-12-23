@@ -12,10 +12,18 @@ import { accountKeysSql, personSql, reachedSql, visitCountsSql } from "./people.
 /**
  * What every report can be narrowed by, and the one place that says what that means.
  *
- * How to use it. A page or a report calls `filtersFor(subject, viewer, query)`, which gives the filters it can follow and, with a
- * reason for each, those it cannot. `whom()` in `whom.ts` then looks up once who a filter about people lets through. The
- * condition for a question comes from one of three functions, by what the question reads: `sessionWhere` for visits,
- * `eventsWhere` for events and `accountsWhere` for accounts. A filter means the same in all of them:
+ * How to use it. A page calls `narrowed()` of `lib/page.ts`, and a report for programs `narrowedBy()` of `lib/reports/args.ts`.
+ * Both give the filters that can be followed (`filtersFor`), with a reason for each that cannot, and look up once whom a filter
+ * about people lets through (`whom`). Hand those filters to every question. Its condition comes from one of these, by what it reads:
+ *
+ *   sessionWhere    the visits of a period
+ *   eventsIn        the events of a period. It brings along what it needs beside them, see `besideEvent`.
+ *   accountsWhere   accounts
+ *   userSql         users, by their account or else by their first visit
+ *   linkedSql       what belongs to an account, such as a subscription
+ *   peopleTests     what says who it was and nothing of a visit. Money and leads take the visit with the credit, see `attribution.ts`.
+ *
+ * A filter means the same in all of them:
  *
  *   Where from, pages, place, device, event   the visit itself. For an event without a visit and for an account, the visit that
  *                                             brought the account, as far as the account took it along.

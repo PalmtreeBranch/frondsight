@@ -63,8 +63,8 @@ export const unknownIn = (silent: Silent | null, noun: string): { notKnown?: str
 export const notKnown = async (site: Site, filters: Filters) => unknownIn(await silentAccounts(site, filters), site.account_noun);
 
 /**
- * For an answer that came out `empty`: which filter is in the way. `named` is the one event that it is about. Whoever reads a zero otherwise cannot tell a value that they
- * wrote wrong, such as Sweden for SE, from a country that nobody comes from.
+ * For an answer that came out `empty`: which filter is in the way. Whoever reads a zero otherwise cannot tell a page that they
+ * wrote wrong from one that nobody opened. `named` is the one event that the answer is about.
  */
 export async function nothingFits(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, of: Counted, empty: boolean, named?: string): Promise<{ nothingFits?: string }> {
   const tests = testsOf(filters);
