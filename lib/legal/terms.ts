@@ -43,7 +43,7 @@ export function terms({ who, party, at, changed }: Given): Text {
       paid && part("trial", "The trial",
         `${f.trial} ${f.trialEnds} ${f.trialOnce}`,
         `${f.trialRoom} It has room for fewer databases and alerts than a plan.`,
-        "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose."),
+        "If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."),
 
       paid && part("prices", "Plans and prices",
         { head: ["Plan", "Events a month", "A month", "A year"], rows: plans.map(plan => [plan.name, plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)]) },
@@ -69,7 +69,7 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("leaving", "Cancelling and leaving",
         f.leave,
-        paid && `${f.cancel} An admin does both on the Plan tab.`,
+        paid && `${f.cancel} An admin does both on the Plan tab. If a payment is open when you cancel, the plan ends at once, and the open invoice with it.`,
         paid && `${f.refund}${tax === "managed" ? " Stripe can still pay something back by its own rules. Its help pages for that are at support.link.com." : ""}`,
         `An admin can delete a site or the whole workspace on the Data tab. ${f.deleting} ${f.backups} When a workspace has been deleted, we confirm it to its admins by email.`,
         paid && "When you delete your workspace, its plan ends with it. Nothing more is charged, and what is left of the time you have paid for is not paid back.",

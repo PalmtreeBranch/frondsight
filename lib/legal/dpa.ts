@@ -98,7 +98,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "People see only the workspaces that they are in. Every page, every action and every answer checks that anew.",
           "Admins can change things, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",
-          "We take data over from your database only as a user that cannot change anything there. At Stripe we can only look things up: the code has no way to change anything."),
+          "We take data over from your database as a user without rights of its own to change anything there, in transactions that can only read. At Stripe we can only look things up: the code has no way to change anything."),
         about("running", `Keeping it running${who.backupDays ? ", and bringing it back" : ""}`,
           who.backupDays ? "There is a full backup every week and a partial one every day. Backups are encrypted and kept apart from the server." : NO_BACKUPS,
           who.backupDays > 0 && "When we have to go back to a backup, we delete again what was deleted since, before anybody gets in.",
