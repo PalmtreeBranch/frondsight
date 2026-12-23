@@ -1,0 +1,53 @@
+# Filters
+
+Every report can be narrowed: to a channel, to a country, to people who saw a page or did something, or to what you know about their account. Press **Filter** above a report, or the key `F`. Choose what to go by, how to compare, and one or more values. The list shows which values there are, with their numbers.
+
+What you chose stands above the report in words. Click it to change it. It goes along with the period when you open another report, and it stands in the address, so a link shows somebody else the same.
+
+- Several values of one filter mean any of them. Several filters have to fit all at once.
+- Ten filters are the most, with 50 values each.
+- `/blog/*` is every page below `/blog`.
+- What nobody knows can be chosen too, such as "Unknown country".
+- In the lists of the overview, a click on a row filters by it, and a click on a second row adds that one.
+
+## What you can filter by
+
+| | |
+| --- | --- |
+| Where from | Channel, service, referring site, campaign source, campaign medium, campaign, ad or link, search term. A service is a company behind all its addresses and tags, such as Google or ChatGPT. |
+| Pages | Page seen, first page, last page, host. |
+| Place | Country, region, city. |
+| Device | Device, browser, system. |
+| What they did | Event in the visit, reached on any day, number of visits. |
+| Customers | Every property of your accounts, such as their plan. |
+
+## What a filter asks
+
+**A visit.** Where from, pages, place, device and "Event in the visit" ask about one visit. An event belongs to the visit in which it happened, also when your server or a payment provider told of it.
+
+For money and new customers that is the visit that gets the [credit](attribution.md). For accounts, retention, recurring revenue and events from a server it is the visit that brought the account. For a funnel it is the visit of the first step.
+
+**A person.** The other three hold for somebody whichever visit you look at, and mean the same in every report:
+
+- "Reached on any day" is what somebody ever did, on this device or another one, on the website or in your product. Beside your own events it knows signed up, sent a lead, paid, renewed, refunded, and what subscriptions do. Whoever is signed in brings along what their account did.
+- "Number of visits" counts all visits of somebody. It knows only people who signed in or [agreed to be recognised](tracking.md#returning-visitors). Everybody else is new every day, so their visits cannot be counted.
+- A property of an account holds for everybody who belongs to it.
+
+"Is not" keeps everybody else, and also those of whom nobody knows. So "Country is Sweden" and "Country is not Sweden" are everybody together. Only the number of visits and the properties of accounts leave out whoever has none.
+
+## What a report cannot follow
+
+A filter that a report cannot follow stands struck through, with the reason below, and the numbers are those without it.
+
+| Report | It cannot follow |
+| --- | --- |
+| Accounts, retention, recurring revenue | Page seen, last page, event in the visit, city. An account keeps where it came from, its first page, country, region and device, and nothing else of its visit. |
+| Visits, Live | Leaving out or searching a region or a city. |
+| Search terms | Everything but the page, the country, the device and where somebody came from. Google tells no more. |
+| Bots | All of them. Bots are not visitors. |
+
+Of an account that nobody ever saw on the website, nobody knows the country or the source. Reports that go by accounts say how many those are. Nobody is listed one by one while a filter leads to a place where few people live. The totals stay.
+
+Whoever may not see customers cannot filter by them either: not by what an account is, and not by who signed up, sent a lead or paid.
+
+Claude and your own code [use the same filters](claude.md#filters).

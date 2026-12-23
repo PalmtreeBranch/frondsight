@@ -121,7 +121,7 @@ Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_sour
 
 ## Returning visitors
 
-Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
+Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor, unless they are signed in or agreed. Whoever signed in counts once in a period, however many days they came. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
 
 ## Leave your own visits out
 

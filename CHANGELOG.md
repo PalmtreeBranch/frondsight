@@ -7,7 +7,9 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 ## Next
 
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
-- Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
+- Every report follows the same filters now, and they go along with the period from page to page. They can leave out, look for a part of a word, and take several values from a list with numbers. New are service, host, region, city, what somebody ever reached, such as paid, how many visits they had, and every property of your accounts. What a report cannot follow is struck through with the reason, and when nothing fits, the page names the filter in the way. [Filters](docs/filters.md) says what each one asks.
+- Whoever signed in counts as one visitor in a period, however many days they came. So on a site with a login the number of visitors is lower than before, and the same on every page.
+- The filters `event` and `reached` also find what your server or a payment provider told. Claude and your own code can narrow every report about visitors, accounts and money, and a report refuses a filter that it cannot follow in place of leaving it out.
 - More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
 - Each site has one main figure, such as revenue or an event of your own. Every list of the overview says what its rows brought: leads, signups, customers and revenue.
 - Alerts and summaries also go to channels in Slack, Discord and Teams, to programs of your own, and as messages to your phone or browser. [Messages](docs/messages.md) says how.
