@@ -621,13 +621,13 @@ describe("what is old", () => {
     for (const [name, days] of [["gone", -0.01], ["stays", 0.01]] as const) {
       await insert("mail_links", { kind: "reset", email: name, member_id: member, token_hash: name, expires_at: after(days) }); await insert("invitations", { workspace_id: id, email: name, role: "viewer", token_hash: name, invited_by: member, expires_at: after(days) });
       await insert("trials", { address_hash: name, used_at: year(2, days) }); await insert("operator_notes", { key: name, text: "x", noted_at: before(500), sent_at: after(days - 90) }); await insert("removed", { kind: "site", id: name, at: after(days - 42) });
-      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); await insert("leases", { name: `billing:${name}`, holder: "x", until: after(days - 1) });
+      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); for (const what of ["billing", "source"]) await insert("leases", { name: `${what}:${name}`, holder: "x", until: after(days - 1) });
     }
     // An agreement of a workspace that is still there, however old, and dates that others keep in the same table.
     await insert("agreements", { workspace_id: id, company: "runs", country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30) }); for (const name of ["backup", "round:ticks"]) await insert("leases", { name, holder: "x", until: before(400) });
     await care(); const kept = async (table: string, column: string) => (await sql(`select ${column} as name from frondsight.${table} order by 1`)).map(row => row.name);
     for (const [table, column] of [["mail_links", "email"], ["invitations", "email"], ["trials", "address_hash"], ["operator_notes", "key"], ["removed", "id"]]) expect(await kept(table, column), table).toEqual(["stays"]);
-    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:ticks"]);
+    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:ticks", "source:stays"]);
   });
   it("keeps the list of what was deleted while nobody knows how old the backups get", async () => {
     await insert("removed", { kind: "site", id: "x", at: before(400) }); delete process.env.BACKUP_DAYS; await care(); expect(await count("removed")).toBe(1); process.env.BACKUP_DAYS = "0"; await care(); expect(await count("removed")).toBe(0);

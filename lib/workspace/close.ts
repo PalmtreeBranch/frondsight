@@ -145,14 +145,14 @@ async function stuck(what: "site" | "workspace", id: string, since: Date, now: D
 
 /** Deletes what is closed and past its date, for at most `limit` milliseconds. What is left goes on in the next round. */
 export async function removeClosed(now: Date, limit = Infinity): Promise<void> {
-  const end = Date.now() + limit, isOver = () => Date.now() >= end;
+  const end = Date.now() + limit, late = () => Date.now() >= end;
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.sites where delete_after <= $1 order by delete_after, id", [now])) {
-    if (isOver()) return;
+    if (late()) return;
     try { if (!(await empty(id, end))) return; await tx(db => dropSites(db, "id = $1", id, now)); }
     catch (error) { await stuck("site", id, delete_after, now, error); }
   }
   for (const { id, delete_after } of await sql("select id, delete_after from frondsight.workspaces where delete_after <= $1 order by delete_after, id", [now])) {
-    if (isOver()) return;
+    if (late()) return;
     try {
       // Nothing is deleted while this fails, or somebody would go on paying for nothing.
       await endSubscription(id);
