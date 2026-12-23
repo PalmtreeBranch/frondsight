@@ -10,8 +10,11 @@ import { curlOf } from "../lib/docs/asking.ts";
 import { tryingOf } from "../lib/docs/trying.ts";
 import { FILTER_NAMES } from "../lib/query/filters.ts";
 import { askedIn } from "../lib/reports/asked.ts";
+import { answerMcp } from "../lib/reports/mcp.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { readerFor } from "../lib/auth/oauth.ts";
+import { Busy } from "../lib/core/gate.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
 let off = () => {};
@@ -40,6 +43,17 @@ describe("asking from a page of the documentation", () => {
     expect(await ask(vic, "ours", "get_overview")).toMatchObject({ status: 200 }); expect(await ask(nobody, "ours", "get_overview")).toEqual({ status: 401, body: { error: "Sign in again." } });
     const gone = { status: 404, body: { error: "This site no longer exists." } }; expect(await ask(bob, "ours", "get_overview")).toEqual(gone); expect(await ask(vic, "theirs", "get_overview")).toEqual(gone); expect(await ask(vic, "nothing", "get_overview")).toEqual(gone);
     await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [ours]); forgetStanding(ours); expect((await ask(vic, "ours", "get_overview")).status).toBe(402);
+  });
+  it("says when it was no mistake of whoever asked, and nothing that belongs into the log", async () => {
+    const { vic } = await service(), report = reports.find(({ name }) => name === "get_overview")!, assistant = (await readerFor(new Headers({ authorization: `Bearer ${await createKey("ours", "Report", "read")}` })))!, log = vi.spyOn(console, "error").mockImplementation(() => {}), run = vi.spyOn(report, "run");
+    const broken = "The report could not be made. Try again in a moment.", busy = "There is a lot going on right now. Try again in a few seconds.";
+    for (const [error, status, says] of [[new Error("timeout exceeded when trying to connect"), 503, busy], [Object.assign(new Error("terminating connection"), { code: "57P01" }), 503, busy], [new Busy(), 503, busy], [new TypeError("rows is undefined"), 500, broken], [Object.assign(new Error('relation "frondsight.x" does not exist'), { code: "42P01" }), 500, broken], [new Error("There is no event of that name."), 400, "There is no event of that name."]] as const) {
+      run.mockRejectedValue(error); const answer = await vic.ask(POST as any, "/api/app/ours/try", { site: "ours" }, { method: "POST", body: JSON.stringify({ report: "get_overview", settings: "" }) });
+      expect([answer.status, answer.headers.get("retry-after")], error.message).toEqual([status, status === 503 ? "5" : null]); expect((await answer.json()).error, error.message).toMatch(new RegExp(`^${says.replaceAll(".", "\\.")}`));
+      const told = (await answerMcp(assistant, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_overview", arguments: {} } }, new Headers())).body as any; expect(told.result.isError).toBe(true); expect(told.result.content[0].text.startsWith(says), error.message).toBe(true);
+    }
+    // Everything that is not a sentence for whoever asked stands in the log, once for each of the two.
+    expect(log).toHaveBeenCalledTimes(8);
   });
   it("is not upset by nonsense", async () => {
     const { vic } = await service(), none = { status: 404, body: { error: "There is no such report." } };

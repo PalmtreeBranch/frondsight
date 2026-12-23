@@ -1,7 +1,8 @@
 import { json } from "../api/http.ts";
 import { isBusy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
-import { publicMessage } from "./mcp.ts";
+import { isLost } from "../ingest/lines.ts";
+import { isOurs, publicMessage } from "./mcp.ts";
 import type { Report } from "./registry.ts";
 
 /**
@@ -19,7 +20,10 @@ export function askedIn(search: URLSearchParams, report: Report): Record<string,
   return Object.fromEntries(settings);
 }
 
-/** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. */
+/** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. When it went wrong on this side the status says so, and the same question can be asked again. */
 export async function answerTo(report: Report, site: Site, search: URLSearchParams): Promise<Response> {
-  try { return json(await report.run(site, askedIn(search, report))); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }
+  try { return json(await report.run(site, askedIn(search, report))); } catch (error) {
+    const body = { error: publicMessage(error) };
+    return isBusy(error) || isLost(error) ? json(body, 503, { "retry-after": "5" }) : json(body, isOurs(error) ? 400 : 500);
+  }
 }

@@ -85,7 +85,7 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 ## When something goes wrong
 
-Every answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right.
+An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right.
 
 | Status | |
 | --- | --- |
@@ -95,6 +95,7 @@ Every answer that is an error has `error`, a sentence that says what is wrong an
 | 404 | There is no report of that name. The answer lists all reports with their settings. |
 | 413 | The body is too large. Send it in parts. |
 | 429 | Too many requests. Wait for the seconds in the header `retry-after`. |
+| 500 | Something broke in FrondSight. Try the same again later. Only this answer can come without `error`. |
 | 503 | FrondSight is busy. Ask again after the seconds in `retry-after`. |
 
 When a list arrives with a few wrong entries, the answer is 200. The others are stored, and `errors` says which ones were wrong.
