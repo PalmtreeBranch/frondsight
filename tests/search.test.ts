@@ -500,7 +500,7 @@ describe("ending a connection", () => {
     expect(await disconnectSearch("s1")).toContain("Delete the key in Google Cloud as well"); expect(await disconnectSearch("s1")).toBe("Search Console was not connected."); expect(await waiting()).toHaveLength(1);
   });
   it("takes the old permission back before a new one is given, and never after", async () => {
-    expect(await disconnectSearch("s1", joId)).toBe("Disconnected. The terms are deleted, and Google is told in a moment that the permission has ended.");
+    expect(await disconnectSearch("s1", joId)).toBe("The terms are deleted, and Google is told in a moment that the permission has ended.");
     const address = await beginSignIn("s1", jo); expect(google.revoked).toEqual(["jo"]); expect(await waiting()).toEqual([]);
     // Google did not hear it, and in the meantime the same person has connected again.
     await sql("insert into frondsight.chores (id, state, next_at) values ('revoke:late', $1, now() + interval '1 hour')", [{ token: encrypt("1//0old"), member: joId }]);

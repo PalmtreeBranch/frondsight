@@ -37,7 +37,8 @@ const names = (hosts: string[]) => new Intl.ListFormat("en-GB").format(hosts);
 function LeftOut({ siteId, now: { mine, by, later } }: { siteId: string; now: Connected }) {
   const { busy, error, act } = useAct(), toast = useToast(), [it, was] = later.length > 1 ? ["them", "they were"] : ["it", "it was"];
   return <><Alert tone="info" title={`The terms of ${names(later)} are left out, because ${was} added after ${mine ? "you connected Search Console" : by ? `${by} connected Search Console` : "Search Console was connected"}.`}>
-    {mine ? <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => takeInSearch(siteId, later), () => toast(`${names(later)} ${later.length > 1 ? "are" : "is"} taken in`))}>Take {it} in</Button> : by ? `They can take ${it} in, or you disconnect it and connect it yourself.` : `Disconnect it and connect it once more to take ${it} in.`}</Alert>
+    {mine ? <div className={ui.section}><span>Once you take {it} in, everybody who sees this site sees {later.length > 1 ? "their" : "its"} terms too.</span><div><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => takeInSearch(siteId, later), () => toast(`${names(later)} ${later.length > 1 ? "are" : "is"} taken in`))}>Take {it} in</Button></div></div>
+      : by ? `They can take ${it} in. Or disconnect Search Console, and connect it with an account of your own.` : `Disconnect Search Console and connect it once more to take ${it} in.`}</Alert>
     {error && <Alert tone="danger" title={error} />}</>;
 }
 /** What is connected, with what is wrong about it, for whoever may change it. */
@@ -46,7 +47,7 @@ export function SearchConnection({ siteId, now }: { siteId: string; now: Connect
   return <div className={ui.group}>
     <div className={ui.item}><div className={ui.itemText}><strong>{now.property ?? "No property chosen"}</strong><span className={ui.hint}>{now.text}</span></div>
       <div className={ui.itemActions}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => checkSearchNow(siteId))}>Check</Button><Button size="sm" variant="secondary" disabled={busy} onClick={look}>{now.property ? "Change" : "Choose"}</Button>
-        <ConfirmButton title="Disconnect Search Console?" text="The search terms go from here at once. Nothing changes at Google." confirm="Disconnect" done="Disconnected" action={async () => { const result = await endSearchConsole(siteId); if (result.ok) toast("Disconnected", result.told); return result; }}>Disconnect</ConfirmButton></div></div>
+        <ConfirmButton title="Disconnect Search Console?" text="The search terms go from here at once. Your websites at Google stay as they are." confirm="Disconnect" action={async () => { const result = await endSearchConsole(siteId); if (result.ok) toast("Search Console is disconnected", result.told); return result; }}>Disconnect</ConfirmButton></div></div>
     {(now.problem || now.later.length > 0 || now.key || choices || error) && <div className={ui.panel}><div className={ui.stack}>
       {now.problem && <Alert tone="warning" title={now.problem.text}>{(now.problem.link || (now.problem.again && now.signIn)) && <span className={ui.row}>{now.problem.link && <LinkButton href={now.problem.link} external variant="secondary">Open it at Google</LinkButton>}{now.problem.again && now.signIn && <LinkButton href={`/api/app/${siteId}/search/connect`} plain variant="secondary">Connect once more</LinkButton>}</span>}</Alert>}
       {now.later.length > 0 && <LeftOut siteId={siteId} now={now} />}

@@ -5,7 +5,7 @@ import { forgetKept, kept } from "../core/kept.ts";
 import { decrypt, encrypt, randomToken, safeEqual, sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { agreeAddress, inTurn, isSearchProblem, listProperties, readServiceKey, SearchProblem, SEARCH_SAID, takeBack, tokenByCode, tokenByKey, tokenByRefresh, type Access, type Client, type SearchWhy, type ServiceKey } from "./google.ts";
-import { chooseProperty, fits, nameOfProperty, readOf, type Property } from "./property.ts";
+import { chooseProperty, covers, fits, nameOfProperty, readOf, type Property } from "./property.ts";
 
 /**
  * The connection of a site with Google Search Console. A person signs in at Google, or somebody pastes the key of a service
@@ -100,8 +100,10 @@ async function save({ id: siteId, hostnames }: Site, { kind, secret, ends, membe
     // Their yes from before was to be taken back. That would end this one as well.
     if (kind === "person") await db.query("delete from frondsight.chores where site_id is null and id like $1 and state ->> 'member' = $2", [`${REVOKE}%`, member]);
     // Who may see the terms was decided by the one whose account it is.
-    const same = old?.created_by === member ? { ...(old.settings.property ? { property: old.settings.property } : {}), ...(old.settings.doors ? { doors: old.settings.doors } : {}) } : {};
-    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), { ...same, hosts: hostnames }, ends, member]);
+    const { property, doors, hosts = [] }: Settings = old?.created_by === member ? old.settings : {}, same = { ...(property ? { property } : {}), ...(doors ? { doors } : {}) };
+    // The site can have nothing to do with the property any more, because somebody changed its domains. The whole property would stand there, so what was agreed to stays.
+    const agreed = property && !covers(property, hostnames) ? [...new Set([...hostnames, ...hosts])] : hostnames;
+    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), { ...same, hosts: agreed }, ends, member]);
   });
   forgetKept(siteId);
 }
@@ -193,12 +195,12 @@ async function setSettings(connection: Pick<Connection, "site_id" | "secret_enc"
 export interface Choice { siteUrl: string; name: string; /** It has to do with one of the site's hostnames. */ fits: boolean; chosen: boolean }
 /**
  * The properties that can be chosen, asked for anew. The whole list is only for the member who connected. It can name sites of
- * other people that the same Google account looks after, so everybody else sees those that belong to this site, by the domains
- * that it had then. Otherwise a domain more would bring one more of them.
+ * other people that the same Google account looks after, so everybody else sees those that cover a domain of this site, by the
+ * domains that it had then. Otherwise a domain more would bring one more of them.
  */
 export async function searchProperties(site: Site, member: string): Promise<Choice[]> {
-  const urls = await settle(site), connection = await connectionOf(site.id), own = connection?.created_by === member, hosts = own ? site.hostnames : connection?.settings.hosts ?? site.hostnames;
-  return urls.map(siteUrl => ({ siteUrl, name: nameOfProperty(siteUrl), fits: fits(siteUrl, hosts), chosen: connection?.settings.property === siteUrl })).filter(choice => own || choice.fits || choice.chosen)
+  const urls = await settle(site), connection = await connectionOf(site.id), own = connection?.created_by === member, agreed = connection?.settings.hosts ?? site.hostnames;
+  return urls.map(siteUrl => ({ siteUrl, name: nameOfProperty(siteUrl), fits: own ? fits(siteUrl, site.hostnames) : covers(siteUrl, agreed), chosen: connection?.settings.property === siteUrl })).filter(choice => own || choice.fits || choice.chosen)
     .sort((a, b) => Number(b.fits) - Number(a.fits) || (a.name < b.name ? -1 : 1));
 }
 /** Takes one of the list. What is not in it for this member is refused, whatever a form says. */
@@ -206,7 +208,9 @@ export async function setProperty(site: Site, member: string, siteUrl: string): 
   const choices = await searchProperties(site, member), connection = await connectionOf(site.id);
   if (!connection) throw new SearchProblem("none");
   if (!choices.some(choice => choice.siteUrl === siteUrl)) throw new SearchProblem("denied");
-  await setSettings(connection, { property: siteUrl, ...(connection.created_by === member ? { hosts: site.hostnames } : {}) });
+  // Whoever connected it agrees to what stands on the page from then on. A domain that waits for them goes on waiting, because this is about something else.
+  const agreed = connection.settings.hosts ?? site.hostnames, { hosts } = readOf(siteUrl, site.hostnames, agreed);
+  await setSettings(connection, { property: siteUrl, ...(connection.created_by === member ? { hosts: [...new Set([...agreed, ...hosts])] } : {}) });
 }
 /** Lets the terms of domains in that the site got later. `hosts` are the ones that whoever connected it saw: another can have come while they looked. */
 export async function takeIn(site: Site, member: string, hosts: readonly string[]): Promise<void> {
@@ -321,8 +325,8 @@ export async function disconnectSearch(siteId: string, member?: string): Promise
   if (!connection) return "Search Console was not connected.";
   const revoked = await tx(db => endSearch(db, { sites: [siteId] }));
   forgetKept(siteId);
-  if (connection.kind === "key") return "Disconnected. The key and the terms are deleted here. Delete the key in Google Cloud as well, and take its address out of Search Console, under Settings, Users and permissions.";
-  if (connection.created_by !== member) return "Disconnected. The terms of this site are deleted. The permission at Google ends as well, unless whoever gave it uses it for another site.";
-  return revoked ? "Disconnected. The terms are deleted, and Google is told in a moment that the permission has ended."
-    : `Disconnected. The terms of this site are deleted. The permission at Google stays, because another site uses it. Whoever gave it can take it back at ${PERMISSIONS}, and then it ends for all of them.`;
+  if (connection.kind === "key") return "The key and the terms are deleted here. Delete the key in Google Cloud as well, and take its address out of Search Console, under Settings, Users and permissions.";
+  if (connection.created_by !== member) return "The terms of this site are deleted. The permission at Google ends as well, unless whoever gave it uses it for another site.";
+  return revoked ? "The terms are deleted, and Google is told in a moment that the permission has ended."
+    : `The terms of this site are deleted. The permission at Google stays, because another site uses it. You can take it back at ${PERMISSIONS}, and then it ends for all of them.`;
 }

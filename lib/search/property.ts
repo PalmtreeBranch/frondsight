@@ -71,6 +71,8 @@ export function readOf(siteUrl: string, hostnames: readonly string[], agreed: re
 }
 /** Whether a property has to do with a site at all. Other people's sites can stand in the same list. */
 export const fits = (siteUrl: string, hostnames: readonly string[]) => hostnames.some(host => rank(siteUrl, host) < 9 || bare(siteUrl) === host || bare(siteUrl).endsWith(`.${host}`));
+/** Whether it covers one of these hostnames, or a part of one. What only stands below one does not count: a site can say that its domain is co.uk. */
+export const covers = (siteUrl: string, hostnames: readonly string[]) => hostnames.some(host => rank(siteUrl, host) < 9 || bare(siteUrl) === host);
 /** The property for the first hostname that has one, or nothing, and then a person has to choose. */
 export function chooseProperty(urls: readonly string[], hostnames: readonly string[]): Property | null {
   for (const host of hostnames) {
