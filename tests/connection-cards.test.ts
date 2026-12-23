@@ -1,6 +1,6 @@
 /** What the cards of a database and of Stripe say on both kinds of install, and that nothing secret comes to the browser with them. */
 import { signedIn } from "./signed-in.ts";
-import { hostedOn, inDays, insert, makeMember, makeSite, reset, stop, workspaceIn } from "./helpers.ts";
+import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { createElement, type ComponentType } from "react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "../app/[site]/settings/page.tsx";
@@ -85,9 +85,12 @@ describe("the card of a database", () => {
 describe("the card of Stripe", () => {
   const link = (over: Record<string, unknown> = {}) => insert("stripe_connections", { site_id: "s1", key_enc: encrypt(`rk_live_${SECRET}`), key_end: "7890", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
 
-  it("says when a key fails", async () => {
-    const { tab } = await siteIn("active"); await link({ error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }); const { words } = await tab("stripe");
-    expect(words).toMatch(/with the key that ends in 7890.*Failing.*Ask now.*Stripe could not be read.*does not know this key any more/); expect(words).not.toContain("Waiting");
+  it("says when a key fails, and that it is tried again once somebody has asked for it", async () => {
+    const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("stripe");
+    expect(words).toMatch(/with the key that ends in 7890.*Failing.*Ask now.*Stripe could not be read.*does not know this key any more\. Last tried 4 min ago, and tried again by itself\./); expect(words).not.toContain("Waiting");
+    await sql("update frondsight.stripe_connections set asked_at = null"); expect((await tab("stripe")).words).toMatch(/Failing.*does not know this key any more\. It is tried again in a moment\./);
+    // An install of one's own asks at once, so there the button itself says what came of it.
+    off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("stripe")).words).toMatch(/does not know this key any more\. It is tried again by itself\..*one on your own computer does not work/);
   });
 
   it("calls a full month what it is, and not a failure of the key", async () => {

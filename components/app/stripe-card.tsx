@@ -16,7 +16,7 @@ import { useService, useToast } from "./providers";
 import { cx, Table, ui } from "./ui";
 import { useRefresh } from "./use-refresh";
 
-export interface StripeRow { key: string; test: boolean; /** Still reading what happened before today. */ reading: boolean; /** Asked for, and its turn has not come yet. */ waiting: boolean; said: string; error: string | null; /** Nothing is wrong with the key. The workspace takes nothing in, and `error` says why. */ stopped: boolean; lines: { label: string; count: number | null; note?: string }[] }
+export interface StripeRow { key: string; test: boolean; /** Still reading what happened before today. */ reading: boolean; /** Asked for, and its turn has not come yet. */ waiting: boolean; said: string; error: string | null; /** Nothing is wrong with the key. The workspace takes nothing in, and `error` says why. */ stopped: boolean; /** What becomes of a failure. */ again: string; lines: { label: string; count: number | null; note?: string }[] }
 
 /** One page in Stripe, one field here. */
 export function ConnectStripe({ siteId, keyPage, rights, again, onDone }: { siteId: string; keyPage: string; rights: string[]; again?: boolean; onDone?: () => void }) {
@@ -54,7 +54,7 @@ export function StripeCard({ siteId, state, keyPage, rights, locked, plan }: { s
           <DropdownMenu label="Manage" name="Manage Stripe" items={[...(locked ? [] : [{ label: "Use another key", disabled: changing, onSelect: () => setChanging(true) }]), { label: "Disconnect", destructive: true, separatorBefore: !locked, onSelect: () => setLeaving(true) }]} /></div></div>
       <details className={cx(ui.item, ui.reads)} open={(state.reading && !state.stopped) || watched || undefined}><summary className={ui.link}>What it read</summary><Table label="What was read from Stripe" head={[{ label: "What" }, { label: "How many", num: true }]}>{state.lines.map(line => <tr key={line.label}><td>{line.label}{line.note && <span className={ui.cellSub}>{line.note}</span>}</td><td className={ui.num}>{line.count === null ? "Not yet" : count(line.count)}</td></tr>)}</Table></details>
     </div>
-    {state.error && (state.stopped ? <Notice tone="warning" title="Nothing is read from Stripe right now" action={plan && <LinkButton href={plan} variant="secondary">See the plans</LinkButton>}>{state.error}</Notice> : <Alert tone="danger" title="Stripe could not be read">{state.error} It is tried again by itself.</Alert>)}
+    {state.error && (state.stopped ? <Notice tone="warning" title="Nothing is read from Stripe right now" action={plan && <LinkButton href={plan} variant="secondary">See the plans</LinkButton>}>{state.error}</Notice> : <Alert tone="danger" title="Stripe could not be read">{state.error} {state.again}</Alert>)}
     {changing && <ConnectStripe siteId={siteId} keyPage={keyPage} rights={rights} again onDone={() => { setChanging(false); actions.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus(); }} />}
     <ConfirmDialog open={leaving} onOpenChange={setLeaving} title="Disconnect Stripe?" confirm="Disconnect" done="Stripe disconnected" action={() => unlinkStripe(siteId)}
       text={state.test ? "The key is removed, and so are the payments and subscriptions from the sandbox." : "The key is removed. Payments and refunds that were read stay. Subscriptions leave, because nobody would say when one ends. Connecting again brings them back."} />
