@@ -262,19 +262,35 @@ status() {
 moment() { date -u -d "$1" '+%F %T+00' 2>/dev/null || fail "\"$1\" is not a moment. Write it like this, in UTC: \"2026-05-20 14:00\""; }
 seconds() { date -u -d "$1" +%s; }
 read_as() { printf '%s UTC' "${1%+00}"; }
+# The backups, the last one first: the life of the database in which it was made, its name, and the second at which it was done. After each
+# restore the database begins a new life.
+made() { backups info --output=json | grep -oE '"archive":\{"start":"[0-9A-F]{8}|"label":"[^"]+|"stop":[0-9]+' | sed 's/.*[":]//' | paste -d ' ' - - - | sort -rnk3,3; }
+# The life that had begun last at a moment. Each one leaves a file in the storage when it begins, but not the first one, and not one that
+# began while the backups went to another storage.
+life_at() {
+  local id; id=$(backups info --output=json | grep -oE '"id":"[^"]+' | tail -1 | cut -d'"' -f4)
+  id=$(backups repo-ls --output=json "archive/main/$id" | grep -oE '"[0-9A-F]{8}\.history":[^}]+' | sed -E 's/^"(.{8}).*:/\1 /' | awk -v at="$(seconds "$1")" '$2 <= at {print $1}' | sort | tail -1)
+  [ -z "$id" ] || echo $((16#$id))
+}
 # Only a moment between the first backup and now can be brought back.
 reach() {
-  local first; first=$(backups info --output=json | grep -oE '"stop":[0-9]+' | cut -d: -f2 | sort -n | head -1)
+  local first; first=$(made | tail -1 | cut -d' ' -f3) || first=''
   [ -n "$first" ] || { backups info >&2; fail "" "There is no backup in the storage that could be brought back."; }
   [ -n "$1" ] || return 0
   (($(seconds "$1") > first)) || fail "The first backup in this storage is from $(date -u -d "@$first" '+%F %T') UTC, so what was before cannot be brought back from it." "When the backups went to another storage before, docs/service.md says how to go back, under \"Another storage for the backups\"."
   (($(seconds "$1") < $(date +%s))) || fail "$(read_as "$1") has not come yet."
 }
-# Puts the files of the database back as they were at a moment, or at the last one there is, and waits until it answers. After
-# each time the database begins a new life. The moment is looked for in the one of the last backup before it, or in the one named.
+# Puts the files of the database back as they were at a moment, or at the last one there is, and waits until it answers. $2 is the life in
+# which that moment was, when it is known.
 rewind() {
-  local how=() db left
-  [ -z "$1" ] || how=(--type=time "--target=$1" --target-action=promote "--target-timeline=${2:-current}")
+  local how=() sets own life db left set state
+  mapfile -t sets < <(made | awk -v at="$([ -z "$1" ] || seconds "$1")" 'at == "" || $3 < at')
+  [ ${#sets[@]} != 0 ] || fail "" "The storage does not say which backups there are. The same command begins again."
+  if [ -n "$1" ]; then
+    own=$((16#${sets[0]%% *})) life=${2:-$(life_at "$1" || true)}
+    # Mostly it is the life of the last backup before it. That one is not named by its number, because its file can be missing.
+    how=(--type=time "--target=$1" --target-action=promote "--target-timeline=$( ((${life:-0} > own)) && echo "$life" || echo current)")
+  fi
   say "" "Bringing back $([ -n "$1" ] && read_as "$1" || echo "the last moment there is"). This shows how far it is: docker logs -f $COMPOSE_PROJECT_NAME-db-1"
   # A command whose terminal is gone goes on in its container, and may still be writing the same files.
   left=$(docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter label=com.docker.compose.oneoff=True)
@@ -282,8 +298,20 @@ rewind() {
   compose stop db
   # A database that was not ended properly leaves this behind, and then nobody may touch its files.
   once --entrypoint rm backup -f /var/lib/postgresql/data/postmaster.pid
-  # On an empty disk it says that there is nothing it could keep, which sounds worse than it is.
-  backups restore --delta "${how[@]}" | sed "/unable to find 'PG_VERSION'/d" || fail "" "The files could not be brought back. The same command begins again."
+  # When the service went back to a moment and there was no backup since then, the last one is from a time that no longer counts, and does
+  # not lead there. The tool sees that before it touches anything, and one from further back does.
+  for set in "${sets[@]}"; do
+    read -r _ set _ <<<"$set"; state=0
+    # On an empty disk it says that there is nothing it could keep, which sounds worse than it is.
+    backups restore --delta --set="$set" "${how[@]}" | sed "/unable to find 'PG_VERSION'/d; /\[058\]: .*target timeline/d; /HINT: was the target timeline/d" || state=$?
+    [ "$state" = 58 ] || break
+    say "The backup $set is from a time that an earlier restore has taken back, so the one before it is tried."
+  done
+  case $state in
+    0) ;;
+    58) fail "" "None of the backups that are left leads there. Take another moment." ;;
+    *) fail "" "The files could not be brought back. The same command begins again." ;;
+  esac
   compose up -d --no-deps --force-recreate db
   db=$(compose ps -aq db)
   until answers; do
@@ -307,6 +335,9 @@ restore() {
     at=${at:-$old} newest=${newest:-$last}
     [ "$newest" = "$at" ] || [ -f $REMOVALS ] || there=
   fi
+  # What was here before a restore can be in a life without a backup of its own. So the way back to it was noted, also for one that goes on.
+  what=$(NAME="${newest// /T}" awk -F '[ /]' '$1 == "back" && $3 == ENVIRON["NAME"] {print $4}' confirmed 2>/dev/null) || what=''
+  life=${life:-$what}; [ -z "$what" ] || [ "$newest" = "$at" ] || back=1
   # The version stays the same, also when an update was begun and not done.
   [ -z "$(image :runs)" ] || call :runs ""
   docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || { build db; build web; }
@@ -334,6 +365,7 @@ restore() {
       if answers && ! check; then
         back=; sure "What was written last does not reach the storage, so it would be lost." || { rm -f $BEGUN; fail "" "Nothing was changed. This opens the service again: ./service.sh start"; }
       fi
+      [ -z "$back" ] || mark back "${newest// /T}/$life"
     fi
     if [ "$newest" != "$at" ] && [ ! -f $REMOVALS ]; then
       [ -n "$here" ] || rewind "$newest" "$life"

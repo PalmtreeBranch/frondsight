@@ -67,7 +67,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
       const give = (why: string) => { child.kill("SIGKILL"); failed(new Error(`${why}\n${said}`)); }, late = setTimeout(give, 90_000, "It did not come to an end:");
       const heard = (chunk: string) => {
         said += chunk.replaceAll("\r", "");
-        if (!said.endsWith("> ") || said.length === from) return;
+        if (!/(> |Write yes to go on: )$/.test(said) || said.length === from) return;
         const asked = said.slice(from, -2).split("\n\n").at(-1)!.replace(/\n\(what you type is not shown\) $/, "").replaceAll("\n", columns ? "" : "\n").trim(), next = open.shift();
         from = said.length;
         if (!next) child.stdin!.end();

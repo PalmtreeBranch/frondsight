@@ -8,6 +8,9 @@ export interface Rig {
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
   /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What else stands in the environment of whoever types. */ shell?: Record<string, string>; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
   /** What happens while "views" sends page views. */ meanwhile?: () => void;
+  /** The life of the database that each backup was made in, when it is not the first one. */ made?: number[];
+  /** The lives after the first one. A restore begins one: the second at which that was, and the life and the second to which it went back. */ lives?: Record<number, { began: number; from: number; until: number; /** Its file is not in this storage. */ lost?: boolean }>;
+  /** The words of every restore that the tool for the backups has taken. */ restored?: string[][];
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
 }
 /** What was typed behind "docker", and where. Of the environment it gets what compose.yml asks for. */
@@ -22,6 +25,21 @@ function settings(folder: string): Record<string, string> {
     const [, name, text] = /^\s*([A-Z_0-9]+)=(.*)$/.exec(line) ?? [];
     return name ? [[name, text.startsWith('"') ? text.slice(1, -1).replace(/\\([\\"$])/g, "$1") : text.replace(/\s#.*$/, "").trim()]] : [];
   }));
+}
+
+const hex = (life: number) => life.toString(16).toUpperCase().padStart(8, "0");
+/** What the tool for the backups says, as far as service.sh asks it. */
+function keeps(rig: Rig, [what, ...words]: string[]): Answer {
+  const lives = rig.lives ?? {}, of = (at: number) => rig.made?.[at] ?? 1, newest = Math.max(1, ...Object.keys(lives).map(Number)), now = Math.floor(Date.now() / 1000);
+  if (what === "repo-ls") return { code: 0, text: JSON.stringify({ ".": { type: "path" }, ...Object.fromEntries(Object.entries(lives).filter(([, { lost }]) => !lost).map(([life, { began }]) => [`${hex(Number(life))}.history`, { type: "file", size: 64, time: began }])) }) };
+  if (what !== "restore") return { code: 0, text: JSON.stringify([{ archive: [{ database: { id: 1 }, id: "17-1" }], backup: rig.backups.map((stop, i) => ({ archive: { start: `${hex(of(i))}0000000000000001`, stop: `${hex(of(i))}0000000000000002` }, info: { size: 1_000 }, label: `backup-${i}`, lsn: { start: "0/1", stop: "0/2" }, timestamp: { start: stop - 5, stop } })), status: { code: rig.backups.length ? 0 : 1 } }]) };
+  const word = (name: string) => words.find(one => one.startsWith(`--${name}=`))?.slice(name.length + 3), at = word("target") ? Date.parse(word("target")!) / 1000 : now, set = word("set") ? Number(word("set")!.slice(7)) : rig.backups.findLastIndex(stop => stop < at), wish = word("target-timeline"), life = wish === "current" ? of(set) : Number(wish ?? newest);
+  (rig.restored ??= []).push(words);
+  // Only what was not taken back by a later life leads there.
+  let one = life, until = Infinity; while (one !== of(set) && lives[one]) { until = Math.min(until, lives[one].until); one = lives[one].from; }
+  if (one !== of(set) || rig.backups[set] > until) return { code: 58, text: `ERROR: [058]: backup timeline ${of(set)}, lsn 0/1 is not in the history of target timeline ${life}\nHINT: was the target timeline created by promoting from a timeline < latest?` };
+  rig.lives = { ...lives, [newest + 1]: { began: now, from: life, until: at } };
+  return { code: 0 };
 }
 
 /**
@@ -96,6 +114,7 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (part !== "db") return works(inside);
     if (/count\(\*\) from frondsight\.billing/.test(text)) return end(0, String(rig.billing));
     if (/^delete from frondsight\.billing/.test(text)) { rig.billing = 0; return end(); }
+    if (/pg_walfile_name/.test(text)) return end(0, hex(Math.max(1, ...Object.keys(rig.lives ?? {}).map(Number))));
     return end(0, /pg_is_in_recovery/.test(text) ? "f" : /count\(\*\) from frondsight\.daily_salts/.test(text) ? "0" : "");
   }
   if (what === "run") {
@@ -103,7 +122,8 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (rest.includes("-d")) { rig.containers.push({ id: rest[rest.indexOf("--name") + 1], part: "trial", hash: "", image: image("web"), env: {} }); return end(); }
     if (part === "web") return works(inside);
     if (part === "db" && entry === "test") return end(rig.database ? 0 : 1);
-    if (part === "backup" && entry === "pgbackrest") return end(0, JSON.stringify([{ status: { code: rig.backups.length ? 0 : 1 }, backup: rig.backups.map(stop => ({ info: { size: 1_000 }, timestamp: { stop } })) }]));
+    if (part === "db" && entry === "sh" && /PG_VERSION/.test(inside.at(-1)!)) return end(0, rig.database ? "" : "none");
+    if (part === "backup" && entry === "pgbackrest") return keeps(rig, inside);
   }
   return end();
 }
