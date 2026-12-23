@@ -1,5 +1,5 @@
 <?php
-// Tells FrondSight about visits of bots, for PHP. Save it as frondsight-bots.php beside index.php, and put this into the first lines of index.php:
+// Tells FrondSight about visits of bots, for PHP 7.2 or newer. Save it as frondsight-bots.php beside index.php, and put this into the first lines of index.php:
 //   define('FRONDSIGHT_URL', 'https://analytics.example.com'); define('FRONDSIGHT_BOTS_KEY', 'fs_...'); require __DIR__ . '/frondsight-bots.php';
 // Both can come from the environment as well. For a site of many files, name this one in auto_prepend_file in php.ini or .user.ini.
 // REMOTE_ADDR has to be the address of the visitor. Behind a proxy, the web server puts it right: mod_remoteip in Apache, real_ip in Nginx.
