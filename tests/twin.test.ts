@@ -92,6 +92,7 @@ async function everything(site: string) {
   // What somebody sees while they write a funnel, an alert or a cost, and what is sent on Mondays.
   const say = async (name: string, answer: unknown) => { found[name] = JSON.stringify(await answer); }, { POST } = await at("api/app/[site]/funnel/route.ts");
   for (const entity of ["account", "user", "visitor", "mixed"]) { const body = JSON.stringify({ entity, window_hours: 336, steps, range: { range: "90d" } }), answer = await ann.ask(POST, `/api/app/${site}/funnel`, { site }, { method: "POST", body }); found[`/api/funnel ${entity}`] = `${answer.status} ${await answer.text()}`; }
+  const { POST: tryIt } = await at("api/app/[site]/try/route.ts"), tried = await ann.ask(tryIt, `/api/app/${site}/try`, { site }, { method: "POST", body: JSON.stringify({ report: "get_sources", settings: "by=channel&range=90d" }) }); found["/api/try"] = `${tried.status} ${await tried.text()}`;
   for (const [kind, config] of [["stuck", { after: "created", until: { event: "first_real_call" }, hours: 24 }], ["stuck", { after: steps[1], until: { event: "first_real_call" }, hours: 24 }], ["quiet", { event: "any", days: 7 }], ["quiet", { event: { event: EVENT }, days: 7 }]] as const) await say(`${kind} ${JSON.stringify(config)}`, ann.run(() => previewRule(site, { name: "x", kind, config })));
   const day = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10); await say("costs", ann.run(() => previewSpend(site, `date,source,campaign,amount\n${day},kitchen-table,autumn-season,10\n${day},google,,20`, { channel: "Podcast" })));
   await say("customers", ann.run(() => leadAccounts(site))); await say("week", weeklyMessage((await siteById(site))!));
@@ -103,7 +104,7 @@ async function everything(site: string) {
 describe("what a site shows", () => {
   it("is asked for here on every page, and by every route", () => {
     const below = (path: string, file: RegExp) => readdirSync(fileURLToPath(new URL(`../app/${path}`, import.meta.url)), { recursive: true }).map(String).filter(name => file.test(name)).map(name => name.replace(file, "")).sort();
-    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
+    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", "try", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
   });
   it("does not depend on what another workspace holds", async () => {
     const all = async () => ({ demo: await everything("demo"), begun: await everything("begun"), empty: await everything("empty") }), next = await all();
