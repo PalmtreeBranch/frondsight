@@ -78,17 +78,19 @@ export async function roomForNames(db: Queryable, siteId: string, ids: string[])
   if (n) await roomFor("campaigns", siteId, db, n);
 }
 
+/** What the links of these campaigns say, where all visits of one say the same. That can be many visits to read, so this comes before anything is locked. */
+export const tagsOf = async (db: Queryable, siteId: string, ids: string[]): Promise<Map<string, string>> => new Map(!ids.length ? [] : (await db.query(
+  `select campaign_id as id, min(utm_campaign) as tag from frondsight.sessions where site_id = $1 and campaign_id = any($2) and not auto_campaign and utm_campaign is not null
+   group by 1 having count(distinct utm_campaign) = 1`, [siteId, ids])).rows.map(row => [row.id, row.tag]));
+
 /**
  * `titles` are the names in the ad account, by number, from an export. When every tagged visit of a campaign says the same,
  * that tag is its name: you chose it, and it may cover more than the ads. Otherwise the campaign goes by its title. A name
  * given by hand wins over both. Says whether anything is known now that was not known before.
  */
-export async function learnNames(db: Queryable, siteId: string, titles: Map<string, string>): Promise<boolean> {
+export async function learnNames(db: Queryable, siteId: string, titles: Map<string, string>, tags: Map<string, string>): Promise<boolean> {
   const ids = [...titles.keys()];
   if (!ids.length) return false;
-  const tags = new Map((await db.query(
-    `select campaign_id as id, min(utm_campaign) as tag from frondsight.sessions where site_id = $1 and campaign_id = any($2) and not auto_campaign and utm_campaign is not null
-     group by 1 having count(distinct utm_campaign) = 1`, [siteId, ids])).rows.map(row => [row.id as string, row.tag as string]));
   const { rowCount } = await db.query(
     `insert into frondsight.campaigns as c (site_id, id, title, name) select $1, * from unnest($2::text[], $3::text[], $4::text[])
      on conflict (site_id, id) do update set title = excluded.title, name = case when c.by_hand then c.name else excluded.name end

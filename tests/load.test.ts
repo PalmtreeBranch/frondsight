@@ -382,6 +382,23 @@ describe("what a customer can make of names and costs", () => {
     expect((await sql("select count(*)::int as n from frondsight.campaigns"))[0].n).toBe(500);
   });
 
+  it("brings in one list of costs at a time for a customer, and whoever waits for that holds no connection", async () => {
+    const site = await makeSite(), lock = `spend:${site.id}`, { reached, letGo } = await holding("select pg_advisory_xact_lock(hashtextextended($1, 0))", [lock]);
+    const all = [...Array.from({ length: 12 }, (_, n) => saveSpend(site.id, [cost(n)])), ...Array.from({ length: 4 }, (_, n) => renameCampaign(site.id, String(20_000_000 + n), "mine"))];
+    await reached(); await wait(200);
+    expect((await admin("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows).toEqual([{ n: 1 }]);
+    for (let i = 0; i < 10; i++) expect(await recordBrowserHit(site, { n: "$pageview", u: `https://x.example.com/${i}` }, from(`1.2.3.${i}`))).toBe("ok");
+    await letGo(); await Promise.all(all);
+    expect((await sql("select count(*)::int as n from frondsight.spend"))[0].n).toBe(12); expect((await sql("select count(*)::int as n from frondsight.campaigns"))[0].n).toBe(16);
+  });
+
+  it("reads the visits of a campaign before it locks anything that others wait for", async () => {
+    const site = await makeSite(), { reached, letGo } = await holding("lock table frondsight.sessions in access exclusive mode"), work = saveSpend(site.id, [cost(1)]);
+    try { await reached(); expect(await sql("select 1 from frondsight.workspaces where id = $1 for update nowait", [site.workspace_id])).toHaveLength(1); }
+    finally { await letGo(); }
+    expect(await work).toEqual({ saved: 1, sort: false });
+  });
+
   it("counts the room that costs take, and nothing for a file that comes again", async () => {
     const site = await makeSite(), counted = vi.mocked(tally), rows = Array.from({ length: 3 }, (_, n) => cost(n)); counted.mockClear();
     await saveSpend(site.id, rows); await saveSpend(site.id, rows); await saveSpend(site.id, [{ ...rows[0], amount: 2 }, cost(4)]);

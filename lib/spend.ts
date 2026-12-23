@@ -2,9 +2,10 @@ import { sql, tx, type Queryable } from "./core/db.ts";
 import { hosted } from "./core/env.ts";
 import { sorted, sortSpend, unsort, type Note } from "./core/rules.ts";
 import { siteById, type Site } from "./core/sites.ts";
-import { cleanCampaignId, learnNames, nameCampaign, nameCosts, roomForNames, spread } from "./ingest/campaign.ts";
+import { cleanCampaignId, learnNames, nameCampaign, nameCosts, roomForNames, spread, tagsOf } from "./ingest/campaign.ts";
 import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
 import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
+import { alone } from "./query/ask.ts";
 import { storing, tally } from "./usage/meter.ts";
 
 /**
@@ -189,8 +190,9 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
   if (!site || !unique.length) return { saved: 0, sort: false };
   for (const { campaignId, campaign } of unique) if (campaignId && campaign) titles.set(campaignId, campaign);
   for (let i = 0; i < unique.length; i += 1_000) parts.push(toJson(unique.slice(i, i + 1_000)));
-  const note = await storing(site, async db => {
-    await roomForNames(db, siteId, [...titles.keys()]);
+  const ids = [...titles.keys()], note = await alone(siteId, () => storing(site, async db => {
+    const tags = await tagsOf(db, siteId, ids);
+    await roomForNames(db, siteId, ids);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
     const before = await room(db, siteId);
     // Everything old goes before anything new comes, or two rows of one import could take each other's place.
@@ -202,9 +204,9 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
       `insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount, external_id)
        select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, [siteId, part]);
     tally(db, new Date(), { bytes: (await room(db, siteId)) - before });
-    return named(db, site, await learnNames(db, siteId, titles));
-  }, { slow: true });
-  return { saved: unique.length, sort: await carryOver(site, [...titles.keys()], note) };
+    return named(db, site, await learnNames(db, siteId, titles, tags));
+  }, { slow: true }));
+  return { saved: unique.length, sort: await carryOver(site, ids, note) };
 }
 /** About how many bytes the costs of a site take, because a customer has only so much room. The names and channels that they get later do not count. An install of your own counts nothing. */
 const room = async (db: Queryable, siteId: string): Promise<number> => (hosted() ? (await db.query("select coalesce(sum(100 + octet_length(concat(auto_channel, utm_source, title, campaign_id, external_id))), 0) as bytes from frondsight.spend where site_id = $1", [siteId])).rows[0].bytes : 0);
@@ -227,10 +229,10 @@ async function carryOver(site: Sorted, ids: string[], note: Note | undefined): P
 export async function renameCampaign(siteId: string, id: string, name: string | null): Promise<{ sort: boolean }> {
   const site = await siteById(siteId, true);
   if (!site) return { sort: false };
-  const note = await tx(async db => {
+  const note = await alone(siteId, () => tx(async db => {
     if (name !== null) await roomForNames(db, siteId, [id]);
     return named(db, site, await nameCampaign(db, siteId, id, name));
-  }, { slow: true });
+  }, { slow: true }));
   return { sort: await carryOver(site, [id], note) };
 }
 
