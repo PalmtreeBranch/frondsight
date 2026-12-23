@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, sql, stop } from "./helpers.ts";
 import { filtersOf, judge, KEYS, makeWorld, mixed, singles, type Judge, type Wanted, type World } from "./plain.ts";
 import { Params } from "../lib/core/db.ts";
-import { accountsWhere, eventsWhere, sessionWhere, testsOf, type Filters } from "../lib/query/filters.ts";
+import { accountsWhere, eventsIn, sessionWhere, testsOf, type Filters } from "../lib/query/filters.ts";
 import { whom } from "../lib/query/whom.ts";
 
 /** Every field with every way to compare, against a slow plain look at each row. */
@@ -16,7 +16,7 @@ async function asked(filters: Filters) {
   const visits = new Params(), events = new Params(), accounts = new Params();
   return {
     visits: await ids(`select s.id from frondsight.sessions s where ${sessionWhere(visits, "s1", FROM, TO, filters)}`, visits),
-    events: await ids(`select e.id from frondsight.events e where ${eventsWhere(events, "s1", FROM, TO, filters)}`, events),
+    events: await ids(`select e.id from ${eventsIn(events, "s1", FROM, TO, filters)}`, events),
     accounts: await ids(`select a.id from frondsight.accounts a where ${accountsWhere(accounts, "s1", filters)}`, accounts),
   };
 }

@@ -4,7 +4,7 @@ import { ORIGINS, valueLabel, type Origin } from "../labels.ts";
 import { silentIn } from "./accounts.ts";
 import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
-import { eventsWhere, silentEvent, type Filters } from "./filters.ts";
+import { besideAccount, eventsIn, silentEvent, type Filters } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import { slotsOf, type Range } from "./range.ts";
 
@@ -24,12 +24,12 @@ export interface EventRow { name: string; count: number; previous: number; accou
 export interface EventList { rows: EventRow[]; /** What came in during the period before, and not in this one. */ missing: { name: string; previous: number; last: Date }[] }
 
 /** Events of one name, or of every name but page views. The filters ask for the visit of an event, and for one without a visit the visit that brought its account. */
-const which = (params: Params, site: Site, { from, to }: { from: Date; to: Date }, filters: Filters, name?: string, beside = "") => `frondsight.events e ${beside} where e.name ${name === undefined ? "<> '$pageview'" : `= ${params.add(name)}`} and ${eventsWhere(params, site.id, from, to, filters)}`;
+const which = (params: Params, site: Site, { from, to }: { from: Date; to: Date }, filters: Filters, name?: string, beside = "") => `${eventsIn(params, site.id, from, to, filters, beside)} and e.name ${name === undefined ? "<> '$pageview'" : `= ${params.add(name)}`}`;
 
 /** Of how many events in the period, or how many of one name, nobody knows what the filters ask. They come from a server, about an account that nobody saw on the website. */
 export function silentEvents(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, name?: string) {
   const params = new Params(), asked = silentEvent(filters, "e");
-  return asked.length ? silentIn(site.id, asked, which(params, site, range, {}, name), params.values) : Promise.resolve(null);
+  return asked.length ? silentIn(site.id, asked, which(params, site, range, {}, name, besideAccount("e")), params.values) : Promise.resolve(null);
 }
 
 /** Everything that happened in a period except page views, from every place events come from. */
@@ -119,7 +119,7 @@ export async function splitEvent(site: Site, range: Range, name: string, by: str
   const own = by.startsWith("prop:") ? by.slice(5) : undefined, theirs = by.startsWith("account:") ? by.slice(8) : undefined;
   const read = <T>(write: (value: string, from: string, params: Params) => string): Promise<T[]> => {
     const params = new Params(), key = own ?? theirs, value = key === undefined ? EVENT_BY[by as keyof typeof EVENT_BY].value : `${own === undefined ? "a" : "e"}.props->>${params.add(key)}`;
-    const from = which(params, site, range, filters, name, value.includes("a.") ? "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id" : "");
+    const from = which(params, site, range, filters, name, value.includes("a.") ? " left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id" : "");
     return ask<T>(site.id, write(value, from, params), params.values);
   };
   const list = (write: (value: string, params: Params) => string, order: string) => read<EventValue & { values: number }>((value, from, params) => `

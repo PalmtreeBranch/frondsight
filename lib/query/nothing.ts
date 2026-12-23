@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { PROVIDERS } from "../payments/names.ts";
 import { ask, askOne } from "./ask.ts";
-import { accountSql, eventSql, filterSql, notExcluded, only, testsOf, type FilterName, type Filters } from "./filters.ts";
+import { accountSql, besideEvent, eventSql, filterSql, notExcluded, only, testsOf, type FilterName, type Filters } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import type { Range } from "./range.ts";
 
@@ -16,15 +16,17 @@ export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, 
   if (!names.length) return { all: 0, without: null, some: false };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
   const start = what === "accounts" ? "" : params.add(range.from), end = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${start} and ${column} < ${end}`;
-  const [tests, from] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), `frondsight.sessions s where s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
-    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name), "e")), `frondsight.events e where e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`]
-      : [accountSql(params, site.id, filters, "a"), `frondsight.accounts a where a.site_id = ${id} and not a.excluded`];
-  const passed = tests.map((test, i) => `coalesce(${test}, false) as t${i}`), rest = (left: number) => tests.flatMap((_, i) => (i === left ? [] : [`t${i}`])).join(" and ") || "true";
+  const [tests, row, from, where] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), "s", "frondsight.sessions s", `s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
+    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name))), "e", `frondsight.events e${besideEvent(filters)}`, `e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`]
+      : [accountSql(params, site.id, filters, "a"), "a", "frondsight.accounts a", `a.site_id = ${id} and not a.excluded`];
+  // A test with a question of its own, such as for everybody who ever paid, stands behind `where`, and who passes it is joined. In the list of columns, Postgres would ask that question once for every row.
+  const asks = tests.map(test => /^(not )?exists /.test(test)), passed = tests.map((test, i) => (asks[i] ? `p${i}.id is not null as t${i}` : `coalesce(${test}, false) as t${i}`)), rest = (left: number) => tests.flatMap((_, i) => (i === left ? [] : [`t${i}`])).join(" and ") || "true";
+  const apart = tests.map((test, i) => (asks[i] ? ` left join (select ${row}.id from ${from} where ${where} and ${test}) p${i} on p${i}.id = ${row}.id` : "")).join("");
   // Whoever fails two of them is not let in by leaving out one.
-  const row = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}) x where ${tests.map((_, i) => `t${i}::int`).join(" + ")} >= ${tests.length - 1})
-    select (select ${many} from v where ${rest(-1)})::int as all, array[${tests.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${from}) as some`, params.values))!;
-  const most = Math.max(...row.each);
-  return { all: row.all, without: most > row.all ? { name: names[row.each.lastIndexOf(most)], count: most } : null, some: row.some };
+  const found = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}${apart} where ${where}) x where ${tests.map((_, i) => `t${i}::int`).join(" + ")} >= ${tests.length - 1})
+    select (select ${many} from v where ${rest(-1)})::int as all, array[${tests.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${from} where ${where}) as some`, params.values))!;
+  const most = Math.max(...found.each);
+  return { all: found.all, without: most > found.all ? { name: names[found.each.lastIndexOf(most)], count: most } : null, some: found.some };
 }
 
 /** Where events come from that no browser ever sent, so that they belong to no visit. Null when one of them did come from a browser, or never came. */

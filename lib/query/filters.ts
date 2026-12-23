@@ -7,7 +7,7 @@ import { tidyTag } from "../links.ts";
 import { fromProvider } from "../payments/names.ts";
 import { serviceNamed, serviceSql, sourceSql } from "../services.ts";
 import { aboutCustomers, aboutMoney, maybeMoney } from "./meaning.ts";
-import { accountKeysSql, eventPersonSql, personSql, reachedSql, visitCountsSql } from "./people.ts";
+import { accountKeysSql, personSql, reachedSql, visitCountsSql } from "./people.ts";
 
 /**
  * What every report can be narrowed by, and the one place that says what that means.
@@ -364,18 +364,28 @@ const accountPasses = (params: Params, alias: string, item: FilterTest) => (isDi
 const all = (list: string[]) => list.map(test => `coalesce(${test}, false)`).join(" and ");
 /** The filters about the visit and those about the person, which are asked of different things. */
 function apart(filters: Filters): { visit: FilterTest[]; people: FilterTest[] } { const tests = testsOf(filters); return { visit: tests.filter(({ key }) => !isPeople(key)), people: tests.filter(({ key }) => isPeople(key)) }; }
-/** Whether an event passes, for a row of events called `alias`: by its visit, else by what its account took along, else by nothing. */
+/**
+ * The account of a row called `alias`, for a join. A row without one asks for a key that no account has, as an id never begins
+ * with a blank: Postgres puts all rows without any key in the same place of the table that it joins by, and takes minutes over
+ * them when there are many.
+ */
+const accountOf = (alias: string) => `coalesce(${alias}.account_id, ' ' || ${alias}.id)`;
+/** What the account of an event took along, `b`, beside a row of events called `alias`. */
+export const besideAccount = (alias: string) => ` left join frondsight.accounts b on b.site_id = ${alias}.site_id and b.id = ${accountOf(alias)}`;
+/** What `eventSql` needs beside the events: the visit of each, `v`, and its account. They are joined, because looking both up for one event after the other takes four times as long. One without a visit asks for a key that no visit has, see `accountOf`. */
+export const besideEvent = (filters: Filters, alias = "e"): string => { const { visit, people } = apart(filters); return visit.length + people.length ? ` left join frondsight.sessions v on v.site_id = ${alias}.site_id and v.id = coalesce(${alias}.session_id, md5(${alias}.id::text)::uuid)${visit.length ? besideAccount(alias) : ""}` : ""; };
+/** Whether an event passes, for a row of events called `alias` with `besideEvent` next to it: by its visit, else by what its account took along, else by nothing. */
 export function eventSql(params: Params, siteId: string, filters: Filters, alias = "e"): string[] {
   const { visit, people } = apart(filters), site = siteIn(params, siteId);
   return [
-    ...(visit.length ? [`coalesce((select ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))} from frondsight.sessions v where v.site_id = ${alias}.site_id and v.id = ${alias}.session_id),
-      (select ${all(visit.map(item => accountPasses(params, "b", item)))} from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id), ${visit.every(({ test }) => leaves(test))})`] : []),
-    ...people.map(item => personPasses(params, site, filters, item, eventPersonSql(alias))),
+    ...(visit.length ? [`case when v.id is not null then ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))}
+      when b.id is not null then ${all(visit.map(item => accountPasses(params, "b", item)))} else ${visit.every(({ test }) => leaves(test))} end`] : []),
+    ...people.map(item => personPasses(params, site, filters, item, `coalesce(${personSql("v")}, ${personSql(alias)})`)),
   ];
 }
-/** Events of a period. Everything that happened counts, also what no browser sent. */
-export function eventsWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "e"): string {
-  return [`${alias}.site_id = ${params.add(siteId)}`, `${alias}.ts >= ${params.add(from)}`, `${alias}.ts < ${params.add(to)}`, notExcluded(alias), ...eventSql(params, siteId, filters, alias)].join(" and ");
+/** Events of a period, `e`, with what stands beside them. Everything that happened counts, also what no browser sent. */
+export function eventsIn(params: Params, siteId: string, from: Date, to: Date, filters: Filters, beside = ""): string {
+  return `frondsight.events e${besideEvent(filters)}${beside} where ${["e.site_id = " + params.add(siteId), "e.ts >= " + params.add(from), "e.ts < " + params.add(to), notExcluded("e"), ...eventSql(params, siteId, filters)].join(" and ")}`;
 }
 
 /** One test for each filter, for a row of accounts called `alias`. */
@@ -383,8 +393,14 @@ export function accountSql(params: Params, siteId: string, filters: Filters, ali
   const site = siteIn(params, siteId);
   return testsOf(filters).map(item => { const prop = propOf(item.key); return prop !== null ? passes(params, `${alias}.props ->> ${params.add(prop)}`, item) : isPeople(item.key) ? personPasses(params, site, filters, item, `'a:' || ${alias}.id`) : accountPasses(params, alias, item); });
 }
-/** The same where the row of the account can be missing, because something hangs on none, such as a subscription. Nobody knows then where it came from, or who it is. */
-export const linkedSql = (params: Params, siteId: string, filters: Filters, alias = "a"): string[] => (Object.keys(filters).length ? [`case when ${alias}.id is null then ${testsOf(filters).every(({ key, test }) => leaves(test) && key !== "visits" && propOf(key) === null)} else ${all(accountSql(params, siteId, filters, alias))} end`] : []);
+/**
+ * The same for a row called `alias` that belongs to an account, such as a subscription. Its account is `a`, and that can be
+ * missing: nobody knows then where it came from, or who it is. `beside` has to stand next to both.
+ */
+export const linkedSql = (params: Params, siteId: string, filters: Filters, alias: string): { beside: string; tests: string[] } => (!Object.keys(filters).length ? { beside: "", tests: [] } : {
+  beside: ` left join (select b.id from frondsight.accounts b where ${accountsWhere(params, siteId, filters, "b")}) fits on fits.id = ${accountOf(alias)}`,
+  tests: [`(fits.id is not null or a.id is null and ${testsOf(filters).every(({ key, test }) => leaves(test) && key !== "visits" && propOf(key) === null)})`],
+});
 /** One test for each filter, for a row of users called `alias`: by their account, and by their first visit when they have none. */
 export function userSql(params: Params, siteId: string, filters: Filters, alias = "u"): string[] {
   const { visit, people } = apart(filters), site = siteIn(params, siteId);
@@ -403,6 +419,6 @@ export function silentSql(key: FilterKey, alias: string): string | null {
 }
 /** What the filters want of a row that it may not be able to say, each with the test for that. One that leaves something out, or that asks for what nobody knows, lets such a row in, so there nothing is missing. */
 export const silentTests = (filters: Filters, silent: (key: FilterKey) => string | null): [FilterKey, string][] => [...new Map(testsOf(filters).flatMap(({ key, test, values }) => { const sql = leaves(test) || (test === "is" && values.includes(NONE)) ? null : silent(key); return sql ? [[key, sql] as const] : []; }))];
-/** The same for a row of events called `alias`: it belongs to no visit, and its account cannot say it either. */
-export const silentEvent = (filters: Filters, alias: string) => silentTests(filters, key => { const silent = silentSql(key, "b"); return silent && `(${alias}.session_id is null and not exists (select 1 from frondsight.accounts b where b.site_id = ${alias}.site_id and b.id = ${alias}.account_id and not (${silent})))`; });
+/** The same for a row of events called `alias` with `besideAccount` next to it: it belongs to no visit, and its account cannot say it either, or there is none. */
+export const silentEvent = (filters: Filters, alias: string) => silentTests(filters, key => { const silent = silentSql(key, "b"); return silent && `(${alias}.session_id is null and ${silent})`; });
 export const accountsWhere = (params: Params, siteId: string, filters: Filters, alias = "a"): string => [`${alias}.site_id = ${params.add(siteId)}`, `not ${alias}.excluded`, ...accountSql(params, siteId, filters, alias)].join(" and ");

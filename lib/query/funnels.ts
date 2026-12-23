@@ -4,7 +4,7 @@ import { ask, askOne, workOut } from "./ask.ts";
 import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow } from "./funnel-math.ts";
 import type { Silent } from "./accounts.ts";
-import { columnOf, DIMENSIONS, eventSql, notExcluded, silentEvent, type Dimension, type Filters } from "./filters.ts";
+import { besideAccount, besideEvent, columnOf, DIMENSIONS, eventSql, notExcluded, silentEvent, type Dimension, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export type Entity = "account" | "user" | "visitor" | "mixed";
@@ -75,7 +75,8 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   const late = params.add(new Date(Math.min(range.to.getTime() + windowMs, now.getTime() + 60_000)));
   // When somebody does the same step many times in a row, only the first and the last time can change the outcome, so the
   // rest is not read. An event that fits several steps is always read, and so is everything when the order is free.
-  // Of two first steps in the same moment, the later id is the later one, whatever is asked about them.
+  // Of two first steps in the same moment, the later id is the later one, whatever is asked about them. Which of them pass is
+  // worked out behind `where`: in the list of columns, Postgres would look for everybody who ever paid once for each of them.
   const passes = eventSql(params, site.id, filters, "m"), who = passes.length ? ", id, site_id, session_id, account_id, user_id, visitor_id" : "", order = passes.length ? ", id" : "", lacks = silentEvent(filters, "m"), first = "inside and mask & 1 = 1";
   const rows = await ask<FunnelRow & { passes?: boolean; lacks?: boolean[] | null }>(site.id, `
     with found as (
@@ -84,10 +85,10 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
     ), marked as (
       select entity, at, mask, inside${who}, lag((mask, inside)) over w as before, lead((mask, inside)) over w as after, (mask, inside) as this from found where entity is not null
       window w as (partition by entity collate "C" order by at, (mask & -mask)${order})
-    )
-    select entity, at, mask${passes.length ? `, case when ${first} then ${passes.map(test => `coalesce(${test}, false)`).join(" and ")} end as passes` : ""}${lacks.length ? `, case when ${first} then array[${lacks.map(([, test]) => test).join(", ")}] end as lacks` : ""} from marked m
+    )${passes.length ? `, passed as (select m.id as fits from marked m${besideEvent(filters, "m")} where ${[first, ...passes].join(" and ")})` : ""}
+    select entity, at, mask${passes.length ? ", fits is not null as passes" : ""}${lacks.length ? `, case when ${first} then array[${lacks.map(([, test]) => test).join(", ")}] end as lacks` : ""} from marked m${passes.length ? " left join passed on fits = m.id" : ""}${lacks.length ? besideAccount("m") : ""}
     where ${funnel.ordering === "any" ? "true" : "(mask & (mask - 1)) <> 0 or before is distinct from this or after is distinct from this"}
-    order by entity collate "C", at, (mask & -mask)${order} limit ${MAX_ROWS + 1}`, params.values);
+    order by entity collate "C", at, (mask & -mask)${passes.length ? ", m.id" : ""} limit ${MAX_ROWS + 1}`, params.values);
 
   const truncated = rows.length > MAX_ROWS, total = funnel.steps.length;
   const silent = lacks.map(() => 0); let started = 0, unknown = 0;

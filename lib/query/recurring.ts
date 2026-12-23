@@ -31,7 +31,7 @@ function sameDayIn(timeZone: string): SameDay {
 }
 
 /** The subscriptions that count, `s`, each with its account `a` if it has one. The filters ask for the visit that brought the account. */
-const counted = (params: Params, site: Site, filters: Filters, currency: "=" | "<>" = "=") => `left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where ${[`s.site_id = ${params.add(site.id)}`, `s.currency ${currency} ${params.add(site.currency)}`, "not coalesce(a.excluded, false)", ...linkedSql(params, site.id, filters)].join(" and ")}`;
+const counted = (params: Params, site: Site, filters: Filters, currency: "=" | "<>" = "=") => { const { beside, tests } = linkedSql(params, site.id, filters, "s"); return `left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id${beside} where ${[`s.site_id = ${params.add(site.id)}`, `s.currency ${currency} ${params.add(site.currency)}`, "not coalesce(a.excluded, false)", ...tests].join(" and ")}`; };
 
 async function load(site: Site, filters: Filters) {
   const params = new Params(), tied = counted(params, site, filters), { values } = params;
