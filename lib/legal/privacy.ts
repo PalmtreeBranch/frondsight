@@ -41,7 +41,7 @@ export function privacy({ who, changed }: Given): Text {
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, and whether you get alerts and summaries.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, and whether you get alerts and summaries.",
           "To sign you in, to show you what you may see, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
@@ -51,11 +51,11 @@ export function privacy({ who, changed }: Given): Text {
         `When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind, so that no more come. It is made with a key that only we have, and the address cannot be read from it. This is our legitimate interest in not writing to you against your will ${INTEREST}. It is deleted with the site.`,
         "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",
         "If you connect Google Search Console by signing in with Google, we keep the permission that Google gives us, encrypted, and read the search terms of the property you chose for your workspace. We use nothing else of your Google account, and what we do with it follows the Google API Services User Data Policy, including its Limited Use requirements. The permission ends when you disconnect, and when you leave the workspace.",
-        "The people in your workspace see your email address, your role and which sites you are in for. Whoever you invite reads your address in the invitation."),
+        "The admins of your workspace see your email address, your role and which sites you are in for. On a site, your address stands next to what you wrote or made there, for whoever sees that too. If you own the workspace, everybody in it reads your address when they are told whom to ask. Whoever you invite reads it in the invitation."),
 
       part("invited", "If somebody invites you",
         kept(
-          "Your email address, the workspace, the role and the sites you would have, and who invites you.",
+          "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you.",
           "To send you the invitation, and to let you in.",
           `Our legitimate interest and that of whoever invites you in working together ${INTEREST}.`,
           `${many(INVITE_DAYS, "day")}, or until you answer. If you accept, it becomes your account.`,
