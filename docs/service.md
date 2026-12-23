@@ -230,6 +230,10 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `bot-months` | Adds up what is older than 90 days by the month. | The table of visits of bots grows. |
 | `imports` | Reads the history of a site from DataFast or Google Analytics with the customer's key, makes the last sums of files that a page has sent, and deletes what was taken back. | Imports by key stand still. They go on where they stopped. |
 | `messages` | Sends alerts and summaries to chats, to programs of customers and to phones, and tries again what did not arrive. | They arrive by mail and in the one Slack channel only. |
+| `notes-feeds` | Asks the feeds that customers follow for something new, every hour, and those at GitHub and GitLab once a day. | No new releases or posts from feeds. |
+| `notes-gone` | Asks once a day whether the posts behind the notes of the last 30 days are still there. | A post that was deleted keeps its note until somebody opens it. |
+| `notes-new-sites` | Notes when another site sent visitors for the first time, once a day. | Those notes are missing. |
+| `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
 

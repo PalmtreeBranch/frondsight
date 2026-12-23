@@ -10,6 +10,7 @@ import * as delivery from "../app/actions/delivery.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as hooks from "../app/actions/hooks.ts";
 import * as imports from "../app/actions/imports.ts";
+import * as notes from "../app/actions/notes.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
@@ -72,6 +73,7 @@ const lock = async (home: Home) => { await sql("delete from frondsight.billing w
 const quiet = { name: "Taken", kind: "quiet", config: { event: { event: "order" }, days: 9 } }, input = { name: "Taken", url_env: "SOURCE_MAIN_URL", mapping: "{}" }, row = { from: "2026-12-01", to: "", channel: "Email", source: "newsletter", campaign: "Spring", amount: "7" }, paste = "Day,Campaign,Amount\n2026-12-01,Spring,7", defaults = { channel: "Email", source: "newsletter" } as never;
 /** Everything that can be done about the plan of a workspace. */
 const PLAN = Object.fromEntries(Object.entries(plan).map(([name, act]) => [name, (workspace: string) => (act as (...given: unknown[]) => unknown)(workspace, "growth", "month", {})]));
+const GONE = "00000000-0000-4000-8000-000000000000";
 const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark: "1.2.abc" };
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
@@ -87,6 +89,9 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   addAddress: site => hooks.addAddress(site, form({ name: "Taken", address: "https://hooks.example.com/in" })), saveAddress: (site, of) => hooks.saveAddress(site, of.hook, form({ name: "Taken" })), switchAddress: (site, of) => hooks.switchAddress(site, of.hook, false), testAddress: (site, of) => hooks.testAddress(site, of.hook), newSecretFor: (site, of) => hooks.newSecretFor(site, of.hook), removeAddress: (site, of) => hooks.removeAddress(site, of.hook),
   linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
   beginUpload: site => imports.beginUpload(site, "csv", past), finishUpload: site => imports.finishUpload(site, 1, 1), lookAtTool: site => imports.lookAtTool(site, "datafast", "x", ""), readTool: site => imports.readTool(site, "datafast", "x", "", past), goOnImport: site => imports.goOnImport(site, 1), countImport: site => imports.countImport(site, 1), undoImport: site => imports.undoImport(site, 1),
+  saveNote: site => notes.saveNote(site, null, { text: "Taken", link: "", day: "2026-12-01", time: "" }), showNote: site => notes.showNote(site, 1, false), removeNote: site => notes.removeNote(site, 1),
+  addNoteSource: site => notes.addNoteSource(site, "github", {}), changeNoteSource: site => notes.changeNoteSource(site, GONE, { enabled: false }), showConnection: site => notes.showConnection(site, GONE), removeNoteSource: site => notes.removeNoteSource(site, GONE, true),
+  lookAtFeed: site => notes.lookAtFeed(site, "https://example.com/feed"), lookForWords: site => notes.lookForWords(site, "bluesky", "Taken", ""), switchNewSites: site => notes.switchNewSites(site, false),
   makeBotKey: site => bots.makeBotKey(site), saveBots: site => bots.saveBots(site, { off: ["gptbot"], hidden: true }),
   askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
@@ -98,7 +103,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);

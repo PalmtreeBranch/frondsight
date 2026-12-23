@@ -22,7 +22,7 @@ export function AppShell({ sites, siteId, email, role, nouns, bots, place, child
     sections={[
       { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },
       { id: "product", label: "Product", items: [{ id: "funnels", label: "Funnels", icon: icons.funnels }, { id: "retention", label: "Retention", icon: icons.retention }, { id: "journeys", label: "Journeys", icon: icons.journeys }, { id: "events", label: "Events", icon: icons.events }, { id: "accounts", label: nouns.charAt(0).toUpperCase() + nouns.slice(1), icon: icons.accounts }] },
-      { id: "manage", label: "Manage", items: [{ id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
+      { id: "manage", label: "Manage", items: [{ id: "notes", label: "Notes", icon: icons.notes }, { id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
     ]}
     address={id => (id === "overview" ? `/${siteId}` : `/${siteId}/${id}`)}
     email={email} detail={role === "admin" ? "Admin" : "Viewer"} places={place ? [place] : []}

@@ -148,6 +148,10 @@
 /* The line has the upper part of the plot. Bars, when there are any, have a band of their own beneath it, on a scale of its own. */
 .plot { --plot-line: 232px; --plot-bars: 0px; --plot-gap: 0px; display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: calc(var(--plot-line) + var(--plot-gap) + var(--plot-bars)) 24px; }
 .plot[data-bars] { --plot-line: 188px; --plot-bars: 72px; --plot-gap: 18px; }
+.plot[data-marks] { grid-template-rows: 28px calc(var(--plot-line) + var(--plot-gap) + var(--plot-bars)) 24px; }
+.plot[data-marks] > .yAxes, .plot[data-marks] > .chartArea { grid-row: 2; }
+.plot[data-marks] > .chartArea { grid-column: 2; }
+.plot[data-marks] > .xAxis { grid-row: 3; }
 .yAxes { position: relative; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); }
 .yAxis { position: absolute; inset: 0 0 auto; display: flex; height: var(--plot-line); flex-direction: column; justify-content: space-between; padding-right: 10px; text-align: right; transform: translateY(-.5em); }
 .yBars { position: absolute; inset: auto 0 0; height: var(--plot-bars); }

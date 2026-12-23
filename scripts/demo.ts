@@ -197,6 +197,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
       ["Pricing to paying customer", "mixed", 1440, [{ page: "/pricing", label: "Viewed pricing" }, { event: "signup_completed" }, { event: "first_real_call" }, { event: "invoice_paid" }]],
     ];
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
+    for (const [back, kind, body] of [[74, "note", "The podcast episode is out"], [48, "release", "Version 2.3"], [20, "release", "Version 2.4"], [9, "note", "New prices"]] as const) await db.query("insert into frondsight.notes (site_id, day, kind, body, made_by) values ($1, $2, $3, $4, 'person')", [id, new Date(now.getTime() - back * day).toISOString().slice(0, 10), kind, body]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
   await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads", "crawls"]);

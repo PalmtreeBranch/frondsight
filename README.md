@@ -60,6 +60,7 @@ Use one of these, or all of them together. They meet in the account id.
 | [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
 | [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |
+| [What happened on which day](docs/notes.md) | Notes on the charts: your own, releases from GitHub and GitLab, feeds, and posts on Hacker News, Bluesky and X. |
 | [What another tool counted before](docs/history.md) | From DataFast, Plausible, Google Analytics, Umami or a table of your own, as sums by day, so your charts do not begin at zero. |
 | [Polar, Paddle, Dodo Payments, Creem, WooCommerce, Shopify](docs/payments.md) | The same, with a key from there. New, and not yet tried against real accounts. |
 

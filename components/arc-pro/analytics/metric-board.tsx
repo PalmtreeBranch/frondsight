@@ -8,6 +8,7 @@ import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Icon } from "@/components/arc/lib/icons";
 import { Switch } from "@/components/arc/switch/switch";
 import { useAim, useQuery } from "@/components/app/controls";
+import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
 import { count, duration, money, percent, short } from "@/lib/format.ts";
 import { BUCKETS, VERSUS, type ChartPeriod } from "@/lib/query/range.ts";
@@ -66,9 +67,10 @@ export const rateText = (result: Result, values: Record<string, number>, currenc
  * what came of the visits: a second row of figures, one of them drawn as bars beneath the line. Which one is kept in the
  * address, because the lists on the page show the same one.
  */
-export function MetricBoard({ label, metrics, results = [], aim = null, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = "No earlier data", openFrom = period.running ? points.length - 1 : null, tools }: {
+export function MetricBoard({ label, metrics, results = [], aim = null, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = "No earlier data", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark }: {
   label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; currency?: string; canCompare?: boolean;
   /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
+  /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void;
 }) {
   const uid = useId(), { search, set } = useQuery(), [result, choose] = useAim(results, aim);
   const [chosen, setChosen] = useState(metrics[0].key), [compare, setCompare] = useState(false);
@@ -112,7 +114,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, totals, 
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={setCompare} />}
         </div>
       </div>
-      <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={onZoom} />
+      <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={onZoom} marks={marks} onMark={onMark} />
     </div>
   </section></div>;
 }

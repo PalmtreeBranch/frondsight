@@ -25,6 +25,8 @@ export const PLACES: { value: string; label: string; source: string; medium: str
   { value: "facebook", label: "Facebook post", source: "facebook", medium: "social" },
   { value: "tiktok", label: "TikTok post or bio", source: "tiktok", medium: "social" },
   { value: "x", label: "X post", source: "x", medium: "social" },
+  { value: "x_profile", label: "X profile", source: "x", medium: "social" },
+  { value: "reddit", label: "Reddit post", source: "reddit", medium: "social" },
   { value: "youtube", label: "YouTube description", source: "youtube", medium: "social" },
   { value: "google_ad", label: "Google ad", source: "google", medium: "cpc" },
   { value: "microsoft_ad", label: "Microsoft ad", source: "bing", medium: "cpc" },

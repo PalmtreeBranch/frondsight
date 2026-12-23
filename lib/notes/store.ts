@@ -262,6 +262,8 @@ export interface NoteSearch {
   /** Where the last answer ended, from its `next`. */ after?: string; limit?: number;
 }
 const CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_(\d{1,15})$/;
+/** Whether this is where a list of notes can have ended, for a page that finds it in its own address. */
+export const isPlace = (value: unknown): value is string => typeof value === "string" && CURSOR.test(value);
 const MASTODON = "^https?://[^/]+/(web/)?(@[^/]+|users/[^/]+/statuses|statuses)/[0-9]{15,20}$";
 
 /** Notes, the newest first. `next` is there when there are more, and goes into `after`. */

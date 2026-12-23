@@ -5,6 +5,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { motionTokensV2 as motionTokens } from "@/components/arc/lib/motion-tokens";
+import { Marks } from "@/components/app/chart-marks";
+import type { Mark } from "@/components/app/series-math.ts";
 import styles from "./analytics.module.css";
 
 /** How a metric is named and written. The screens supply these, so the chart knows nothing about the data. */
@@ -145,7 +147,7 @@ function barPaths(bars: ChartBars, width: number) {
  * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
  * needs a second axis, and `about` says in words what the two make together at a point.
  */
-export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -226,7 +228,8 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
   /** With more than one part, each that is something gets a line, and the whole comes last. */
   const split = bars && bar && bars.parts.length > 1 ? bars.parts.flatMap((label, k) => (bar.parts[k] ? [{ label, k, value: bar.parts[k] }] : [])) : [];
 
-  return <div className={styles.plot} data-bars={bars ? "" : undefined}>
+  return <div className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks?.length ? "" : undefined}>
+    {marks?.length && onMark ? <Marks marks={marks} points={points} width={plotWidth} left={i => (left(i) / 100) * plotWidth} onMark={onMark} /> : null}
     <div className={styles.yAxes} aria-hidden="true">
       <div className={styles.yAxis}>{[...chart.scale.ticks].reverse().map(t => <span key={t}>{metric.axis(t)}</span>)}</div>
       {band && <div className={styles.yBars}>{band.ticks.map(tick => <span key={tick.value} style={{ top: `${tick.top}%` }}>{bars!.axis(tick.value)}</span>)}</div>}

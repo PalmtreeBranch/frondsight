@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
-import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
+import type { BoardMetric, BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
@@ -22,8 +22,11 @@ import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
 import { whoCounted } from "@/lib/history/read.ts";
 import { howMany, SOURCES } from "@/lib/history/rows.ts";
-import { before, chartPeriod } from "@/lib/query/range.ts";
+import { before, chartPeriod, isoDate } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { NotedBoard } from "@/components/notes/noted-board";
+import { marks, type Mark } from "@/lib/query/marks.ts";
+import { memberView } from "@/lib/share/view.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
@@ -37,6 +40,8 @@ const METRICS: BoardMetric[] = [
   { key: "bounceRate", label: "Bounce rate", unit: "percent", lowerIsBetter: true }, { key: "duration", label: "Visit time", unit: "seconds" },
 ];
 const values = (point?: SeriesPoint) => Object.fromEntries([...METRICS.map(({ key }) => key), "imported"].map(key => [key, Number(point?.[key as "visitors"] ?? 0)]));
+/** Marks with the number of their point. In the night of a year that has an hour twice, two points have the same time, and the marks stand in their order. */
+const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return noted.flatMap(mark => { const point = series.findIndex(({ at }, i) => i >= from && at === mark.at); if (point < 0) return []; from = point + 1; return [{ ...mark, point }]; }); };
 /** The lists that come with the page. Those behind a tab are asked for when somebody opens it. */
 const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
@@ -47,9 +52,9 @@ export default async function Overview({ params, searchParams }: { params: Promi
 
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
-  const [web, came, past, product, earlier, recurring, names, counted, ...lists] = await Promise.all([
+  const [web, came, past, product, earlier, recurring, names, counted, noted, ...lists] = await Promise.all([
     webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
-    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id), whoCounted(site, range),
+    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id), whoCounted(site, range), marks(site, range, memberView(member.role)),
     ...LISTS.map(async key => listRows(site, range, key, { filters, limit: 6, brought: (await brought)?.by.get(key) })),
   ]);
   const at = (found: Outcomes | null, label: string) => (found ? { ...(found.points.get(label) ?? blank()) } : {});
@@ -57,6 +62,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const board = {
     totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals }, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals }, points, period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, card = { siteId: site.id, results, aim, currency: site.currency };
   return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
@@ -72,7 +78,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     </Stats>}
     {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
-        <MetricBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} />
+        <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
@@ -86,7 +92,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
-      {results.length > 0 && <Section title="What happened"><MetricBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}
+      {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}
       <p className={ui.hint}>Website visits show up here once <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>the script is on your site</Link>. Events from your servers and database already count.</p>
     </>}
   </Page>;
