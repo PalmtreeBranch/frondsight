@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { charge, FakeStripe } from "./fake-stripe.ts";
@@ -23,6 +23,9 @@ import { closeSite, closeWorkspace, removeClosed, reopenSite, reopenWorkspace } 
 import { standing } from "../lib/workspace/standing.ts";
 import { adminsOf, checkParty, checkWorkspaceName, homeWorkspace, makeWorkspace, workspaceById, type Party } from "../lib/workspace/workspaces.ts";
 import { demo } from "../scripts/demo.ts";
+
+// Before a database is connected, its user is looked at there.
+vi.mock("../lib/sync/check.ts", async original => ({ ...(await original<object>()), userOf: async () => ({ user: "reader", mighty: false }) }));
 
 let off = () => {};
 beforeEach(reset);
@@ -283,7 +286,7 @@ describe("the sites of a service", () => {
     await fill("campaigns", "site_id, id, name", "$1, n, n", 500); expect(await jo.run(() => nameCampaign("s1", "1200000001", "x"))).toEqual(full("500 campaigns with a name")); expect(await jo.run(() => importSpend("s1", spend, { channel: "Paid search", source: "google" } as never))).toEqual(full("500 campaigns with a name")); expect(await count("spend")).toBe(0);
     // One that has its name already can get another one.
     expect(await jo.run(() => nameCampaign("s1", "7", "Seven"))).toEqual({ ok: true });
-    await fill("sources", "site_id, name, url_env, mapping", "$1, n, 'SOURCE_X_URL', '{}'", 5); await expect(addSource("s1", { name: "x", url_env: "SOURCE_X_URL", mapping: {} })).rejects.toThrow(/^A site has room for 5 databases\./);
+    await fill("sources", "site_id, name, url_env, mapping", "$1, n, 'SOURCE_X_URL', '{}'", 5); await expect(addSource("s1", { name: "x", place: { address: "postgres://reader:secret@db.example.com/shop" }, mapping: {} })).rejects.toThrow(/^A site has room for 5 databases\./);
     await fill("links", "site_id, name, url, utm_source", "$1, n, n, 'x'", 999); const link = (name: string) => jo.run(() => saveLink("s1", { name, url: `https://acme.com/${name}`, tags: { utm_source: "x" } as never })); expect(await link("a")).toEqual({ ok: true }); expect((await link("b")).ok).toBe(false); expect(await count("links")).toBe(1_000);
     // Rules take the place of the ones before, so there is always room for them, and two who save at once do not add theirs up.
     const rules = (channel: string) => Array.from({ length: 50 }, (_, i) => ({ field: "utm_source", op: "is", value: `x${i}`, channel })) as never, both = await Promise.all(["Email", "Social", "Email", "Social"].map(channel => jo.run(() => saveChannelRules("s1", rules(channel))))); expect(both).toEqual(Array(4).fill({ ok: true })); expect(await sql("select distinct count(*) over () as n from frondsight.channel_rules")).toEqual([{ n: 50 }]);
