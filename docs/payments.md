@@ -38,6 +38,8 @@ A payment counts as revenue in any case. To know which visit led to it, the chec
 - Your own id of the customer, as `account_id`. When that account signed up on your site, its visits are known already.
 - The visit, as `frondsight_visit`. It stands in `frondsight.visit` in the browser.
 
+If your own database keeps the id that a customer has at the provider, that does it as well. [Connect it](database.md#subscriptions) and choose that column. All earlier payments then find their customer too.
+
 | Provider | Where they go |
 | --- | --- |
 | Polar | `metadata` of the checkout. With `data-payments` on the script tag, links to `buy.polar.sh` carry the visit by themselves. |
