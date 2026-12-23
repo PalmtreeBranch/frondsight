@@ -82,7 +82,7 @@ describe("something happens", () => {
     await insert("stripe_connections", kept); await insert("payment_connections", { ...kept, provider: "polar" }); await rule("event", { ...EVERY, event: { event: "order" } }); await insert("accounts", { site_id: "s1", id: "ours", excluded: true });
     for (const [source, key] of [["stripe", "st:in_"], ["polar", "polar:"], ["sync", `y:${id}:orders:`], ["sync", `l:y:${id}:leads:`], ["server", "s:"]]) {
       const brings = async (account_id: string, minutes: number) => insert("alert_queue", { site_id: "s1", event_id: (await insert("events", { site_id: "s1", name: "order", source, account_id, ts: ago(minutes), dedupe_key: key + account_id })).id });
-      await brings("before", 6); await brings("ours", 1); await brings("after", 4); await go(); expect([source, key, slack.seen.splice(0).map(message => message.text.split("\n")[0])]).toEqual([source, key, [source === "server" ? "Order: before" : "Order: after"]]);
+      await brings("before", 6); await brings("ours", 1); await brings("after", 4); await go(); expect([source, key, slack.seen.splice(0).map(message => message.text.split("\n")[0]), (await rows()).reduce((sum, row) => sum + row.events, 0)]).toEqual([source, key, ...(source === "server" ? [["Order: before"], 2] : [["Order: after"], 1])]);
       await sql("delete from frondsight.sent"); await sql("delete from frondsight.events");
     }
   });
@@ -111,7 +111,7 @@ describe("something happens", () => {
     const { site } = await shop(), came = { tweet: { referrer_host: "t.co" }, tagged: { utm_source: "Twitter" }, phone: { referrer_host: "m.facebook.com" }, search: { referrer_host: "www.google.co.uk" }, ad: { utm_source: "google" }, other: { referrer_host: "notgoogle.com" }, direct: { channel: "Direct" } }, all = Object.keys(came);
     for (const [id, over] of Object.entries(came)) await insert("accounts", { site_id: "s1", id, first_seen_at: ago(9), channel: "Referral", ...over }); await happen(...all.map(accountId => ({ event: "signup", accountId })));
     const who = async (op: Only["op"], value: string) => { const params = new Params(), text = happenedSql(params, site, { kind: "event", config: { ...EVERY, only: [{ field: "source", op, value }] } }, "e.account_id", () => "true"); const found = (await sql(text, params.values)).map(row => row.account_id); return all.filter(id => found.includes(id)); };
-    for (const value of ["x.com", "twitter", "X", "t.co"]) expect(await who("is", value), value).toEqual(["tweet", "tagged"]); for (const value of ["Facebook", "m.facebook.com", "fb"]) expect(await who("is", value), value).toEqual(["phone"]); for (const value of ["Google", "google.com", "www.google.de"]) expect(await who("is", value), value).toEqual(["search", "ad"]);
+    for (const value of ["x.com", "twitter", "X", "t.co"]) expect(await who("is", value), value).toEqual(["tweet", "tagged"]); for (const value of ["Facebook", "m.facebook.com", "fb", "sv-se.facebook.com"]) expect(await who("is", value), value).toEqual(["phone"]); for (const value of ["Google", "google.com", "www.google.de"]) expect(await who("is", value), value).toEqual(["search", "ad"]);
     expect(await who("is", "NotGoogle.com")).toEqual(["other"]); expect(await who("is", "direct")).toEqual(["direct"]); expect(await who("is_not", "google")).toEqual(["tweet", "tagged", "phone", "other", "direct"]); expect(await who("contains", "GOOG")).toEqual(["search", "ad", "other"]);
   });
 });
