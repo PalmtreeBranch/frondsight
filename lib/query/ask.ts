@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { poolSize, sql, type Row } from "../core/db.ts";
+import { poolSize, sql, tx, type Queryable, type Row } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import { siteById } from "../core/sites.ts";
@@ -11,10 +11,12 @@ import { BUSY } from "./busy.ts";
  *
  * Pages and the API each have a copy of this file. Two gates would let twice as many through, so they stand outside.
  */
-const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightPatient?: AsyncLocalStorage<boolean> };
+const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightSteps?: Gate; __frondsightPatient?: AsyncLocalStorage<boolean> };
 const questions = () => (holder.__frondsightAsk ??= new Gate({ each: 3, all: Math.max(1, Math.floor(poolSize() * .7)), line: 1_000, patience: 30_000 }));
 /** The page with all funnels of a site works them out one after the other, so the last one has to wait for longer. */
 const funnels = () => (holder.__frondsightFunnel ??= new Gate({ each: 1, all: 2, line: 1_000, patience: 120_000 }));
+/** A step has nobody who gives up waiting. Two in all, because page views need connections too. */
+const steps = () => (holder.__frondsightSteps ??= new Gate({ each: 1, all: 2 }));
 const patient = () => (holder.__frondsightPatient ??= new AsyncLocalStorage());
 
 /** For work that nobody sits and waits for, such as alerts. It never hears that the reports are busy, and it waits in a line of its own, so whoever fills the line of their workspace with reports cannot stop its alerts. */
@@ -35,3 +37,9 @@ export const askOne = async <T = Row>(siteId: string, text: string, values: unkn
 
 /** A funnel holds up to a million rows in memory, so one at a time is worked out for a workspace, and two in all. Its questions still go through `ask`. */
 export const workOut = <T>(siteId: string, work: () => Promise<T>): Promise<T> => (hosted() ? turn(funnels(), siteId, work) : work());
+
+/**
+ * Work on everything a site has, such as sorting its history by new rules, goes in steps that are committed one by one. So a
+ * page view that meets the same rows waits for a moment and not for minutes. One step at a time for a workspace.
+ */
+export const step = <T>(siteId: string, run: (db: Queryable) => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => tx(run)) : tx(run));

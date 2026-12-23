@@ -1,17 +1,26 @@
 import { readdirSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { from, hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { admin, from, hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { tx } from "../lib/core/db.ts";
 import { Gate } from "../lib/core/gate.ts";
+import { applyRules, saveRules, sortingText, type RuleInput } from "../lib/core/rules.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { ruleFor, type ChannelRule } from "../lib/ingest/channel.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
-import { ask, askOne, patiently, workOut } from "../lib/query/ask.ts";
+import { ask, askOne, patiently, step, workOut } from "../lib/query/ask.ts";
 import { BUSY, busyText } from "../lib/query/busy.ts";
 import { runBefore, runFunnel } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { listSpend, renameCampaign, saveSpend } from "../lib/spend.ts";
+import { tally } from "../lib/usage/meter.ts";
+
+// What counts as stored is passed on. The tests only listen.
+vi.mock("../lib/usage/meter.ts", async original => { const real = await original<typeof import("../lib/usage/meter.ts")>(); return { ...real, tally: vi.fn(real.tally) }; });
 
 const world = globalThis as unknown as Record<string, unknown>;
 /** Every test begins with empty lines, and with gates made for the settings it has. */
-const forgetGates = () => { delete world.__frondsightAsk; delete world.__frondsightFunnel; };
+const forgetGates = () => { delete world.__frondsightAsk; delete world.__frondsightFunnel; delete world.__frondsightSteps; };
 beforeEach(async () => { forgetGates(); await reset(); });
 afterAll(stop);
 
@@ -157,6 +166,195 @@ describe("on an install of your own", () => {
     let going = 0, most = 0;
     await Promise.all(Array.from({ length: 5 }, () => workOut(site.id, async () => { most = Math.max(most, ++going); await wait(5); going--; })));
     expect(most).toBe(5); expect(world.__frondsightFunnel).toBeUndefined();
+  });
+});
+
+/** Holds rows, so the work that comes to them stops there until the test lets it go or breaks it off. */
+async function holding(text: string, values: unknown[] = []) {
+  const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }), stopped = "from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'";
+  await client.connect(); await client.query("begin"); await client.query(text, values);
+  return {
+    reached: () => until(async () => (await admin(`select 1 ${stopped}`)).rowCount),
+    /** What happens to a transaction when the process or the database goes away. */
+    breakOff: () => admin(`select pg_terminate_backend(pid) ${stopped}`),
+    async letGo() { await client.query("rollback"); await client.end(); },
+  };
+}
+
+describe("sorting a long history again", () => {
+  const VISITS = 2_600, NUMBER = "21837465910";
+  /** Visits with their events, accounts and leads, so many that each takes a few steps. 1,300 visits always have the same time, and many rows are from before there was a second column for the channel. */
+  async function history() {
+    await makeSite("s1"); await makeSite("s2");
+    const origin = `'Other campaign', case when i % 6 > 0 then 'Other campaign' end, case when i % 5 = 1 then 'News.Example.com' end, (array['google', 'podcast-x', 'newsletter', null])[i % 4 + 1], case when i % 3 = 0 then 'cpc' end,
+      case when i % 5 = 0 then '${NUMBER}' when i % 5 < 3 then 'spring-' || i % 2 end, case when i % 5 = 0 then '${NUMBER}' end, '/P' || i % 7`;
+    for (const site of ["s1", "s2"]) await sql(`insert into frondsight.sessions (site_id, id, visitor_id, started_at, last_at, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, campaign_id, entry_path, auto_campaign)
+      select $1, md5($1 || i)::uuid, 'v' || i, t, t, ${origin}, i % 5 = 0 from (select i, timestamptz '2026-12-02' - (i / 1300) * interval '1 day' as t from generate_series(1, $2::int) i) x`, [site, VISITS]);
+    await sql("insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, channel) select site_id, started_at, name, 'browser', visitor_id, id, channel from frondsight.sessions, unnest(array['$pageview', 'signup']) name");
+    await insert("events", { site_id: "s1", ts: "2026-12-01", name: "paid", source: "server", channel: "Direct" });
+    await sql(`insert into frondsight.accounts (site_id, id, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, campaign_id, landing_path) select 's1', 'org' || i, ${origin} from generate_series(1, 1500) i`);
+    await sql("update frondsight.accounts set channel = null, auto_channel = null where id like '%7'");
+    // Every second lead has no visit any more and says itself where it came from.
+    await sql(`insert into frondsight.leads (site_id, id, source, at, kind, kind_key, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, campaign_id, landing_path) select 's1', 's:' || i, 'server', now(), 'Lead', 'lead', ${origin} from generate_series(1, 1200) i`);
+    await sql("update frondsight.leads set session_id = md5('s1' || substr(id, 3))::uuid, channel = null, auto_channel = null, referrer_host = null, utm_source = null, utm_medium = null, utm_campaign = null, campaign_id = null, landing_path = null where substr(id, 3)::int % 2 = 0");
+    await sql("insert into frondsight.events (site_id, ts, name, source, session_id, channel, dedupe_key) select l.site_id, l.at, 'lead', 'server', l.session_id, coalesce(l.channel, s.channel), 'l:' || l.id from frondsight.leads l left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id");
+    for (const name of ["sessions", "events", "accounts", "leads"]) await sql(`analyze frondsight.${name}`);
+  }
+  const RULES: RuleInput[] = [
+    { field: "referrer_host", op: "contains", value: "EXAMPLE", channel: "Friends" }, { field: "utm_source", op: "is", value: "podcast-x", channel: "Podcast" },
+    { field: "utm_campaign", op: "starts", value: "spring", channel: "Spring" }, { field: "landing_path", op: "is", value: "/p3", channel: "Flyer" },
+  ];
+  const everything = async () => ({
+    sessions: await sql("select id, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, entry_path as landing_path, auto_campaign from frondsight.sessions where site_id = 's1' order by id"),
+    accounts: await sql("select id, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, landing_path, campaign_id from frondsight.accounts where site_id = 's1' order by id"),
+    leads: await sql("select id, session_id, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, landing_path, campaign_id from frondsight.leads where site_id = 's1' order by id"),
+    events: await sql("select id, session_id, dedupe_key, channel from frondsight.events where site_id = 's1' order by id"),
+  });
+  /** Works out for every row by itself where it belongs, with the function that sorts a visit when it arrives. */
+  function expected(before: Record<"sessions" | "accounts" | "leads" | "events", any[]>, rules: RuleInput[]) {
+    const by = (row: any) => ({ ...row, channel: row.channel && (ruleFor(rules as ChannelRule[], row) ?? row.auto_channel ?? row.channel) });
+    const [sessions, accounts, leads] = [before.sessions.map(by), before.accounts.map(by), before.leads.map(by)], visit = new Map(sessions.map(row => [row.id, row.channel])), lead = new Map(leads.map(row => [`l:${row.id}`, row.channel]));
+    return { sessions, accounts, leads, events: before.events.map(row => ({ ...row, channel: lead.get(row.dedupe_key) ?? visit.get(row.session_id) ?? row.channel })) };
+  }
+  const note = async () => (await sql("select unsorted_at::text as at from frondsight.sites where id = 's1'"))[0].at, older = () => sql("update frondsight.sites set unsorted_at = unsorted_at - interval '1 minute'");
+  const counts = async (site = "s1") => Object.fromEntries((await sql("select channel, count(*)::int as n from frondsight.sessions where site_id = $1 group by 1 order by 1", [site])).map(row => [row.channel, row.n]));
+
+  it("puts every visit, event, account and lead where a new one would go, and leaves other sites alone", async () => {
+    await history();
+    const before = await everything(), others = await counts("s2"), right = expected(before, RULES);
+    await saveRules("s1", RULES);
+    expect(await applyRules("s1")).toBe(right.sessions.filter((row, i) => row.channel !== before.sessions[i].channel).length);
+    expect(await everything()).toEqual(right); expect(new Set(right.sessions.map(row => row.channel))).toEqual(new Set(["Friends", "Podcast", "Spring", "Flyer", "Other campaign"]));
+    expect(await applyRules("s1")).toBe(0); expect(await everything()).toEqual(right); expect(await counts("s2")).toEqual(others);
+    // Without rules each goes back to what was worked out when it arrived, as far as somebody wrote that down.
+    await saveRules("s1", []); await applyRules("s1");
+    expect(await everything()).toEqual(expected(right, [])); expect((await counts())["Other campaign"]).toBeGreaterThan(VISITS * .8);
+  });
+
+  it("says that it is not done, until everybody knows the rules and a whole look has gone through", async () => {
+    await history();
+    const text = async () => sortingText((await siteById("s1"))!);
+    expect(await text()).toBeNull();
+    await saveRules("s1", RULES);
+    expect(await text()).toBe("The history is still being sorted. Until that is done, older visits can stand under the channel or the campaign they had before.");
+    // Another process may go by the old rules for a few seconds more, so what it takes in has to be looked at again.
+    await applyRules("s1"); expect(await text()).not.toBeNull();
+    await insert("sessions", { site_id: "s1", id: "00000000-0000-4000-8000-000000000001", visitor_id: "late", started_at: new Date(), last_at: new Date(), channel: "Other campaign", utm_source: "podcast-x" });
+    await older();
+    expect(await applyRules("s1")).toBe(1); expect(await text()).toBeNull(); expect(await note()).toBeNull();
+    expect(await applyRules("s1")).toBe(0); expect(await applyRules("nobody")).toBe(0);
+  });
+
+  it("commits a thousand visits at a time, so page views go on, and begins anew when the rules change in the middle", async () => {
+    await history(); await saveRules("s1", RULES); await older();
+    const site = (await siteById("s1", true))!, first = await note(), [last] = await sql("select id from frondsight.sessions where site_id = 's1' order by started_at, id limit 1");
+    const { reached, letGo } = await holding("select 1 from frondsight.sessions where id = $1 for update", [last.id]);
+    const pass = applyRules("s1");
+    await reached();
+    // Two steps are visible to everybody, and the third waits.
+    expect((await counts())["Other campaign"]).toBeGreaterThan(0); expect(await sql("select 1 from frondsight.sessions where site_id = 's1' and utm_source = 'podcast-x' and channel = 'Podcast'")).not.toHaveLength(0);
+    const [done] = await sql("select visitor_id from frondsight.sessions where site_id = 's1' order by started_at desc, id desc limit 1");
+    await sql("update frondsight.sessions set last_at = now() where site_id = 's1' and visitor_id = $1", [done.visitor_id]);
+    expect(await recordBrowserHit(site, { n: "$pageview", u: "https://x.example.com/" }, from())).toBe("ok");
+    expect(await applyRules("s1")).toBeUndefined();
+    const other: RuleInput[] = [{ field: "utm_source", op: "is", value: "newsletter", channel: "Letters" }];
+    await saveRules("s1", other); expect(await note()).not.toBe(first);
+    await letGo(); await pass;
+    // The one that was going on does not say that it is done, and what it left half done is put right.
+    expect(await note()).not.toBeNull(); expect(await note()).not.toBe(first);
+    await older(); await applyRules("s1");
+    expect(await note()).toBeNull(); expect((await counts()).Letters).toBe(VISITS / 4);
+    expect(await sql("select distinct channel from frondsight.sessions where site_id = 's1' and auto_channel is not null and visitor_id like 'v%' order by 1")).toEqual([{ channel: "Letters" }, { channel: "Other campaign" }]);
+    expect((await sql("select count(*)::int as n from frondsight.events e join frondsight.sessions s on s.id = e.session_id where e.channel is distinct from s.channel"))[0].n).toBe(0);
+  });
+
+  it("keeps what is done when it is broken off, and goes on from the note that is left", async () => {
+    await history(); await saveRules("s1", RULES); await older();
+    const right = expected(await everything(), RULES), [last] = await sql("select id from frondsight.sessions where site_id = 's1' order by started_at, id limit 1");
+    const { reached, breakOff, letGo } = await holding("select 1 from frondsight.sessions where id = $1 for update", [last.id]);
+    const pass = applyRules("s1").catch(error => error as Error);
+    await reached(); await breakOff(); await letGo();
+    expect(await pass).toBeInstanceOf(Error); expect((await counts()).Podcast).toBeGreaterThan(0); expect(await note()).not.toBeNull();
+    await applyRules("s1");
+    expect(await everything()).toEqual(right); expect(await note()).toBeNull();
+  });
+
+  it("does not mix the rules of two people who save at the same moment", async () => {
+    await makeSite(); const rules = (channel: string) => Array.from({ length: 5 }, (_, i): RuleInput => ({ field: "utm_source", op: "is", value: `x${i}`, channel }));
+    await Promise.all(["A", "B", "C"].map(channel => saveRules("s1", rules(channel))));
+    const saved = (await siteById("s1", true))!.channel_rules; expect(saved).toHaveLength(5); expect(new Set(saved.map(rule => rule.channel)).size).toBe(1);
+  });
+
+  const names = async () => Object.fromEntries(await Promise.all(["sessions", "accounts", "leads"].map(async table => [table, Object.fromEntries((await sql(`select utm_campaign as name, count(*)::int as n from frondsight.${table} where site_id = 's1' and campaign_id = $1 group by 1 order by 1`, [NUMBER])).map(row => [row.name, row.n]))])));
+  it("carries the name of a campaign over in steps too, to what had only its number", async () => {
+    await history(); await sql("update frondsight.sessions set auto_campaign = false, utm_campaign = 'chosen' where id = md5('s1' || 5)::uuid"); await sql("delete from frondsight.campaigns");
+    expect(await renameCampaign("s1", NUMBER, "winter")).toEqual({ sort: false });
+    expect(await names()).toEqual({ sessions: { chosen: 1, winter: VISITS / 5 - 1 }, accounts: { winter: 300 }, leads: { winter: 120 } }); expect(await note()).toBeNull();
+    expect((await sql("select distinct utm_campaign as name from frondsight.sessions where site_id = 's2' and campaign_id = $1", [NUMBER]))).toEqual([{ name: NUMBER }]);
+    // When the history waits to be sorted already, this does not say that it is done.
+    await saveRules("s1", RULES); const waiting = await note();
+    expect(await renameCampaign("s1", NUMBER, "summer")).toEqual({ sort: true }); expect(await note()).not.toBeNull(); expect(await note()).not.toBe(waiting);
+    // A name that a rule asks for changes the channel, and nobody has to ask for it twice.
+    await older(); await applyRules("s1"); expect(await note()).toBeNull();
+    await saveRules("s1", [{ field: "utm_campaign", op: "is", value: "autumn", channel: "Autumn" }]); await older(); await applyRules("s1");
+    expect(await renameCampaign("s1", NUMBER, "autumn")).toEqual({ sort: true }); await applyRules("s1"); expect((await counts()).Autumn).toBe(VISITS / 5 - 1);
+    // The same name once more changes nothing, also not that the history still has to be sorted.
+    expect(await renameCampaign("s1", NUMBER, "autumn")).toEqual({ sort: false }); expect(await note()).not.toBeNull();
+    await older(); await applyRules("s1"); expect(await note()).toBeNull();
+    // It goes by its number again when it has no title, and nothing is kept about a number that never had a name.
+    await renameCampaign("s1", NUMBER, null); expect((await names()).leads).toEqual({ [NUMBER]: 120 });
+    await renameCampaign("s1", "99999999999", null); expect(await sql("select id from frondsight.campaigns")).toEqual([{ id: NUMBER }]);
+  });
+
+  it("finishes the names that somebody was stopped with", async () => {
+    await history(); const [last] = await sql("select id from frondsight.sessions where site_id = 's1' and auto_campaign order by started_at, id limit 1");
+    await sql("update frondsight.sessions set auto_campaign = true, campaign_id = $1, utm_campaign = $1 where site_id = 's1'", [NUMBER]);
+    const { reached, breakOff, letGo } = await holding("select 1 from frondsight.sessions where id = $1 for update", [last.id]);
+    const rename = renameCampaign("s1", NUMBER, "winter").catch(error => error as Error);
+    await reached(); await breakOff(); await letGo();
+    expect(await rename).toBeInstanceOf(Error); const half = (await names()).sessions; expect(half.winter).toBeGreaterThanOrEqual(1_000); expect(half[NUMBER]).toBeGreaterThan(0);
+    await older(); await applyRules("s1");
+    expect(await names()).toEqual({ sessions: { winter: VISITS }, accounts: { winter: 300 }, leads: { winter: 120 } }); expect(await note()).toBeNull();
+  });
+});
+
+it("tells whoever waits when a connection is lost in the middle of a transaction, and the process goes on", async () => {
+  // Without somebody who listens, this would be an uncaught exception, and the run of the tests fails for one.
+  await expect(tx(async db => { await db.query("select 1"); return db.query("select pg_terminate_backend(pg_backend_pid())"); })).rejects.toThrow(/terminat/i);
+  expect(await sql("select 1 as n")).toEqual([{ n: 1 }]);
+});
+
+describe("what a customer can make of names and costs", () => {
+  beforeAll(() => hostedOn());
+  const cost = (n: number, day = "2026-12-01") => ({ from: day, to: day, channel: "Paid search", source: "google", campaign: `campaign-${n}`, campaignId: String(10_000_000 + n), amount: 1 });
+
+  it("has room for 500 campaigns with a name, and saves nothing of an import that does not fit", async () => {
+    const site = await makeSite(), FULL = "A site has room for 500 campaigns with a name. Remove what you no longer need, or write to support@example.com.";
+    await expect(saveSpend(site.id, Array.from({ length: 501 }, (_, n) => cost(n)))).rejects.toThrow(FULL); expect(await listSpend(site.id)).toEqual([]);
+    await saveSpend(site.id, Array.from({ length: 499 }, (_, n) => cost(n)));
+    // The last place goes to one of two who want it at the same moment.
+    const both = await Promise.all([renameCampaign(site.id, "77777771", "a"), renameCampaign(site.id, "77777772", "b")].map(work => work.then(() => "ok", error => (error as Error).message))); expect(both.sort()).toEqual([FULL, "ok"].sort());
+    // What has a name already can get another one, come in again and be left without.
+    await renameCampaign(site.id, "10000001", "mine"); await saveSpend(site.id, [cost(2, "2026-12-02"), { ...cost(3), campaign: "other" }]); await renameCampaign(site.id, "10000001", null);
+    await expect(saveSpend(site.id, [cost(4, "2026-12-03"), cost(900)])).rejects.toThrow(FULL);
+    // A cost without the number of a campaign gives nobody a name.
+    expect(await saveSpend(site.id, [{ ...cost(5, "2026-12-04"), campaignId: undefined }])).toEqual({ saved: 1, sort: false });
+    expect((await sql("select count(*)::int as n from frondsight.campaigns"))[0].n).toBe(500);
+  });
+
+  it("counts the room that costs take, and nothing for a file that comes again", async () => {
+    const site = await makeSite(), counted = vi.mocked(tally), rows = Array.from({ length: 3 }, (_, n) => cost(n)); counted.mockClear();
+    await saveSpend(site.id, rows); await saveSpend(site.id, rows); await saveSpend(site.id, [{ ...rows[0], amount: 2 }, cost(4)]);
+    const each = 100 + "Paid searchgooglecampaign-010000000".length; expect(counted.mock.calls.map(([, , amount]) => amount)).toEqual([{ bytes: 3 * each }, { bytes: 0 }, { bytes: each }]);
+  });
+
+  it("does one step at a time for a workspace, two in all, and nobody has to wait for a whole pass of somebody else", async () => {
+    const together: string[] = [], going: string[] = [], a = await workspaceIn("open");
+    const sites = [await makeSite("a1", { workspace_id: a }), await makeSite("a2", { workspace_id: a }), await makeSite("b1"), await makeSite("c1")];
+    const work = (who: string) => async () => { going.push(who); together.push([...going].sort().join("")); await wait(3); going.splice(going.indexOf(who), 1); return who; };
+    const ended: string[] = [];
+    await Promise.all(sites.flatMap(({ id }) => Array.from({ length: id === "b1" ? 2 : 10 }, () => step(id, work(id[0])).then(who => ended.push(who)))));
+    expect(new Set(together)).not.toContain("aa"); expect(Math.max(...together.map(text => text.length))).toBe(2); expect(ended.lastIndexOf("b")).toBeLessThan(10);
   });
 });
 

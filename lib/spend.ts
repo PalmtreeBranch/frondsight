@@ -1,9 +1,11 @@
-import { sql, tx } from "./core/db.ts";
-import { sortSpend } from "./core/rules.ts";
-import { siteById } from "./core/sites.ts";
-import { cleanCampaignId, learnNames, nameCampaign } from "./ingest/campaign.ts";
+import { sql, tx, type Queryable } from "./core/db.ts";
+import { hosted } from "./core/env.ts";
+import { sorted, sortSpend, unsort, type Note } from "./core/rules.ts";
+import { siteById, type Site } from "./core/sites.ts";
+import { cleanCampaignId, learnNames, nameCampaign, nameCosts, roomForNames, spread } from "./ingest/campaign.ts";
 import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
 import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
+import { storing, tally } from "./usage/meter.ts";
 
 /**
  * What was paid for ads. Read from a spreadsheet, an export from an ad platform, or the API. `campaign` is the name in the ad
@@ -187,8 +189,10 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
   if (!site || !unique.length) return { saved: 0, sort: false };
   for (const { campaignId, campaign } of unique) if (campaignId && campaign) titles.set(campaignId, campaign);
   for (let i = 0; i < unique.length; i += 1_000) parts.push(toJson(unique.slice(i, i + 1_000)));
-  const renamed = await tx(async db => {
+  const note = await storing(site, async db => {
+    await roomForNames(db, siteId, [...titles.keys()]);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
+    const before = await room(db, siteId);
     // Everything old goes before anything new comes, or two rows of one import could take each other's place.
     for (const part of parts) {
       await db.query(`delete from frondsight.spend s using ${ROWS} where s.site_id = $1 and n.external_id is null and ${SAME}`, [siteId, part]);
@@ -197,20 +201,37 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
     for (const part of parts) await db.query(
       `insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount, external_id)
        select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, [siteId, part]);
-    const changed = await learnNames(db, siteId, titles);
-    await sortSpend(db, siteId, site.channel_rules);
-    return changed;
+    tally(db, new Date(), { bytes: (await room(db, siteId)) - before });
+    return named(db, site, await learnNames(db, siteId, titles));
   }, { slow: true });
-  return { saved: unique.length, sort: renamed && asksForName(site.channel_rules) };
+  return { saved: unique.length, sort: await carryOver(site, [...titles.keys()], note) };
 }
-const asksForName = (rules: ChannelRule[]) => rules.some(rule => rule.field === "utm_campaign");
+/** About how many bytes the costs of a site take, because a customer has only so much room. The names and channels that they get later do not count. An install of your own counts nothing. */
+const room = async (db: Queryable, siteId: string): Promise<number> => (hosted() ? (await db.query("select coalesce(sum(100 + octet_length(concat(auto_channel, utm_source, title, campaign_id, external_id))), 0) as bytes from frondsight.spend where site_id = $1", [siteId])).rows[0].bytes : 0);
+
+type Sorted = Pick<Site, "id" | "channel_rules">;
+/** The costs follow a name at once. The visits can be many, so there is a note that they do not yet. */
+async function named(db: Queryable, site: Sorted, changed: boolean): Promise<Note | undefined> {
+  await nameCosts(db, site.id);
+  await sortSpend(db, site.id, site.channel_rules);
+  return changed ? unsort(db, site.id) : undefined;
+}
+/** Brings the names to the visits, the customers and the leads. Says whether the rules have to be applied after that. */
+async function carryOver(site: Sorted, ids: string[], note: Note | undefined): Promise<boolean> {
+  const renamed = await spread(site.id, ids), sort = (renamed && site.channel_rules.some(rule => rule.field === "utm_campaign")) || note?.alone === false;
+  if (note && !sort) await sorted(site.id, note);
+  return sort;
+}
 
 /** Gives a campaign that is known by a number a name of your own, or takes it back. `sort` as above. */
 export async function renameCampaign(siteId: string, id: string, name: string | null): Promise<{ sort: boolean }> {
   const site = await siteById(siteId, true);
   if (!site) return { sort: false };
-  const renamed = await tx(async db => { const changed = await nameCampaign(db, siteId, id, name); await sortSpend(db, siteId, site.channel_rules); return changed; }, { slow: true });
-  return { sort: renamed && asksForName(site.channel_rules) };
+  const note = await tx(async db => {
+    if (name !== null) await roomForNames(db, siteId, [id]);
+    return named(db, site, await nameCampaign(db, siteId, id, name));
+  }, { slow: true });
+  return { sort: await carryOver(site, [id], note) };
 }
 
 /** Without an amount, there was too much to add up. */
