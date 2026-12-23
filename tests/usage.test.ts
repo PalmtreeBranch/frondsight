@@ -425,6 +425,11 @@ describe("the script at the door of a hosted install", () => {
     expect(await away()).toEqual(["503 busy", 3]); expect(await seen(workspace)).toEqual({ events: 1, refused: 0, slowed: 1 });
     tries = 0; vi.spyOn(pool(), "connect").mockImplementation((async () => { tries++; throw Object.assign(new Error("syntax error"), { code: "42601" }); }) as any); await expect(post(view())).rejects.toThrow("syntax error"); expect(tries).toBe(1);
   });
+  it("says later what is missing, too, when the database gave up on it because something held a whole table", async () => {
+    const workspace = await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); await post(view()); let answer: Promise<string>;
+    await held(async () => { answer = post(view(), ip(1)); await until(async () => expect(await blocked()).toBe(1)); await sql("select pg_cancel_backend(pid) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'"); expect(await answer).toBe("503 busy"); });
+    expect(await stored()).toEqual({ events: 1, visits: 1 }); expect(await seen(workspace)).toEqual({ events: 1, refused: 0, slowed: 1 });
+  });
 });
 
 describe("the doors that want a key, on a hosted install", () => {

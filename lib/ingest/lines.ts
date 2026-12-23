@@ -37,12 +37,14 @@ export const once: Patience = run => run(false);
 /** The database went away, is starting or stopping, or had no connection left. Nothing was wrong with the question. */
 const LOST = /^(08\d{3}|57P0[1-3]|53300|ECONN|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)|^(Connection terminated|timeout exceeded when trying to connect|Query read timeout|Client (was closed|has encountered a connection error))/;
 export const isLost = (error: unknown) => { const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }; return LOST.test(String(code ?? "")) || LOST.test(String(message ?? "")); };
+/** The database was there, but had no time for the question: it gives up after nearly a minute, for example when something holds a whole table. */
+const gaveUp = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === "57014";
 
 const MINUTE = 60_000, AGAIN = 500;
 const patiently = (until: number): Patience => async run => {
   for (let again = false; ; again = true) {
     if (Date.now() > until) throw new Busy();
-    try { return await run(again); } catch (error) { if (!isLost(error)) throw error; }
+    try { return await run(again); } catch (error) { if (gaveUp(error)) throw new Busy(); if (!isLost(error)) throw error; }
     await pause(AGAIN);
   }
 };
