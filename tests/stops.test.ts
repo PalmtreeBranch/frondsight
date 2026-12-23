@@ -1,7 +1,8 @@
 import { createTransport } from "nodemailer";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../app/api/unsubscribe/route.ts";
-import { moveStops, readStop, setStop, stillWant, stopHeaders, stopLink, stopOf, stoppedBy } from "../lib/alerts/stops.ts";
+import { copyStops, readStop, setStop, stillWant, stopHeaders, stopLink, stopOf, stoppedBy } from "../lib/alerts/stops.ts";
+import { tx } from "../lib/core/db.ts";
 import { hostedOn, makeSite, reset, sql, stop } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
 
@@ -103,6 +104,14 @@ describe("what a link can do", () => {
     expect(await (await get(link)).text()).toContain("this address no longer gets alerts.");
     expect(await kept()).toEqual([]);
   });
+  it("is not a switch that somebody can turn all day", async () => {
+    const link = stopLink("s1", "alerts", jo), answers: number[] = [];
+    for (let n = 0; n < 45; n++) answers.push((await post(`${link}${n % 2 ? "&again=1" : ""}`)).status);
+    expect([answers.slice(0, 40).every(status => status === 200), answers.at(-1)]).toEqual([true, 429]);
+    // Others, whose mail program asks from the same place, go on.
+    expect((await post(stopLink("s1", "alerts", "bo@example.com"))).status).toBe(200);
+    expect((await post(stopLink("s1", "weekly", jo))).status).toBe(200);
+  });
   it("shows the name of the site as letters", async () => {
     await sql("update frondsight.sites set name = $1", ['<img src=x onerror="alert(1)">']); (globalThis as any).__frondsightSites.clear();
     for (const answer of [await get(stopLink("s1", "alerts", jo)), await post(stopLink("s1", "alerts", jo))]) { const text = await answer.text(); expect(text).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"); expect(text).not.toContain("<img"); }
@@ -126,11 +135,13 @@ describe("what is kept", () => {
     expect(await stoppedBy("s1", [jo, "bo@example.com"])).toEqual({ [jo]: ["alerts", "weekly"], "bo@example.com": [] });
     expect(await stoppedBy("s1", [])).toEqual({});
   });
-  it("moves along to a new address", async () => {
+  it("also counts for a new address", async () => {
     await makeSite("s2");
     for (const site of ["s1", "s2"]) await setStop(stopOf(site, "alerts", jo), true);
     await setStop(stopOf("s1", "alerts", "new@example.com"), true);
-    await moveStops(jo, "new@example.com"); await moveStops("jo@example.com", "jo+x@example.com");
-    expect([await stoppedBy("s1", [jo, "new@example.com"]), await stoppedBy("s2", [jo, "new@example.com"])]).toEqual(Array(2).fill({ [jo]: [], "new@example.com": ["alerts"] }));
+    for (const to of ["New@example.com", "jo+x@example.com"]) await tx(db => copyStops(jo, to, db));
+    // The old address may be the one of somebody else too, who stopped the same mails.
+    for (const site of ["s1", "s2"]) expect(await stoppedBy(site, [jo, "new@example.com"])).toEqual({ [jo]: ["alerts"], "new@example.com": ["alerts"] });
+    expect(await kept()).toHaveLength(4);
   });
 });

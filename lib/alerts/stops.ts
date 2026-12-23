@@ -1,8 +1,9 @@
-import { sql, tx, type Queryable } from "../core/db.ts";
+import { sql, type Queryable } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { hmac, safeEqual } from "../core/secret.ts";
 import { siteById } from "../core/sites.ts";
 import { mailKey } from "../auth/rules.ts";
+import { limits } from "../ingest/ratelimit.ts";
 import { escapeHtml } from "./fill.ts";
 
 /**
@@ -52,16 +53,8 @@ export async function stoppedBy(siteId: string, addresses: string[]): Promise<Re
   const rows = addresses.length ? await sql("select kind, address_hash from frondsight.mail_stops where site_id = $1 and address_hash = any($2) order by kind", [siteId, addresses.map(address => stopOf(siteId, "alerts", address).hash)]) : [];
   return Object.fromEntries(addresses.map(address => [address, rows.filter(row => row.address_hash === stopOf(siteId, "alerts", address).hash && isKind(row.kind)).map(row => row.kind)]));
 }
-/** Somebody has a new address and still does not want what they stopped. Give it the transaction that changes the address. */
-export async function moveStops(from: string, to: string, db?: Queryable): Promise<void> {
-  const old = stopOf("", "alerts", from).hash, now = stopOf("", "alerts", to).hash;
-  if (old === now) return;
-  const move = async (at: Queryable) => {
-    await at.query("insert into frondsight.mail_stops (site_id, kind, address_hash, at) select site_id, kind, $2, at from frondsight.mail_stops where address_hash = $1 on conflict do nothing", [old, now]);
-    await at.query("delete from frondsight.mail_stops where address_hash = $1", [old]);
-  };
-  await (db ? move(db) : tx(move));
-}
+/** Somebody has a new address and still does not want what they stopped. The old address keeps its stops, because somebody else may read it. */
+export const copyStops = (from: string, to: string, db: Queryable): Promise<unknown> => db.query("insert into frondsight.mail_stops (site_id, kind, address_hash) select site_id, kind, $2 from frondsight.mail_stops where address_hash = $1 on conflict do nothing", [from, to].map(address => stopOf("", "alerts", address).hash));
 
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const page = (status: number, title: string, text: string, button?: { label: string; to: string; quiet?: boolean }, hint = "") => new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FrondSight</title><style>
@@ -73,12 +66,13 @@ h1{font-size:20px;font-weight:500;margin:0 0 8px}p{margin:0 0 20px;color:#5b635e
 
 /**
  * What `app/api/unsubscribe/route.ts` answers. The whole right to do it stands behind "?" in the address, where no log keeps it.
- * There is no limit for how often: a wrong link costs one signature and no look in the database, and many people stop their
- * mails from the same few addresses of a large mail service.
+ * It counts by link and not by where somebody comes from, because the POST of a mail program comes from the few addresses of
+ * its maker, for everybody who uses it. A wrong link costs one signature and no look in the database.
  */
 export async function answerStop(request: Request): Promise<Response> {
   const asked = new URL(request.url).searchParams, token = asked.get("t"), stop = readStop(token);
   if (!stop) return page(400, "This link does not work", "Open the whole link from the mail. If it still does not work, ask somebody who can change the settings of the site to take you off the list.");
+  if (!limits.link.allow(`${stop.site} ${stop.kind} ${stop.hash}`)) return page(429, "Too many tries", "Wait a minute, then open the link again.");
   const site = await siteById(stop.site), what = `${STOPPABLE[stop.kind]}${site ? ` for ${site.name}` : ""}`, to = `?t=${encodeURIComponent(token!)}`, again = { label: "Send them again", to: `${to}&again=1`, quiet: true };
   if (request.method === "POST") {
     const stopped = !asked.has("again");
