@@ -77,6 +77,8 @@ async function due(row: WorkspaceRow, now: Date): Promise<[kind: string, period:
 const waits = new Map<string, { until: number; hours: number }>();
 async function messages(rows: WorkspaceRow[], now: Date): Promise<void> {
   let up = true;
+  // One that is not due any more is never sent, so nothing else would take it out of here.
+  for (const [key, { until }] of waits) if (later(new Date(until), 1) < now) waits.delete(key);
   await each(rows, 5 * MINUTE, "the messages", async ({ id }) => {
     // Read again, because somebody may have chosen a plan since this round began.
     const row = up ? await openWorkspace(id) : undefined;

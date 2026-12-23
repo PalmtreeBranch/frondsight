@@ -138,7 +138,7 @@ export async function dropPeople(db: Queryable, ids: string[], now: Date): Promi
 }
 
 /** Tries again in the next round. After a day of that somebody has to look. */
-export async function stuck(what: "site" | "workspace", id: string, since: Date, now: Date, error: unknown): Promise<void> {
+async function stuck(what: "site" | "workspace", id: string, since: Date, now: Date, error: unknown): Promise<void> {
   console.error(`[frondsight] could not delete ${what} ${id} yet:`, error instanceof Error ? printable(error.message) : error);
   if (later(since, 1) <= now) await tellOperator(`undeleted ${id}`, `The ${what} ${id} should have been deleted on ${dayOf(since)}, and that does not work. The log says why.`);
 }

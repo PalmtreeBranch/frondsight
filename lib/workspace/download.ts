@@ -61,6 +61,8 @@ export interface Download { name: string; type: string; /** In bytes, when that 
 const ROWS = 5_000, FEW = 100, PAGE = 4_000_000, PIECE = 65_536;
 /** Each holds up to one page in memory while its browser takes it. */
 const MOST = 50;
+/** In milliseconds. What is between us and a browser holds megabytes, so one that takes 5 kB a second seems to take nothing for four minutes. */
+const PATIENCE = 5 * 60_000;
 // Pages and routes each have a copy of this file. In two copies, two files of one workspace would run beside each other.
 const holder = globalThis as unknown as { __frondsightDownloads?: { running: Set<string>; pages: Gate } };
 const { running, pages } = (holder.__frondsightDownloads ??= { running: new Set(), pages: new Gate({ each: 1, all: 2 }) });
@@ -118,10 +120,10 @@ const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").re
 
 /**
  * One file of a site. The first page is read before this answers, so whatever goes wrong at the start is an error and not a
- * broken file. The next one is only read when the browser has taken the last. A browser that takes nothing for `patience`
- * milliseconds is cut off, and so is everybody who may no longer have the data.
+ * broken file. The next one is only read when the browser has taken the last. One that takes nothing for `patience` is cut
+ * off, and so is whoever may no longer have the data.
  */
-export async function download(memberId: string, site: Place, table: string, days: Days = {}, patience = 60_000): Promise<Download> {
+export async function download(memberId: string, site: Place, table: string, days: Days = {}, patience = PATIENCE): Promise<Download> {
   mayDownload(site, table, days);
   const wanted = chosen(table, days), { from, to } = wanted, key = site.workspace_id;
   const name = `${plain(site.name) || site.id}-${table.replaceAll("_", "-")}-${from ? `${from}-` : ""}${from || to ? "to-" : ""}${to ?? isoDate(new Date(), site.timezone)}.jsonl`;
