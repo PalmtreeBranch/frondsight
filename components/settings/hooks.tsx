@@ -35,8 +35,8 @@ function state({ enabled, works, failing, error, last, before }: HookRow): strin
 function Address({ siteId, hook, busy, onTest, onSecret }: { siteId: string; hook: HookRow; /** Its test is on the way. */ busy: boolean; onTest: () => void; onSecret: (secret: string) => void }) {
   const { id, name, kind, host, enabled, works, failing, error, by, alerts, erased, before } = hook, switching = useAct(), saving = useAct(), [open, setOpen] = useState(false), change = useRef<HTMLButtonElement>(null), left = useRef(false), toast = useToast();
   const close = () => { setOpen(false); saving.setError(undefined); left.current = true; }, others = busy || switching.busy || saving.busy;
-  // Whoever closes the form goes on at the button that opened it, once it can be pressed again.
-  useEffect(() => { if (left.current && !others) { left.current = false; change.current?.focus(); } });
+  // Whoever closes the form goes on at the button that opened it, once it can be pressed again. Whoever has gone elsewhere meanwhile stays there.
+  useEffect(() => { if (left.current && !others) { left.current = false; if (document.activeElement === document.body) change.current?.focus(); } });
   return <div className={styles.address}>
     <div className={styles.line}>
       <div className={ui.itemText}><span className={ui.row}><strong>{name}</strong>{!enabled ? <Badge>Off</Badge> : !works ? <Badge tone="warning">Needs a test</Badge> : failing || (before && error) ? <Badge tone="danger">Nothing arrives</Badge> : null}</span>

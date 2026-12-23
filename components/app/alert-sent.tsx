@@ -13,14 +13,17 @@ import styles from "./alert-sent.module.css";
 import { useToast } from "./providers";
 import { cx, ui } from "./ui";
 
-export interface SentPlace { id: number; name: string; state: "sent" | "waiting" | "failed"; /** When it arrived, or when it is tried next. */ when: string; why: string | null; again: boolean }
+export interface SentPlace { id: number; name: string; state: "sent" | "waiting" | "failed"; /** When it arrived, or when it is tried next. */ when: string; why: string | null; tried: boolean; again: boolean }
 export interface SentRow {
   key: string; when: string; subject: string; /** The alert or the summary behind it. */ from: { name: string; href?: string } | null; held: boolean;
   /** Undefined once the words are gone. */ words?: { body: Part[]; lines: string[]; footer?: string; href: string }; places: SentPlace[];
 }
 const STATES = { sent: ["success", "Sent"], waiting: [undefined, "Waiting"], failed: ["danger", "Not sent"] } as const;
 /** How it went as a whole. One place that got it does not hide another that did not. */
-const whole = ({ places, held }: SentRow) => { const failed = places.filter(one => one.state === "failed"), waiting = places.some(one => one.state === "waiting"); return held && !failed.length ? ["warning", "Held back"] as const : failed.length && failed.length < places.length ? ["warning", "Not sent to all"] as const : STATES[failed.length ? "failed" : waiting ? "waiting" : "sent"]; };
+const whole = ({ places, held }: SentRow) => {
+  const of = (state: SentPlace["state"]) => places.filter(one => one.state === state).length, sent = of("sent"), all = places.length;
+  return held && !of("failed") ? ["warning", "Held back"] as const : sent && sent < all ? ["warning", `Sent to ${sent} of ${all}`] as const : STATES[sent ? "sent" : of("waiting") ? "waiting" : "failed"];
+};
 
 /** Three places by name, and how many more. Whoever may not see who gets the mails reads how many there were. */
 function namesOf(places: SentPlace[]): string {
@@ -30,10 +33,11 @@ function namesOf(places: SentPlace[]): string {
 }
 
 function Place({ siteId, place, editable }: { siteId: string; place: SentPlace; editable: boolean }) {
-  const { busy, error, act } = useAct(), toast = useToast(), [result, setResult] = useState<string>();
-  return <li><span className={styles.place}><b>{place.name}</b> <time>{place.state === "sent" ? place.when : place.state === "waiting" ? `Is tried ${place.when}` : "Not sent"}</time>
+  // What was never on its way there, because it still collects or had nowhere to go, does not go out again.
+  const { busy, error, act } = useAct(), toast = useToast(), [result, setResult] = useState<string>(), send = place.tried ? "Send again" : "Send now";
+  return <li><span className={styles.place}><b>{place.name}</b> <time>{place.state === "sent" ? place.when : place.state === "waiting" ? `${place.tried ? "Is tried again" : "Goes out"} ${place.when}` : "Not sent"}</time>
     {(result ?? error ?? place.why) && <span className={ui.cellSub} role={result || error ? "alert" : undefined}>{result ?? error ?? place.why}</span>}</span>
-    {editable && place.again && <Button variant="secondary" size="sm" loading={busy} aria-label={`Send again to ${place.name}`} onClick={() => { setResult(undefined); act(() => sendAgain(siteId, place.id), ({ sent }) => { if (sent.ok) toast("Sent again"); else setResult(sent.why); }); }}>Send again</Button>}</li>;
+    {editable && place.again && <Button variant="secondary" size="sm" loading={busy} aria-label={`${send} to ${place.name}`} onClick={() => { setResult(undefined); act(() => sendAgain(siteId, place.id), ({ sent }) => { if (sent.ok) toast(place.tried ? "Sent again" : "Sent"); else setResult(sent.why); }); }}>{send}</Button>}</li>;
 }
 
 /** What was sent, the latest first. A line opens with the words as they went out, and with each place. */

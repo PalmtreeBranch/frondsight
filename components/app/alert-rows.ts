@@ -12,7 +12,7 @@ export const sentRows = (site: Site, role: Role, messages: Message[], alone = fa
   return {
     key, when: dateTime(at, site.timezone), subject: words?.subject ?? (account ? `${name}: ${account}` : name), from: alone ? null : { name, ...(rule?.id ? { href: `/${site.id}/alerts/${rule.id}` } : {}) }, held,
     ...(words ? { words: { body: words.body, lines: words.lines, ...(words.footer ? { footer: words.footer } : {}), href: words.path } } : {}),
-    places: places.map(place => ({ id: place.id, name: all ? place.name : place.sort, state: place.state, when: place.at ? dateTime(place.at, site.timezone) : "", why: all ? place.why : null, again: place.again })),
+    places: places.map(place => ({ id: place.id, name: all ? place.name : place.sort, state: place.state, when: place.at ? dateTime(place.at, site.timezone) : "", why: all ? place.why : null, tried: place.tried, again: place.again })),
   };
 });
 export const tallyText = (site: Site, tally?: Tally) => (tally?.last ? `Sent ${several(tally.sent, "message")} in the last 30 days, the last one ${atTime(tally.last, site.timezone)}.` : "Nothing sent in the last 30 days.");
