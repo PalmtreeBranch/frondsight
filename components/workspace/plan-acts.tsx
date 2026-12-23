@@ -80,14 +80,14 @@ function StepDialog({ workspaceId, does, label, asks }: Asked & { workspaceId: s
 export function PlanOffers({ workspaceId, offers, costs, needed, children }: { workspaceId: string; offers: Offer[]; costs: ReactNode; /** What there is now does not do any more. */ needed: boolean; /** What holds for every price. */ children: ReactNode }) {
   const { busy, error, setError, act } = useAct(), [leaving, leave] = useLeave(), now = offers.find(offer => offer.current), can = (does: Offer["does"]) => offers.some(offer => offer.does === does);
   const [interval, choose] = useState<Interval>(now?.interval ?? "month"), [pressed, setPressed] = useState<Offer>(), [asked, setAsked] = useState<{ turn: number; offer: Offer; label: string }>();
-  const shown = offers.filter(offer => offer.interval === interval), notes = new Set(shown.filter(offer => offer.does).map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
+  const shown = offers.filter(offer => offer.interval === interval), notes = new Set(shown.filter(offer => offer.does).map(offer => offer.note)), [same] = notes.size === 1 ? notes : [], problem = error && <Alert tone="danger" title={error} />;
   const press = (offer: Offer, label: string) => {
     if (offer.does === "change") return setAsked(last => ({ turn: (last?.turn ?? 0) + 1, offer, label }));
     setPressed(offer); act(() => goToCheckout(workspaceId, offer.plan, offer.interval), ({ address }) => leave(address));
   };
   return <>
     {/* It can say that there is something to pay first, and then the plans have gone. */}
-    {error && <Alert tone="danger" title={error} />}
+    {!shown.length && problem}
     {shown.length > 0 && <Section title={can("buy") ? "Choose a plan" : can("change") ? "Change the plan" : "Plans"} hint={same} action={<SegmentedControl label="How to pay" value={interval} onValueChange={value => { choose(value as Interval); setError(undefined); }} options={[{ value: "month", label: "By the month" }, { value: "year", label: "By the year" }]} />}>
       <ul className={ui.plans}>{shown.map(offer => { const { plan, name, does, note, small, current } = offer, mine = pressed?.plan === plan, going = busy || leaving, label = does === "buy" ? `Choose ${name}` : plan === now?.plan ? `Pay by the ${interval}` : `Change to ${name}`; return <li key={plan} className={ui.plan} data-current={current || undefined}>
         <h3 className={ui.cardTitle}>{name}</h3>
@@ -95,6 +95,7 @@ export function PlanOffers({ workspaceId, offers, costs, needed, children }: { w
         <p>{count(offer.events)} events a month</p>
         {small && <p className={ui.hint}>{small}</p>}
         {note && note !== same && <p className={ui.hint}>{note}</p>}
+        {mine && problem}
         {does && <Button variant={(does === "buy" || needed) && !small ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} onClick={() => press(offer, label)}>{label}</Button>}
       </li>; })}</ul>
       {children}
