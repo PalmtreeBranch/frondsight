@@ -29,10 +29,12 @@ export const ruleFor = (siteId: string, event: string) => one<Pick<Rule, "id" | 
 /** What a customer calls their events. */
 export const titlesOf = async (siteId: string): Promise<Record<string, string>> => Object.fromEntries((await sql("select name, title from frondsight.event_names where site_id = $1 and title is not null", [siteId])).map(row => [row.name, row.title]));
 
+/** A name as it is kept. */
+export const nameIn = (value: unknown): string => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
 /** What somebody wrote, checked. Without a name it gets one that says what it is about. */
 export function parseRule(input: any, naming?: Naming): { name: string; awaits: string[] } & (Looks | Happens | Noticed) {
   if (!isKind(input?.kind)) throw new Error("Choose what the alert is about.");
-  const name = String(input.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100) || nameFor(input.kind, input.config, naming).slice(0, 100);
+  const name = nameIn(input.name) || nameFor(input.kind, input.config, naming).slice(0, 100);
   if (input.kind === "stuck") {
     const hours = Math.round(Number(input.config?.hours));
     if (!(hours >= 1 && hours <= 2160)) throw new Error("The wait must be between 1 hour and 90 days.");

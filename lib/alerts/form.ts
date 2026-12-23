@@ -24,13 +24,14 @@ const START: Record<Kind, Record<string, unknown>> = {
   stuck: { after: "created", until: { event: "" }, hours: 48 }, quiet: { event: "any", days: 7 }, likely: {}, shield: {}, broken: {},
 };
 
-/** Everything that the form needs to know about a site. `now` is the kind of an alert that is there already, which stays in the list whatever else does. */
+/** Only what something here can notice. Nobody waits for a message that never comes. `now` is the kind of an alert that is there already, which stays in the list whatever else does. */
+export const kindsOf = (site: Site, now?: Kind): Kind[] => (Object.keys(KINDS) as Kind[]).filter(kind => kind === now || (kind === "likely" ? scoreOn(site) : kind !== "shield"));
+
+/** Everything that the form needs to know about a site. */
 export async function formOf(site: Site, role: Role, now?: Kind): Promise<FormProps> {
   const [names, ways, money] = await Promise.all([known(site.id), waysOf(site), one<{ paid: boolean; plans: boolean }>(`select connected or exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as paid, connected or exists (select 1 from frondsight.subscriptions where site_id = $1) as plans
     from (select exists (select 1 from frondsight.stripe_connections where site_id = $1) or exists (select 1 from frondsight.payment_connections where site_id = $1) as connected) c`, [site.id])]);
-  // Only what something here can notice. Nobody waits for a message that never comes.
-  const kinds = (Object.keys(KINDS) as Kind[]).filter(kind => kind === now || (kind === "likely" ? scoreOn(site) : kind !== "shield"));
-  return { siteId: site.id, known: names, noun: site.account_noun, currency: site.currency, kinds, places: ways.map(({ stopped: _, ...way }) => way), visits: site.single_visits, share: can(role, "share"), ...money!, start: START };
+  return { siteId: site.id, known: names, noun: site.account_noun, currency: site.currency, kinds: kindsOf(site, now), places: ways.map(({ stopped: _, ...way }) => way), visits: site.single_visits, share: can(role, "share"), ...money!, start: START };
 }
 
 export const draftOf = (rule: Rule, places: Place[]): AlertDraft => ({ name: rule.name, kind: rule.kind, config: rule.config as unknown as Record<string, unknown>, subject: rule.subject ?? "", body: rule.body ?? "", where: ticked(rule.to_whom, places) });

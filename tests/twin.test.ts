@@ -89,6 +89,7 @@ async function everything(site: string) {
   const steps = [{ event: "$pageview" }, { event: "signup_completed" }], asked: Record<string, object[]> = {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
     get_bots: [{}, { class: "search", bot: "company:google" }], get_bot_pages: [{}, { missing: true }, { page: "/blog/*" }], get_account: [{ account_id: account }], get_visits: [{}, { account_id: account }, { page: "/pricing" }], get_visit: [{ visit_id: visit }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],
+    get_sent_messages: [{}, { limit: 1 }], draft_alert: [{ kind: "event", conditions: { event: { event: EVENT } } }, { kind: "payment" }, { kind: "quiet", conditions: { days: 7 } }],
   };
   // What somebody sees while they write a funnel, an alert or a cost, and what is sent on Mondays.
   const say = async (name: string, answer: unknown) => { found[name] = JSON.stringify(await answer); }, { POST } = await at("api/app/[site]/funnel/route.ts");

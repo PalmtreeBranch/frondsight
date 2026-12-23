@@ -31,13 +31,13 @@ export async function readRule(site: Site, given: Given, { share, ways }: { shar
   return { ...rule, subject, body, toWhom: toWhomOf(given.where, given.where === null ? [] : ways ?? await waysOf(site)) };
 }
 
-/** Adds an alert, or changes the one with this id. Returns its id. */
-export async function saveRule(site: Site, given: Given, { id, share = true }: { id?: unknown; share?: boolean } = {}): Promise<string> {
+/** Adds an alert, or changes the one with this id. Returns its id. A new one is on, unless `on` says otherwise. */
+export async function saveRule(site: Site, given: Given, { id, share = true, on = true }: { id?: unknown; share?: boolean; on?: boolean } = {}): Promise<string> {
   const rule = await readRule(site, given, { share }), values = [site.id, rule.name, rule.kind, JSON.stringify(rule.config), rule.awaits, rule.subject, rule.body, rule.toWhom ? JSON.stringify(rule.toWhom) : null];
   return change(site.id, async db => {
     if (id === undefined || id === null) {
       await roomFor("alerts", site.id, db);
-      return (await db.query("insert into frondsight.alert_rules (site_id, name, kind, config, awaits, subject, body, to_whom) values ($1, $2, $3, $4, $5, $6, $7, coalesce($8::jsonb, '{}')) returning id", values)).rows[0].id as string;
+      return (await db.query("insert into frondsight.alert_rules (site_id, name, kind, config, awaits, subject, body, to_whom, enabled) values ($1, $2, $3, $4, $5, $6, $7, coalesce($8::jsonb, '{}'), $9) returning id", [...values, on])).rows[0].id as string;
     }
     if (!isUuid(id)) throw new Error(GONE);
     await holdAlerts(db, site.id);

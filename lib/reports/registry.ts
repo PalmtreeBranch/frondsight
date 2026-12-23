@@ -5,7 +5,6 @@ import { publicUrl } from "../core/env.ts";
 import { sortingText } from "../core/rules.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
-import { countMatches, describeRule, listRules, looksAtAccounts, matches, waitingRules } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
@@ -38,6 +37,7 @@ import { parseCondition } from "../query/conditions.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
+import { alertReports } from "./alerts.ts";
 import { FILTERS, filtersOf, object } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import type { LivePerson } from "../query/live.ts";
@@ -246,16 +246,7 @@ const every: Report[] = [
       return { funnel: funnel.name, total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
-  {
-    name: "get_alerts", title: "Alerts", description: "Alert rules, how many accounts match each of them right now, and the latest 50 of those.", input: object({}),
-    async run(site) {
-      const rules = await listRules(site.id), waiting = await waitingRules(site, rules);
-      return Promise.all(rules.map(async rule => ({
-        id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), ...(waiting.has(rule.id) ? { waits: waiting.get(rule.id) } : {}),
-        ...(looksAtAccounts(rule) ? { matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })) } : {}),
-      })));
-    },
-  },
+  ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 } }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
