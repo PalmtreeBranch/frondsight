@@ -26,8 +26,8 @@ export interface Offer {
 }
 export interface Names {
   offers: Offer[];
-  /** Everything that costs or visits are called and the other side does not know, so that people can choose by hand. */
-  costs: { source: string | null; name: string; amount: number }[]; visits: { source: string | null; name: string; visitors: number }[];
+  /** Everything that costs or visits are called and the other side does not know, so that people can choose by hand. `kept` when somebody said that a name is right as it is. */
+  costs: { source: string | null; name: string; amount: number; kept?: true }[]; visits: { source: string | null; name: string; visitors: number }[];
 }
 
 interface Told { words: string[]; joined: string; order: string }
@@ -58,27 +58,29 @@ function compared(one: Told, two: Told): Exclude<Why, "number" | "only"> | null 
 }
 const RANK: Why[] = ["number", "same", "order", "short", "typo", "words", "only"], MOST = 3, COSTS = 200, VISITS = 500;
 
-interface Cost { source: string | null; name: string | null; title: string | null; number: string | null; amount: number; from: string; to: string }
+interface Cost { source: string | null; name: string | null; title: string | null; number: string | null; amount: number; from: string; to: string; /** Somebody gave this name, or said that it is right. */ kept?: boolean }
 interface Visits { source: string | null; name: string | null; number: string | null; /** The link had only the number, so the visit is called what the costs are called. */ auto?: boolean; visitors: number }
-/** The names that differ, from what the costs and the visits of the same days are called. */
-export function compareNames(costs: readonly Cost[], visits: readonly Visits[]): Names {
+/** The names that differ, from what the costs and the visits of the same days are called. `own` are the sources that keep their name. */
+export function compareNames(costs: readonly Cost[], visits: readonly Visits[], own: ReadonlySet<string> = new Set()): Names {
   const add = <T extends { [key in K]: number }, K extends string>(map: Map<string, T>, key: string, entry: T, sum: K) => { const same = map.get(key); if (same) (same as Record<string, number>)[sum] += entry[sum]; else map.set(key, { ...entry }); };
   const result: Names = { offers: [], costs: [], visits: [] }, spent = new Map<string, { source: string; amount: number; from: string; to: string }>(), came = new Map<string, { source: string; visitors: number }>();
   for (const { source, amount, from, to } of costs) if (source) { add(spent, source, { source, amount, from, to }, "amount"); const all = spent.get(source)!; if (from < all.from) all.from = from; if (to > all.to) all.to = to; }
   for (const { source, visitors } of visits) if (source) add(came, source, { source, visitors }, "visitors");
   // Some visits can have the name of the costs, from a link that somebody wrote by hand. Then the many still count.
   for (const { source, amount, from, to } of spent.values()) {
-    const own = came.get(source)?.visitors ?? 0, others = [...came.values()].filter(other => other.source !== source && !spent.has(other.source) && alike(other.source, source) && other.visitors > own * 10).sort((a, b) => b.visitors - a.visitors).slice(0, MOST);
+    if (own.has(source)) continue;
+    const mine = came.get(source)?.visitors ?? 0, others = [...came.values()].filter(other => other.source !== source && !spent.has(other.source) && alike(other.source, source) && other.visitors > mine * 10).sort((a, b) => b.visitors - a.visitors).slice(0, MOST);
     if (others.length) result.offers.push({ kind: "source", says: source, source: null, numbers: [], amount, from, to, visits: others.map(({ source, visitors }) => ({ name: source, visitors, why: "same" })) });
   }
 
-  const paid = new Set(costs.map(({ name }) => name)), names = (auto: boolean) => new Set(visits.flatMap(visit => (!!visit.auto === auto ? visit.name ?? [] : []))), tagged = names(false), followed = names(true), alone = new Map<string, Offer>(), free = new Map<string, { source: string | null; name: string; visitors: number; numbers: Set<string> }>();
-  for (const { source, name, number, amount, from, to } of costs) {
+  const paid = new Set(costs.map(({ name }) => name)), names = (auto: boolean) => new Set(visits.flatMap(visit => (!!visit.auto === auto ? visit.name ?? [] : []))), tagged = names(false), followed = names(true), alone = new Map<string, Offer>(), open = new Set<Offer>(), free = new Map<string, { source: string | null; name: string; visitors: number; numbers: Set<string> }>();
+  for (const { source, name, number, amount, from, to, kept } of costs) {
     if (!name || tagged.has(name)) continue;
     const key = JSON.stringify([platformOf(source) ?? source, name]), same = alone.get(key) ?? { kind: "campaign", says: name, source, numbers: [], amount: 0, from, to, visits: [] };
     same.amount = Math.round((same.amount + amount) * 100) / 100;
     if (from < same.from) same.from = from; if (to > same.to) same.to = to;
     if (number && !same.numbers.includes(number)) same.numbers.push(number);
+    if (!kept) open.add(same);
     alone.set(key, same);
   }
   for (const { source, name, number, visitors } of visits) {
@@ -90,7 +92,7 @@ export function compareNames(costs: readonly Cost[], visits: readonly Visits[]):
   // Every name with every other is a lot of work, so it is done for the campaigns that cost most and the names that bring most.
   const near = (offer: Offer, visit: { source: string | null }) => !offer.source || !visit.source || alike(offer.source, visit.source), all = [...free.values()].sort((a, b) => b.visitors - a.visitors), costly = [...alone.values()].sort((a, b) => b.amount - a.amount);
   const candidates = all.slice(0, VISITS).map(visit => ({ visit, told: told(visit.name) }));
-  for (const offer of costly.slice(0, COSTS)) {
+  for (const offer of costly.filter(offer => open.has(offer)).slice(0, COSTS)) {
     const name = told(offer.says);
     for (const { visit, told } of candidates) {
       if (!near(offer, visit)) continue;
@@ -101,12 +103,12 @@ export function compareNames(costs: readonly Cost[], visits: readonly Visits[]):
   }
   // A link with nothing but a number, and a file without numbers: only what is left over says that they belong together.
   for (const offer of costly) {
-    if (offer.visits.length || !offer.source || offer.numbers.length) continue;
+    if (offer.visits.length || !offer.source || offer.numbers.length || !open.has(offer)) continue;
     const rest = all.filter(visit => near(offer, visit)), others = costly.filter(other => near(other, offer));
     if (rest.length === 1 && others.length === 1 && numberIn(rest[0].name)) offer.visits.push({ name: rest[0].name, visitors: rest[0].visitors, why: "only" });
   }
   result.offers.push(...costly.filter(({ visits }) => visits.length));
-  result.costs = costly.filter(({ says }) => !followed.has(says)).map(({ source, says, amount }) => ({ source, name: says, amount }));
+  result.costs = costly.filter(({ says }) => !followed.has(says)).map(offer => ({ source: offer.source, name: offer.says, amount: offer.amount, ...(open.has(offer) ? {} : { kept: true as const }) }));
   result.visits = all.map(({ source, name, visitors }) => ({ source, name, visitors }));
   return result;
 }
@@ -118,10 +120,11 @@ export async function differentNames(siteId: string, { days = 90, now = new Date
     `select utm_source as source, utm_campaign as name, title, campaign_id as number, sum(amount) as amount, min(first_day) as "from", max(last_day) as "to" from frondsight.spend
      where site_id = $1 and last_day >= $2 group by 1, 2, 3, 4 having sum(amount) > 0 or sum(coalesce(was, 0)) > 0 order by 5 desc limit ${GROUPS}`, [siteId, since.toISOString().slice(0, 10)]);
   if (!costs.length) return { offers: [], costs: [], visits: [] };
+  const byHand = await joinedNames(siteId), ids = new Set(byHand.map(({ id }) => id)), own = new Set(byHand.flatMap(({ kind, kept, says }) => (kind === "source" && kept ? says : [])));
   const visits = await ask<Visits>(siteId,
     `select utm_source as source, utm_campaign as name, campaign_id as number, auto_campaign as auto, count(distinct visitor_id)::int as visitors from frondsight.sessions
      where site_id = $1 and started_at >= $2 and started_at <= $3 and utm_source is not null group by 1, 2, 3, 4 order by 5 desc limit ${GROUPS}`, [siteId, since, now]);
-  return compareNames(costs, visits);
+  return compareNames(costs.map(cost => ({ ...cost, kept: ids.has(cost.number ?? TITLE + cost.title) })), visits, own);
 }
 
 /** Whatever changes the names: the costs follow at once, the visits step by step. `sort` says to call `applyRulesSoon` after the answer. */
@@ -141,6 +144,14 @@ const lock = (db: Queryable, siteId: string) => db.query("select pg_advisory_xac
 const cleaned = (name: string) => { const clean = cleanCampaign(name); if (!clean) throw new Error("Give the name that the visits have."); return clean; };
 
 /**
+ * Says no to an offer: this name is right as it is, and is not asked about again. For a source that was joined, this takes it
+ * apart for good, also when something joins the sources of one platform by itself.
+ */
+export async function keepName(siteId: string, { kind, says, source = null }: Pick<Offer, "kind" | "says"> & { source?: string | null }): Promise<{ sort: boolean }> {
+  if (kind === "source") await partNames(siteId, SOURCE + cleaned(says));
+  return acceptName(siteId, { kind, says, source, name: says });
+}
+/**
  * Says yes to an offer, or to a name that somebody chose: from now on the costs stand under the name of the visits, those from
  * before and those that are still to come. Whoever may change the costs of the site may do this.
  */
@@ -148,13 +159,12 @@ export async function acceptName(siteId: string, { kind, says, source = null, na
   const to = cleaned(name), from = cleaned(says);
   return renamed(siteId, async db => {
     if (kind === "source") {
-      if (from === to) return [];
       await roomForNames(db, siteId, [SOURCE + from]); await lock(db, siteId);
       // Whatever goes by the old name of the new one follows it: fb is meta, and what was called fb before is too.
       await db.query("delete from frondsight.campaigns where site_id = $1 and id = $2", [siteId, SOURCE + to]);
       await db.query("update frondsight.campaigns set name = $3 where site_id = $1 and starts_with(id, $4) and name = $2", [siteId, from, to, SOURCE]);
       await nameCampaign(db, siteId, SOURCE + from, to);
-      await db.query("update frondsight.spend set utm_source = $3 where site_id = $1 and utm_source = $2", [siteId, from, to]);
+      if (from !== to) await db.query("update frondsight.spend set utm_source = $3 where site_id = $1 and utm_source = $2", [siteId, from, to]);
       return [];
     }
     // The title in the ad account stays what it is, because the next file will have it again.
@@ -167,10 +177,10 @@ export async function acceptName(siteId: string, { kind, says, source = null, na
   });
 }
 
-export interface Joined { kind: "source" | "campaign"; id: string; says: string; name: string }
-/** What somebody said yes to, or named by hand, to show it with a way back. */
+export interface Joined { kind: "source" | "campaign"; id: string; says: string; name: string; /** Nothing was joined. Somebody said that the name is right as it is. */ kept: boolean }
+/** What somebody said yes or no to, or named by hand, to show it with a way back. */
 export const joinedNames = async (siteId: string): Promise<Joined[]> => (await sql<{ id: string; title: string | null; name: string }>("select id, title, name from frondsight.campaigns where site_id = $1 and by_hand order by name, id", [siteId]))
-  .map(({ id, title, name }) => (id.startsWith(SOURCE) ? { kind: "source", id, says: id.slice(SOURCE.length), name } : { kind: "campaign", id, says: title ?? id, name }));
+  .map(({ id, title, name }) => ({ id, name, ...(id.startsWith(SOURCE) ? { kind: "source" as const, says: id.slice(SOURCE.length) } : { kind: "campaign" as const, says: title ?? id }) })).map(row => ({ ...row, kept: row.says === row.name }));
 /** Takes a name back. The costs are called what the ad account calls them again. All costs under the name of a source go back with it. */
 export const partNames = (siteId: string, id: string): Promise<{ sort: boolean }> => renamed(siteId, async db => {
   await lock(db, siteId);

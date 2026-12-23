@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostedOn, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import type { Cost } from "../lib/ads/costs.ts";
-import { acceptName, compareNames, differentNames, joinedNames, likeness, partNames } from "../lib/ads/names.ts";
+import { acceptName, compareNames, differentNames, joinedNames, keepName, likeness, partNames } from "../lib/ads/names.ts";
 import type { Exchange } from "../lib/ads/rates.ts";
 import { doubledBy, saveCosts, type SaveOptions } from "../lib/ads/save.ts";
 import { saveRules } from "../lib/core/rules.ts";
@@ -178,7 +178,7 @@ describe("names that differ", () => {
     expect((await stored()).map(row => [row.campaign, row.title])).toEqual([["spring-launch-se", "spring-launch"], ["spring-launch-se", "spring-launch"]]); expect((await differentNames("s1", { now: NOW })).offers).toEqual([]);
     expect((await sql("select utm_campaign from frondsight.sessions")).map(row => row.utm_campaign)).toEqual(["spring-launch-se", "spring-launch-se"]);
     expect(await save([cost(), day("2026-12-22"), day("2026-12-23")])).toMatchObject({ same: 2, added: 1 }); expect((await brief()).map(row => row[1])).toEqual(["spring-launch-se", "spring-launch-se", "spring-launch-se"]);
-    expect(await joinedNames("s1")).toEqual([{ kind: "campaign", id: "120212345678900123", says: "spring-launch", name: "spring-launch-se" }]);
+    expect(await joinedNames("s1")).toEqual([{ kind: "campaign", id: "120212345678900123", says: "spring-launch", name: "spring-launch-se", kept: false }]);
     await partNames("s1", "120212345678900123");
     expect((await brief()).map(row => row[1])).toEqual(["spring-launch", "spring-launch", "spring-launch"]); expect(await joinedNames("s1")).toEqual([]); expect((await sql("select utm_campaign from frondsight.sessions order by 1")).map(row => row.utm_campaign)).toEqual(["spring-launch", "spring-launch-se"]);
   });
@@ -198,12 +198,27 @@ describe("names that differ", () => {
     expect(offer).toMatchObject({ kind: "source", says: "facebook", visits: [{ name: "meta" }] });
     await acceptName("s1", { ...offer, name: "meta" });
     expect(await save([cost()])).toMatchObject({ same: 1 }); expect(await save([cost(), day("2026-12-22")], { window: { from: "2026-12-21", to: "2026-12-22", source: "facebook", campaigns: ["120212345678900123"] } })).toMatchObject({ same: 1, added: 1, removed: 0 });
-    expect((await stored()).map(row => row.source)).toEqual(["meta", "meta"]); expect((await differentNames("s1", { now: NOW })).offers).toEqual([]); expect(await joinedNames("s1")).toEqual([{ kind: "source", id: "source facebook", says: "facebook", name: "meta" }]);
+    expect((await stored()).map(row => row.source)).toEqual(["meta", "meta"]); expect((await differentNames("s1", { now: NOW })).offers).toEqual([]); expect(await joinedNames("s1")).toEqual([{ kind: "source", id: "source facebook", says: "facebook", name: "meta", kept: false }]);
     // And on to a third name, with everything that followed the second.
     await acceptName("s1", { kind: "source", says: "meta", name: "fb" }); await save([day("2026-12-23")]);
     expect((await stored()).map(row => row.source)).toEqual(["fb", "fb", "fb"]); expect((await joinedNames("s1")).map(({ says, name }) => [says, name])).toEqual([["facebook", "fb"], ["meta", "fb"]]);
     await partNames("s1", "source meta"); await partNames("s1", "source facebook"); await save([cost()]);
     expect(new Set((await stored()).map(row => row.source))).toEqual(new Set(["facebook", "meta"]));
     await expect(acceptName("s1", { kind: "source", says: "facebook", name: "jo@example.com" })).rejects.toThrow("Give the name that the visits have.");
+  });
+  it("asks no more after a no, and asks again when that is taken back", async () => {
+    const bare = { source: "linkedin", campaign: "fleet-directors", campaignId: undefined }, asked = async () => (await differentNames("s1", { now: NOW })).offers.map(({ says }) => says);
+    await visit({ utm_source: "meta", utm_campaign: "spring_launch" }); await visit({ utm_source: "linkedin", utm_campaign: "fleet_directors" }); await save([cost(), cost(bare)]);
+    expect(await asked()).toEqual(["facebook", "spring-launch", "fleet-directors"]); const before = await stored();
+    for (const [offer, left] of [[{ kind: "campaign", says: "spring-launch", source: "facebook" }, ["facebook", "fleet-directors"]], [{ kind: "campaign", says: "fleet-directors", source: "linkedin" }, ["facebook"]], [{ kind: "source", says: "facebook" }, []]] as const) { expect(await keepName("s1", offer)).toEqual({ sort: false }); expect(await asked()).toEqual(left); }
+    // Nothing was joined and nothing written. By hand they can still be put together, and there is a way back.
+    expect(await stored()).toEqual(before); expect((await differentNames("s1", { now: NOW })).costs).toEqual([{ source: "facebook", name: "spring-launch", amount: 610.2, kept: true }, { source: "linkedin", name: "fleet-directors", amount: 610.2, kept: true }]);
+    const kept = await joinedNames("s1"); expect(kept.map(({ id, kept }) => [id, kept])).toEqual([["source facebook", true], ["title fleet-directors", true], ["120212345678900123", true]]);
+    for (const { id } of kept) await partNames("s1", id); expect(await asked()).toEqual(["facebook", "spring-launch", "fleet-directors"]);
+  });
+  it("takes a source that was joined apart for good", async () => {
+    await visit({ utm_source: "meta" }); await save([cost()]); await acceptName("s1", { kind: "source", says: "facebook", name: "meta" }); expect((await stored())[0].source).toBe("meta");
+    await keepName("s1", { kind: "source", says: "facebook" }); await save([day("2026-12-22")]);
+    expect((await stored()).map(row => row.source)).toEqual(["facebook", "facebook"]); expect((await differentNames("s1", { now: NOW })).offers).toEqual([]);
   });
 });
