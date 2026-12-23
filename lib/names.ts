@@ -1,8 +1,13 @@
 /** How a subscription is right now. */
 export const STATUS = { trial: "Trial", active: "Active", late: "Payment is late", paused: "Paused", ended: "Ended" } as const;
 
-/** Nobody reads the whole of a long id. Its start tells one row from the next. */
-export const shortId = (id: string): string => (id.length > 14 ? id.slice(0, 8) : id);
+/** Nobody reads the whole of a long id. The start of what comes after its mark tells one row from the next: "polar:3f2a91bc", "cus_NffrFeUf". */
+export function shortId(id: string): string {
+  if (id.length <= 14) return id;
+  const mark = /^(?:[a-z]{2,8}[:_]){1,2}/i.exec(id)?.[0] ?? "", rest = id.slice(mark.length);
+  // The numbers of a shop go up one by one, so only their end tells them apart.
+  return mark + (mark && /^\d{1,14}$/.test(rest) ? rest : rest.slice(0, 8));
+}
 
 /** What an account is called on screen: the property chosen in Settings, or the start of its id. Names are never collected. */
 export function accountName(site: { account_label_prop: string | null }, id: string, props: Record<string, unknown> | null | undefined): string {
