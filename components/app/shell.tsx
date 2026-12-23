@@ -11,7 +11,7 @@ import { usePolling } from "./use-polling";
 export interface ShellSite { id: string; name: string; detail?: string }
 
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
-export function AppShell({ sites, siteId, email, role, nouns, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: "admin" | "viewer"; nouns: string; place?: Place & { locked: boolean }; children: ReactNode }) {
+export function AppShell({ sites, siteId, email, role, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: "admin" | "viewer"; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   return <MemberShell skip="Skip to the report" activeId={active}
     workspace={{
@@ -20,7 +20,7 @@ export function AppShell({ sites, siteId, email, role, nouns, place, children }:
     }}
     nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "live", label: "Live", icon: icons.live }]}
     sections={[
-      { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }] },
+      { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },
       { id: "product", label: "Product", items: [{ id: "funnels", label: "Funnels", icon: icons.funnels }, { id: "retention", label: "Retention", icon: icons.retention }, { id: "journeys", label: "Journeys", icon: icons.journeys }, { id: "events", label: "Events", icon: icons.events }, { id: "accounts", label: nouns.charAt(0).toUpperCase() + nouns.slice(1), icon: icons.accounts }] },
       { id: "manage", label: "Manage", items: [{ id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
     ]}

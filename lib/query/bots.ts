@@ -19,6 +19,7 @@ export interface BotFilters {
   /** All but these, in the same words. */ without?: readonly string[];
   /** A path such as /llms.txt, a pattern such as /blog/*, or a word that stands somewhere in a path. */ page?: string;
   /** Leaves out what only says that it is this bot. */ proven?: boolean;
+  /** Leaves out what could have been proven and was not. Bots that nobody can prove stay. */ believed?: boolean;
 }
 export interface BotSums {
   fetches: number;
@@ -49,10 +50,11 @@ function pageSql(params: Params, text: string): string {
   const literal = stars.map(part => part.replace(/[\\%_]/g, "\\$&"));
   return `c.path like ${params.add(stars.length === 1 ? `%${literal[0]}%` : literal.join("%"))}`;
 }
-function whereSql(params: Params, { only, without, page, proven }: BotFilters): string {
+function whereSql(params: Params, { only, without, page, proven, believed }: BotFilters): string {
   const parts: string[] = [], off = without?.length ? idsOf(without) : undefined;
   if (only?.length) parts.push(`c.bot = any(${params.add([...idsOf(only)].filter(id => !off?.has(id)))}::text[])`); else if (off?.size) parts.push(`c.bot <> all(${params.add([...off])}::text[])`);
   if (proven) parts.push(`c.proof in ${PROVEN}`);
+  if (believed) parts.push("c.proof <> 'failed'");
   if (page) parts.push(pageSql(params, page));
   return parts.map(part => ` and ${part}`).join("");
 }

@@ -155,6 +155,17 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
   // Calls from the ad that led to nothing, or not yet.
   for (let i = 0; i < 46; i++) { const at = now.getTime() - between(.1, 88) * day; lead(at, "Phone call", { from: sources.find(([source]) => source.campaign === "autumn-video")![0], status: reached(at), props: { minutes: Math.round(between(1, 6)) } }); }
 
+  // Bots that read the pages, by the hour. Those of the assistants come more often from month to month, and two files are not there.
+  const crawls = new Map<string, unknown[]>(), readers: [bot: string, proof: string, aDay: number, grows: boolean][] = [
+    ["chatgpt-user", "list", 19, true], ["oai-searchbot", "list", 9, true], ["gptbot", "list", 14, false], ["claude-user", "list", 7, true], ["claudebot", "list", 11, false], ["claude-searchbot", "list", 4, true], ["perplexity-user", "list", 4, true], ["perplexitybot", "list", 3, true],
+    ["googlebot", "list", 24, false], ["bingbot", "list", 9, false], ["applebot", "list", 3, false], ["bytespider", "list", 5, false], ["ccbot", "list", 1, false], ["ahrefsbot", "list", 8, false], ["semrushbot", "name", 5, false], ["linkedinbot", "name", 2, false], ["slackbot", "none", 1, false], ["gptbot", "failed", 1, false],
+  ], read: [string, number][] = [["/", 20], ["/pricing", 14], ["/restaurants", 7], ["/features", 7], ["/robots.txt", 6], ["/sitemap.xml", 4], ["/blog/missed-calls-cost", 6], ["/blog/opening-hours", 4], ["/docs/connect-a-number", 5], ["/llms.txt", 3], ["/careers", 1]];
+  for (let back = 89; back >= 0; back--) for (const [bot, proof, aDay, grows] of readers) for (let left = Math.round(aDay * between(.5, 1.5) * (grows ? 1.4 - back / 75 : 1)); left > 0; ) {
+    const at = now.getTime() - back * day - between(0, 1) * day, hour = new Date(Math.floor(at / 3_600_000) * 3_600_000), path = pick(read), status = ["/llms.txt", "/careers"].includes(path) ? 404 : 200, hits = Math.min(left, Math.ceil(between(0, 4))), key = `${hour.getTime()} ${bot} ${proof} ${path}`, row = crawls.get(key);
+    if (row) row[6] = Number(row[6]) + hits; else crawls.set(key, [id, hour, bot, proof, path, status, hits]);
+    left -= hits;
+  }
+
   await tx(async db => {
     await db.query("delete from frondsight.sites where id = $1", [id]);
     await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, $2, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id, workspace]);
@@ -176,6 +187,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     }
     spend.push([id, new Date(now.getTime() - 75 * day).toISOString().slice(0, 10), now.toISOString().slice(0, 10), "Podcast", "Other campaign", "kitchen-table", "autumn-season", "autumn-season", null, 900]);
     await many("spend", "site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount", ["text", "date", "date", "text", "text", "text", "text", "text", "text", "numeric"], spend);
+    await many("crawls", "site_id, hour, bot, proof, path, status, hits", ["text", "timestamptz", "text", "text", "text", "int", "int"], [...crawls.values()]);
     await many("campaigns", "site_id, id, title, name", ["text", "text", "text", "text"], Object.entries(numbers).map(([name, [number, title]]) => [id, number, title, name]));
     await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel) values ($1, 'utm_source', 'is', 'kitchen-table', 'Podcast')", [id]);
     for (const [name, page, source, medium, campaign, content] of [["Podcast, autumn season", "", "kitchen-table", "sponsor", "autumn-season", null], ["Newsletter, autumn", "pricing", "newsletter", "email", "autumn-update", "top-button"], ["Welcome email, video", "", "newsletter", "email", "getting-started", "video"], ["Instagram ad, kitchen rush", "", "instagram", "paid_social", "autumn-video", "kitchen-rush"]])
@@ -187,6 +199,6 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
-  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads"]);
+  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads", "crawls"]);
   return { id, accounts: total, visits };
 }

@@ -118,6 +118,13 @@
 .bullets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0 0 20px; color: var(--text-secondary); overflow-wrap: anywhere; }
 summary.link { width: fit-content; cursor: pointer; }
 .numbered { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-left: 40px; }
+/* Lines of one name and one number. */
+.plainList { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.plainList > li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.plainList b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.breakAll { overflow-wrap: anywhere; }
+/* What belongs to the row above. */
+.under { display: inline-block; padding-left: 18px; }
 .form > .numbered { gap: 20px; padding-left: 20px; }
 .form > .numbered > li > * + * { margin-top: 10px; }
 .numbered strong { font-weight: 500; }

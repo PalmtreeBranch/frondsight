@@ -8,6 +8,7 @@ import { ThisDevice } from "@/components/app/this-device";
 import { ui } from "@/components/app/ui";
 import { siteFor, sitesFor, workspaceFor } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
+import { botSettings } from "@/lib/bots/settings.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { pushKey } from "@/lib/push/send.ts";
@@ -21,7 +22,7 @@ export default async function SiteLayout({ children, params }: { children: React
   // The sites of one workspace stand next to each other, and with several each says which one it is in.
   const places = [...new Set(all.map(item => item.workspace_id))], sites = places.flatMap(place => all.filter(item => item.workspace_id === place));
   const shell = {
-    siteId: site.id, email: member.email, role, nouns: plural(site.account_noun),
+    siteId: site.id, email: member.email, role, nouns: plural(site.account_noun), bots: !botSettings(site).hidden,
     sites: sites.map(item => ({ id: item.id, name: item.name, detail: [places.length > 1 && item.workspace, item.hostnames[0] && domainToUnicode(item.hostnames[0])].filter(Boolean).join(" · ") || undefined })),
   };
   const device = <ThisDevice pushKey={pushKey()} person={member.id} sites={sites.map(item => item.id)} />;

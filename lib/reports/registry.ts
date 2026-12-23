@@ -19,6 +19,9 @@ import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadR
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { blank, listRows, outcomes, type OutcomePoint } from "../query/outcomes.ts";
+import { CLASSES } from "../bots/data.ts";
+import { idsOf, wordsIn } from "../bots/groups.ts";
+import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
 import { periodOf } from "../query/period.ts";
 import { before, BUCKETS, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
@@ -98,6 +101,17 @@ const FUNNEL = {
   window_hours: { type: "integer", minimum: 1, maximum: 8760, description: "For steps: the time to finish, from the first step. Default 720, which is 30 days." },
   ordering: { type: "string", enum: ["sequential", "any"], description: "For steps: whether the order matters. Default sequential." },
 };
+/** Which bots a question is about. */
+const BOTS = {
+  class: { type: "string", enum: Object.keys(CLASSES), description: "Only bots that come for this." }, bot: { type: "string", description: 'Only this one, by the id that get_bots gives such as "gptbot", or a company such as "company:openai".' },
+  unconfirmed: { type: "boolean", description: "Also count visits that said they were a bot and could not be confirmed." },
+};
+function botsOf(args: Record<string, any>): BotFilters {
+  const word = args.bot ? String(args.bot).toLowerCase() : undefined, type = args.class ? `class:${args.class}` : undefined;
+  if (word && !wordsIn([word]).length) throw new Error("There is no bot or company by that name. get_bots lists them with their ids.");
+  const inside = type && idsOf([type]), only = word ? [...idsOf([word])].filter(id => !inside || inside.has(id)) : type && [type];
+  return { ...(only ? { only: only.length ? only : ["-"] } : {}), believed: args.unconfirmed !== true };
+}
 const linkTo = (site: Site, path: string) => `${publicUrl()}/${site.id}${path}`;
 
 /** A saved funnel by its id, or one written into the question. Over HTTP the steps arrive as text. */
@@ -302,6 +316,28 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), result = await journeys(site, range, { unit: args.unit === "account" ? "account" : "session", show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) });
       return { period: said(range), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
+    },
+  },
+  {
+    name: "get_bots", title: "Bots", input: object({ ...BOTS, ...COMPARED }),
+    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. connected is false when the server of the site does not report visits of bots yet.",
+    async run(site, args) {
+      const range = await rangeOf(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]);
+      const figures = (sums: BotSums) => ({ fetches: sums.fetches, shareWithError: errorShare(sums) });
+      return tidy({
+        connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact,
+        classes: report.classes.map(item => ({ class: item.id, ...figures(item), ...held(range, { before: item.before }) })),
+        companies: report.companies.slice(0, 40).map(item => ({ company: item.name, ...figures(item), ...held(range, { before: item.before }), last: item.last, bots: item.bots.map(bot => ({ id: bot.id, name: bot.name, class: bot.class, ...figures(bot), ...held(range, { before: bot.before }) })) })),
+        open: linkTo(site, "/bots"),
+      });
+    },
+  },
+  {
+    name: "get_bot_pages", title: "Pages that bots read", input: object({ ...BOTS, page: { type: "string", description: "A path such as /llms.txt, a pattern such as /blog/*, or a part of a path." }, missing: { type: "boolean", description: "Only what bots asked for and did not find (404 and 410)." }, limit: { type: "integer", minimum: 1, maximum: 100 }, ...COMPARED }),
+    description: "The pages and files that bots fetched, the most fetched first, with which bots came and what the server answered. files says who reads robots.txt, llms.txt, sitemaps and Markdown. neverRead lists pages that people opened in the period and that no assistant or search engine has ever fetched.",
+    async run(site, args) {
+      const range = await rangeOf(site, args), filters: BotFilters = { ...botsOf(args), ...(args.page ? { page: String(args.page) } : {}) }, [{ pages, of }, files, never] = await Promise.all([botPages(site, range, filters, { missed: args.missing === true, limit: limitOf(args.limit, 50, 100) }), botFiles(site, range, filters), neverFetched(site, range, ["class:answer", "class:search"], { limit: 20 })]);
+      return tidy({ period: said(range), pages: pages.map(page => ({ path: page.path || "(other pages)", fetches: page.fetches, ...held(range, { before: page.before }), bots: page.bots.slice(0, 10).map(bot => bot.name), answers: page.statuses.filter(item => item.status) })), pagesInAll: of, files: files.map(file => ({ file: file.name, fetches: file.fetches, bots: file.bots.slice(0, 10).map(bot => bot.name) })), neverRead: never.pages.map(({ path, views }) => ({ path, views })), open: linkTo(site, "/bots") });
     },
   },
   {

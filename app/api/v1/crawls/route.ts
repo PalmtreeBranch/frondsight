@@ -19,8 +19,7 @@ const later = { "retry-after": "5" };
  * the month is full: whoever sends would try again for ever, and some senders switch themselves off.
  */
 export async function POST(request: Request) {
-  // The right to send visits of bots. With `openKey` this line becomes: const { site } = await openKey(request.headers, "bots");
-  const site = await siteForKey(request.headers, "write");
+  const site = await siteForKey(request.headers, "write", "bots");
   if (!site) return noKey("write", request);
   if (!limit().allow(limitKey(site))) return json({ error: "Too many requests. Send several visits in one." }, 429, later);
   if (!(await standing(site.workspace_id)).collects) return json({ error: "This workspace has no plan, or its time is over, so nothing is taken in. An admin can choose a plan." }, 402);

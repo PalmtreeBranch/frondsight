@@ -225,6 +225,9 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | Name | What it does | What happens without it |
 | --- | --- | --- |
 | `tidy` | Deletes what is only kept for some hours or days, such as the ids by which a repeated message is known. | Those tables grow. No report changes. |
+| `bot-ids` | Deletes the ids by which a visit of a bot counts once. | That table grows. No report changes. |
+| `bot-lists` | Fetches the addresses and keys that makers of bots publish, once a day. | The lists that came with the release go on, and fewer visits of bots can be confirmed. |
+| `bot-months` | Adds up what is older than 90 days by the month. | The table of visits of bots grows. |
 | `messages` | Sends alerts and summaries to chats, to programs of customers and to phones, and tries again what did not arrive. | They arrive by mail and in the one Slack channel only. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
 

@@ -11,6 +11,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
 - Each site has one main figure, such as revenue or an event of your own. Every list of the overview says what its rows brought: leads, signups, customers and revenue.
 - Alerts and summaries also go to channels in Slack, Discord and Teams, to programs of your own, and as messages to your phone or browser. [Messages](docs/messages.md) says how.
+- The page Bots is new: which assistants, search engines and other bots read your site, which pages, and what they looked for in vain. Your own server tells it, by one file or one setting at Cloudflare. [Visits of bots](docs/bots.md) has the steps.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.
 - The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
