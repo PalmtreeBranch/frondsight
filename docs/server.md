@@ -1,6 +1,6 @@
 # Send events from your server
 
-Create a write key under **Settings → Tracking**. It can send events and erase accounts, so keep it on the server.
+Create a write key under **Settings → Tracking**. It can send events and erase accounts, so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
 
 ## JavaScript
 
@@ -47,7 +47,7 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 | --- | --- | --- |
 | 200 | At least one event was stored, or was there already. `errors` lists the others by their `index`, each with what was wrong. | Correct those. The rest is stored. |
 | 400, 413 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
-| 401 | The write key is missing, or it was deleted. | Take one from **Settings → Tracking**. |
+| 401 | The write key is missing, it was deleted, or whoever made it may no longer do this. | An admin takes a new one from **Settings → Tracking**. |
 | 402 | [On a service](#on-a-service), the workspace has no plan any more, or its month is full. `error` says which. | An admin of the workspace can choose a plan, or a larger one. Sending again changes nothing until then, or until a new month begins. |
 | 429, 503 | Too much came at once. | Send the same again after the seconds in `retry-after`. With an `id`, nothing is stored twice. |
 

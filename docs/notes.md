@@ -10,7 +10,7 @@ Paste the link of a post on X, LinkedIn, Reddit, Bluesky, Mastodon, YouTube, Pro
 
 While the filter for personal data is on, a note cannot hold a mail address or a telephone number. Say what happened, and leave out who.
 
-Admins write, change, hide and delete notes. Viewers read them.
+Editors and admins write, change, hide and delete notes. Viewers read them. [People and roles](people.md) has the rest.
 
 ## What it brought
 

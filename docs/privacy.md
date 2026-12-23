@@ -24,7 +24,7 @@ The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by 
 
 **From your database:** the columns you pick, and no others.
 
-**Nothing leaves your server** except the alerts and summaries you switch on, and the answers you ask Claude for. FrondSight does not call home. With `PLACES=dbip` it fetches one file a month from db-ip.com, and that request says nothing about your visitors. When you let it look for [mentions](notes.md) on Hacker News or Bluesky, your domain and the words you chose are sent to their search every hour, and a feed that you follow is asked like any other page.
+**Nothing leaves your server** except the alerts and summaries you switch on, and the answers you ask Claude for. FrondSight does not call home. It fetches the small picture that stands beside a site from that site's own website, now and then. With `PLACES=dbip` it fetches one file a month from db-ip.com, and that request says nothing about your visitors. When you let it look for [mentions](notes.md) on Hacker News or Bluesky, your domain and the words you chose are sent to their search every hour, and a feed that you follow is asked like any other page.
 
 Account and user ids are still personal data under GDPR when you can connect them to a person. Mention this in your privacy policy and decide on a legal basis. Whether you need consent depends on where you are and on what you send, so check with someone who knows your case.
 

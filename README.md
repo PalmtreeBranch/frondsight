@@ -46,6 +46,8 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
 
+**People** who only read, who run sites or who look after everything, for all sites or for some of them. [People and roles](docs/people.md).
+
 **The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
 
 It works with ids, not people: no names, emails, IP addresses or session recordings. [What is stored](docs/privacy.md).
