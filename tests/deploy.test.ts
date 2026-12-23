@@ -57,6 +57,6 @@ describe("the runbook", () => {
 });
 
 it("has scripts that can be read", () => {
-  for (const name of ["service.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
+  for (const name of ["service.sh", "setup.sh", "ready.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
   execFileSync(process.execPath, ["--check", join(root, "deploy/hosted/views.mjs")]);
 });

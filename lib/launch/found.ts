@@ -1,5 +1,5 @@
 /** What a check of the settings found, in sentences for whoever runs the service. */
-export interface Found { fine: boolean; text: string[]; /** Settings that turned out to be otherwise than they were typed, as they have to be. */ set?: Record<string, string> }
+export interface Found { fine: boolean; text: string[]; /** Settings that turned out to be otherwise than they were typed, as they have to be. */ set?: Record<string, string>; /** The names of the settings that have to be asked for again. */ ask?: string[] }
 
 /** Without a secret that somebody else repeats in an answer, also in the way it is written in an address. */
 export function without(secrets: (string | undefined)[], text: string): string {

@@ -100,7 +100,8 @@ export async function tryStorage(given: Storage, how: How = {}): Promise<Found> 
       const there = { ...tried, region: trouble.region, endpoint: tried.endpoint.replace(tried.region, trouble.region) };
       if (!(await look(there, `${folder}/setup-`))) { storage = there; break; }
     }
-    if (!first || (!first.spoken && trouble.spoken)) first = trouble;
+    // The one that says most about it is told.
+    if (!first || (!first.spoken && trouble.spoken) || (!first.region && trouble.region)) first = trouble;
   }
   // A key can lack the right to list and still have the others. Then one sentence names everything that is missing.
   const lists = !!storage, lacks = lists ? [] : ["list"];

@@ -2,6 +2,7 @@ import { text as readAll } from "node:stream/consumers";
 import { publicUrl } from "../lib/core/env.ts";
 import { tryCompany } from "../lib/launch/company.ts";
 import { type Found } from "../lib/launch/found.ts";
+import { tryFront } from "../lib/launch/front.ts";
 import { tryMail } from "../lib/launch/mail.ts";
 import { leadsHere, mailLines } from "../lib/launch/names.ts";
 import { tryStorage } from "../lib/launch/storage.ts";
@@ -19,6 +20,8 @@ const host = () => new URL(publicUrl()).hostname, sender = () => /<([^<>]+)>\s*$
 const CHECKS: Record<string, (words: string[]) => Promise<Found & { offers?: [string, string][] }>> = {
   /** `own` are the addresses of this server, the first one that of IPv4. */
   address: own => leadsHere(host(), own),
+  /** Whether it answers there. With "wait", a first certificate gets two minutes to arrive. */
+  front: ([own, wait]) => tryFront(host(), own, wait ? { patience: 120_000 } : {}),
   /** The address that others see when this server calls them. */
   async ip() {
     const answer = await fetch("https://checkip.amazonaws.com", { signal: AbortSignal.timeout(10_000) }).then(response => response.text()).catch(() => ""), ip = /^\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$/.exec(answer)?.[1];
@@ -40,7 +43,8 @@ const CHECKS: Record<string, (words: string[]) => Promise<Found & { offers?: [st
 
 const [name, ...words] = process.argv.slice(2), check = CHECKS[name];
 if (!check) { console.error(`There is no check called "${name}". There is ${Object.keys(CHECKS).join(", ")}.`); process.exit(2); }
-const { fine, text, set = {}, offers = [] } = await check(words);
+const { fine, text, set = {}, ask = [], offers = [] } = await check(words);
+if (ask.length) offers.push(["ask", ask.join(" ")]);
 for (const line of text) console.log(line);
 for (const [setting, value] of Object.entries(set)) console.log(`set ${setting}=${value}`);
 for (const [what, value] of offers) console.log(`offer ${what} ${value}`);

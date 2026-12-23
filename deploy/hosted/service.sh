@@ -10,7 +10,12 @@ exec 3<&0 </dev/null
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 HELP='The service on this server:
-  start                       Starts what lies here, also after a change in .env. The first time, it says what is missing.
+  setup [part]                Asks for what the service needs, one thing after the other, tries each answer at once, and starts it.
+                              A part is address, storage, mail, company or stripe.
+  setup --check               Tries everything that is set, and changes nothing. This is for when something does not work.
+  ready [--check]             What is still missing before the first customer, and what to do about it.
+  copy                        Shows how to get a copy of .env, and remembers that you have it.
+  start                       Starts what lies here, also after a change in .env.
   update [all]                Puts in what lies here, after git pull. No page view is lost. With "all" also new versions of the
                               database and of Caddy, and the address does not answer for a moment.
   back                        Puts in the version before the last update again, when the new one is wrong. The data stays.
@@ -20,7 +25,8 @@ HELP='The service on this server:
   rehearse [moment]           Brings a backup back in a copy next to the service, on http://localhost:3100.
   rehearse stop               Removes the copy.
   restore [moment] [newest]   Takes the service back to a moment, such as "2026-05-20 14:00" (UTC), or to the last one there is.
-                              When what is here now is damaged itself, the second one is the last moment that was in order.'
+                              When what is here now is damaged itself, the second one is the last moment that was in order.
+  prepare                     Builds everything on a new server, so that nobody waits for it later. cloud-init.yml runs this.'
 # What nothing can start without.
 NEEDS=(
   "DOMAIN|the address of the service, such as stats.example.com. It has to point at this server."
@@ -41,7 +47,6 @@ BEGUN=restore.begun REMOVALS=removals.json
 say() { printf '%s\n' "$@"; }
 fail() { say "$@" >&2; exit 1; }
 sure() { local answer=; printf '%s Write yes to go on: ' "$1" >&2; read -r -u 3 answer || say "" >&2; [ "$answer" = yes ]; }
-value() { sed -nE "s/^[[:space:]]*$1=//p" .env | tail -1 | sed -E "s/[[:space:]]+#.*//; s/[[:space:]]+$//; s/^([\"'])(.*)\1$/\2/"; }
 secret() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 newer() { [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
 compose() { docker compose --progress quiet "$@"; }
@@ -64,16 +69,35 @@ up() {
   return 1
 }
 
-# Every command but the first needs Docker and complete settings.
-begin() {
-  local docker need name missing=()
+# What stands in .env, the questions that fill it, and what somebody has confirmed.
+. ./setup.sh
+. ./ready.sh
+
+tools() {
+  local docker
   docker=$(docker version -f '{{.Server.Version}}' 2>/dev/null) || fail "Docker does not answer. Is it installed and running, and may you use it? With sudo you may."
   newer 25 "$docker" && newer 2.24.4 "$(docker compose version --short | tr -d v)" || fail "This needs Docker 25 and Docker Compose 2.24.4, or newer ones."
-  [ -f .env ] || fail "There is no .env in $PWD. If the service has run before, put your copy there. If not: ./service.sh start"
+}
+# Makes .env, with the secrets that nobody has to know but this server. When two do that at once, the first one counts.
+settings() {
+  local name text new=.env.$$.new
+  [ ! -e .env ] || return 0
+  text=$(cat .env.example)
+  for name in APP_SECRET POSTGRES_PASSWORD BACKUP_KEY; do text=${text/$'\n'"$name="$'\n'/$'\n'"$name=$(secret)"$'\n'}; done
+  say "$text" > "$new"
+  if ln "$new" .env 2>/dev/null; then say "Made $PWD/.env, with three secrets in it." ""; fi
+  rm -f "$new"
+}
+project() { COMPOSE_PROJECT_NAME=$(compose config | sed -n 's/^name: //p'); export COMPOSE_PROJECT_NAME; }
+# Nearly every command needs Docker and complete settings.
+begin() {
+  local need name missing=()
+  tools
+  [ -f .env ] || fail "There is no .env in $PWD. If the service has run before, put your copy there. If not: ./service.sh setup"
   for need in "${NEEDS[@]}"; do [ -n "$(value "${need%%|*}")" ] || missing+=("  ${need%%|*}: ${need#*|}"); done
-  [ ${#missing[@]} = 0 ] || fail "$PWD/.env is not complete. Fill in:" "${missing[@]}"
+  [ ${#missing[@]} = 0 ] || fail "$PWD/.env is not complete. This asks for what is missing: ./service.sh setup" "Or fill it in yourself:" "${missing[@]}"
   for name in DOMAIN BACKUP_S3_ENDPOINT; do case "$(value $name)" in */*) fail "$name in .env is only a name, without https:// and without a slash." ;; esac; done
-  COMPOSE_PROJECT_NAME=$(compose config | sed -n 's/^name: //p'); export COMPOSE_PROJECT_NAME
+  project
 }
 # For what changes something: one at a time, and not in the middle of a restore. The lock lies on the folder, because git pull puts
 # another file in the place of this one.
@@ -84,14 +108,8 @@ alone() {
 }
 
 start() {
-  local name text missing
-  if [ ! -f .env ]; then
-    text=$(cat .env.example)
-    for name in APP_SECRET POSTGRES_PASSWORD BACKUP_KEY; do text=$(sed "s/^$name=$/$name=$(secret)/" <<<"$text"); done
-    say "$text" > .env
-    say "Made $PWD/.env, with three secrets in it." ""
-  fi
-  begin; alone
+  local missing
+  settings; begin; alone
   docker compose build db
   if ! answers; then
     # A new database must not take the place of one that only has to be brought back.
@@ -107,10 +125,13 @@ start() {
   put
   say "" "The service runs."
   check || say "" "But what the database writes does not reach the storage for the backups. docs/service.md says what the errors mean. Without backups, let no customer in."
+  # "setup" goes on with all of this by itself.
+  [ -z "${WITHIN_SETUP:-}" ] || return 0
   compose exec -T web node -e 'fetch(process.env.PUBLIC_URL + "/api/health", { signal: AbortSignal.timeout(20_000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' ||
     say "" "But https://$(value DOMAIN) does not answer yet. The first certificate takes a minute. If it stays like this, does the domain point at this server, and are ports 80 and 443 open? This says more: docker compose logs caddy"
   missing=$(once web node -e 'import("./lib/operator.ts").then(({ hostedProblems }) => hostedProblems().forEach(problem => console.log(`  ${problem}`)))')
-  [ -z "$missing" ] || say "" "Nobody can sign up yet. In $PWD/.env:" "$missing" "Then: ./service.sh start"
+  [ -z "$missing" ] || say "" "Nobody can sign up yet. In $PWD/.env:" "$missing" "This asks for all of it: ./service.sh setup" "After a change by hand: ./service.sh start"
+  remind
 }
 
 update() {
@@ -330,6 +351,7 @@ rehearse() {
   docker compose up -d --no-deps --wait web
   say "" "The copy was ready after $((SECONDS - began)) seconds. $(ask "select format('Workspaces: %s, sites: %s, events: %s%s.', (select count(*) from frondsight.workspaces), (select count(*) from frondsight.sites), count(*),
     ', the last one from ' || to_char(max(received_at) at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC') from frondsight.events")"
+  mark rehearse "$(of ${SETTINGS[storage]} BACKUP_S3_FOLDER BACKUP_KEY)"
   say "To look at it, run this on your own computer: ssh -L $port:localhost:$port you@$(value DOMAIN)" "Then open http://localhost:$port and sign in as always. When you have seen enough: ./service.sh rehearse stop"
 }
 
@@ -347,11 +369,17 @@ run() {
   app "${given[@]}" < "$input"
 }
 
+# Page views while an update puts another container in the place of this one say whether any of them is lost.
+views() {
+  local before; begin; before=$(compose ps -q web)
+  once web node --input-type=module -e "$(cat views.mjs)" <&3
+  if [ "$before" != "$(compose ps -q web)" ]; then mark views; else say "There was no update meanwhile. In another window: ./service.sh update"; fi
+}
+
 case "${1:-}" in
   "") say "$HELP"; if [ -f .env ]; then say ""; begin; app; fi ;;
-  start | back | status) "$1" ;;
-  update | restore | rehearse) "$@" ;;
-  views) begin; once web node --input-type=module -e "$(cat views.mjs)" <&3 ;;
+  start | back | status | copy | prepare | views) "$1" ;;
+  setup | ready | update | restore | rehearse) "$@" ;;
   backup) begin; compose exec -T -e PGBACKREST_LOG_LEVEL_CONSOLE=warn backup backup now "${2:-incr}" && say "The backup is in the storage." ;;
   *) begin; run "$@" ;;
 esac

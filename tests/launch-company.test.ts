@@ -20,5 +20,7 @@ it("says that everything about the company is there", async () => {
 it("names what is missing or wrong, and nothing about the other parts", async () => {
   const found = await look({ OPERATOR_NAME: "", OPERATOR_VAT: "123", SUPPORT_EMAIL: "help@example.org", SUBPROCESSORS: "Mailer Inc. | United States | Sends mails", SMTP_URL: "", BILLING_STRIPE_KEY: "" });
   expect(found.fine).toBe(false);
-  expect(found.text).toEqual([expect.stringMatching(/^Set OPERATOR_NAME/), expect.stringMatching(/^SUBPROCESSORS needs a fourth part for Mailer Inc\. \(United States\)/), expect.stringMatching(/^OPERATOR_VAT: A VAT number starts/), expect.stringMatching(/^No mail can reach help@example\.org\./)]);
+  expect(found.text).toEqual([expect.stringMatching(/^Set OPERATOR_NAME/), expect.stringMatching(/^SUBPROCESSORS needs a fourth part for Mailer Inc\. \(United States\)/), expect.stringMatching(/^A VAT number starts/), expect.stringMatching(/^No mail can reach help@example\.org\./)]);
+  // So that only these are asked for again.
+  expect(found.ask).toEqual(["OPERATOR_NAME", "SUBPROCESSORS", "OPERATOR_VAT", "SUPPORT_EMAIL"]);
 });

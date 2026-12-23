@@ -31,12 +31,14 @@ The server itself is yours to look after: sign in to it with a key and not with 
 ```bash
 git clone https://github.com/PalmtreeBranch/frondsight.git
 cd frondsight/deploy/hosted
-./service.sh start
+./service.sh setup
 ```
 
-The first time, this makes a file called `.env`, puts three secrets into it, and says what is still missing. Fill that in and run the same command again. The first build takes a few minutes. In the end the script says that the service runs, and what has to be filled in before anybody can sign up: a mail server, who you are, and Stripe. Until then the public pages say that signing up is not possible yet.
+This makes a file called `.env`, puts three secrets into it, and asks for everything else, one thing after the other: the address, the storage for the backups, the mail server, who you are, and Stripe. It tries each answer at once and says in words what is wrong. You can stop at any time, and the same command goes on from there. As soon as it knows enough, it starts the service. The first build takes a few minutes, and `./service.sh prepare` can do that beforehand. `./service.sh setup mail` asks for one part again, and `./service.sh setup --check` tries everything that is set and changes nothing.
 
-**Now put a copy of `.env` where you keep your passwords**, and do it again after every change. `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more.
+In the end it lists what is still missing before the first customer. `./service.sh ready` shows that list again. Until the settings are complete, the public pages say that signing up is not possible yet.
+
+**Now put a copy of `.env` where you keep your passwords.** `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more. `./service.sh copy` shows how to get one, and asks for the last line of it. After a change it has to be done again, and `start` says so until it is.
 
 After each change in `.env`, run `./service.sh start` again. Nobody notices it, unless the change is about the domain, the database or the backups. Then requests wait for some seconds, or do not get through.
 

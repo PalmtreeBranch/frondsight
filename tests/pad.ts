@@ -1,0 +1,75 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openNames, type Lines, type NameServer } from "./nameserver.ts";
+
+/** What the made-up Docker of tests/pad-docker.ts knows. */
+export interface Rig {
+  images: Record<string, string>; containers: { id: string; part: string; hash: string; image: string; env: Record<string, string> }[]; count: number;
+  /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
+  /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
+  /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
+}
+/** A question as it is expected, and what is typed as the answer, or done to the program in place of one. */
+export type Talk = (readonly [question: RegExp, answer: string | ((program: ChildProcess) => void)])[];
+/** What ends everything on a terminal. */
+export const CTRL_C = "\x03";
+export interface Heard { code: number; /** All that was printed, errors too. */ said: string }
+export interface Pad {
+  /** Where service.sh lies. */ folder: string; rig: Rig; names: NameServer;
+  /** What a setting is, as Docker would read it. */ value(name: string): string; /** The file itself. */ env: string;
+  /** What a program of the server itself says, such as "free", or that it is not there. */ says(program: string, text: string | undefined): void;
+  /** Every program that ran, with its words, as others on the server see it in the list of what runs. */ programs(): string[];
+  /** Runs service.sh. It has to ask exactly these questions in this order. When the last one is answered, nobody is there any more. With `columns` all of it happens on a terminal of that width, and what the terminal is like afterwards stands at the end. */
+  run(words: string[], talk?: Talk, columns?: number): Promise<Heard>;
+  close(): Promise<void>;
+}
+
+const hosted = join(import.meta.dirname, "../deploy/hosted"), OUTSIDE = ["awk", "cat", "chown", "cut", "date", "df", "fold", "grep", "head", "id", "ln", "mv", "od", "paste", "readlink", "rm", "sed", "sha256sum", "sort", "stat", "stty", "sync", "tail", "tr", "wc", "xargs", "flock"];
+/** A server as deploy/hosted/server.sh leaves it. */
+const SERVER: Record<string, string> = { sshd: "port 22\npasswordauthentication no\nkbdinteractiveauthentication no", "apt-config": 'APT::Periodic::Unattended-Upgrade "1";', free: "Mem: 8000000000 1 1\nSwap: 4294967296 0 4294967296", ufw: "Status: active", ss: "" };
+/** A server on this computer with nothing on it but the real service.sh, and a Docker that only remembers what it was told. `own` is the address that it finds on itself. */
+export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<Pad> {
+  const base = mkdtempSync(join(tmpdir(), "frondsight-pad-")), folder = join(base, "deploy/hosted"), bin = join(base, "bin"), state = join(base, "rig.json"), log = join(base, "programs"), names = await openNames(lines);
+  mkdirSync(bin); mkdirSync(join(base, "lib/legal"), { recursive: true }); cpSync(join(hosted, "../../lib/legal/texts.ts"), join(base, "lib/legal/texts.ts"));
+  for (const name of ["service.sh", "setup.sh", "ready.sh", "compose.yml", ".env.example", "views.mjs"]) cpSync(join(hosted, name), join(folder, name));
+  const program = (name: string, text: string) => { writeFileSync(join(bin, name), `#!/bin/bash\n{ printf '%s ' ${name} "$@"; printf '\\n'; } >> "$PAD_PROGRAMS"\n${text}\n`); chmodSync(join(bin, name), 0o755); };
+  for (const name of OUTSIDE) { const real = ["/usr/bin", "/bin", "/usr/sbin"].map(part => join(part, name)).find(existsSync); if (real) program(name, `exec ${real} "$@"`); }
+  // It is called dozens of times, and nearly all of that time would go into taking the types out of it.
+  writeFileSync(join(base, "docker.mjs"), stripTypeScriptTypes(readFileSync(join(import.meta.dirname, "pad-docker.ts"), "utf8")));
+  program("docker", `NODE_OPTIONS= exec node "${join(base, "docker.mjs")}" "$@"`);
+  program("ip", `case "$*" in *route*) echo "1.1.1.1 via 203.0.113.1 dev eth0 src ${own} uid 0" ;; *) echo "2: eth0    inet ${own}/32 brd ${own} scope global eth0" ;; esac`);
+  mkdirSync(join(base, "server")); for (const [name, text] of Object.entries(SERVER)) { writeFileSync(join(base, "server", name), `${text}\n`); program(name, `exec cat "${join(base, "server", name)}"`); }
+  writeFileSync(state, JSON.stringify({ images: {}, containers: [], count: 0, database: false, backups: [], billing: 0, front: false, published: "", app: {} } satisfies Rig)); writeFileSync(log, "");
+  const rig = () => JSON.parse(readFileSync(state, "utf8")) as Rig, settings = join(folder, ".env"), env = () => readFileSync(settings, "utf8");
+  return {
+    folder, names,
+    /** Setting a part of it is enough, because it is written at once. */
+    get rig() { return new Proxy(rig(), { set: (_, name, value) => { writeFileSync(state, JSON.stringify({ ...rig(), [name]: value })); return true; } }); },
+    get env() { return env(); }, set env(text) { writeFileSync(settings, text, { mode: 0o600 }); },
+    value(name) { const text = [...env().matchAll(new RegExp(`^${name}=(.*)$`, "gm"))].at(-1)?.[1] ?? ""; return text.startsWith('"') ? text.slice(1, -1).replace(/\\([\\"$])/g, "$1") : text; },
+    says(name, text) { if (text === undefined) rmSync(join(base, "server", name)); else writeFileSync(join(base, "server", name), `${text}\n`); },
+    programs: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
+    run: (words, talk = [], columns) => new Promise((done, failed) => {
+      const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, SHELL: "/bin/bash", LC_ALL: "C.UTF-8", PAD: state, PAD_PROGRAMS: log, PAD_ROOT: join(import.meta.dirname, ".."), ...rig().app } as unknown as NodeJS.ProcessEnv, at = join(folder, "service.sh");
+      const child = columns ? spawn("script", ["-qfec", `trap : INT; stty cols ${columns}; bash '${at}' ${words.join(" ")}; echo "ended with $?"; stty -a`, "/dev/null"], { cwd: base, env }) : spawn("bash", [at, ...words], { cwd: base, env }), open = [...talk];
+      let said = "", from = 0;
+      const give = (why: string) => { child.kill("SIGKILL"); failed(new Error(`${why}\n${said}`)); }, late = setTimeout(give, 28_000, "It did not come to an end:");
+      const heard = (chunk: string) => {
+        said += chunk.replaceAll("\r", "");
+        if (!said.endsWith("> ") || said.length === from) return;
+        const asked = said.slice(from, -2).split("\n\n").at(-1)!.replace(/\n\(what you type is not shown\) $/, "").replaceAll("\n", columns ? "" : "\n").trim(), next = open.shift();
+        from = said.length;
+        if (!next) child.stdin!.end();
+        else if (!next[0].test(asked)) give(`Expected a question like ${next[0]}, and this was asked:`);
+        else if (typeof next[1] === "function") next[1](child);
+        else child.stdin!.write(next[1] === CTRL_C ? CTRL_C : `${next[1]}\n`);
+      };
+      for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding("utf8").on("data", heard); child.stdin!.on("error", () => {});
+      child.on("close", code => { clearTimeout(late); if (open.length) failed(new Error(`Nobody asked ${open[0][0]}:\n${said}`)); else done({ code: code ?? -1, said }); });
+    }),
+    close: async () => { await names.close(); rmSync(base, { recursive: true, force: true }); },
+  };
+}

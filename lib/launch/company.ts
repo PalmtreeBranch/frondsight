@@ -22,8 +22,9 @@ export function vatProblem(given: string): string | undefined {
 
 /** The settings that stand in the terms and in the agreement about data, so they have to be whole and written so that others understand them. */
 export async function tryCompany(where?: Where): Promise<Found> {
-  const text = hostedProblems().filter(problem => /\b(OPERATOR_[A-Z]+|SUPPORT_EMAIL|DATA_REGION|SUBPROCESSORS|BACKUP_DAYS)\b/.test(problem)), vat = vatProblem(process.env.OPERATOR_VAT ?? ""), support = supportEmail();
-  if (process.env.OPERATOR_VAT?.trim() && vat) text.push(`OPERATOR_VAT: ${vat}`);
-  if (support) { const mail = await takesMail(support, where); if (!mail.fine) text.push(...mail.text); }
-  return text.length ? { fine: false, text } : { fine: true, text: [`The terms name ${process.env.OPERATOR_NAME?.trim()}, and customers write to ${support}.`] };
+  const text: string[] = [], ask: string[] = [], vat = vatProblem(process.env.OPERATOR_VAT ?? ""), support = supportEmail();
+  for (const problem of hostedProblems()) { const name = /\b(OPERATOR_[A-Z]+|SUPPORT_EMAIL|DATA_REGION|SUBPROCESSORS|BACKUP_DAYS)\b/.exec(problem)?.[1]; if (name) { text.push(problem); ask.push(name); } }
+  if (process.env.OPERATOR_VAT?.trim() && vat) { text.push(vat); ask.push("OPERATOR_VAT"); }
+  if (support) { const mail = await takesMail(support, where); if (!mail.fine) { text.push(...mail.text); ask.push("SUPPORT_EMAIL"); } }
+  return text.length ? { fine: false, text, ask } : { fine: true, text: [`The terms name ${process.env.OPERATOR_NAME?.trim()}, and customers write to ${support}.`] };
 }
