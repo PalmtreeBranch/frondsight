@@ -42,7 +42,7 @@ export function Downloads({ sites, files, everything }: { sites: Place[]; files:
 
 type Who = "account" | "user" | "visitor";
 const erasing = (kind: Who, id: string, site: Place): { title: string; description: string } => {
-  if (kind === "visitor") return { title: `Erase the visitor "${id}"?`, description: `Everything that was seen of this visitor is removed from ${site.name} for good: visits, events and leads. What your server or a payment provider said about a ${site.noun} stays there. This browser counts as a stranger from now on.` };
+  if (kind === "visitor") return { title: `Erase the visitor "${id}"?`, description: `Everything that was seen of this visitor is removed from ${site.name} for good: visits, events and leads. What your server or a payment provider said stays with its ${site.noun}. This browser counts as a stranger from now on.` };
   if (kind === "user") return { title: `Erase the person "${id}"?`, description: `Everything that is stored about this person is removed from ${site.name} for good: events, visits and leads. The ${site.noun} stays. Nothing new is recorded about this person either, also when your app or your database sends it again.` };
   return { title: `Erase the ${site.noun} "${id}"?`, description: `Everything that is stored about this ${site.noun} and the people in it is removed from ${site.name} for good: events, visits, leads, payments and subscriptions. Nothing new is recorded about them either, also when your app, your database or Stripe sends it again.` };
 };

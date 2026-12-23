@@ -38,7 +38,7 @@ export function InstallGuide({ siteId, origin, noun, signup }: InstallProps) {
 /** Visits that were turned away because their domain is not on the list, with the way to let them in. */
 export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: SetupState["refused"]; editable: boolean }) {
   const { busy, error, act } = useAct(), toast = useToast(), most = hosts.slice(0, 5), more = hosts.length - most.length;
-  const letIn = (host: string, label: string) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>{label}</Button>;
+  const letIn = (host: string, label: string) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast("Visits count from now on", host))}>{label}</Button>;
   if (!hosts.length) return null;
   return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
     {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An admin can let them in."}
