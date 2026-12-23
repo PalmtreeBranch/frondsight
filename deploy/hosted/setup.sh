@@ -316,12 +316,17 @@ mail_look() {
   done
   arrived && domain_lines
 }
-# Only a person can say whether a mail has arrived.
+# Only a person can say whether a mail has arrived. Once is enough in the way through all parts, and whoever asks for this one alone
+# often wants to know whether mails still arrive.
 arrived() {
-  if [ -n "$CHECKING" ] || [ -n "$(noted mail "$(sender)")" ]; then return 0; fi
+  local day; day=$(noted mail "$(sender)")
+  [ -z "$CHECKING" ] || return 0
+  if [ -n "$day" ] && { [ -z "$single" ] || ! yes "A mail arrived, as you said on $day. Shall another one go now?" no; }; then return 0; fi
   question "To which address should a mail go now? Best is one of your own at another company." "$(value SUPPORT_EMAIL)" is_email || return 0
   try_it mail "$ANSWER" || return 1
   question "Has it arrived? Look among the spam as well. Write yes, spam or no." yes is_seen || ANSWER=no
+  # What was right once counts no longer.
+  [ -z "$day" ] || [ "$ANSWER" = yes ] || mark mail -
   case "$ANSWER" in
     yes) mark mail "$(sender)" ;;
     spam) tell "Then the lines that come now decide. When they are all there, send another one with: ./service.sh setup mail" ;;
@@ -478,8 +483,8 @@ ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE
 # One part: its questions, and then a try, until it works or somebody goes on without it. In the way through all of them, one that is
 # whole is only tried.
 part() {
-  local asking=1 state
-  BEFORE=''
+  local asking=1 state single=''
+  BEFORE=''; [ "$2" = all ] || single=1
   if [ -z "$(lacks "$1")" ]; then
     [ "$2" != all ] || asking=''
     # What the service runs with is the way back, as long as the new answers have not worked. Who runs it counts at once.

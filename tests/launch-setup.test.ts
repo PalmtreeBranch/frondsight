@@ -180,6 +180,14 @@ describe("one part of it", () => {
     expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).not.toMatch(/^mail /m);
   }, 120_000);
 
+  it("asks whether mails still arrive, and believes the newest answer", async () => {
+    pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole(); const same: Talk = [[/\[smtp\.example\.com\]$/, ""], [/^Its port/, ""], [/\[acme\]$/, ""], [/^The password/, ""], [/\[hello@example\.com\]$/, ""], [/\[FrondSight\]$/, ""]];
+    const to: Talk = [[/^To which address should a mail go now/, "me@example.com"]], another = /^A mail arrived, as you said on \d{4}-\d\d-\d\d\. Shall another one go now\? \[no\]$/, noted = () => /^mail \S+ \w{64}$/m.test(readFileSync(join(pad.folder, "confirmed"), "utf8"));
+    await pad.run(["setup", "mail"], [...same, ...to, [/^Has it arrived\?/, "yes"]]); expect(box.letters).toHaveLength(1); expect(noted()).toBe(true);
+    const none = await pad.run(["setup", "mail"], [...same, [another, ""]]); expect(none.code, none.said).toBe(0); expect(box.letters).toHaveLength(1); expect(noted()).toBe(true);
+    await pad.run(["setup", "mail"], [...same, [another, "yes"], ...to, [/^Has it arrived\?/, "no"], [/^Enter tries again/, "later"]]); expect(box.letters).toHaveLength(2); expect(noted()).toBe(false);
+  }, 120_000);
+
   it("goes back to the answers that the service runs with, when the new ones do not work", async () => {
     pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole();
     expect((await pad.run(["start"])).said).toContain("The service runs."); const before = pad.env;
