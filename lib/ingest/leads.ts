@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
+import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { forget, goneAmong } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
 import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
@@ -148,14 +148,16 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     left.forEach(key => dropped.add(key));
     checked.push({ index, id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
   });
-  const full = await refusals(site, "key", checked, lead => lead.at ?? now);
+  const when = (lead: ToldLead) => lead.at ?? now, full = await refusals(site, "key", checked, when), stopped = [...full.values()].find(no => no.reason !== "full");
+  // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
+  if (stopped) { for (const lead of checked) countUsage(site.workspace_id, when(lead), { refused: 1 }); return { ...result, refused: stopped.text }; }
   if (checked.length) Object.assign(result, await storing(site, async db => {
     const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Set<string>();
     let added = 0, updated = 0, erased = 0; const refused: LeadResult["errors"] = [];
     for (const lead of checked) {
       if (gone("account", lead.accountId) || gone("lead", lead.id) || (gone("user", lead.userId) && !lead.accountId)) { erased++; continue; }
-      const no = full.get(lead), saved = no && no.reason !== "full" ? undefined : await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
-      if (!saved || saved.missing) { tally(db, lead.at ?? now, { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
+      const no = full.get(lead), saved = await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
+      if (saved.missing) { tally(db, when(lead), { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
       if (saved.added) added++; else updated++;
       if (saved.accountId) accounts.add(saved.accountId);
     }

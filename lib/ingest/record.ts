@@ -243,7 +243,9 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     });
   });
 
-  const full = await refusals(site, "key", checked, event => event.ts);
+  const full = await refusals(site, "key", checked, event => event.ts), stopped = [...full.values()].find(no => no.reason !== "full");
+  // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
+  if (stopped) { for (const event of checked) countUsage(site.workspace_id, event.ts, { refused: 1 }); return { ...result, refused: stopped.text }; }
   if (checked.length) Object.assign(result, await storing(site, async db => {
     let accepted = 0, duplicates = 0, erased = 0;
     const gone = await goneAmong(db, site.id, { account: checked.map(event => event.accountId), user: checked.map(event => event.userId) });
@@ -256,7 +258,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       const userId = gone("user", event.userId) ? null : event.userId ?? null, accountId = event.accountId ?? accountOf.get(userId) ?? null;
       if (gone("account", event.accountId) || (!userId && !accountId)) { erased++; continue; }
       const { kind, ...props } = event.props ?? {}, no = full.get(event), lead = event.name === LEAD && event.revenue === null;
-      const saved = no && (no.reason !== "full" || !(lead || stored.has(event.dedupe))) ? { added: false, missing: true }
+      const saved = no && !(lead || stored.has(event.dedupe)) ? { added: false, missing: true }
         : lead ? await saveLead(db, site, { id: event.dedupe ?? null, source: "server", at: event.ts, kind: cleanName(kind), status: null, path: event.path ?? null, props, userId, accountId, visit: event.visit, attribution: null }, now, !!no) : { added: await insertEvent(db, { ...event, userId, accountId }) };
       if (saved.missing) { tally(db, event.ts, { refused: 1 }); refused.push({ index: event.index, message: no!.text }); continue; }
       if (!saved.added) { duplicates++; continue; }

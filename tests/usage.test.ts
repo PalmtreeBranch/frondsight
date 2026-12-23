@@ -463,9 +463,12 @@ describe("the doors that want a key, on a hosted install", () => {
   it("are closed when nothing is taken in any more, apart from the one for erasing", async () => {
     for (const [state, extra, text] of [["ended", { ended_at: inDays(-30) }, "The trial of this workspace has ended, so nothing is taken in any more. An admin can choose a plan."], ["suspended", {}, "This workspace is suspended, so nothing is taken in. Write to support@example.com to sort it out."]] as const) {
       const { site, send, refused } = await open(state, extra); await tx(db => insertEvent(db, event({ siteId: site.id }))); await tx(db => saveLead(db, site, { id: "s:1", source: "server", at: now, kind: null, status: null, path: null, props: {}, userId: null, accountId: null, visit: null, attribution: null }, now));
-      for (const [door, body] of [["events", order(now)], ["leads", { id: 1, status: "won" }], ["identify", { accountId: "acme", accountProps: { plan: "pro" } }], ["spend", { date: day(now), channel: "Paid search", amount: 5 }]] as const) expect(await send(door, body), door).toEqual({ status: 402, retry: null, error: text });
+      const connect = vi.spyOn(pool(), "connect") as any;
+      for (const [door, body] of [["events", [order(now), order(now, { event: "lead", id: 1 }), {}]], ["leads", [{ id: 1, status: "won" }, { kind: 5 }]], ["identify", { accountId: "acme", accountProps: { plan: "pro" } }], ["spend", { date: day(now), channel: "Paid search", amount: 5 }]] as const) expect(await send(door, body), door).toEqual({ status: 402, retry: null, error: text });
+      // Without a callback it is asked for a transaction, and none of the four begins one.
+      expect(connect.mock.calls.filter(([told]: [unknown]) => !told)).toEqual([]); connect.mockRestore();
       expect(await send("spend", { amount: "?" })).toMatchObject({ status: 400 }); expect(await send("identify", {})).toEqual({ status: 400, retry: null, error: "Send accountId, userId or both." });
-      expect(await refused()).toEqual([{ day: day(now), refused: 2 }]); expect(await send("erase", { accountId: "acme" })).toEqual({ status: 200, retry: null, ok: true, found: true, eventsDeleted: 1 });
+      expect(await refused()).toEqual([{ day: day(now), refused: 3 }]); expect(await sql("select status from frondsight.leads where site_id = $1", [site.id])).toEqual([{ status: null }]); expect(await send("erase", { accountId: "acme" })).toEqual({ status: 200, retry: null, ok: true, found: true, eventsDeleted: 1 });
     }
     const { workspace, site, send } = await open("active"); await sql("update frondsight.workspaces set closed_at = now(), delete_after = now() + interval '7 days' where id = $1", [workspace]); (globalThis as any).__frondsightSites.delete(site.id); expect((await send("erase", { accountId: "acme" })).status).toBe(401);
   });
