@@ -117,6 +117,25 @@ describe("an import", () => {
     expect(await sql("select sum(visitors) as n from frondsight.imported where kind = 'source' and channel is not null")).toEqual([{ n: n(2_000, 5, 105) }]);
     expect((await store.listImports(site))[0].rows).toBe(2_964);
   });
+  it("gives the same when its days are added up before the end as well", async () => {
+    const other = await makeSite("s2", { hostnames: ["example.com"] }), row = (day: string, list: string, value: string, n: number, more: [string, string] = ["", ""]) => rowText([day, list, value, "", "", "", "", "", n, n, 2 * n, 0, 0, 0, ...more]);
+    const lines = ["2026-01-05", "2026-01-06", "2026-01-31"].map((day, on) => row(day, "total", "", 9_000 + on) + Array.from({ length: 2_500 }, (_, i) => row(day, "page", `/p${i}/a`, 1 + ((i + on) % 9))).join("") + Array.from({ length: 1_400 }, (_, i) => row(day, "source", `s${i}.example.net`, 1 + (i % 5))).join("") + row(day, "source", "", 70, ["Email", "1"]) + row(day, "browser", "Chrome", 4_000) + row(day, "browser", "Chrome Mobile", 1_000));
+    const all: string[][] = [];
+    for (const on of [site, other]) {
+      const { id } = await store.beginImport(on, { source: "csv", days: [["2026-01-05", "2026-01-31"]], mark: "x" }, NOW);
+      for (const [n, line] of lines.entries()) { await store.takePiece(on, id, n, HEAD + line); if (on === other) { await store.settleDays(on, id, "2026-01-05", ["2026-01-05", "2026-01-20", "2026-01-31"][n]); expect((await store.listImports(on))[0].rows).toBeLessThanOrEqual(3_000 * (n + 1)); } }
+      expect(await store.finishImport(on, id, { pieces: 3, now: NOW })).toMatchObject({ ready: true });
+      const rows = await sql("select day, kind, value, rest, channel, auto_channel, referrer_host, visitors, visits, pageviews from frondsight.imported where import_id = $1", [id]);
+      expect((await store.listImports(on))[0].rows).toBe(rows.length);
+      all.push(rows.map(row => JSON.stringify(Object.values(row))).sort());
+    }
+    expect(all[1]).toEqual(all[0]);
+    expect([all[0].length > 8_700, all[0].length <= 9_000]).toEqual([true, true]);
+    // An import that counts, or that is gone, stays as it is.
+    const [{ id }] = await store.listImports(other);
+    await store.settleDays(other, id, "2026-01-05", "2026-01-31"); await store.settleDays(site, id, "2026-01-05", "2026-01-31");
+    expect(await sql("select count(*) as n from frondsight.imported")).toEqual([{ n: 2 * all[0].length }]);
+  });
   it("stores nothing when somebody only looks", async () => {
     expect(await store.bringIn(site, await example(), { now: NOW, say: () => false })).toBeNull();
     expect(await store.listImports(site)).toEqual([]);
