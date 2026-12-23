@@ -94,6 +94,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     const account = uuid(), user = uuid(), from = pick(sources), country = pick(countries), start = now.getTime() - (between(0, 1) ** 1.35) * 172 * day - 2 * 3_600_000;
     const good = ({ Referral: .14, Email: .16, Podcast: .2, "AI assistants": .08, "Paid search": -.1, "Paid social": -.2 } as Record<string, number>)[from.channel] ?? 0;
     const chosen = pick<keyof typeof plans>([["Starter", 52], ["Pro", 36], ["Business", 12]]), device = pick<string>([["Desktop", 8], ["Mobile", 2]]), who = { visitor: `demo-${uuid()}`, user, account, country, device };
+    const began = sessions.length;
     // Most people look around more than once before they sign up.
     const looks = pick<number>([[0, 34], [1, 26], [2, 18], [3, 12], [5, 7], [8, 3]]), gap = between(.4, 9) * day, came = pick(returns);
     const asks = looks && chance(.34) ? { kind: pick<string>([["Demo request", 6], ["Phone", 2], ["Contact form", 2]]), status: "won" } : undefined, asksAt = chance(.6) ? looks : 1;
@@ -148,7 +149,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
         subscribe({ ...began, plan, status: !paying ? "trial" : !leaves && chance(.03) ? "late" : "active", monthly: worth(), canceledAt: leaves ? new Date(now.getTime() - between(1, 6) * day) : null, endsAt: leaves ? new Date(leaves) : null }, facts);
       }
     }
-    accounts.push([id, account, JSON.stringify({ plan, country, team_size: pick<string>([["1", 5], ["2-5", 4], ["6-20", 2]]), sold_by: pick<string>([["Website", 6], ["Sales", 3], ["Partner", 2]]) }), new Date(end), new Date(start), new Date(Math.min(last, now.getTime())), n === 0, n === 0 ? "manual" : null, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, "/", "visit", from.unnamed ? from.number : null]);
+    accounts.push([id, account, JSON.stringify({ plan, country, team_size: pick<string>([["1", 5], ["2-5", 4], ["6-20", 2]]), sold_by: pick<string>([["Website", 6], ["Sales", 3], ["Partner", 2]]) }), new Date(end), new Date(start), new Date(Math.min(last, now.getTime())), n === 0, n === 0 ? "manual" : null, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, "/", "visit", from.unnamed ? from.number : null, ...sessions[began].slice(18, 22)]);
     users.push([id, user, account, new Date(start), new Date(Math.min(last, now.getTime()))]);
   }
 
@@ -173,7 +174,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
       for (let i = 0; i < rows.length; i += 5000) { const part = rows.slice(i, i + 5000); await db.query(`insert into frondsight.${table} (${columns}) select * from unnest(${types.map((type, c) => `$${c + 1}::${type}[]`).join(", ")})`, types.map((_, c) => part.map(row => row[c]))); }
     };
     await many("sessions", "id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, entry_path, exit_path, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, campaign_id, auto_campaign", ["uuid", "text", "text", "text", "text", "timestamptz", "timestamptz", "int", ...Array(15).fill("text"), "boolean"], sessions);
-    await many("accounts", "site_id, id, props, created_at, first_seen_at, last_seen_at, excluded, excluded_by, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by, campaign_id", ["text", "text", "jsonb", "timestamptz", "timestamptz", "timestamptz", "boolean", ...Array(12).fill("text")], accounts);
+    await many("accounts", "site_id, id, props, created_at, first_seen_at, last_seen_at, excluded, excluded_by, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, landing_path, attributed_by, campaign_id, country, device, browser, os", ["text", "text", "jsonb", "timestamptz", "timestamptz", "timestamptz", "boolean", ...Array(16).fill("text")], accounts);
     await many("users", "site_id, id, account_id, first_seen_at, last_seen_at", ["text", "text", "text", "timestamptz", "timestamptz"], users);
     events.sort((a, b) => Number(a[1]) - Number(b[1]));
     await many("events", "site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, channel, country, device, props, revenue, currency, dedupe_key", ["text", "timestamptz", "text", "text", "text", "uuid", "text", "text", "text", "text", "text", "text", "jsonb", "numeric", "text", "text"], events);
