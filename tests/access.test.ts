@@ -249,12 +249,13 @@ describe("a door before any site", () => {
 });
 
 describe("a workspace that asks for too much", () => {
-  const empty = () => limits.pages.allow(ours.workspace, 1_000);
+  // As if it were ten minutes later. A page is allowed again after 60 ms, and a busy machine needs longer than that to ask.
+  const empty = () => limits.pages.allow(ours.workspace, 1_000, Date.now() + 600_000);
   const overview = async (who: Browser, site: string) => who.show((await import("../app/[site]/page.tsx")).default, { site }), props = async (who: Browser, site: string, name = "props") => who.ask((await import(/* @vite-ignore */ fileURLToPath(new URL(`../app/api/app/[site]/${name}/route.ts`, import.meta.url)))).GET, `/api/app/${site}/${name}`, { site });
 
   it("hears that there is a lot going on, and slows down nobody else", async () => {
     await service(); empty();
-    await expect(overview(ann, "ours")).rejects.toMatchObject({ digest: "busy" }); const answer = await props(vic, "ours"); expect([answer.status, answer.headers.get("retry-after"), (await answer.json()).error]).toEqual([503, "10", "There is a lot going on right now. Try again in a few seconds."]);
+    await expect(overview(ann, "ours")).rejects.toMatchObject({ digest: "busy" }); empty(); const answer = await props(vic, "ours"); expect([answer.status, answer.headers.get("retry-after"), (await answer.json()).error]).toEqual([503, "10", "There is a lot going on right now. Try again in a few seconds."]);
     // Every open tab asks for the live number, so it does not count.
     expect((await props(ann, "ours", "live")).status).toBe(200); expect(await overview(bob, "theirs")).toMatch(/</); expect((await props(bob, "theirs")).status).toBe(200);
   });
