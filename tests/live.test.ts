@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { liveDots } from "../components/map/live-map.tsx";
 import { tell } from "../components/live/words.ts";
 import { forgetKept } from "../lib/core/kept.ts";
@@ -10,8 +10,6 @@ import { keyView, memberView, shareView } from "../lib/share/view.ts";
 import { visitorName } from "../lib/visitor.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 
-const places = vi.hoisted(() => ({ known: false }));
-vi.mock("../lib/places/show.ts", () => ({ placeOf: (visit: { country: string | null; city?: string | null }) => (places.known && visit.city === "Stockholm" ? { country: "SE", city: "Stockholm", lat: 59.3, lon: 18.1 } : { country: visit.country }) }));
 
 const me = memberView("admin"), MINUTE = 60_000, id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE);
 let site: Site;
@@ -26,7 +24,7 @@ const event = (name: string, minutes: number, more: Record<string, unknown> = {}
 const now = (only: { filters?: Filters; visit?: string } = {}, viewer = me) => { forgetKept("s1"); return liveNow(site, viewer, only); };
 const list = (answer: Pick<LiveNow, "lists">, name: keyof LiveNow["lists"]) => answer.lists[name].map(row => [row.value, row.visitors]);
 
-beforeEach(async () => { await reset(); forgetKept("s1"); places.known = false; site = await makeSite(); });
+beforeEach(async () => { await reset(); forgetKept("s1"); site = await makeSite(); });
 afterAll(stop);
 
 describe("now", () => {
@@ -138,10 +136,9 @@ describe("what happens", () => {
 
 describe("places", () => {
   it("puts people of one place together, and says when something happened there last", async () => {
-    places.known = true;
-    await visit(1, 2, { city: "Stockholm", region: "SE-AB" }); await visit(2, 1, { city: "Stockholm", region: "SE-AB" }); await visit(3, 3, { city: "Kiruna", region: "SE-BD" }); await visit(4, .5, { city: "Boden", region: "SE-BD" }); await visit(5, 1, { city: "Umeå" });
+    await visit(1, 2, { city: "Stockholm", region: "Stockholm" }); await visit(2, 1, { city: "Stockholm", region: "Stockholm" }); await visit(3, 3, { city: "Kiruna", region: "Norrbotten" }); await visit(4, .5, { city: "Boden", region: "Norrbotten" }); await visit(5, 1, { city: "Umeå" });
     const { places: found } = await now();
-    expect(found.map(({ name, visitors, lat }) => [name, visitors, lat])).toEqual([["Sweden", 3, undefined], ["Stockholm, Sweden", 2, 59.3]]);
+    expect(found.map(({ name, visitors, lat }) => [name, visitors, lat])).toEqual([["Norrbotten, Sweden", 2, 66.8], ["Stockholm, Sweden", 2, 59.3], ["Sweden", 1, undefined]]);
     expect(Math.round((Date.now() - Date.parse(found[0].last)) / 1000)).toBeLessThan(40);
   });
 

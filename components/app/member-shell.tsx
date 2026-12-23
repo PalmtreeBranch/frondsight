@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
 import { signOut } from "@/app/actions/auth";
+import { letGo } from "@/lib/push/client.ts";
 import { icons } from "./icons";
 import { Mailto } from "./mailto";
 import { useService, useTheme } from "./providers";
@@ -47,7 +48,7 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
           ...(hosted ? [{ id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") }] : []),
           ...(support ? [{ id: "help", label: "Help", icon: icons.help, onSelect: () => setAsking(true) }] : []),
           { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle },
-          { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(() => signOut()) },
+          { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) },
         ],
       }}>
       <main id="content" ref={top} tabIndex={-1} className={ui.main}>{children}</main>

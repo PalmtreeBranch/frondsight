@@ -237,13 +237,13 @@ test("the numbers that stand in other files are the ones we name", async () => {
 test("the front page and the agreement name the same things about a visit", () => {
   service();
   const visits = /^Visits: .*$/m.exec(plainText(legalText("dpa")!))![0], { visit } = facts();
-  for (const kept of [/\btime\b/, /\bpages?\b/, /\bcame from\b/, /\bcampaign\b/, /\bthe kind of ad click\b/, /\bcountry\b/, /\bdevice\b/, /\bbrowser\b/, /\bsystem\b/, /\bperson\b/, /\baccount\b/, /\bonce your site says who is signed in\b/i]) { expect(visits).toMatch(kept); expect(visit).toMatch(kept); }
+  for (const kept of [/\btime\b/, /\bpages?\b/, /\bcame from\b/, /\bcampaign\b/, /\bthe kind of ad click\b/, /\bcountry\b/, /\bregion\b/, /\bcity\b/, /\bdevice\b/, /\bbrowser\b/, /\bsystem\b/, /\bperson\b/, /\baccount\b/, /\bonce your site says who is signed in\b/i]) { expect(visits).toMatch(kept); expect(visit).toMatch(kept); }
 });
 
 /** Where people read about each table that keeps something about them, the words there, and all its columns. */
 const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   // What customers send us about their visitors and customers.
-  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign country device browser os"],
+  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign hostname country region city lat lon device browser os"],
   events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency dedupe_key"],
   accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id"],
   users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
@@ -257,6 +257,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
   // What we know about our own customers and their people.
+  push_devices: ["privacy", "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message", "id member_id endpoint_hash address_enc name short created_at ok_at failed_since"],
+  mail_stops: ["privacy", "When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind", "site_id kind address_hash at"],
+  hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at"],
   members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
   workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
@@ -274,15 +277,22 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
 const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates source_cursors sources stripe_connections usage".split(" ");
-/** Tables that are written only by code that nothing calls yet: no page, no address and no work in the background. The test makes sure of that. Whoever puts such a feature to use names the table in the text, and moves it up. */
-const WAITING = "hooks imported imports mail_stops note_sources notes outside outside_answers push_devices seen_hosts".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.city sessions.hostname sessions.lat sessions.lon sessions.region sites.keep_totals sites.own_accounts sites.single_visits spend.was workspaces.owner_id".split(" ");
+const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sites.keep_totals sites.own_accounts sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
   // A table can be there long before the feature that fills it, and the texts say only what we do. So a table counts from the day on which something writes into it, and a column from the day on which a file with its table names it.
-  const code = ["lib", "app", "scripts"].flatMap(dir => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file) && !["migrations.ts", "chores/tidy.ts", "removals.ts"].some(end => file.endsWith(end))).map(file => readFileSync(new URL(`../${dir}/${file}`, import.meta.url), "utf8")));
+  // Code counts when something leads to it that runs by itself or that somebody can open. The parts of a feature that nobody can use yet stand there without one.
+  const root = new URL("..", import.meta.url), reached = new Map<string, string>(), follow = (file: string) => {
+    if (reached.has(file)) return;
+    const text = readFileSync(new URL(file, root), "utf8"); reached.set(file, text);
+    for (const [, from] of text.matchAll(/(?:from|import)\s*\(?\s*"([.@][^"]+)"/g)) { const { href } = from.startsWith("@/") ? new URL(from.slice(2), root) : new URL(from, new URL(file, root)), found = ["", ".tsx", ".ts"].map(end => href + end).find(url => /\.tsx?$/.test(url) && existsSync(new URL(url))); if (found) follow(decodeURIComponent(found.slice(root.href.length))); }
+  };
+  for (const dir of ["app", "scripts"]) for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file)) follow(`${dir}/${file}`);
+  for (const file of ["instrumentation.ts", "proxy.ts"]) if (existsSync(new URL(file, root))) follow(file);
+  expect(reached.has("lib/core/scheduler.ts"), "This test no longer finds its way through the code.").toBe(true);
+  const code = [...reached].filter(([file]) => !["migrations.ts", "chores/tidy.ts", "removals.ts"].some(end => file.endsWith(end))).map(([, text]) => text);
   // What tidies up, and what takes away again after a restore, touches every table and fills none.
   code.push(...migrations.flatMap(({ sql }) => sql.match(/(?:insert into|update) frondsight\.[^;]*/g) ?? []));
   const written = (table: string) => code.some(text => new RegExp(`(?:insert into|update) frondsight\\.${table}\\b`).test(text));
@@ -290,19 +300,8 @@ test("every table is told about, and every column of those that keep something a
   expect(["sessions", "events", "members"].filter(table => !written(table)), "This test no longer sees how the code writes into a table.").toEqual([]);
   const tables = await sql<{ name: string; columns: string[] }>("select table_name as name, array_agg(column_name::text order by ordinal_position) as columns from information_schema.columns where table_schema = 'frondsight' group by 1");
   const there = tables.map(table => table.name), known = [...Object.keys(TOLD), ...NOBODY];
-  expect({ added: there.filter(name => !known.includes(name) && !WAITING.includes(name) && written(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
+  expect({ added: there.filter(name => !known.includes(name) && written(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
   for (const [name, [text, words]] of Object.entries(TOLD)) expect(plainText(legalText(text)!), name).toContain(words);
-  // From everything that runs by itself or that somebody can open, along all imports.
-  const root = new URL("..", import.meta.url), reached = new Map<string, string>(), follow = (file: string) => {
-    if (reached.has(file)) return;
-    const text = readFileSync(new URL(file, root), "utf8"); reached.set(file, text);
-    for (const [, from] of text.matchAll(/(?:from|import)\s*\(?\s*"([.@][^"]+)"/g)) { const url = from.startsWith("@/") ? new URL(from.slice(2), root) : new URL(from, new URL(file, root)); if (/\.tsx?$/.test(url.pathname) && existsSync(url)) follow(url.pathname.slice(root.pathname.length)); }
-  };
-  for (const dir of ["app", "scripts"]) for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file)) follow(`${dir}/${file}`);
-  for (const file of ["instrumentation.ts", "proxy.ts"]) if (existsSync(new URL(file, root))) follow(file);
-  expect(reached.has("lib/core/scheduler.ts"), "This test no longer finds its way through the code.").toBe(true);
-  const inUse = [...reached].filter(([file]) => !["migrations.ts", "chores/tidy.ts", "removals.ts"].some(end => file.endsWith(end))).map(([, text]) => text);
-  expect(WAITING.filter(table => inUse.some(text => new RegExp(`(?:insert into|update) frondsight\\.${table}\\b`).test(text))), "Something writes into these tables now. Say in the texts what they keep, and move them up.").toEqual([]);
   const added = tables.flatMap(({ name, columns }) => (TOLD[name] ? columns.filter(column => !TOLD[name][2].split(" ").includes(column) && named(name, column)).map(column => `${name}.${column}`) : [])).filter(column => !NOT_YET.includes(column));
   expect(added, "These columns are new. If one keeps something about people, the words that stand here for its table have to name it, in lib/legal. Then write it down here.").toEqual([]);
 });
@@ -375,6 +374,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c29eac5d63b2169efc233dc502891b6984f9632b86ab0c00fe63f9c32f48b91f");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("2e6c55cde1cb05f9983f9a47b740ccf860daa83ced58ffc1cd43912723199bd6");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

@@ -2,7 +2,8 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { cleanId, cleanProps, looksLikePhone, scrubPath } from "../lib/ingest/privacy.ts";
 import { classify } from "../lib/ingest/channel.ts";
-import { countryFromZone, isBot, parseUa } from "../lib/ingest/client.ts";
+import { isBot, parseUa } from "../lib/ingest/client.ts";
+import { countryOfZone } from "../lib/places/names.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
 import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
@@ -80,9 +81,9 @@ describe("client", () => {
     expect(parseUa(iphone)).toEqual({ os: "iOS", browser: "Safari", device: "Mobile" });
     expect(isBot("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")).toBe(true);
     expect(isBot(iphone)).toBe(false);
-    expect(countryFromZone("Europe/Stockholm")).toBe("SE");
-    expect(countryFromZone("Asia/Tokyo")).toBe("JP");
-    expect(countryFromZone("Nowhere/None")).toBe(null);
+    expect(countryOfZone("Europe/Stockholm")).toBe("SE");
+    expect(countryOfZone("Asia/Tokyo")).toBe("JP");
+    expect(countryOfZone("Nowhere/None")).toBe(null);
   });
 });
 

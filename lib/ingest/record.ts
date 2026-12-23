@@ -7,7 +7,9 @@ import { MARKS, markOf } from "../links.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
-import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
+import { placeFor } from "../places/lookup.ts";
+import { countryOfZone } from "../places/names.ts";
+import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
@@ -131,7 +133,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const clickId = markOf(given.ci);
   // The mark of an ad says who sent the visitor, also when nobody wrote a source on the link.
   const utm = { source: cleanCampaign(given.us) ?? (clickId ? MARKS[clickId].source : null), medium: cleanCampaign(given.um), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
-  const country = countryFromHeaders(headers) ?? countryFromZone(typeof hit.tz === "string" ? hit.tz : undefined);
+  const place = placeFor(headers, address), country = place.country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
 
   await patient(again => storing(site, async db => {
@@ -175,9 +177,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (!session) {
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
-           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign)
-         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
-        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto]);
+           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign, hostname, region, city, lat, lon)
+         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
+        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto, hostname, place.region, place.city, place.lat, place.lon]);
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
       await db.query(

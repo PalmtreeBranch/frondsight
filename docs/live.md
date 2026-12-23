@@ -8,7 +8,7 @@ A page that is only being read sends nothing. So a visitor counts as there for f
 
 Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. **Globe** shows the same on a ball that you can turn. The arrow keys go from place to place, and the lists below have every figure as well.
 
-A visitor stands in the middle of their country, because [nothing closer is known](privacy.md).
+A visitor stands in the middle of their city or their region when more than 100,000 people live there, and otherwise in the middle of their country. Without [regions and cities](hosting.md#regions-and-cities) only the country is known.
 
 ## Who is here
 

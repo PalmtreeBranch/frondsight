@@ -31,7 +31,7 @@ export function privacy({ who, changed }: Given): Text {
 
       part("pages", "If you open these pages",
         kept(
-          `Your browser sends us your IP address and says what kind of browser it is, as it does on every site.${counted ? " We also count the visit with FrondSight itself: the page, the site or the campaign you came from, the country, the kind of device, the browser and the system, and an id that is new every day." : ""}`,
+          `Your browser sends us your IP address and says what kind of browser it is, as it does on every site.${counted ? " We also count the visit with FrondSight itself: the page, the site or the campaign you came from, the country, the region and the city, the kind of device, the browser and the system, and an id that is new every day." : ""}`,
           `To show you the page, and to turn away floods and attacks.${counted ? " The count tells us which pages are read." : ""}`,
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
           `Your IP address is not written down. To turn away floods, the server keeps it in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
@@ -40,12 +40,15 @@ export function privacy({ who, changed }: Given): Text {
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, and whether you get alerts and summaries.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, which addresses for messages you added, and whether you get alerts and summaries.",
           "To sign you in, to show you what you may see, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
         `The links that we send for signing up, for a new password or for a new address work for ${many(LINK_HOURS, "hour")} at most. Then we delete them. If you did not finish signing up, or if somebody else typed your address there, it is deleted with them. Until then we need it to find out whether it was you, which is our legitimate interest ${INTEREST}.`,
         `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. There is no other cookie. When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.`,
+        "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message. The maker carries the messages. It sees when one comes and how large it is, and not what it says. All of it is deleted when you take the device away, sign out there, set a new password or delete your account.",
+        `When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind, so that no more come. It is made with a key that only we have, and the address cannot be read from it. This is our legitimate interest in not writing to you against your will ${INTEREST}. It is deleted with the site.`,
+        "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",
         "The people in your workspace see your email address and your role. Whoever you invite reads your address in the invitation."),
 
       part("invited", "If somebody invites you",
@@ -96,6 +99,7 @@ export function privacy({ who, changed }: Given): Text {
         us.some(company => company.basis) && say`A ground is named where data goes to a country outside the European Economic Area. Write to ${mail} if you want a copy of it.`,
         paid && "Stripe takes the payments. It handles data in other countries too, also outside the European Economic Area, and its own notice says on what ground.",
         "An app that you connect, such as Claude, can read the reports of the sites that you pick for it.",
+        "If you switch on messages for a device, Apple, Google, Mozilla or Microsoft carry them to it, whichever made its browser. They cannot read them.",
         "Authorities get what a law makes us hand over.",
         "We sell nothing of this and use it for no advertising.",
         f.region),

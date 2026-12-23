@@ -68,7 +68,7 @@ export async function sendWeeklyIfDue(site: Site, now = new Date()): Promise<boo
   // Claim the day first, so two processes cannot both send. A failed send gives the day back.
   const claimed = await sql("update frondsight.sites set last_weekly_on = $2 where id = $1 and last_weekly_on is distinct from $2::date returning id", [site.id, today]);
   if (!claimed.length) return false;
-  try { await notify(site, await weeklyMessage(site, now)); return true; }
+  try { await notify(site, await weeklyMessage(site, now), "weekly"); return true; }
   catch (error) {
     await sql("update frondsight.sites set last_weekly_on = $2 where id = $1", [site.id, site.last_weekly_on]);
     throw error;

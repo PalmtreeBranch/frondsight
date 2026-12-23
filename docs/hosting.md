@@ -123,6 +123,38 @@ Railway, Render, Fly, Coolify and others can build the `Dockerfile`. Give it a P
 
 This should work, but it is not covered by the tests. Set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, checks alerts and sends the weekly summary.
 
+## Regions and cities
+
+By itself FrondSight knows the country of a visitor and nothing closer. For regions and cities, put this into `.env` and run `docker compose up -d`:
+
+```
+PLACES=dbip
+```
+
+The server then fetches [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) once a month, 60 MB each time and 130 MB on the disk, and looks up each address there by itself. No address is sent to anybody, and none is kept. Visits from before stay without a region and a city.
+
+Places are estimated. The country is almost always right, the region about seven times out of ten, and on phones most cities are wrong. The file is free as long as "IP Geolocation by DB-IP" stands beside the places, and FrondSight writes it there.
+
+A network in front of the server can say where a visitor is, too. Name only the one that really stands there, because from anybody else these headers are made up:
+
+| What stands in front | Set | What has to be switched on there |
+| --- | --- | --- |
+| Cloudflare | `PLACE_HEADERS=cloudflare` | First **Rules → Settings → Managed Transforms → Add visitor location headers** |
+| Vercel | `PLACE_HEADERS=vercel` | Nothing. A file has no place there, so this is the only way |
+| bunny.net | `PLACE_HEADERS=bunny` | Nothing. It sends no city |
+| CloudFront | `PLACE_HEADERS=cloudfront` | The origin request policy `AllViewerAndCloudFrontHeaders-2022-06` |
+
+With both settings, the file fills in what the headers leave out.
+
+`PLACES` can also be the path of an `.mmdb` file that you bring, such as GeoLite2 City. MaxMind wants an account for it, and a new file within 30 days of each release. Never write over the file that is in use. Copy the new one beside it, and then give it its name:
+
+```bash
+docker compose cp GeoLite2-City.mmdb app:/data/GeoLite2-City.new
+docker compose exec app mv /data/GeoLite2-City.new /data/GeoLite2-City.mmdb
+```
+
+On a host without a lasting disk, such as Railway or Render, the file is fetched again after each deploy.
+
 ## Update
 
 ```bash

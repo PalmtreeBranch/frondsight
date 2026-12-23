@@ -1,3 +1,4 @@
+import { copyStops } from "../alerts/stops.ts";
 import { confirmPassword } from "../auth/password.ts";
 import { checkEmail } from "../auth/rules.ts";
 import { one, tx } from "../core/db.ts";
@@ -49,6 +50,7 @@ export async function confirmAddress(memberId: string, given: { token: unknown; 
     const { email: before, workspaces } = await holdMine(db, memberId);
     // Two who want the same address wait for each other here. The link of the other one is void after that.
     await db.query("update frondsight.members set email = $2 where id = $1", [memberId, email]);
+    await copyStops(before, email, db);
     await takeLink(db, "email", given.token as string);
     // Every link of this account, wherever it went.
     await db.query("delete from frondsight.mail_links where member_id = $1", [memberId]);

@@ -5,6 +5,7 @@ import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Message } from "../mail.ts";
+import { stillWant, stopLink, type StopKind } from "./stops.ts";
 
 /** Only Slack's own webhook host is accepted, so this setting cannot be used to make the server call other addresses. */
 export function validSlackWebhook(url: string): boolean {
@@ -33,23 +34,23 @@ export async function chosenReaders(db: Queryable, workspaceId: string, ids: unk
 }
 
 /**
- * The mail of a hosted install, to each person alone: whoever only reads is not told who else is in the workspace. It counts
- * as sent when one of them got it, like one mail to all. After a server that does not answer it stops, so nobody waits for the rest.
+ * To each person alone: the link that stops these mails is for one address, and whoever only reads is not told who else is on
+ * the list. It counts as sent when one of them got it. After a server that does not answer it stops, so nobody waits for the rest.
  */
-async function mailPeople(site: Site, to: string[], message: Message): Promise<void> {
-  if (!limits.alertMail.allow(site.workspace_id, to.length)) throw new Error("This workspace has sent as many messages by mail as it can in a day");
-  const mail = { ...message, why: `You get this because your address is on the list for messages about ${plain(site.name)}. You can take it off in your account (${publicUrl()}/account).` };
-  let taken = 0, down = false;
+async function mailPeople(site: Site, to: string[], message: Message, kind: StopKind): Promise<void> {
+  if (hosted() && !limits.alertMail.allow(site.workspace_id, to.length)) throw new Error("This workspace has sent as many messages by mail as it can in a day");
+  const why = `You get this because your address is on the list for messages about ${plain(site.name)}. You can take it off in your account (${publicUrl()}/account).`;
+  let taken = 0, down = false, last: unknown;
   for (let next = 0; next < to.length && !down; next += 5) await Promise.all(to.slice(next, next + 5).map(async address => {
-    try { await sendMail(address, mail); taken++; } catch (error) { down ||= !refused(error); await mailFailed(error); }
+    try { await sendMail(address, { ...message, why, stop: stopLink(site.id, kind, address) }); taken++; } catch (error) { last = error; down ||= !refused(error); if (hosted()) await mailFailed(error); }
   }));
-  if (!taken) throw new Error("The mail could not be sent");
+  if (!taken) throw hosted() ? new Error("The mail could not be sent") : last;
 }
 
-/** Sends to every channel that is set up. It throws when nothing got through, and the caller tries again later. */
-export async function notify(site: Site, message: Message): Promise<{ sent: string[] }> {
+/** Sends to every channel that is set up. It throws when nothing got through, and the caller tries again later. Nothing is sent, and nothing is wrong, when everybody has stopped this kind of mail. */
+export async function notify(site: Site, message: Message, kind: StopKind = "alerts"): Promise<{ sent: string[] }> {
   // Somebody can have left since the list was saved. Asked before anything goes out, so an error here sends nothing twice.
-  const to = hosted() && site.alert_emails.length ? (await readers(site)).filter(reader => reader.on).map(reader => reader.email) : site.alert_emails;
+  const chosen = hosted() && site.alert_emails.length ? (await readers(site)).filter(reader => reader.on).map(reader => reader.email) : site.alert_emails, to = await stillWant(site.id, kind, chosen);
   const webhook = decrypt(site.slack_webhook_enc), sent: string[] = [], failed: string[] = [];
   if (webhook) {
     try {
@@ -59,9 +60,10 @@ export async function notify(site: Site, message: Message): Promise<{ sent: stri
     } catch (error) { failed.push(error instanceof Error ? error.message : "Slack failed"); }
   }
   if (to.length && mailReady()) {
-    try { await (hosted() ? mailPeople(site, to, message) : sendMail(to, message)); sent.push("email"); }
+    try { await mailPeople(site, to, message, kind); sent.push("email"); }
     catch (error) { const why = error instanceof Error ? error.message : "failed"; failed.push(hosted() ? why : `Email: ${why}`); }
   }
+  if (!sent.length && !failed.length && chosen.length && !to.length) return { sent };
   if (!sent.length) throw new Error(failed.length ? failed.join("; ") : nowhere(site, to));
   return { sent };
 }

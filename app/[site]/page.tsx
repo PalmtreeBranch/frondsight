@@ -20,6 +20,7 @@ import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { before, chartPeriod } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
+import { KeepOverview } from "@/components/app/keep-overview";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
@@ -55,6 +56,8 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
+    {any.visit && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
+      figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
     {any.account && !narrowed && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />

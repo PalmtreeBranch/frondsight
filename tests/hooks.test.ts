@@ -5,12 +5,13 @@ import { addHook, changeHook, hooksOf, listHooks, removeHook, renewSecret, sendT
 import { readHook, sendChat } from "../lib/hooks/send.ts";
 import { slackBody, teamsBody, discordBody, ownBody, type Note } from "../lib/hooks/shapes.ts";
 import { openChats, type Channel } from "./chat-services.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 
-const holder = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightHooksADay: { buckets: Map<string, unknown> } };
+const holder = globalThis as unknown as { __frondsightOutside?: Outside };
 let chats: Awaited<ReturnType<typeof openChats>>, before: () => void;
 beforeAll(async () => { before = hostedOn(); chats = await openChats(); });
-beforeEach(async () => { await reset(); holder.__frondsightHooksADay.buckets.clear(); holder.__frondsightOutside = { instead: chats.instead }; vi.spyOn(console, "warn").mockImplementation(() => {}); });
+beforeEach(async () => { await reset(); holder.__frondsightOutside = { instead: chats.instead }; vi.spyOn(console, "warn").mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 afterAll(async () => { delete holder.__frondsightOutside; await chats.close(); before(); await stop(); });
 
@@ -317,7 +318,7 @@ describe("a test", () => {
 
 describe("messages in a day", () => {
   it("are 2,000 for a workspace, whatever its sites, and 200 in a trial", async () => {
-    const { hooks: [hook], site } = await set(own()), limiter = (globalThis as any).__frondsightHooksADay;
+    const { hooks: [hook], site } = await set(own()), limiter = limits.hooks;
     limiter.allow(site.workspace_id, 1_999);
     expect(await sendToHook("s1", hook.id, note(), what())).toMatchObject({ state: "sent" });
     expect(await sendToHook("s1", hook.id, note(), what())).toEqual({ state: "later", why: "This workspace sent as many messages to web addresses as a day has room for.", wait: 3_600_000 });

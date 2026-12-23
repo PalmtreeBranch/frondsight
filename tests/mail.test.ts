@@ -35,7 +35,8 @@ describe("a message on an install of one's own", () => {
   it("goes from alerts to the addresses of the site", async () => {
     const site = await makeSite("s1", { alert_emails: ["jo@example.com", "sam@example.com"] });
     expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com", "sam@example.com"]]);
+    // One for each, because the link that stops them is for one address.
+    expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com"], ["sam@example.com"]]);
     box.refuse = () => true;
     await expect(notify(site, message)).rejects.toThrow(/^Email: /);
   });

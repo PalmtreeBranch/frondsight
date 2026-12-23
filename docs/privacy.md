@@ -4,7 +4,7 @@ This page is about an install that you run yourself. Where somebody else runs Fr
 
 FrondSight works with ids instead of people.
 
-**Stored about a visit:** the page path, the host of the referring site, campaign tags, which ad platform marked the link, country, device type, browser and operating system, and a visitor id that lasts one day.
+**Stored about a visit:** the page path, the host of the referring site, campaign tags, which ad platform marked the link, country, region and city, device type, browser and operating system, and a visitor id that lasts one day.
 
 **Stored about a lead:** what kind it is, when, on which page, and the details and status that you name yourself.
 
@@ -12,7 +12,11 @@ FrondSight works with ids instead of people.
 
 **The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does.
 
-**The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone. No address is looked up anywhere.
+**The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone.
+
+**The region and the city** are only known when you [switch them on](hosting.md#regions-and-cities). With `PLACES=dbip` the visitor's address is looked up in a file on your own server while the visit is counted. The places are kept, and the address is not. Where visits are shown one by one, a city or a region is only named when more than 100,000 people live there. Totals show every place, so with filters a member can narrow them down to a small town and a short time. That can describe one person.
+
+The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by DB-IP, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). FrondSight writes each region and city in one spelling, and leaves out districts.
 
 **Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 200 characters. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
@@ -20,7 +24,7 @@ FrondSight works with ids instead of people.
 
 **From your database:** the columns you pick, and no others.
 
-**Nothing leaves your server** except the alerts and summaries you switch on, and the answers you ask Claude for. FrondSight does not call home.
+**Nothing leaves your server** except the alerts and summaries you switch on, and the answers you ask Claude for. FrondSight does not call home. With `PLACES=dbip` it fetches one file a month from db-ip.com, and that request says nothing about your visitors.
 
 Account and user ids are still personal data under GDPR when you can connect them to a person. Mention this in your privacy policy and decide on a legal basis. Whether you need consent depends on where you are and on what you send, so check with someone who knows your case.
 

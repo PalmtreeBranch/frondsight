@@ -48,6 +48,7 @@ const all = () => ({
   link: new Limiter(20, 40), workspaces: new Limiter(5 / DAY, 5),
   /** The rest is by workspace. */
   invite: new Limiter(50 / DAY, 50), inviteTrial: new Limiter(10 / DAY, 10), connect: new Limiter(10, 20), checkout: new Limiter(20 / DAY, 10), download: new Limiter(60 / HOUR, 30), alertMail: new Limiter(500 / DAY, 500),
+  /** Messages to web addresses and channels. */ hooks: new Limiter(2_000 / DAY, 2_000),
 });
 // Pages and routes each have a copy of this file. Without one place for both, whoever is turned away here would go on there.
 const holder = globalThis as unknown as { __frondsightLimits?: ReturnType<typeof all> };

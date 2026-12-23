@@ -183,7 +183,7 @@ describe("limits", () => {
   it("are the ones of the contract, each with the time it takes to get one more", () => {
     const HOUR = 60, DAY = 1_440, table: Partial<Record<keyof typeof limits, [many: number, minutes: number, burst: number]>> = {
       overPlan: [20, 1, 100], pages: [1_000, 1, 1_000], signupAddress: [5, 1, 10], mailTo: [10, DAY, 5], mailAll: [600, HOUR, 600], link: [20, 1, 40], workspaces: [5, DAY, 5],
-      invite: [50, DAY, 50], inviteTrial: [10, DAY, 10], connect: [10, 1, 20], checkout: [20, DAY, 10], download: [60, HOUR, 30], alertMail: [500, DAY, 500], siteHits: [6_000, 1, 12_000],
+      invite: [50, DAY, 50], inviteTrial: [10, DAY, 10], connect: [10, 1, 20], checkout: [20, DAY, 10], download: [60, HOUR, 30], alertMail: [500, DAY, 500], hooks: [2_000, DAY, 2_000], siteHits: [6_000, 1, 12_000],
     };
     for (const [name, [many, minutes, burst]] of Object.entries(table)) {
       const limiter = limits[name as keyof typeof limits], one = (minutes / many) * 60_000, taken = (now: number) => { let n = 0; while (limiter.allow("k", 1, now)) n++; return n; };

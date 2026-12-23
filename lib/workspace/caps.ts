@@ -4,10 +4,10 @@ import { billingReady, supportEmail } from "../operator.ts";
 import { standingOf, WORKSPACE, type WorkspaceRow } from "./standing.ts";
 
 /** Ceilings against abuse on a hosted install. Whoever uses it as it is meant never sees them. */
-export const PER_WORKSPACE = { sites: 50, people: 50, databases: 10, alerts: 200 }, IN_TRIAL = { databases: 2, alerts: 20 };
-export const PER_SITE = { databases: 5, keys: 20, funnels: 100, alerts: 50, links: 1_000, rules: 200, campaigns: 500 };
-const TABLES = { databases: "sources", keys: "api_keys", funnels: "funnels", alerts: "alert_rules", links: "links", rules: "channel_rules", campaigns: "campaigns" };
-const WORDS = { ...TABLES, sites: "sites", people: "people, open invitations included", databases: "databases", keys: "keys", alerts: "alerts", rules: "channel rules", campaigns: "campaigns with a name" };
+export const PER_WORKSPACE = { sites: 50, people: 50, databases: 10, alerts: 200, hooks: 20 }, IN_TRIAL = { databases: 2, alerts: 20, hooks: 5 };
+export const PER_SITE = { databases: 5, keys: 20, funnels: 100, alerts: 50, hooks: 10, links: 1_000, rules: 200, campaigns: 500 };
+const TABLES = { databases: "sources", keys: "api_keys", funnels: "funnels", alerts: "alert_rules", hooks: "hooks", links: "links", rules: "channel_rules", campaigns: "campaigns" };
+const WORDS = { ...TABLES, sites: "sites", people: "people, open invitations included", databases: "databases", keys: "keys", alerts: "alerts", hooks: "addresses for messages", rules: "channel rules", campaigns: "campaigns with a name" };
 
 /**
  * Throws a sentence when there is no room for one more, or for `more` of them at once. Costs nothing on a self-hosted
@@ -28,7 +28,7 @@ export async function roomFor(kind: keyof typeof WORDS, id: string, db?: Queryab
   if (kind === "sites") return check("A workspace", PER_WORKSPACE.sites, "(select count(*) from frondsight.sites where workspace_id = $1 and closed_at is null)");
   if (kind === "people") return check("A workspace", PER_WORKSPACE.people, "(select count(*) from frondsight.workspace_members where workspace_id = $1) + (select count(*) from frondsight.invitations where workspace_id = $1 and expires_at > now())");
   await check("A site", PER_SITE[kind], `(select count(*) from frondsight.${TABLES[kind]} where site_id = $1)`);
-  if (kind !== "databases" && kind !== "alerts") return;
+  if (kind !== "databases" && kind !== "alerts" && kind !== "hooks") return;
   const row: WorkspaceRow | undefined = await ask(`${WORKSPACE} where w.id = ${home}`), all = `(select count(*) from frondsight.${TABLES[kind]} x join frondsight.sites s on s.id = x.site_id where s.workspace_id = ${home} and s.closed_at is null)`;
   await (standingOf(row, row, billingReady()).state === "trial" ? check("During the trial a workspace", IN_TRIAL[kind], all, "Choose a plan to add more.") : check("A workspace", PER_WORKSPACE[kind], all));
 }

@@ -1,10 +1,11 @@
 # Added to compose.yml by ./service.sh rehearse. A copy to look at, which only this server can reach. It writes to nobody: it
-# has no worker, no mail and no Stripe, and it leaves the backups alone.
+# has no worker, no mail and no Stripe, it fetches no file of places, and it leaves the backups alone.
 services:
   web:
     environment:
       PUBLIC_URL: http://localhost:${REHEARSAL_PORT:-3100}
       SMTP_URL: ""
+      PLACES: ""
       BILLING_STRIPE_KEY: ""
       BILLING_STRIPE_WEBHOOK_SECRET: ""
     ports: ["127.0.0.1:${REHEARSAL_PORT:-3100}:3000"]

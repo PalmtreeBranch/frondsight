@@ -1,10 +1,11 @@
 import { hashPassword, verifyPassword } from "../core/secret.ts";
 import { one, tx, type Queryable } from "../core/db.ts";
 import { limits } from "../ingest/ratelimit.ts";
+import { forgetDevices } from "../push/devices.ts";
 
 /**
- * Sets a password and closes what the old one opened: devices that were signed in, apps that were connected, and links that
- * are still on their way by mail. With `db` it joins a transaction that is running already.
+ * Sets a password and closes what the old one opened: devices that were signed in, apps that were connected, devices
+ * that get messages, and links that are still on their way by mail. With `db` it joins a transaction that is running already.
  */
 export async function setPassword(id: string, password: string, db?: Queryable): Promise<{ id: string; email: string; session_epoch: number } | undefined> {
   const hash = await hashPassword(password), save = async (db: Queryable) => {
@@ -12,6 +13,7 @@ export async function setPassword(id: string, password: string, db?: Queryable):
     if (!member) return undefined;
     await db.query("delete from frondsight.oauth_grants where member_id = $1", [id]);
     await db.query("delete from frondsight.mail_links where member_id = $1", [id]);
+    await forgetDevices(id, db);
     return member;
   };
   return db ? save(db) : tx(save);

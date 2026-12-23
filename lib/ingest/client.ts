@@ -19,29 +19,6 @@ export function parseUa(ua: string, width?: number) {
   return { os, browser, device };
 }
 
-let zones: Map<string, string> | undefined;
-/** Time zone to country, from the runtime's own region data. Zones shared by several countries stay unknown. */
-export function countryFromZone(zone: string | undefined): string | null {
-  if (!zone) return null;
-  if (!zones) {
-    zones = new Map();
-    const seen = new Map<string, number>();
-    const A = 65;
-    for (let i = 0; i < 26; i++) for (let j = 0; j < 26; j++) {
-      const code = String.fromCharCode(A + i, A + j);
-      let list: string[] | undefined;
-      try {
-        const locale = new Intl.Locale(`und-${code}`) as Intl.Locale & { getTimeZones?: () => string[]; timeZones?: string[] };
-        list = locale.getTimeZones?.() ?? locale.timeZones;
-      } catch { continue; }
-      for (const name of list ?? []) { zones.set(name, code); seen.set(name, (seen.get(name) ?? 0) + 1); }
-    }
-    for (const [name, count] of seen) if (count > 1) zones.delete(name);
-    for (const [name, code] of Object.entries({ "Europe/Stockholm": "SE", "Europe/Oslo": "NO", "Europe/Copenhagen": "DK", "Europe/Helsinki": "FI", "Europe/London": "GB", "Europe/Berlin": "DE", "Europe/Paris": "FR", "Europe/Madrid": "ES", "Europe/Rome": "IT", "Europe/Amsterdam": "NL", "Asia/Kolkata": "IN", "Asia/Calcutta": "IN" })) zones.set(name, code);
-  }
-  return zones.get(zone) ?? null;
-}
-
 export function countryFromHeaders(headers: Headers): string | null {
   for (const name of ["x-vercel-ip-country", "cf-ipcountry", "cloudfront-viewer-country", "x-country-code", "x-geo-country"]) {
     const value = headers.get(name)?.trim().toUpperCase();

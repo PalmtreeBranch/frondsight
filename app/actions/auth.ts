@@ -14,6 +14,7 @@ import { allowSetup, allowSignIn } from "@/lib/auth/throttle.ts";
 import { run, type Result } from "./run.ts";
 import { checkEmail, checkPassword, ownPath } from "@/lib/auth/rules.ts";
 import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
+import { forgetDevice } from "@/lib/push/devices.ts";
 
 const DECOY = hashPassword("no account uses this password");
 
@@ -54,13 +55,14 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
   return result;
 }
 
-export async function signOut() { await endSession(); redirect((await needsSetup()) ? "/setup" : "/login"); }
+/** `endpoint` is what `letGo()` gave back: this browser gets no more messages. It is no action of its own, because Next sends one after the other. */
+export async function signOut(endpoint?: unknown) { await forgetDevice(endpoint).catch(() => {}); await endSession(); redirect((await needsSetup()) ? "/setup" : "/login"); }
 
 /* Signing up and getting back in, on a service */
 
 /** Signs out and comes back to the page of a link, for somebody who is signed in with another account than the link is for. */
-export async function signOutTo(next: string): Promise<Result> {
-  const result = await run(async () => { onlyHosted(); await endSession(); });
+export async function signOutTo(next: string, endpoint?: unknown): Promise<Result> {
+  const result = await run(async () => { onlyHosted(); await forgetDevice(endpoint).catch(() => {}); await endSession(); });
   if (result.ok) redirect(ownPath(next) ?? "/login");
   return result;
 }

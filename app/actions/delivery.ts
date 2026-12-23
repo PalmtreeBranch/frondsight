@@ -22,4 +22,4 @@ export const saveDelivery = async (siteId: string, form: FormData) => run(async 
   });
   forgetSite(site.id); refresh();
 });
-export const sendTest = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "admin"); return notify(site, await weeklyMessage(site)); });
+export const sendTest = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "admin"), done = await notify(site, await weeklyMessage(site), "weekly"); if (!done.sent.length) throw new Error("Everybody who was chosen has stopped the summary."); return done; });

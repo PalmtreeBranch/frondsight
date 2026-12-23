@@ -10,6 +10,7 @@ import { DEAD } from "../lib/accounts/links.ts";
 import { changeRole, keysOf, leave, peopleOf, removePerson, rename, wayIn } from "../lib/accounts/people.ts";
 import { askToSignUp, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
 import { chosenReaders, notify, nowhere, readers } from "../lib/alerts/notify.ts";
+import { setStop, stopLink, stopOf } from "../lib/alerts/stops.ts";
 import { workspacesFor, type Role } from "../lib/auth/rights.ts";
 import { pool, tx } from "../lib/core/db.ts";
 import { encrypt, hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
@@ -563,11 +564,16 @@ describe("an install for one team", () => {
     // The list of addresses is written by hand there, and can hold anybody.
     expect((await siteById("s1", true))!.alert_emails).toEqual(["sam@example.com"]);
   });
-  it("sends its messages as one mail to every address on the list, and says what the server lacks", async () => {
+  it("sends its messages to every address on the list, and says what the server lacks", async () => {
     const site = await makeSite("s1", { name: "Shop", alert_emails: ["jo@example.com", "team@example.com"] }), message = { subject: "Fewer visits", intro: "What happened.", lines: [] };
     limits.alertMail.allow(site.workspace_id, 500);
     expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.to, letter.text.trimEnd()])).toEqual([[["jo@example.com", "team@example.com"], "jo@example.com, team@example.com", "What happened."]]);
+    expect(box.letters.map(letter => [letter.to, letter.headers.to, letter.text.trimEnd()])).toEqual(["jo@example.com", "team@example.com"].map(address => [[address], address, `What happened.\n\n\n--\nStop these mails: ${stopLink("s1", "alerts", address)}`]));
+    await setStop(stopOf("s1", "alerts", "team@example.com"), true); box.letters.length = 0;
+    expect(await notify(site, message)).toEqual({ sent: ["email"] }); expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com"]]);
+    await setStop(stopOf("s1", "alerts", "jo@example.com"), true); box.letters.length = 0;
+    expect(await notify(site, message)).toEqual({ sent: [] }); expect(box.letters).toEqual([]);
+    expect(await notify(site, message, "weekly")).toEqual({ sent: ["email"] }); await sql("delete from frondsight.mail_stops");
     box.refuse = () => true;
     await expect(notify(site, message)).rejects.toThrow(/^Email: .+/);
     service({ HOSTED: undefined, SMTP_URL: undefined });

@@ -24,6 +24,8 @@ x-settings: &settings
   DATABASE_HOST: db
   DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
   BACKUP_DAYS: ${BACKUP_DAYS:-35}
+  # Regions and cities. The worker fetches their file once a month, and web only reads it.
+  PLACES: ${PLACES:-dbip}
   # Node takes half of the memory by itself, and a download of a large site needs more.
   NODE_OPTIONS: --max-old-space-size-percentage=75
   # Whoever gets into the app must not get at the backups as well.
@@ -59,6 +61,7 @@ services:
     <<: *app
     build: ../..
     environment: { <<: *settings, SCHEDULER: "off" }
+    volumes: ["places:/data/places:ro"]
     mem_limit: ${WEB_MEMORY:-2g}
 
   # Reads databases and Stripe, sends alerts, and looks after the workspaces and this server.
@@ -68,6 +71,7 @@ services:
     volumes:
       # To see how full the disk of the database is. What lies on it belongs to another user and stays closed.
       - db:/disk:ro
+      - places:/data/places
     mem_limit: ${WORKER_MEMORY:-1500m}
 
   db:
@@ -142,5 +146,6 @@ services:
 
 volumes:
   db:
+  places:
   socket:
   caddy:

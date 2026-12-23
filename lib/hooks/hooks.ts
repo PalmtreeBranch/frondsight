@@ -3,10 +3,10 @@ import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { OutsideProblem, publicAddresses } from "../core/outside.ts";
 import { decrypt, encrypt } from "../core/secret.ts";
-import { limitKey, Limiter, limits } from "../ingest/ratelimit.ts";
+import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { cleanName } from "../ingest/privacy.ts";
-import { billingReady, supportEmail } from "../operator.ts";
-import { standing, standingOf, WORKSPACE, type WorkspaceRow } from "../workspace/standing.ts";
+import { roomFor } from "../workspace/caps.ts";
+import { standing } from "../workspace/standing.ts";
 import { nextTry } from "./outcome.ts";
 import { readHook, sendChat, sendOwn, type Address, type Kind, type Sent } from "./send.ts";
 import type { Note } from "./shapes.ts";
@@ -56,18 +56,12 @@ const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
 /** The secret in use, and for a day the one before it. */
 const secretsOf = (row: Row, now = Date.now()): string[] => { const [secret, old, until] = (decrypt(row.secret_enc) ?? "").split(" "); return [secret, ...(old && Number(until) > now ? [old] : [])].filter(Boolean); };
 
-const BY_SITE = 10, BY_WORKSPACE = 20, IN_TRIAL = 5, A_DAY = 2_000;
 /** Holds the site, and on a hosted install its workspace, so that two at once cannot both take the last place or add the same address. */
 async function room(siteId: string, url: string, db: Queryable, except?: string) {
   if (!(await ask(db, "select 1 from frondsight.sites where id = $1 for no key update", [siteId])).length) throw new Error("This site no longer exists.");
   const rows = await ask<Row>(db, "select * from frondsight.hooks where site_id = $1 and id is distinct from $2::uuid", [siteId, except ?? null]), same = rows.find(row => open(row).url === url);
   if (same) throw new Error(`This address is on the list already, as "${same.name}".`);
-  if (except || !hosted()) return;
-  const out = `Remove what you no longer need${supportEmail() ? `, or write to ${supportEmail()}` : ""}.`;
-  if (rows.length >= BY_SITE) throw new Error(`A site has room for ${BY_SITE} addresses for messages. ${out}`);
-  const home = "(select workspace_id from frondsight.sites where id = $1)", [row] = await ask<WorkspaceRow>(db, `${WORKSPACE} where w.id = ${home} for no key update of w`, [siteId]), trial = standingOf(row, row, billingReady()).state === "trial", most = trial ? IN_TRIAL : BY_WORKSPACE;
-  const [{ n }] = await ask<{ n: number }>(db, "select count(*)::int as n from frondsight.hooks h join frondsight.sites s on s.id = h.site_id where s.workspace_id = $1 and s.closed_at is null", [row?.id]);
-  if (n >= most) throw new Error(trial ? `During the trial a workspace has room for ${most} addresses for messages. Choose a plan to add more.` : `A workspace has room for ${most} addresses for messages. ${out}`);
+  if (!except) await roomFor("hooks", siteId, db);
 }
 
 /** Adds an address. `secret` comes only with an address of one's own and only this once. Send a test next: until one arrives, nothing else goes there. */
@@ -136,8 +130,6 @@ export async function testHook(site: { id: string; name: string; workspace_id: s
   return { ok, ...(sent.status ? { status: sent.status } : {}), ms, text: sent.state === "sent" ? took[kind] : sent.why };
 }
 
-const holder = globalThis as unknown as { __frondsightHooksADay?: Limiter };
-const daily = (holder.__frondsightHooksADay ??= new Limiter(A_DAY / 1_440, A_DAY));
 const FIVE_DAYS = 5 * 86_400_000;
 /** Whether this message arrived, and once, when the address was switched off for good, what to tell the admins. */
 export type Delivered = Sent & { off?: { key: string; subject: string; lines: string[] } };
@@ -154,7 +146,7 @@ export async function sendToHook(siteId: string, id: string, note: Note | undefi
   if (!row.enabled) return no("This address is switched off.");
   if (!row.last_at) return no("Nothing goes there until a test has arrived. Send one.");
   // A trial has a tenth of it.
-  if (hosted() && !daily.allow(row.workspace_id, (await standing(row.workspace_id)).state === "trial" ? 10 : 1)) return { state: "later", why: "This workspace sent as many messages to web addresses as a day has room for.", wait: 3_600_000 };
+  if (hosted() && !limits.hooks.allow(row.workspace_id, (await standing(row.workspace_id)).state === "trial" ? 10 : 1)) return { state: "later", why: "This workspace sent as many messages to web addresses as a day has room for.", wait: 3_600_000 };
   const sent = await send(row, { id: siteId, name: row.site_name }, note, what);
   if (sent.state === "sent") { await sql("update frondsight.hooks set last_at = now(), failing_since = null, last_error = null where id = $1 and url_enc = $2", [id, row.url_enc]); return sent; }
   // All of it only while the address is still the one that was called.

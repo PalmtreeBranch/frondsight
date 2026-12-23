@@ -17,7 +17,7 @@ It takes one server, one person and about an hour. One script does the work, `de
 
 ## What you need
 
-- **A server** with Linux, Docker 25 and Docker Compose 2.24.4 or newer, 8 GB of memory, 4 cores and a fast disk. An event takes about 700 bytes, so 100 million of them take 70 GB. Give it 4 GB of swap, because every update builds the app there.
+- **A server** with Linux, Docker 25 and Docker Compose 2.24.4 or newer, 8 GB of memory, 4 cores and a fast disk. An event takes about 700 bytes, so 100 million of them take 70 GB. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month. Give it 4 GB of swap, because every update builds the app there.
 - **A domain** that points at the IPv4 address of the server, such as `stats.example.com`. Ports 80 and 443 are open.
 - **A storage for the backups** that speaks S3, best with another company than the server. Make one bucket, and a key that opens this bucket and nothing else.
 - **A mail server**, from any company that sends mail for others.
@@ -225,6 +225,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | Name | What it does | What happens without it |
 | --- | --- | --- |
 | `tidy` | Deletes what is only kept for some hours or days, such as the ids by which a repeated message is known. | Those tables grow. No report changes. |
+| `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
 
 ### Something does not run
 

@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const policy = [
     "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+    "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join("; ");
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
@@ -33,4 +33,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|\\.well-known/|_next/static/|_next/image/|sdk/|f\\.js$|icon\\.svg$|favicon\\.ico$).*)"] };
+export const config = { matcher: ["/((?!api/|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };

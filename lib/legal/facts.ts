@@ -68,7 +68,7 @@ export function facts() {
     changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
     // What is seen of a visitor. Annex II in dpa.ts names the same things in full.
-    visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the device, the browser and the operating system. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
+    visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the region and the city, the device, the browser and the operating system. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
     // Only the visit of a signup is credited without an agreed id. When lib/ingest/visit.ts credits its whole day, these two say that.
     ties: "One more line of yours says who is signed in, and ties a customer to that visit. When a visitor agreed to be remembered, to all their earlier visits too.",
     cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser. Without that, whoever comes back on another day counts as new, and only the visit in which somebody signs up is credited.",
@@ -77,7 +77,7 @@ export function facts() {
     region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",
     companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
-    address: "An IP address is used to work out an id for one day. It is not stored with your data.",
+    address: "An IP address is used, in memory, to work out the place and an id for one day. It is not stored with your data.",
     mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
     pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
 

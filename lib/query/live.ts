@@ -2,10 +2,9 @@ import { goalIn, resultsOf, type Result } from "../aim.ts";
 import { Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
-import { country as countryName } from "../format.ts";
 import { accountName } from "../names.ts";
 import { isProvider } from "../payments/names.ts";
-import { placeOf } from "../places/show.ts";
+import { placeName, placeOf } from "../places/show.ts";
 import { setupState } from "../setup.ts";
 import type { Viewer } from "../share/view.ts";
 import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
@@ -72,14 +71,14 @@ function lists(rows: Count[]): Record<LiveList, LiveCount[]> {
   return { page: of("exit"), source: of("utm_source", "referrer"), channel: of("channel"), country: of("country"), device: of("device"), browser: of("browser") };
 }
 
-const called = (place: { country: string | null; region?: string; city?: string }) => [place.city ?? place.region, place.country ? countryName(place.country) : null].filter(Boolean).join(", ") || "Unknown place";
+const called = ({ country, region, city }: { country: string | null; region?: string; city?: string }) => (country ? placeName(city ? { country, city } : { country, region }) : "Unknown place");
 /** Several cities can be one place here, because only large ones may be named. */
 function places(rows: Spot[]): LivePlace[] {
   const found = new Map<string, LivePlace>();
   for (const { n, last, ...spot } of rows) {
     const place = placeOf(spot), name = called(place), key = `${place.country} ${name}`, there = found.get(key), when = iso(last);
     if (there) { there.visitors += n; if (when > there.last) there.last = when; }
-    else found.set(key, { country: place.country, name, ...(place.lat === undefined ? {} : { lat: place.lat, lon: place.lon }), visitors: n, last: when });
+    else found.set(key, { country: place.country, name, ...(place.region || place.city ? { lat: place.lat, lon: place.lon } : {}), visitors: n, last: when });
   }
   return [...found.values()].sort((a, b) => b.visitors - a.visitors || (a.name < b.name ? -1 : 1));
 }

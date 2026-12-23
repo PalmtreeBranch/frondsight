@@ -9,6 +9,7 @@ import { checkEmail } from "@/lib/auth/rules.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { one, tx, type Queryable } from "@/lib/core/db.ts";
 import { hashPassword, randomToken } from "@/lib/core/secret.ts";
+import { forgetDevices } from "@/lib/push/devices.ts";
 import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { idOf, run } from "./run.ts";
 
@@ -35,6 +36,7 @@ export const addMember = async (form: FormData) => run(async () => {
     await hold(db, workspace.id, me.id, null);
     // Version 0.2 gives nobody a place in a workspace. Whoever it added after an update was taken back is a member here already, and gets one now.
     const [{ id }] = (await db.query("insert into frondsight.members as m (email, password_hash) values ($1, $2) on conflict (email) do update set password_hash = excluded.password_hash, session_epoch = m.session_epoch + 1 returning id", [email, hash])).rows;
+    await forgetDevices(id, db);
     const placed = (await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, $3) on conflict do nothing returning 1", [workspace.id, id, role])).rows.length;
     if (!placed) throw new Error("This person already has access.");
   });

@@ -1,5 +1,6 @@
 import { mailProblem, mailReady } from "../mail.ts";
 import { hostedProblems } from "../operator.ts";
+import { settingsProblem } from "../places/file.ts";
 import { SEVERAL } from "../workspace/workspaces.ts";
 import { one, sql } from "./db.ts";
 import { hosted, hostedSays } from "./env.ts";
@@ -35,6 +36,8 @@ export async function checkStart(): Promise<void> {
 export async function startUp(work: () => void): Promise<void> {
   try {
     checkHosted();
+    const places = settingsProblem();
+    if (places) console.warn(`[frondsight] ${places}`);
     if (hosted()) {
       for (const problem of hostedProblems()) console.warn(`[frondsight] nobody can sign up yet: ${problem}`);
       if (mailReady()) void mailProblem().then(problem => { if (problem) console.warn(`[frondsight] the mail server does not answer as it should, so no mail goes out: ${problem}`); });
