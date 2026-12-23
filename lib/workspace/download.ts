@@ -133,8 +133,7 @@ export async function download(memberId: string, site: Place, table: string, day
   const end = () => { clearTimeout(timer); running.delete(key); over = true; page = NOTHING; };
   const next = () => pages.run(key, async () => {
     if ((await siteFor(memberId, site.id, true))?.role !== "admin") throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
-    const found = await read(table, wanted, site, page);
-    if (!over) { page = found; at = 0; }
+    page = await read(table, wanted, site, page); at = 0;
   });
   limits.download.allow(key); running.add(key);
   try { await next(); } catch (error) { end(); throw error; }
