@@ -27,9 +27,9 @@ export const getLive: Report = {
     events: { type: "array", description: "The latest 40 events, from the website, from servers, from a database and from payments, with their properties. Null in the same cases." },
   },
   async run(site, args, viewer) {
-    const { filters } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
+    const { filters, note } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
     return {
-      visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
+      ...note, visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
       places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
       events: now.events?.map(({ account, visit, who, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
       ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
@@ -42,6 +42,7 @@ export const getLiveHistory: Report = {
   description: "How many visitors were on the site at once in the last eight hours, looked at every fifteen minutes, with the pages, sources and countries that had the most of them. Use it to see when many came at the same time.",
   output: { steps: { type: "array", description: `33 moments, the oldest first. Each has at, visitors, and the ${FEW} largest pages, sources and countries.` } },
   async run(site, args, viewer) {
-    return { steps: (await liveHistory(site, { filters: (await narrowedBy(site, args, "single", viewer)).filters })).map(({ at, visitors, lists }) => ({ at, visitors, pages: rows("path", lists.page.slice(0, FEW)), sources: rows("source", lists.source.slice(0, FEW)), countries: lists.country.slice(0, FEW).map(row => ({ country: row.value ? country(row.value) : "Unknown", visitors: row.visitors })) })) };
+    const { filters, note } = await narrowedBy(site, args, "single", viewer);
+    return { ...note, steps: (await liveHistory(site, { filters })).map(({ at, visitors, lists }) => ({ at, visitors, pages: rows("path", lists.page.slice(0, FEW)), sources: rows("source", lists.source.slice(0, FEW)), countries: lists.country.slice(0, FEW).map(row => ({ country: row.value ? country(row.value) : "Unknown", visitors: row.visitors })) })) };
   },
 };

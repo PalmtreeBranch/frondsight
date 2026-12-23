@@ -48,6 +48,8 @@ A filter that a report cannot follow stands struck through, with the reason belo
 
 Of an account that nobody ever saw on the website, nobody knows the country or the source, and the same goes for what your server sends about it. A report says how many are left out for that reason.
 
+Regions and cities are estimated from the network of a visitor, and a page that is narrowed to one says so. The country is almost always right, and on phones most cities are wrong.
+
 Nobody is listed one by one while a filter leads to a place where few people live. The totals stay.
 
 Whoever may not see customers cannot filter by them either: not by what an account is, and not by who signed up, sent a lead or paid.

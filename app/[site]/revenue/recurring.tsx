@@ -6,6 +6,7 @@ import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/met
 import { QuerySelect } from "@/components/app/controls";
 import { FlowChart, type FlowPoint } from "@/components/app/flow-chart";
 import { LeaveOutShort } from "@/components/app/leave-out-short";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
@@ -73,6 +74,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/revenue`} filters={filters} of="accounts" none="Nobody paid a subscription in this period." silent={silent} /> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head}>
         {shown.map(({ value, figures }) => { const rate = lossRate(figures), fresh = figures.moves.new.payers + figures.moves.returned.payers; return <tr key={value}><td><span className={ui.truncate}>{valueLabel(by, value, Object.fromEntries(links.map(link => [link.id, link.name])))}</span></td><td className={ui.num}>{write(figures.closing)}</td><td className={ui.num}>{totals.closing && figures.closing > 0 ? percent(figures.closing / totals.closing) : ""}</td><td className={ui.num}>{part(figures.payers)}</td><td className={ui.num}>{change(figures.closing - figures.opening)}</td><td className={ui.num}>{fresh >= .05 ? part(fresh) : ""}</td><td className={ui.num}>{figures.moves.lost.payers >= .05 ? part(figures.moves.lost.payers) : ""}</td>{steady && <td className={ui.num}>{rate !== null && figures.months >= STEADY ? percent(rate, 1) : ""}</td>}</tr>; })}
       </Table>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}
       {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={`${settings}?tab=stripe`}>Tie them</Link>.</p>}
       {left.free > 0 && <p className={ui.hint}>{count(left.free)} {left.free === 1 ? "subscription costs" : "subscriptions cost"} nothing and {left.free === 1 ? "is" : "are"} not counted.</p>}

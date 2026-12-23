@@ -5,6 +5,7 @@ import { hosted } from "./core/env.ts";
 import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
 import { limits } from "./ingest/ratelimit.ts";
+import { placesTold, type PlacesTold } from "./places/told.ts";
 import { filtersFor, type Asked, type Subject } from "./query/filters.ts";
 import { periodOf } from "./query/period.ts";
 import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
@@ -47,7 +48,7 @@ export function rangeProps(range: Range, timezone: string) {
 }
 
 /** What <FilterButton> and <FilterBar> need to know about a page. */
-export interface BarProps { siteId: string; subject: Subject; noun: string; accounts: boolean }
+export interface BarProps { siteId: string; subject: Subject; noun: string; accounts: boolean; places: PlacesTold | null }
 /**
  * What a page is narrowed to. Every page of a report asks this once, hands `filters` to each of its questions and `bar` to the
  * button and the bar. `subject` says what the page is made of, see `filtersFor`: what it cannot follow is not in `filters`, so
@@ -55,5 +56,7 @@ export interface BarProps { siteId: string; subject: Subject; noun: string; acco
  */
 export async function narrowed(site: Site, member: Insider, query: Query, subject: Subject): Promise<Asked & { viewer: Viewer; bar: BarProps; /** Whether any filter is followed. */ any: boolean }> {
   const viewer = memberView(member.role), asked = filtersFor(subject, viewer, query);
-  return { ...asked, filters: await whom(site, viewer, asked.filters), viewer, any: Object.keys(asked.filters).length > 0, bar: { siteId: site.id, subject, noun: site.account_noun, accounts: viewer.accounts } };
+  // The countries of search terms are what Google says, and out of no file.
+  const places = subject === "search" ? null : await placesTold(Object.keys(asked.filters));
+  return { ...asked, filters: await whom(site, viewer, asked.filters), viewer, any: Object.keys(asked.filters).length > 0, bar: { siteId: site.id, subject, noun: site.account_noun, accounts: viewer.accounts, places } };
 }

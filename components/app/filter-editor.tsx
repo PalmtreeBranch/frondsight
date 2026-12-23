@@ -1,12 +1,13 @@
 "use client";
 import { ArrowLeft01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import { Select } from "@/components/arc/select/select";
 import { count, several } from "@/lib/format.ts";
 import { choiceLabel, filterWords, flagOf } from "@/lib/labels.ts";
+import type { PlacesTold } from "@/lib/places/told.ts";
 import { cleanValue, FILTER_KEYS, filterLabel, filterName, GROUPS, groupOf, MOST_FILTERS, MOST_VALUES, NONE, propOf, TESTS, testsFor, testsOf, TOO_MANY, whyNot, type FilterKey, type FilterTest, type Group, type Subject, type Test } from "@/lib/query/filters.ts";
 import { meaning } from "@/lib/query/meaning.ts";
 import type { Choice, Choices } from "@/lib/query/values.ts";
@@ -15,7 +16,7 @@ import { ui } from "./ui";
 import type { Changes } from "./use-query.ts";
 
 /** What a page says about itself, made by `narrowed()` in lib/page.ts. */
-export interface Bar { siteId: string; /** What the page is made of, which decides what it can be asked. */ subject: Subject; /** What the site calls an account. */ noun: string; /** Whether whoever looks may see customers. */ accounts: boolean; /** Other names for some of the fields. */ called?: Partial<Record<string, string>> }
+export interface Bar { siteId: string; /** What the page is made of, which decides what it can be asked. */ subject: Subject; /** What the site calls an account. */ noun: string; /** Whether whoever looks may see customers. */ accounts: boolean; /** Other names for some of the fields. */ called?: Partial<Record<string, string>>; /** What has to be said of the places that the page is narrowed to. */ places?: PlacesTold | null }
 
 /** What is offered comes once and stays for ten minutes, as it does on the server, so a menu that opens again is there at once. */
 const FRESH = 600_000, SHOWN = 100, lists = new Map<string, { at: number; work: Promise<unknown> }>();
@@ -36,6 +37,9 @@ function useOffered<T>(bar: Bar, by: string | null): { data?: T; failed: boolean
   }, [of, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...(state.of === of ? state : { failed: false }), again: () => { setState({ of: "", failed: false }); setTurn(turn + 1); } };
 }
+
+/** Whose file places are out of, and that they are a guess. It stands wherever a filter names one, because the licence of the file ends on a page without the link. */
+export const Places = ({ told }: { told?: PlacesTold | null }) => (told ? <p className={ui.hint}>{told.sure && <span title={told.sure}>Regions and cities are estimated from the network of a visitor.</span>}{told.credits.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p> : null);
 
 /** On a phone the keyboard would cover the list, so there nobody is made to type. */
 export const byTouch = () => window.matchMedia("(pointer: coarse)").matches;
@@ -119,7 +123,7 @@ const TIMES = Array.from({ length: 10 }, (_, n) => ({ value: String(n + 1), coun
 /** The second step: how to compare, and with what. */
 function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar; start: Pick<FilterTest, "key" | "test" | "values">; /** What the page is narrowed to. */ tests: FilterTest[]; /** One filter is changed here. Otherwise every way to compare is a filter of its own. */ chip: boolean; onBack?: () => void; onApply: (test: Test, values: string[]) => void }) {
   const { key } = start, [test, setTest] = useState(start.test), [given, setGiven] = useState(start.values), [picked, setPicked] = useState(start.values), [top, setTop] = useState(start.values), [text, setText] = useState(""), [full, setFull] = useState(false);
-  const { data, failed, again } = useOffered<Choices>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = wanted.toLowerCase();
+  const { data, failed, again } = useOffered<Choices & { places?: PlacesTold | null }>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = wanted.toLowerCase();
   const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value)), counted = COUNTED(key), typed = wanted ? cleanValue({ key, test }, wanted) : undefined;
   const tests = offered(key).filter(item => !whyNot(bar.subject, { key, test: item }) || item === start.test), barred = offered(key).map(item => whyNot(bar.subject, { key, test: item })).find(Boolean);
 
@@ -162,6 +166,7 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
           {!!offer?.rows.some(row => row.count) && <p className={ui.hint}>{counted.note}{typeable && " Not there? Type the whole value."}</p>}</>}
       {(key === "page" || key === "entry" || key === "exit") && !part && <p className={ui.hint}>{BELOW}</p>}
       {barred && <p className={ui.hint}>{barred}</p>}
+      <Places told={data?.places} />
     </Choose>
     <div className={styles.foot}><Button type="submit" size="sm" disabled={!values.length && !given.length}>{!values.length && given.length ? "Take this filter away" : "Apply"}</Button></div>
   </form>;

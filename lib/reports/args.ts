@@ -1,6 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import type { Viewer } from "../share/view.ts";
 import { silentAccounts, silentWords, type Silent } from "../query/accounts.ts";
+import { placesTold } from "../places/told.ts";
 import { cleanValue, FILTER_KEYS, filtersFor, isFilterName, MOST_SIGNS, MOST_VALUES, NONE, parseName, propOf, testsOf, whyNot, type Filters, type Subject } from "../query/filters.ts";
 import { fitWithout, neverSeen, type Counted } from "../query/nothing.ts";
 import type { Range } from "../query/range.ts";
@@ -28,7 +29,7 @@ const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /** Whether a question has filters at all. */
 export const asksFilters = ({ filters }: Record<string, any>): boolean => filters !== undefined && filters !== null && !(typeof filters === "object" && !Object.keys(filters).length);
 
-export interface Narrowed { filters: Filters; /** Whether there are any. */ any: boolean; /** Goes into the answer. */ note: { filtersFollowedInPart?: Record<string, string> } }
+export interface Narrowed { filters: Filters; /** Whether there are any. */ any: boolean; /** Goes into the answer. */ note: { filtersFollowedInPart?: Record<string, string>; /** With a filter by a region or a city: how sure that is, and whose file it is out of. */ filtersEstimated?: string; places_from?: string[] } }
 /**
  * Reads the filters of a question. One that does not exist or cannot be read is refused, and so is one that the report cannot
  * follow, each with the reason. Leaving it out would answer a question nobody asked.
@@ -54,7 +55,8 @@ export async function narrowedBy(site: Pick<Site, "id">, args: Record<string, an
   }
   const { filters, left, part } = filtersFor(subject, viewer, given), [first] = left;
   if (first) throw new Error(`This report cannot follow ${LIST.format(left.filter(item => item.why === first.why).map(item => item.name))}. ${first.why}`);
-  return { filters: await whom(site, viewer, filters), any: Object.keys(filters).length > 0, note: part.length ? { filtersFollowedInPart: Object.fromEntries(part.map(({ name, why }) => [name, why])) } : {} };
+  const told = await placesTold(Object.keys(filters)), from = told?.sure ? told.credits.map(({ text, href }) => `${text} (${href})`) : [];
+  return { filters: await whom(site, viewer, filters), any: Object.keys(filters).length > 0, note: { ...(part.length ? { filtersFollowedInPart: Object.fromEntries(part.map(({ name, why }) => [name, why])) } : {}), ...(told?.sure ? { filtersEstimated: told.sure } : {}), ...(from.length ? { places_from: from } : {}) } };
 }
 
 /** Of how many of those that an answer is about nobody knows what the filters ask. `noun` is what they are. */

@@ -7,7 +7,7 @@ import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { filterWords } from "@/lib/labels.ts";
 import { filterLabel, filtersFor, testsOf, type FilterKey, type FilterTest, type Said } from "@/lib/query/filters.ts";
 import styles from "./filter-bar.module.css";
-import { byTouch, FilterEditor, type Bar } from "./filter-editor";
+import { byTouch, FilterEditor, Places, type Bar } from "./filter-editor";
 import { Panel, pop } from "./panel";
 import { cx, ui } from "./ui";
 import { useQuery, type Changes } from "./use-query.ts";
@@ -70,6 +70,7 @@ export function FilterBar({ address, more = [], besides = [], never, ...bar }: B
     </div>
     {reasons.map(({ reason, names }) => <p key={reason} className={ui.hint}>{list.format(names.map(name => `“${name}”`))} {names.length > 1 ? "are" : "is"} not used here. {reason}</p>)}
     {[...new Set(part.map(item => item.why))].map(note => <p key={note} className={ui.hint}>{note}</p>)}
+    {!never && <Places told={bar.places} />}
   </div>;
 }
 

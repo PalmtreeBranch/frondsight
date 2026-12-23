@@ -3,6 +3,7 @@ import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/met
 import { QuerySelect } from "@/components/app/controls";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
@@ -47,6 +48,7 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
         {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td><td className={ui.num}>{write(row.revenue)}</td><td className={ui.num}>{positive && row.revenue > 0 ? percent(row.revenue / positive) : ""}</td><td className={ui.num}>{row.customers ? part(row.customers) : ""}</td>
           {spent && <><td className={ui.num}>{row.cost ? write(row.cost) : ""}</td><td className={ui.num}>{row.cost && row.customers >= .05 ? write(row.cost / row.customers) : ""}</td><td className={ui.num}>{row.cost ? percent(row.revenue / row.cost) : ""}</td></>}</tr>)}
       </Table>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
       {report.untold >= .5 && <p className={ui.hint}>{write(report.untold)} more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out.</p>}
       {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}

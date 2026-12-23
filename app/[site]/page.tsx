@@ -67,7 +67,8 @@ export default async function Overview({ params, searchParams }: { params: Promi
   }, card = { siteId: site.id, results, aim, currency: site.currency };
   return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
-    <FilterBar {...bar} />
+    {/* The page says at its end where places are from. */}
+    <FilterBar {...bar} places={null} />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !only && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
