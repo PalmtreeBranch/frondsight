@@ -339,7 +339,7 @@ describe("counting", () => {
     await countVisits(site, [visit(), visit({ path: "/b" })]); await countVisits(site, [visit()]);
     expect(await rows()).toEqual([]);
     await vi.waitFor(async () => { expect(await short()).toEqual(["gptbot list /a 200 2", "gptbot list /b 200 1"]); }, { timeout: 9_000, interval: 200 });
-    await countVisits(site, [visit()]); await written(); expect(await short()).toEqual(["gptbot list /a 200 3", "gptbot list /b 200 1"]);
+    await countVisits(site, [visit()]); await written(true); expect(await short()).toEqual(["gptbot list /a 200 3", "gptbot list /b 200 1"]);
   });
   it("keeps 200 pages of a bot in an hour, the most fetched first, and adds up the rest", async () => {
     const pages = (from: number, count: number, hits = 1) => Array.from({ length: count }, (_, i) => visit({ path: `/p${String(from + i).padStart(4, "0")}`, hits }));
@@ -357,7 +357,7 @@ describe("counting", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     await countVisits(site, [visit(), visit({ id: "r1" })]);
     await sql("alter table frondsight.crawls rename to away");
-    const done = written(); await vi.waitFor(() => { expect(said).toHaveBeenCalled(); }, { timeout: 9_000 });
+    const done = written(true); await vi.waitFor(() => { expect(said).toHaveBeenCalled(); }, { timeout: 9_000 });
     await countVisits(site, [visit()]); await sql("alter table frondsight.away rename to crawls"); await done;
     await written(true); expect(await short()).toEqual(["gptbot list /a 200 3"]); expect(await sql("select id from frondsight.crawl_ids")).toEqual([{ id: "r1" }]); expect(said).toHaveBeenCalledTimes(1);
   });
