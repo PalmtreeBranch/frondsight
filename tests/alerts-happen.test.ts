@@ -114,6 +114,11 @@ describe("somebody pays", () => {
     const { slack } = await shop(); await rule("payment", { which: "all" }); await happen(pays("org_1", 49)); await go(); await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour'"); await happen(pays("org_1", 49.5)); await go();
     expect(heads(slack)).toEqual(["New customer: EUR 49 from org_1", "Payment: EUR 49.50 from org_1"]);
   });
+  it("goes by what the shop told where only the amount of a payment provider counts, and does not tell that payment twice", async () => {
+    const { slack } = await shop(); await rule("payment", { which: "all" }); await rule("event", { ...EVERY, event: { event: "order" }, only: [{ field: "amount", op: "at_least", value: "100" }] });
+    for (const [account_id, was] of [["small", 99], ["big", 120]]) await insert("alert_queue", { site_id: "s1", event_id: (await insert("events", { site_id: "s1", name: "order", source: "server", account_id, ts: new Date(), was, was_currency: "EUR" })).id });
+    await go(); expect(heads(slack)).toEqual(["Order: EUR 120 from big"]);
+  });
   it("tells only first payments, only refunds, or only from an amount on", async () => {
     const send = async (config: object, ...events: Record<string, unknown>[]) => { await reset(); const { slack } = await shop(); await rule("payment", config); for (const event of events) { await happen(event); await go(); await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour'"); } return heads(slack); };
     expect(await send({ which: "first" }, pays("a", 10), pays("a", 10), pays("b", 20), pays(undefined, 5, { userId: "u1" }), pays(undefined, 5, { userId: "u1" }))).toEqual(["New customer: EUR 10 from a", "New customer: EUR 20 from b", "New customer: EUR 5"]);

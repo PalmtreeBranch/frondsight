@@ -47,7 +47,11 @@ function sourceSql(params: Params, value: string): string {
 /** One condition. What is not known passes only one that leaves something out. `own` is for an event that nothing was joined to: what it cannot say itself does not count there. */
 function onlySql({ field, op, value }: Only, params: Params, site: Pick<Site, "currency">, alias = "e", own = false): string {
   const property = propertyOf(field);
-  if (field === "amount") return `coalesce(${alias}.currency is distinct from ${params.add(site.currency)} or abs(${alias}.revenue) ${op === "is" ? "=" : ">="} ${params.add(Number(value))}::numeric, false) and ${alias}.revenue is not null`;
+  if (field === "amount") {
+    // One that does not count, because a payment provider tells of the same payment, stands in `was` alone. It is still what somebody paid.
+    const paid = `coalesce(${alias}.revenue, ${alias}.was)`, currency = `case when ${alias}.revenue is null then ${alias}.was_currency else ${alias}.currency end`;
+    return `coalesce(${currency} is distinct from ${params.add(site.currency)} or abs(${paid}) ${op === "is" ? "=" : ">="} ${params.add(Number(value))}::numeric, false) and ${paid} is not null`;
+  }
   const column = property ? `(${alias}.props ->> ${params.add(property)})` : own ? { country: `${alias}.country`, device: `${alias}.device`, page: `${alias}.path` }[field as string] : COLUMNS[field];
   if (!column) return "true";
   if (op === "at_least") return `case when ${column} ~ '^-?[0-9]{1,15}([.][0-9]{1,10})?$' then ${column}::numeric >= ${params.add(Number(value))}::numeric else false end`;
