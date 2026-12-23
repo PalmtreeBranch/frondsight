@@ -223,8 +223,11 @@ describe("the pictures of the app", () => {
     expect({ width: picture.readUInt32BE(16), height: picture.readUInt32BE(20) }).toEqual({ width: 1200, height: 630 }); expect(link).toMatchObject({ width: 1200, height: 630 });
     expect(link.file.split(".")[1]).toBe(createHash("sha256").update(picture).digest("hex").slice(0, 8)); expect(picture.length).toBeLessThan(300_000);
   });
-  it("can be kept by a browser, because a new one has a new name", async () => {
-    expect((await config.headers!()).find(rule => rule.source === "/pictures/:path*")?.headers).toEqual([{ key: "cache-control", value: "public, max-age=31536000, immutable" }]);
+  it("can be kept by a browser, because a new one has a new name, and nothing else next to them can", async () => {
+    const rule = (await config.headers!()).find(rule => rule.source.startsWith("/pictures"))!, kept = new RegExp(`^${rule.source.replace(":file", "")}$`);
+    expect(rule.headers).toEqual([{ key: "cache-control", value: "public, max-age=31536000, immutable" }]);
+    for (const file of [...files.map(({ file }) => file), link.file]) expect(`/pictures/${file}`).toMatch(kept);
+    for (const path of ["/pictures", "/pictures/", "/pictures/sources", "/pictures/a.webp", "/pictures/settings/a.12345678.webp"]) expect(path).not.toMatch(kept);
   });
   /** Width and height of a WebP file, from its first part. */
   function size(file: Buffer) {
