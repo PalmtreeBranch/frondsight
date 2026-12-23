@@ -8,7 +8,7 @@ import type { Doubled } from "../spend.ts";
 import { storing, tally } from "../usage/meter.ts";
 import { currencyIn, PLATFORM, totalOf, type Cost } from "./costs.ts";
 import { exchange as rates, type Exchange } from "./rates.ts";
-import { doubledBy, saveCosts, sourceNames } from "./save.ts";
+import { alone, doubledBy, saveCosts, sourceNames } from "./save.ts";
 
 /**
  * What the ads at Meta cost, read once a day with a token that the customer makes in an app of their own. Such an app needs no
@@ -163,9 +163,9 @@ async function change(connection: Connection, settings: Partial<Settings>, witho
   await sql(`update frondsight.outside set settings = (settings - $4::text[]) || $5::jsonb, error = case when $6::boolean then $7 else error end, asked_at = coalesce($8, asked_at), ok_at = coalesce($9, ok_at) where ${MINE}`,
     [...idsOf(connection), without, settings, error !== undefined, error ?? null, asked ?? null, ok ?? null]);
 }
-/** Lets the next round begin anew, and now instead of tonight. */
-const CHORE = "ads-meta";
-const wake = (siteId: string) => sql(`insert into frondsight.chores (id, site_id) values ($1, $2) on conflict (id, coalesce(site_id, '')) do update set next_at = now(), failed = 0, state = '{}'`, [CHORE, siteId]);
+export const META_CHORE = "ads-meta";
+/** Lets the next round begin anew, and now instead of tonight. What somebody was told already is not told again because of it. */
+const wake = (siteId: string) => sql(`insert into frondsight.chores as c (id, site_id) values ($1, $2) on conflict (id, coalesce(site_id, '')) do update set next_at = least(c.next_at, now()), failed = 0, state = c.state - 'reading'`, [META_CHORE, siteId]);
 
 const tokenIn = (text: string) => { const token = text.trim(); if (!/^[\x21-\x7e]{20,8000}$/.test(token)) throw new Error("Paste the token as Meta shows it, in one piece."); return token; };
 /**
@@ -185,15 +185,23 @@ export async function connectMeta(site: Site, member: string, text: string, { da
   await wake(site.id);
 }
 
-/** Takes away what came from these accounts: their campaigns, from the first day that was read on. Older days came from somebody's own file and stay. */
+/** The costs that came from an account: those of its campaigns, from the first day that was read on. Older days came from somebody's own file. */
+const FROM_ACCOUNT = "site_id = $1 and ((utm_source = $2 and campaign_id = any($3) and first_day >= $4 and external_id is null) or starts_with(external_id, $5))";
+const fromAccount = async (db: Queryable, siteId: string, { campaigns, first }: Settings, id: string) =>
+  [siteId, (await sourceNames(db, siteId)).get(PLATFORM.meta.source) ?? PLATFORM.meta.source, campaigns?.[id] ?? [], first?.[id] ?? "9999-12-31", `api:${restOf(id)}`];
+/** How many costs came from Meta, for whoever is asked whether they go along when the connection ends. */
+export async function countMetaCosts(siteId: string): Promise<number> {
+  const settings = (await connectionOf(siteId))?.settings ?? {};
+  let count = 0;
+  for (const id of Object.keys(settings.campaigns ?? {})) count += (await one<{ n: number }>(`select count(*)::int as n from frondsight.spend where ${FROM_ACCOUNT}`, await fromAccount(alone, siteId, settings, id)))!.n;
+  return count;
+}
+/** Takes them away again. */
 async function takeAway(db: Queryable, siteId: string, settings: Settings, accounts: readonly string[]): Promise<number> {
   await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
-  const called = (await sourceNames(db, siteId)).get(PLATFORM.meta.source) ?? PLATFORM.meta.source;
   let gone = 0, freed = 0;
   for (const id of accounts) {
-    const { rows } = await db.query(
-      `delete from frondsight.spend where site_id = $1 and ((utm_source = $2 and campaign_id = any($3) and first_day >= $4 and external_id is null) or starts_with(external_id, $5))
-       returning 100 + octet_length(concat(auto_channel, utm_source, title, campaign_id, external_id)) as bytes`, [siteId, called, settings.campaigns?.[id] ?? [], settings.first?.[id] ?? "9999-12-31", `api:${restOf(id)}`]);
+    const { rows } = await db.query(`delete from frondsight.spend where ${FROM_ACCOUNT} returning 100 + octet_length(concat(auto_channel, utm_source, title, campaign_id, external_id)) as bytes`, await fromAccount(db, siteId, settings, id));
     gone += rows.length; freed += rows.reduce((sum, row) => sum + row.bytes, 0);
   }
   if (freed) tally(db, new Date(), { bytes: -freed });
@@ -228,7 +236,7 @@ export async function disconnectMeta(site: Site, { amounts = false }: { amounts?
   // The row goes first. A round that is just saving holds it, and after that none can save any more.
   const gone = await storing(site, async db => {
     const { rows: [row] } = await db.query("delete from frondsight.outside where site_id = $1 and service = $2 returning settings", [site.id, SERVICE]);
-    await db.query("delete from frondsight.chores where id = $1 and site_id = $2", [CHORE, site.id]);
+    await db.query("delete from frondsight.chores where id = $1 and site_id = $2", [META_CHORE, site.id]);
     return !row ? null : amounts ? takeAway(db, site.id, row.settings, Object.keys(row.settings.campaigns ?? {})) : 0;
   }, { slow: true });
   if (gone === null) return META_SAID.none;
@@ -239,7 +247,7 @@ export interface MetaState {
   /** META_TEST. */ label: string; connected: boolean;
   /** `last` is the last day whose costs are here. */ accounts: (MetaAccount & { chosen: boolean; last: string | null })[];
   /** What is wrong and what helps. */ problem: { why: MetaWhy; text: string } | null; /** Not everything has been read yet. */ reading: boolean;
-  okAt: Date | null; /** When the token ends, by what was said about it. */ until: Date | null;
+  /** When it was connected, when Meta gave everything for the last time, and when it is read again. */ since: Date | null; okAt: Date | null; next: Date | null; /** When the token ends, by what was said about it. */ until: Date | null;
   /** On these days Meta's campaigns add up to less than the account. The rest stands as a cost without a campaign, here in the currency of the site. */ rest: { days: number; amount: number } | null;
   /** Costs from somewhere else for the same ads and days. Both count. */ doubled: Doubled[];
 }
@@ -250,7 +258,7 @@ export async function metaState(siteId: string): Promise<MetaState> {
   const problem = !connection ? null : connection.error && why ? { why, text: connection.error } : !chosen.length ? { why: "choose" as const, text: META_SAID.choose } : wait ? { why: wait.why, text: META_SAID[wait.why] } : null;
   return {
     label: META_TEST, connected: !!connection, accounts: accounts.map(account => ({ ...account, chosen: chosen.includes(account.id), last: last[account.id] ?? null })), problem,
-    reading: !!connection && chosen.length > 0 && !next && !connection.error, okAt: connection?.ok_at ?? null, until: connection?.key_until ?? null, rest: rest?.days ? rest : null, doubled,
+    reading: !!connection && chosen.length > 0 && !next && !connection.error, since: connection?.created_at ?? null, next: next ? new Date(next) : null, okAt: connection?.ok_at ?? null, until: connection?.key_until ?? null, rest: rest?.days ? rest : null, doubled,
   };
 }
 

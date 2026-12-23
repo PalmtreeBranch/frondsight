@@ -25,3 +25,16 @@ export const MICROSOFT_STEPS = [
   "Click Preview, and then Run script now. This sends the costs of the last 30 days.",
   "Choose Create schedule, and let it run daily.",
 ] as const;
+/** What to do with the file of conversions, after the help pages of both. The conversions have to be there already, with the same names as in the file. */
+export const CONVERSION_STEPS = {
+  google: [
+    "In Google Ads, open Goals, Conversions, Uploads, and click the plus.",
+    "Under Source, choose Upload a file, then Choose file. The data in it is not hashed.",
+    "Click Preview, which says what Google does not take and why, and then Apply. It takes one to two days until the reports there count them.",
+  ],
+  microsoft: [
+    "In Microsoft Advertising, open Conversions, Offline uploads. A new goal can be used after two hours.",
+    "On the tab Offline Conversions, choose Browse and the file, and then Upload and preview.",
+    "It says what Microsoft does not take and why. Then choose Apply changes.",
+  ],
+} as const;

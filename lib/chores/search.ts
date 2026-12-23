@@ -1,4 +1,4 @@
-import { tellBroken } from "../ads/broken.ts";
+import { tellOnce, type Broken } from "../ads/broken.ts";
 import { date } from "../format.ts";
 import { dropOldAnswers } from "../search/answers.ts";
 import { checkSearch, dropOldSignIns, revokePending, type SearchState } from "../search/connection.ts";
@@ -10,9 +10,10 @@ import type { Chore } from "./types.ts";
 const MEND: ReadonlySet<SearchWhy> = new Set(["ended", "key", "denied", "off"]);
 const SOON = 14 * 86_400_000;
 /** What to tell about a connection, or nothing. */
-export function searchTrouble({ problem, until }: SearchState, now: Date): { key: string; subject: string; text: string } | null {
-  if (problem && MEND.has(problem.why)) return { key: `search:${problem.why}`, subject: "Search Console has stopped", text: problem.text };
-  if (until && until.getTime() - now.getTime() < SOON) return { key: `search:until:${until.toISOString().slice(0, 10)}`, subject: "Search Console will stop soon", text: `The permission that was given at Google ends on ${date(until, "UTC")}. Connect once more before that, and the search terms stay.` };
+export function searchTrouble({ problem, until }: SearchState, now: Date): Broken | null {
+  const go = { go: "settings", label: "Open the settings" };
+  if (problem && MEND.has(problem.why)) return { key: `search:${problem.why}`, subject: "Search Console has stopped", text: problem.text, ...go };
+  if (until && until.getTime() - now.getTime() < SOON) return { key: `search:until:${until.toISOString().slice(0, 10)}`, subject: "Search Console will stop soon", text: `The permission that was given at Google ends on ${date(until, "UTC")}. Connect once more before that, and the search terms stay.`, ...go };
   return null;
 }
 
@@ -26,10 +27,8 @@ export const searchChores: Chore[] = [
     id: "search-check", everyMinutes: 24 * 60, outside: true, sites: "select o.site_id as id from frondsight.outside o join frondsight.sites s on s.id = o.site_id where o.service = 'google_search' and s.closed_at is null",
     async run(site, { state, now, signal }) {
       if (!site || !(await standing(site.workspace_id)).reports) return { state };
-      const found = await checkSearch(site, signal), trouble = searchTrouble(found, now);
-      if (!trouble) return { state: {} };
-      if (state.told === trouble.key) return { state };
-      return { state: await tellBroken(site, { ...trouble, go: "settings", label: "Open the settings" }) ? { told: trouble.key } : state };
+      const { again, ...next } = await tellOnce(site, state.told as string | undefined, searchTrouble(await checkSearch(site, signal), now));
+      return { state: next, ...(again ? { again } : {}) };
     },
   },
 ];

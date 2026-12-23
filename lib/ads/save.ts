@@ -26,6 +26,8 @@ export interface Saved {
  * a number as `title spring-launch`. A number from an ad platform has no space, so neither can be one.
  */
 export const SOURCE = "source ", TITLE = "title ";
+/** For questions outside of a transaction. */
+export const alone: Queryable = { query: async (text, values) => { const rows = await sql(text, values); return { rows, rowCount: rows.length }; } };
 export const sourceNames = async (db: Queryable, siteId: string): Promise<Map<string, string>> =>
   new Map((await db.query("select id, name from frondsight.campaigns where site_id = $1 and starts_with(id, $2)", [siteId, SOURCE])).rows.map(({ id, name }) => [id.slice(SOURCE.length), name]));
 
@@ -161,7 +163,7 @@ const DAY = 86_400_000, MANY = 50_000;
  */
 export async function doubledBy(siteId: string, rows: readonly Cost[]): Promise<Doubled[]> {
   if (!rows.length) return [];
-  const names = await sourceNames({ query: async (text, values) => { const rows = await sql(text, values); return { rows, rowCount: rows.length }; } }, siteId);
+  const names = await sourceNames(alone, siteId);
   const mine = rows.map(row => ({ ...rowOf(row, { amount: row.amount, was: null, wasCurrency: null }), source: (row.source && names.get(row.source)) ?? row.source })), from = mine.reduce((min, row) => (row.from < min ? row.from : min), mine[0].from), to = mine.reduce((max, row) => (row.to > max ? row.to : max), mine[0].to);
   const olds = await sql<Old & { channel: string }>(`select ${OLD}, s.channel from frondsight.spend s where s.site_id = $1 and s.first_day <= $3 and s.last_day >= $2 order by s.first_day limit ${MANY}`, [siteId, from, to]);
   const find = finder(olds), replaced = new Set(mine.flatMap(row => find(row).map(({ id }) => id)));
