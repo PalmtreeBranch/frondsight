@@ -65,7 +65,7 @@ By default Stripe sells in its own name and takes care of VAT in every country. 
 Do all of this with a test key first, and once more with the live one:
 
 1. Put the key into `.env` as `BILLING_STRIPE_KEY` and run `./service.sh start`.
-2. Run `./service.sh billing setup`. It makes the products, the prices, the customer portal and the address that Stripe calls, and prints `BILLING_STRIPE_WEBHOOK_SECRET`. That goes into `.env` too. Then start again.
+2. Run `./service.sh billing setup`. It makes the products, the prices, the customer portal and the address that Stripe calls, and prints `BILLING_STRIPE_WEBHOOK_SECRET`. That goes into `.env` too. The last line says whether anybody could buy. As long as nobody can, the command ends with an error: do what the line says and run it again. Then start the service again.
 3. Run `./service.sh billing check`. It compares what stands at Stripe with what is sold here. Run it again whenever something about money looks wrong. It also asks Stripe about every plan anew.
 4. Sign up as a customer would, buy a plan, change it, and cancel it.
 
@@ -87,7 +87,7 @@ People who signed up while there were no plans have no date on which their trial
 
 Once a month, save the invoices and the report on payouts from the Dashboard for your books.
 
-A customer who needs more than the largest plan gets a price of their own: in the Dashboard, make another price for the product of the largest plan, and write `plan`, `interval` and `events` into its metadata, as the other prices have them, with a larger number of `events`. Then make their subscription with it. The limit follows that number.
+A customer who needs more than the largest plan gets a price of their own: in the Dashboard, make another price for the product of the largest plan, and write `plan`, `interval` and `events` into its metadata, as the other prices have them, with a larger number of `events`. Let them buy the largest plan here first, as everybody does, and then put that subscription on the new price. The limit follows that number, and their page says what they pay. Do not make a second subscription: they would pay for both, and it does not know its workspace. If there is one, you get a note that says what to do.
 
 ## Backups
 
