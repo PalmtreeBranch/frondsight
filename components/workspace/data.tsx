@@ -31,7 +31,7 @@ const accepted = ({ id, company, country, address, company_number, accepted_by, 
 /** Taking the data of a workspace along, erasing a part of it, and deleting all of it. For admins, and also while the workspace is locked. What it promises are the claims of the terms, word for word. */
 export async function DataSection({ workspace, member, standing }: TabProps) {
   const { id } = workspace, claims = facts(), [rows, agreements, goes] = await Promise.all([sitesOf(id), agreementsOf(id), goesAt(id, standing)]);
-  const sites = rows.map(site => ({ id: site.id, name: site.name, noun: site.account_noun })), [agreement, ...earlier] = agreements.map(accepted), backups = operator()?.backupDays;
+  const sites = rows.map(site => ({ id: site.id, name: site.name, noun: site.account_noun })), [agreement, ...earlier] = agreements.map(accepted), backups = operator()?.backupDays, plan = !!standing.plan && !standing.endedAt;
   return <>
     {goes && <Notice tone="warning" title={`Everything here is deleted on ${moment(goes)}`}>Download what you want to keep before then.{standing.state !== "suspended" && <> To keep all of it, <Link className={ui.link} href="?tab=plan">choose a plan</Link>.</>}</Notice>}
     {sites.length ? <>
@@ -49,8 +49,8 @@ export async function DataSection({ workspace, member, standing }: TabProps) {
     </Section>
     <Section title="Delete" hint={`${claims.deleting} ${claims.backups}`}>
       <div className={ui.group}>
-        {sites.map(site => <div key={site.id} className={ui.item}><span className={ui.itemText}><strong>{site.name}</strong></span><DeleteSite id={site.id} name={site.name} backups={backups} /></div>)}
-        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong></span><DeleteWorkspace id={id} name={workspace.name} email={member.email} backups={backups} paid={!!standing.plan && !standing.endedAt ? claims.refund : undefined} /></div>
+        {sites.map(site => <div key={site.id} className={ui.item}><span className={ui.itemText}><strong>{site.name}</strong></span><DeleteSite id={site.id} name={site.name} backups={backups} plan={plan} /></div>)}
+        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong></span><DeleteWorkspace id={id} name={workspace.name} email={member.email} backups={backups} paid={plan ? claims.refund : undefined} /></div>
       </div>
     </Section>
   </>;

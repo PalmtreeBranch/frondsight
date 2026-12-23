@@ -21,7 +21,7 @@ const TEXTS = { terms: { title: "Terms of service", read: "Read the terms" }, dp
 export const Texts = (given: { workspaceId: string; agreement: Accepted }) => <><Read kind="terms" {...given} /><Read kind="dpa" {...given} /></>;
 function Read({ workspaceId, agreement: { id, at, by, day }, kind }: { workspaceId: string; agreement: Accepted; kind: keyof typeof TEXTS }) {
   const [text, setText] = useState<string>(), { error, act } = useAct(), { title, read } = TEXTS[kind];
-  const keep = () => { const file = URL.createObjectURL(new Blob([text!], { type: "text/plain;charset=utf-8" })); save(file, `${title.toLowerCase().replaceAll(" ", "-")}-${day}.txt`); URL.revokeObjectURL(file); };
+  const keep = () => save(`data:text/plain;charset=utf-8,${encodeURIComponent(text!)}`, `${title.toLowerCase().replaceAll(" ", "-")}-${day}.txt`);
   return <Dialog onOpenChange={open => { if (open && !text) act(() => readAgreement(workspaceId, id), texts => setText(texts[kind])); }}>
     <DialogTrigger asChild><Button variant="secondary" size="sm" aria-label={`${read} of ${day}`}>{read}</Button></DialogTrigger>
     <DialogContent title={title} description={`Accepted on ${at}, by ${by}.`} style={{ width: "min(calc(100vw - var(--space-8)), 760px)" }}>

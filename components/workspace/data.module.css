@@ -1,2 +1,4 @@
 /* An agreement is longer than any screen. It scrolls on its own, so its title and what can be done with it stay in sight. */
 .text { max-height: min(56vh, 620px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 14px 16px; background: var(--surface-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The label of a field does not break the long name of a site by itself, and would push the field out of a phone. */
+.names { overflow-wrap: anywhere; }

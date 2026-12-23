@@ -5,7 +5,7 @@ import { deleteWorkspace, removeSite } from "@/app/actions/workspace";
 import type { Result } from "@/app/actions/run";
 import { useAct } from "@/components/app/act";
 import { useService, useToast } from "@/components/app/providers";
-import { ui } from "@/components/app/ui";
+import { cx, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
@@ -13,12 +13,13 @@ import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { ALONE_DAYS, CLOSE_DAYS } from "@/lib/billing/plans.ts";
 import { several } from "@/lib/format.ts";
+import styles from "./data.module.css";
 
-/** In days, when there are any. */
-interface Gone { id: string; name: string; backups?: number }
+interface Gone { id: string; name: string; /** For how many days there are copies, when there are any. */ backups?: number }
 
-export function DeleteSite({ id, name, backups }: Gone) {
-  return <Delete what="site" name={name} backups={backups} lead="It closes at once. Nobody can open it any more, and it takes in nothing." points={["Its plan and what you pay stay as they are."]} action={typed => removeSite(id, typed)} />;
+/** `plan` says whether the workspace has one that goes on. */
+export function DeleteSite({ id, name, backups, plan }: Gone & { plan: boolean }) {
+  return <Delete what="site" name={name} backups={backups} lead="It closes at once. Nobody can open it any more, and it takes in nothing." points={[plan && "The workspace keeps its plan, at the same price."]} action={typed => removeSite(id, typed)} />;
 }
 /** `paid` is what becomes of the money, when there is a plan. */
 export function DeleteWorkspace({ id, name, email, backups, paid }: Gone & { email: string; paid?: string }) {
@@ -34,7 +35,7 @@ function Delete({ what, name, email, backups, lead, points, action, then }: { wh
     <DialogTrigger asChild><Button variant={email ? "danger" : "secondary"} size="sm" aria-label={`Delete ${email ? "this workspace" : name}`}>Delete</Button></DialogTrigger>
     {/* Its button leaves with the row, so the page itself takes the focus. */}
     <DialogContent title={`Delete the ${what} ${name}?`} description={lead} onCloseAutoFocus={event => { if (!gone.current) return; event.preventDefault(); document.querySelector("main")?.focus({ preventScroll: true }); }}>
-      <form className={ui.form} onSubmit={event => { event.preventDefault(); const given = String(new FormData(event.currentTarget).get("password") ?? ""); act(() => action(typed, given), () => { gone.current = true; setOpen(false); toast(`The ${what} ${name} is deleted`); then?.(); }); }}>
+      <form className={cx(ui.form, styles.names)} onSubmit={event => { event.preventDefault(); const given = String(new FormData(event.currentTarget).get("password") ?? ""); act(() => action(typed, given), () => { gone.current = true; setOpen(false); toast(`The ${what} ${name} is deleted`); then?.(); }); }}>
         <ul className={ui.bullets} style={{ paddingTop: 0 }}>{[`${several(CLOSE_DAYS, "day")} later its data is deleted for good.${support ? ` Until then you can write to ${support} to get it back.` : ""}`, !!backups && `Copies in our backups are gone ${several(backups, "day")} after that at the latest.`, ...points].map(point => point && <li key={point}>{point}</li>)}</ul>
         <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
         {/* Without the address a browser takes the name above for that of the user, and keeps the password with it. */}
