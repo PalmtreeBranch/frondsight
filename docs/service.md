@@ -58,7 +58,7 @@ Signing up, a new password and every message to customers go by mail. After `SMT
 
 Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`. If it lands among the spam, the domain of the sender has no SPF, DKIM or DMARC yet. The company that sends the mail says which lines to add to the domain.
 
-Most mails are alerts and summaries. A workspace sends up to 500 of them a day. The rest is counted, and comes in one mail for each person when the day is over.
+Most mails are alerts and summaries. The alerts of a workspace send up to 500 a day. The rest is counted, and comes in one mail for each person when the day is over.
 
 ## Stripe
 
