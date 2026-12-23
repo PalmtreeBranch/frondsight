@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   return inLine("short", site, async () => {
     const body = parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "The body is not valid JSON." }, 400);
-    const { error, droppedProps, refused } = await recordIdentify(site, body);
-    return error ? json({ error }, refused ? 402 : 400) : json({ ok: true, droppedProps });
+    const { error, refused, ...told } = await recordIdentify(site, body);
+    return error ? json({ error }, refused ? 402 : 400) : json({ ok: true, ...told });
   });
 }

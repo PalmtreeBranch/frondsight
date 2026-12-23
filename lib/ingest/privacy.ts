@@ -144,6 +144,10 @@ export function cleanId(value: unknown, guard = true): { id: string | null; reje
   return { id, rejected: false };
 }
 
+/** Whom a message from a server is about. Both ways of writing the names are common. */
+export interface NamesIds { accountId?: unknown; account_id?: unknown; userId?: unknown; user_id?: unknown }
+export const idsOf = (input: NamesIds, guard = true) => ({ account: cleanId(input.accountId ?? input.account_id, guard), user: cleanId(input.userId ?? input.user_id, guard) });
+
 export function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.slice(0, 80 + MARGIN), name = cleanText(text.trim(), 80).replace(/\s+/g, " ").trim();

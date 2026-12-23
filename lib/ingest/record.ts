@@ -13,17 +13,22 @@ import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
-import { attributeAccounts, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
+import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, LOCAL, setAttribution, type Attribution } from "./origin.ts";
-import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, scrubPath } from "./privacy.ts";
+import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
+import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { signal } from "./signals.ts";
-import { claimVisits, linkVisit, visitKey } from "./visit.ts";
+import { claimVisits, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
+/** The visit that is going on. For somebody who is signed in also what is known of them, which always gives a row. */
+const RUNNING = `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
+       where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`;
+const SIGNED_IN = `select r.*, ${KNOWN} from (values (1)) as one (n) ${looking("$4")} left join lateral (${RUNNING}) r on true`;
 /** About how many bytes a visit takes. The room of its events is large enough for it, so it counts only where no event comes along. */
 const VISIT = 500;
 
@@ -35,6 +40,8 @@ export interface BrowserHit {
   ci?: string; ui?: string;
   /** 1 on the page where the visitor just agreed to a lasting id. */
   vn?: number;
+  /** With "$identify": what is said about the user. `p` is about the account. */
+  up?: unknown;
 }
 
 export type HitResult = "ok" | "bot" | "host" | "invalid";
@@ -145,21 +152,26 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
 
   await patient(again => storing(site, async db => {
-    const gone = await goneAmong(db, site.id, { account: [sentAccount], user: [sentUser] });
+    const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
-    const userId = gone("account", sentAccount) || gone("user", sentUser) ? null : sentUser;
-    const accountId = gone("account", sentAccount) ? null : sentAccount ?? (userId ? (await db.query("select account_id from frondsight.users where site_id = $1 and id = $2", [site.id, userId])).rows[0]?.account_id ?? null : null);
-    if (name === "$identify" && !userId && !accountId) return;
+    const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
+    if (name === "$identify" && !userId && !named) return;
     const campaign = await campaignOf(db, site.id, cleanCampaign(given.uc), cleanCampaignId(given.ui));
     const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: campaign.name, clickId });
     const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: campaign.name, referrer_host: outside, landing_path: path }) ?? autoChannel;
 
     // Two beacons from one page can arrive together; without the lock each would open a session.
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
-    const running = (await db.query(
-      `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
-       where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`,
-      [site.id, known, now])).rows[0];
+    const found = (await db.query(userId ? SIGNED_IN : RUNNING, [site.id, known, now, ...(userId ? [userId] : [])])).rows[0], running = found?.id ? found : undefined;
+    let accountId: string | null = named ?? found?.home ?? null;
+    // Somebody who was an account by themself until now is in one from here on. That is no other person.
+    const alone: string | null = userId ? (found.alone ? userId : null) : running?.account_id ?? null;
+    if (named && alone && named !== alone) {
+      if (!(await join(db, site.id, alone, named, false))) { if (userId) accountId = alone; }
+      else if (running?.account_id === alone) running.account_id = named;
+    }
+    // The page may have named the account before. Else the user is one, where people do not share accounts.
+    if (userId && !accountId) accountId = ((running?.user_id ?? userId) === userId && running?.account_id) || itself(site, userId, found);
     const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
@@ -199,9 +211,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 
     if (userId || accountId) {
-      const accountProps = isIdentify ? props : {};
-      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: accountProps, trusted: false });
-      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, trusted: false });
+      const about = isIdentify ? cleanProps(hit.up, guard).props : {};
+      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? about : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
+      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: about, trusted: false });
       if (!session?.account_id || !session.user_id) await claimVisits(db, site.id, { sessionId, visitorId }, userId, accountId);
     }
     if (accountId && name === site.signup_event) await markCreated(db, site.id, accountId, now);
@@ -210,16 +222,18 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   return "ok";
 }
 
-export interface ServerEvent {
-  event?: unknown; timestamp?: unknown; accountId?: unknown; userId?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown;
+export interface ServerEvent extends NamesIds {
+  event?: unknown; timestamp?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown;
 }
 
-export interface ServerResult { accepted: number; duplicates: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
+export interface ServerResult { accepted: number; duplicates: number; erased: number; /** Events that named a visit which is not here. */ unknownVisits: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
+
+const NO_VISIT = "visit is not known here. Send what frondsight.visit says on the page, or an accountId or userId.";
 
 export async function recordServerEvents(site: Site, events: ServerEvent[], now = new Date()): Promise<ServerResult> {
-  const result: ServerResult = { accepted: 0, duplicates: 0, erased: 0, errors: [], droppedProps: [] };
+  const result: ServerResult = { accepted: 0, duplicates: 0, erased: 0, unknownVisits: 0, errors: [], droppedProps: [] };
   const dropped = new Set<string>();
-  const checked: (StoredEvent & { visit: string | null; index: number })[] = [];
+  const checked: (StoredEvent & { /** What names the visit, and "" when that is no name at all. */ visit: string | null; index: number })[] = [];
   events.forEach((input, index) => {
     const fail = (message: string) => { result.errors.push({ index, message }); };
     if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Each event must be an object.");
@@ -227,10 +241,10 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     if (!name || name.startsWith("$")) return fail("event is required and cannot start with $.");
     const ts = input.timestamp === undefined || input.timestamp === null ? now : readTime(input.timestamp, now);
     if (typeof ts === "string") return fail(`timestamp ${ts}.`);
-    const account = cleanId(input.accountId, site.privacy_guard), user = cleanId(input.userId, site.privacy_guard);
+    const { account, user } = idsOf(input, site.privacy_guard), visit = input.visit === undefined || input.visit === null || input.visit === "" ? null : visitKey(input.visit) ?? "";
     if (account.rejected) return fail("accountId looks like personal data or is too long. Send your own internal id.");
     if (user.rejected) return fail("userId looks like personal data or is too long. Send your own internal id.");
-    if (!account.id && !user.id) return fail("Send accountId, userId or both.");
+    if (!account.id && !user.id && visit === null) return fail("Send accountId, userId or visit.");
     let revenue: number | null = null, currency: string | null = null;
     if (input.revenue !== undefined && input.revenue !== null) {
       const amount = input.revenue;
@@ -247,7 +261,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     const { props, dropped: left } = cleanProps(input.props, site.privacy_guard);
     left.forEach(key => dropped.add(key));
     checked.push({
-      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props, revenue, currency, visit: visitKey(input.visit),
+      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props, revenue, currency, visit,
       path: typeof input.path === "string" ? scrubPath(input.path) : null,
       dedupe: given !== undefined && given !== null && given !== "" ? `s:${dedupeId(String(given))}` : null,
     });
@@ -256,41 +270,57 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
   const full = await refusals(site, "key", checked, event => event.ts), stopped = [...full.values()].find(no => no.reason !== "full");
   // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
   if (stopped) { for (const event of checked) countUsage(site.workspace_id, event.ts, { refused: 1 }); return { ...result, refused: stopped.text }; }
+  let news = false;
   if (checked.length) Object.assign(result, await storing(site, async db => {
-    let accepted = 0, duplicates = 0, erased = 0;
-    const gone = await goneAmong(db, site.id, { account: checked.map(event => event.accountId), user: checked.map(event => event.userId) });
-    const lonely = checked.filter(event => !event.accountId && event.userId).map(event => event.userId);
-    const accountOf = new Map(lonely.length ? (await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, lonely])).rows.map(row => [row.id, row.account_id]) : []);
-    const touches = new Touches(), created = new Map<string, Date>(), visits: [key: string, account: string, user: string | null, named: boolean][] = [];
+    let accepted = 0, duplicates = 0, erased = 0, unknownVisits = 0;
+    const who = await sortOut(db, site, checked.map(event => ({ account: event.accountId, user: event.userId })));
+    const visits = await visitsOf(db, site.id, [...new Set(checked.flatMap(event => event.visit || []))]);
+    const touches = new Touches(), created = new Map<string, Date>(), credits: [key: string, account: string | null, user: string | null, named: boolean][] = [], leads = new Map<string, boolean>(), strange: ServerResult["errors"] = [];
     // What is stored already needs no room, such as when a server sends again because it never heard the answer.
     const refused: ServerResult["errors"] = [], ids = [...full.keys()].flatMap(event => event.dedupe ?? []), stored = new Set(ids.length ? (await db.query("select dedupe_key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, ids])).rows.map(row => row.dedupe_key) : []);
     for (const event of checked) {
-      const userId = gone("user", event.userId) ? null : event.userId ?? null, accountId = event.accountId ?? accountOf.get(userId) ?? null;
-      if (gone("account", event.accountId) || (!userId && !accountId)) { erased++; continue; }
-      const { kind, ...props } = event.props ?? {}, no = full.get(event), lead = event.name === LEAD && event.revenue === null;
-      const saved = no && !(lead || stored.has(event.dedupe)) ? { added: false, missing: true }
-        : lead ? await saveLead(db, site, { id: event.dedupe ?? null, source: "server", at: event.ts, kind: cleanName(kind), status: null, path: event.path ?? null, props, userId, accountId, visit: event.visit, attribution: null }, now, !!no) : { added: await insertEvent(db, { ...event, userId, accountId }) };
+      const sent = event.accountId ?? event.userId, visit = event.visit ? visits.get(event.visit) : undefined, lead = event.name === LEAD && event.revenue === null;
+      if (who.erased(event.accountId, event.userId)) { erased++; continue; }
+      const userId = (sent ? !who.gone("user", event.userId) && event.userId : visit?.userId) || null;
+      let accountId = who.of(event.accountId, sent ? userId : null, accountFrom(visit, userId));
+      if (event.visit !== null && !visit) unknownVisits++;
+      // A lead can be about a visit that its page could not tell of.
+      if (!sent && !visit && !(lead && event.visit)) { strange.push({ index: event.index, message: NO_VISIT }); continue; }
+      const { kind, ...props } = event.props ?? {}, no = full.get(event);
+      const saved: Awaited<ReturnType<typeof saveLead>> = no && !(lead || stored.has(event.dedupe)) ? { added: false, accountId, missing: true }
+        : lead ? await saveLead(db, site, { id: event.dedupe ?? null, source: "server", at: event.ts, kind: cleanName(kind), status: null, path: event.path ?? null, props, userId: sent ? userId : null, accountId: event.accountId ?? null, visit: event.visit || null, attribution: null }, now, !!no, who)
+          : { accountId, added: await insertEvent(db, { ...event, userId, accountId, sessionId: visit?.sessionId, visitorId: visit?.visitorId, country: visit?.country, device: visit?.device, hostname: visit?.hostname }) };
       if (saved.missing) { tally(db, event.ts, { refused: 1 }); refused.push({ index: event.index, message: no!.text }); continue; }
       if (!saved.added) { duplicates++; continue; }
       accepted++;
-      if (event.visit && accountId) visits.push([event.visit, accountId, userId, event.revenue !== null || lead]);
-      touches.add(accountId, userId, event.ts);
+      if (lead) { accountId = saved.accountId; if (accountId) leads.set(accountId, leads.get(accountId) || !!event.visit); }
+      else if (visit && sent) credits.push([event.visit!, accountId, userId, event.revenue !== null]);
+      if (sent) touches.add(accountId, userId, event.ts, madeOf(event.accountId, accountId, userId));
+      // Who is behind the visit was said by a browser, so this ties nobody to an account.
+      else { touches.add(accountId, null, event.ts); touches.add(null, userId, event.ts); }
       if (accountId && event.name === site.signup_event) { const known = created.get(accountId); created.set(accountId, known && known < event.ts ? known : event.ts); }
     }
     await touches.save(db, site.id);
     for (const [accountId, at] of created) { await markCreated(db, site.id, accountId, at); await attributeAccounts(db, site.id, accountId); }
-    for (const visit of visits) await linkVisit(db, site.id, ...visit);
-    return { accepted, duplicates, erased, ...(refused.length ? { errors: inOrder(result.errors, refused), refused: refused[0].message } : {}) };
+    for (const [accountId, named] of leads) await attributeAccounts(db, site.id, accountId, { named });
+    for (const credit of credits) await creditVisit(db, site.id, ...credit);
+    news = who.news;
+    return { accepted, duplicates, erased, unknownVisits, errors: inOrder(result.errors, refused, strange), ...(refused.length ? { refused: refused[0].message } : {}) };
   }));
+  if (news) nowShares(site);
   result.droppedProps = [...dropped];
   return result;
 }
 
-export interface IdentifyInput { accountId?: unknown; userId?: unknown; accountProps?: unknown; userProps?: unknown; accountCreatedAt?: unknown; attribution?: unknown; visit?: unknown }
+export interface IdentifyInput extends NamesIds { accountProps?: unknown; userProps?: unknown; accountCreatedAt?: unknown; attribution?: unknown; visit?: unknown }
+
+/** Whom a server has just described: the ids they go by here, both empty for somebody who was erased. `created` says that the account is new. */
+export interface Identified { account: string | null; user: string | null; visit: Credited | null; created: boolean }
+const NOBODY: Identified = { account: null, user: null, visit: null, created: false };
 
 /** Sets properties such as plan or vertical, without counting as activity. */
-export async function recordIdentify(site: Site, input: IdentifyInput, now = new Date()): Promise<{ error?: string; droppedProps: string[]; /** Nothing is wrong with the message, but there is no room. */ refused?: boolean }> {
-  const account = cleanId(input.accountId, site.privacy_guard), user = cleanId(input.userId, site.privacy_guard);
+export async function recordIdentify(site: Site, input: IdentifyInput, now = new Date()): Promise<{ error?: string; droppedProps: string[]; /** Nothing is wrong with the message, but there is no room. */ refused?: boolean } & Partial<Identified>> {
+  const { account, user } = idsOf(input, site.privacy_guard);
   if (account.rejected || user.rejected) return { error: "An id looks like personal data or is too long. Send your own internal id.", droppedProps: [] };
   if (!account.id && !user.id) return { error: "Send accountId, userId or both.", droppedProps: [] };
   const a = cleanProps(input.accountProps, site.privacy_guard), u = cleanProps(input.userProps, site.privacy_guard);
@@ -298,17 +328,22 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
   if (typeof createdAt === "string") return { error: `accountCreatedAt ${createdAt}.`, droppedProps: [] };
   const no = await refusal(site, "key", now);
   if (no) return { error: no.text, droppedProps: [], refused: true };
-  await storing(site, async db => {
-    const gone = await goneAmong(db, site.id, { account: [account.id], user: [user.id] });
-    if (gone("account", account.id)) return;
-    if (account.id) {
-      await touchAccount(db, site.id, { id: account.id, props: a.props, createdAt, trusted: true });
-      if (input.attribution && typeof input.attribution === "object") await setAttribution(db, site, account.id, input.attribution as Attribution, "api");
-      else if (createdAt) await attributeAccounts(db, site.id, account.id);
+  let news = false;
+  const told = await storing(site, async (db): Promise<Identified> => {
+    const who = await sortOut(db, site, [{ account: account.id, user: user.id }]);
+    if (who.erased(account.id, user.id)) return NOBODY;
+    const key = visitKey(input.visit), userId = who.gone("user", user.id) ? null : user.id, accountId = who.of(account.id, userId, key && !account.id ? accountFrom(await visitOf(db, site.id, key), userId) : null);
+    let created = false; news = who.news;
+    if (accountId) {
+      // Whoever is an account by themself is described by both.
+      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: madeOf(account.id, accountId, userId) });
+      if (input.attribution && typeof input.attribution === "object") await setAttribution(db, site, accountId, input.attribution as Attribution, "api");
+      else if (createdAt) await attributeAccounts(db, site.id, accountId);
     }
-    const userId = gone("user", user.id) ? null : user.id, visit = visitKey(input.visit);
-    if (userId) await touchUser(db, site.id, { id: userId, accountId: account.id, first: now, props: u.props, trusted: true });
-    if (visit && account.id) await linkVisit(db, site.id, visit, account.id, userId);
+    if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: u.props, trusted: true });
+    const visit = key ? await creditVisit(db, site.id, key, accountId, userId) : input.visit ? "unknown" : null;
+    return { account: accountId, user: userId, visit, created };
   });
-  return { droppedProps: [...new Set([...a.dropped, ...u.dropped])] };
+  if (news) nowShares(site);
+  return { ...told, droppedProps: [...new Set([...a.dropped, ...u.dropped])] };
 }

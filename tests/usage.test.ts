@@ -178,7 +178,7 @@ describe("a transaction that stores", () => {
     const all = await expectCounted(workspace); expect(all).toMatchObject({ browser: 3, events: 3 + 3 + 1 }); expect(all.browserBytes).toBe(browser.browserBytes);
   });
   it("takes up room for an account and for a person: all of a new one, and then by what it grew or shrank", async () => {
-    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000), room = async (run: (db: Queryable) => Promise<void>) => { const { bytes } = await usageOf(workspace); await storing(site, run); await written(true); return (await usageOf(workspace)).bytes - bytes; };
+    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000), room = async (run: (db: Queryable) => Promise<unknown>) => { const { bytes } = await usageOf(workspace); await storing(site, run); await written(true); return (await usageOf(workspace)).bytes - bytes; };
     const account = (over: object = {}) => room(db => touchAccount(db, "s1", { id: "acme", trusted: true, first: now, last: now, ...over })), user = (over: object = {}) => room(db => touchUser(db, "s1", { id: "u1", accountId: "acme", trusted: true, first: now, ...over }));
     // 100 for the row, then its texts: acme, {"plan": "pro"} and {plan}.
     expect(await account({ props: { plan: "pro" } })).toBe(125); expect(await account({ props: { plan: "pro" } })).toBe(0);
@@ -456,7 +456,7 @@ describe("the doors that want a key, on a hosted install", () => {
 
   it("judge every event by the month in which it happened", async () => {
     const { workspace, send, refused } = await open("active"); await used(workspace, last, full);
-    expect(await send("events", { events: [order(last), order(now), { event: "" }, order(last, { id: 1 })] })).toEqual({ status: 200, retry: null, accepted: 1, duplicates: 0, erased: 0, droppedProps: [], errors: [{ index: 0, message: said }, { index: 2, message: "event is required and cannot start with $." }, { index: 3, message: said }] });
+    expect(await send("events", { events: [order(last), order(now), { event: "" }, order(last, { id: 1 })] })).toEqual({ status: 200, retry: null, accepted: 1, duplicates: 0, erased: 0, unknownVisits: 0, droppedProps: [], errors: [{ index: 0, message: said }, { index: 2, message: "event is required and cannot start with $." }, { index: 3, message: said }] });
     expect(await refused()).toEqual([{ day: day(last), refused: 2 }]); expect(await sql("select count(*) as n from frondsight.accounts")).toEqual([{ n: 1 }]);
     // None was taken in, and one of them only because there is no room.
     expect(await send("events", [order(last), { event: "" }])).toEqual({ status: 402, retry: null, error: said }); expect(await send("events", { event: "" })).toMatchObject({ status: 400, accepted: 0, errors: [{ index: 0 }] });

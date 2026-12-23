@@ -14,6 +14,8 @@ beforeAll(async () => {
   await run(old.href, "create schema frondsight; comment on schema frondsight is 'an old install'; create table frondsight.migrations (id text primary key, ran_at timestamptz not null default now())",
     ...migrations.slice(0, since).flatMap(({ id, sql }) => [sql, `insert into frondsight.migrations (id) values ('${id}')`]),
     "insert into frondsight.sites (id, name, timezone, currency, hostnames, created_at) values ('s1', 'Shop', 'Europe/Stockholm', 'SEK', '{x.se}', '2026-01-02'), ('s2', 'Blog', 'Europe/Stockholm', 'SEK', '{y.se}', '2026-01-03')",
+    // Nobody ever named an account on the blog. This one was made by a payment.
+    "insert into frondsight.accounts (site_id, id) values ('s2', 'cus_a')",
     "update frondsight.sites set retention_months = 6 where id = 's2'",
     // One team: an admin whose app reads one site, and a viewer whose app reads all of them.
     "insert into frondsight.members (email, password_hash, role, created_at) values ('ann@example.com', 'x', 'admin', '2026-01-01'), ('vic@example.com', 'x', 'viewer', '2026-02-01')",
@@ -47,7 +49,7 @@ it("brings the data of the first version along", async () => {
   expect(await costs()).toEqual({ "spring-sale": 115, 'åre-"vår"-\\-50%': 8 });
   await saveSpend("s1", readSpend("Day,Campaign,Campaign ID,Cost\n2026-12-03,Brand,21837465910,20", site, { source: "google" }).rows);
   expect((await visits())[1]).toEqual(["brand", "21837465910", true]);
-  expect((await sql("select id, utm_source, utm_campaign from frondsight.accounts order by id")).map(row => [row.id, row.utm_source, row.utm_campaign])).toEqual([["a", "google", "spring-sale"], ["b", "google", null], ["c", "google", "brand"]]);
+  expect((await sql("select id, utm_source, utm_campaign from frondsight.accounts where site_id = 's1' order by id")).map(row => [row.id, row.utm_source, row.utm_campaign])).toEqual([["a", "google", "spring-sale"], ["b", "google", null], ["c", "google", "brand"]]);
 });
 
 it("keeps the promise of a shorter time, and knows from the first day whether a site has accounts", async () => {

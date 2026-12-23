@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql, type Queryable } from "../core/db.ts";
+import type { Site } from "../core/sites.ts";
 import { grown, tallyRoom } from "../usage/meter.ts";
 import { BROUGHT, NO_SOURCE, ORIGIN, visitOrigin } from "./origin.ts";
 import type { Props } from "./privacy.ts";
@@ -34,6 +35,28 @@ export async function visitorIds(siteId: string, ip: string, ua: string, at: num
   return { today, yesterday: nearMidnight ? hash(await saltFor(dayKey(at - DAY)), siteId, ip, ua) : null };
 }
 
+/**
+ * Who somebody is when only their user id is named.
+ *
+ * Where several people share an account, such as a company, a user stands for the account they are in. Where they do not, each
+ * user is an account by themself, under the same id (`accounts.is_user`). That people share accounts is said by your server,
+ * your database or an admin in the settings (`sites.own_accounts`), and never by a browser, where anyone can write anything.
+ * From then on a user alone makes no account any more. One who had become an account moves into the one that is named for them.
+ *
+ * Some call their users accounts on their server. So an account with the very id of a user is theirs, as long as the id is
+ * long enough that this is no chance: the account with number 12 is not the user with number 12.
+ */
+const UNIQUE_FROM = 8;
+export const isUnique = (id: string) => id.length >= UNIQUE_FROM;
+
+/** What is known of an id as a user: the account they are in, whether that is only themselves, whether they are in none yet, and whether there is an account under the same id. */
+export interface Known { home: string | null; alone: boolean; person: boolean; free: boolean; named: boolean }
+export const KNOWN = `coalesce(u.account_id, case when a.is_user or length(a.id) >= ${UNIQUE_FROM} then a.id end) as home, (a.is_user and coalesce(u.account_id, a.id) = a.id) is true as alone,
+  u.id is not null as person, u.id is not null and u.account_id is null as free, a.id is not null as named`;
+export const looking = (id: string) => `left join frondsight.users u on u.site_id = $1 and u.id = ${id} left join frondsight.accounts a on a.site_id = $1 and a.id = ${id}`;
+
+/** The account that a user is by themself, when no other is known. One that was named under the same short id is somebody else's. */
+export const itself = (site: Pick<Site, "own_accounts" | "accounts_fixed">, userId: string, known?: Known) => (site.own_accounts || (known?.named && !site.accounts_fixed) ? null : userId);
 export interface AccountTouch {
   id: string;
   /** When it was active. Left out when something is only being described, such as a plan that changed. */
@@ -43,54 +66,80 @@ export interface AccountTouch {
   trusted: boolean;
   /** Which connected database says so. An account that only ever came from one can leave with it. */
   database?: string;
+  /** True when it is a user by themself, under the same id, and false when your server or your database named it as an account. An account that is there already becomes a user only when a table of people says so. */
+  user?: boolean;
 }
+const IS_USER = "case when $9::boolean and $8::uuid is null then a.is_user else coalesce($9::boolean, a.is_user) end";
 
-export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch): Promise<void> {
+/** Gives back whether the account is new here. */
+export async function touchAccount(db: Queryable, siteId: string, touch: AccountTouch): Promise<boolean> {
   const { rows } = await db.query(
-    `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at, made_by)
-     values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7, $8)
+    `insert into frondsight.accounts as a (site_id, id, props, trusted_keys, created_at, first_seen_at, last_seen_at, made_by, is_user)
+     values ($1, $2, $3::jsonb, case when $4::boolean then array(select jsonb_object_keys($3::jsonb)) else '{}'::text[] end, $5, $6, $7, $8, $9::boolean is true)
      on conflict (site_id, id) do update set
        props = frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end),
        trusted_keys = case when a.trusted_keys @> excluded.trusted_keys or cardinality(a.trusted_keys) >= 100 then a.trusted_keys else array(select distinct unnest(a.trusted_keys || excluded.trusted_keys)) end,
        created_at = coalesce(excluded.created_at, a.created_at),
        first_seen_at = least(a.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(a.last_seen_at, excluded.last_seen_at),
-       made_by = case when a.made_by = excluded.made_by then a.made_by end
-     where (a.made_by is not null and a.made_by is distinct from excluded.made_by) or frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
+       made_by = case when a.made_by = excluded.made_by then a.made_by end,
+       is_user = ${IS_USER}
+     where a.is_user <> (${IS_USER}) or (a.made_by is not null and a.made_by is distinct from excluded.made_by) or frondsight.merge_props(a.props, excluded.props, case when $4::boolean then '{}'::text[] else a.trusted_keys end) is distinct from a.props
        or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100) or (excluded.created_at is not null and excluded.created_at is distinct from a.created_at)
-       or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' returning ${grown("accounts", "a", "before.id = a.id")}`,
-    [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null]);
+       or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' returning ${grown("accounts", "a", "before.id = a.id")}, a.xmax = 0 as fresh`,
+    [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null, touch.user ?? null]);
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
+  return rows[0]?.fresh === true;
 }
 
-export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in. It cannot move someone to another one. */ trusted: boolean }
+export interface UserTouch { id: string; accountId: string | null; first: Date; last?: Date; props?: Props; /** A browser can say whose account a new person is in, and add what nobody has said about them yet. It cannot move someone to another account, or change what is there. */ trusted: boolean }
 
 export async function touchUser(db: Queryable, siteId: string, touch: UserTouch): Promise<void> {
+  const props = "frondsight.merge_props(u.props, excluded.props, case when $7::boolean then '{}'::text[] else array(select jsonb_object_keys(u.props)) end)";
   const { rows } = await db.query(
     `insert into frondsight.users as u (site_id, id, account_id, props, first_seen_at, last_seen_at) values ($1, $2, $3, $4, $5, $6)
      on conflict (site_id, id) do update set
        account_id = case when $7::boolean then coalesce(excluded.account_id, u.account_id) else coalesce(u.account_id, excluded.account_id) end,
-       props = frondsight.merge_props(u.props, excluded.props, '{}'),
+       props = ${props},
        first_seen_at = least(u.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(u.last_seen_at, excluded.last_seen_at)
-     where not u.props @> excluded.props or (excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
-       or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute' returning ${grown("users", "u", "before.id = u.id")}`,
+     where ${props} is distinct from u.props or (excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
+       or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'
+     returning ${grown("users", "u", "before.id = u.id")}, u.account_id as account, (select o.account_id is null from frondsight.users o where o.site_id = u.site_id and o.id = u.id) as free`,
     [siteId, touch.id, touch.accountId, touch.props ?? {}, touch.first, touch.last ?? touch.first, touch.trusted]);
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
+  if (rows[0]?.free && rows[0].account) await bring(db, siteId, touch.id, rows[0].account);
+}
+
+/** What somebody did before anybody had said which account they are in belongs to it as well. So the account is as old as that, and nobody who comes back looks new. */
+async function bring(db: Queryable, siteId: string, userId: string, accountId: string) {
+  const visits = (await db.query("update frondsight.sessions set account_id = $3 where site_id = $1 and user_id = $2 and account_id is null returning id", [siteId, userId, accountId])).rows.map(row => row.id as string);
+  if (visits.length) for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and session_id = any($2) and account_id is null`, [siteId, visits, accountId]);
+  await db.query(
+    `update frondsight.accounts a set first_seen_at = least(a.first_seen_at, u.first_seen_at),
+       created_at = least(a.created_at, (select min(e.ts) from frondsight.events e where e.site_id = $1 and e.session_id = any($2) and e.name = (select signup_event from frondsight.sites where id = $1)))
+     from frondsight.users u where a.site_id = $1 and a.id = $3 and u.site_id = $1 and u.id = $4`, [siteId, visits, accountId, userId]);
+  if (visits.length) await attributeAccounts(db, siteId, accountId);
+}
+/** Puts somebody who is in no account into this one. */
+export async function settle(db: Queryable, siteId: string, userId: string, accountId: string) {
+  const { rows } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.id = $2 and u.account_id is null returning ${grown("users", "u", "before.id = u.id")}`, [siteId, userId, accountId]);
+  if (rows.length) { tallyRoom(db, rows[0].grown); await bring(db, siteId, userId, accountId); }
 }
 
 /** What happened in one batch, gathered per account and per person so that each row is written once. */
 export class Touches {
-  private readonly accounts = new Map<string, { first: Date; last: Date }>();
+  private readonly accounts = new Map<string, { first: Date; last: Date; user?: boolean }>();
   private readonly users = new Map<string, { first: Date; last: Date; accountId: string | null }>();
-  add(accountId: string | null, userId: string | null, at: Date) {
+  /** `user` is that of `touchAccount`. */
+  add(accountId: string | null, userId: string | null, at: Date, user?: boolean) {
     const wider = (seen: { first: Date; last: Date } | undefined) => ({ first: seen && seen.first < at ? seen.first : at, last: seen && seen.last > at ? seen.last : at });
-    if (accountId) this.accounts.set(accountId, wider(this.accounts.get(accountId)));
+    if (accountId) { const seen = this.accounts.get(accountId); this.accounts.set(accountId, { ...wider(seen), user: seen?.user === false ? false : user ?? seen?.user }); }
     if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
   }
   /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
   async save(db: Queryable, siteId: string, database?: string) {
-    for (const [id, { first, last }] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, first, last, trusted: true, database });
+    for (const [id, touch] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, ...touch, trusted: true, database });
     for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
   }
 }

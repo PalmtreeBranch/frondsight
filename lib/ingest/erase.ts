@@ -31,35 +31,43 @@ const NOTHING: Erased = { found: false, events: 0 };
 const holds = async (db: Queryable, siteId: string, table: "accounts" | "users", column: "account_id" | "user_id", id: string) =>
   !!(await db.query(`select 1 where exists (select 1 from frondsight.${table} where site_id = $1 and id = $2) or exists (select 1 from frondsight.events where site_id = $1 and ${column} = $2)${table === "accounts" ? " or exists (select 1 from frondsight.stripe_customers where site_id = $1 and account_id = $2)" : ""}`, [siteId, id])).rowCount;
 
+/** Removes an account with all that is under it, and gives back how many events that were. */
+async function dropAccount(db: Queryable, siteId: string, accountId: string, people: string[]): Promise<number> {
+  const customers = (await db.query("select customer_id from frondsight.stripe_customers where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.customer_id as string);
+  // The marks go in first, so an event that arrives while the rest is being removed is already refused.
+  await forget(db, siteId, "account", [accountId]);
+  await forget(db, siteId, "user", people);
+  await forget(db, siteId, "customer", customers);
+  const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
+  await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
+  await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
+  for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
+  // A message that waits for its next try can name several accounts.
+  await db.query("delete from frondsight.sent where site_id = $1 and about -> 'accounts' ? $2", [siteId, accountId]);
+  await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
+  return events.rowCount ?? 0;
+}
+
 /** Everything known about one account and the people in it, removed for good. */
 export async function eraseAccount(siteId: string, accountId: string): Promise<Erased> {
   return tx(async db => {
     if (!(await holds(db, siteId, "accounts", "account_id", accountId))) return NOTHING;
-    const people = (await db.query("select id from frondsight.users where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.id as string);
-    const customers = (await db.query("select customer_id from frondsight.stripe_customers where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.customer_id as string);
-    // The marks go in first, so an event that arrives while the rest is being removed is already refused.
-    await forget(db, siteId, "account", [accountId]);
-    await forget(db, siteId, "user", people);
-    await forget(db, siteId, "customer", customers);
-    const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
-    await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
-    await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
-    for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
-    // A message that waits for its next try can name several accounts.
-    await db.query("delete from frondsight.sent where site_id = $1 and about -> 'accounts' ? $2", [siteId, accountId]);
-    await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
-    return { found: true, events: events.rowCount ?? 0 };
+    const people = (await db.query("select id from frondsight.users where site_id = $1 and account_id = $2 union select id from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, accountId])).rows.map(row => row.id as string);
+    return { found: true, events: await dropAccount(db, siteId, accountId, people) };
   }, { slow: true });
 }
 
 export async function eraseUser(siteId: string, userId: string): Promise<Erased> {
   return tx(async db => {
-    if (!(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
+    // Who is an account by themself goes with all that is under it, such as payments.
+    const alone = !!(await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, userId])).rowCount;
+    if (!alone && !(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
+    const paid = alone ? await dropAccount(db, siteId, userId, [userId]) : 0;
     await forget(db, siteId, "user", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
-    return { found: true, events: events.rowCount ?? 0 };
+    return { found: true, events: paid + (events.rowCount ?? 0) };
   }, { slow: true });
 }

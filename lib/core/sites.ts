@@ -10,6 +10,9 @@ export interface Site {
   retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[]; /** A subscription that ended within so many days was a mistake, not a customer who left. */ short_days: number; /** Whether the first visits from another site give a note. */ new_sites: boolean; /** The figure the overview begins with, see lib/aim.ts. */ aim: string | null;
   /** Visits may be looked at one by one. */ single_visits: boolean;
   /** Whether accounts are rated by how likely they are to pay. Null is by itself, which means where accounts are not single people. */ score: boolean | null; own_accounts: boolean;
+  /** Several people share an account, see lib/ingest/person.ts. An admin has said so, or the opposite, and what arrives does not change it. */ accounts_fixed: boolean;
+  /** Further hosts whose visits count as one with this site's. */ joined: string[];
+  /** The ids that ad platforms put on a click are kept, for visitors who agreed. */ keep_click_ids: boolean;
   /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
   /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
   /** Set while the history is being sorted by rules that were changed. */

@@ -4,6 +4,7 @@ import { at, from, hostedOn, insert, makeSite, reset, sql, stop } from "./helper
 import { brought } from "../lib/chores/arrivals.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
+import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { attributeAccounts } from "../lib/ingest/identity.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
@@ -259,5 +260,219 @@ describe("who buys without an account of yours", () => {
     await phone("08:00", "$pageview", AD); await phone("14:00", "$pageview", { k: "visit-02" }); await bought(site, "visit-02", "cus_2", "14:05");
     await tx(db => moveAccount(db, "s1", "cus_2", "a2"));
     expect(await account("a2")).toMatchObject({ created_at: at("2026-06-01T10:00:00Z"), channel: null, ...NOTHING });
+  });
+});
+
+describe("who somebody is", () => {
+  const AD = { u: "https://shop.example/pricing", us: "google", um: "cpc", uc: "spring" }, SIGNUP = "signup_completed";
+  const accounts = async () => (await sql("select id, is_user from frondsight.accounts order by id")).map(row => `${row.id}${row.is_user ? " (user)" : ""}`);
+  const userOf = async (id: string) => (await sql("select account_id, props from frondsight.users where id = $1", [id]))[0];
+  const visits = async () => (await sql("select user_id, account_id from frondsight.sessions order by started_at, user_id, id")).map(row => [row.user_id, row.account_id]);
+  const shares = async () => (await sql("select own_accounts from frondsight.sites"))[0].own_accounts;
+  const paid = (site: Site, details: Record<string, unknown>, id = "in_1", customer: string | null = "cus_1") => recordStripe(site, event("invoice.paid", { id, object: "invoice", amount_paid: 9_900, currency: "sek", customer, created: at("2026-12-02T10:00:00Z").getTime() / 1000, billing_reason: "subscription_create", ...details }, "2026-12-02T10:00:00Z"));
+
+  it("is an account by themself where a page and a server only ever name users", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", "$identify", { uid: "12" }); await laptop("10:06", SIGNUP, { uid: "12" });
+    expect(await account("12")).toMatchObject({ is_user: true, created_at: at("2026-12-01T10:06:00Z"), channel: "Paid search", utm_campaign: "spring" });
+    // The page, the server, a lead, a payment and a description of the user are all about this account.
+    await recordServerEvents(site, [{ event: "project_created", user_id: 12, timestamp: "2026-12-01T11:00:00Z" }], LATER);
+    await recordLeads(site, [{ kind: "Demo request", userId: "12", timestamp: "2026-12-01T12:00:00Z" }], LATER);
+    expect(await recordIdentify(site, { user_id: "12", userProps: { role: "owner" }, accountProps: { plan: "pro" } }, LATER)).toEqual({ droppedProps: [], account: "12", user: "12", visit: null, created: false });
+    await paid(site, { metadata: { user_id: "12" } }); await paid(site, { id: "in_2" }, "in_2");
+    expect(await accounts()).toEqual(["12 (user)"]); expect(await account("12")).toMatchObject({ props: { role: "owner", plan: "pro" } });
+    expect(await sql("select name, user_id, account_id from frondsight.events where source <> 'browser' order by ts, id")).toEqual([
+      { name: "project_created", user_id: "12", account_id: "12" }, { name: "lead", user_id: "12", account_id: "12" }, { name: "invoice_paid", user_id: null, account_id: "12" }, { name: "invoice_paid", user_id: null, account_id: "12" }]);
+    expect(await shares()).toBe(false);
+    expect((await sourceReport(site, resolveRange({ from: "2026-11-25", to: "2026-12-20" }, site.timezone, LATER), { by: "utm_campaign" })).rows[0]).toMatchObject({ value: "spring", signups: 1, customers: 1 });
+  });
+
+  it("moves into the account that a server names for them, with all they did and paid", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", SIGNUP, { uid: "12" }); await paid(site, { metadata: { user_id: "12" } });
+    await recordIdentify(site, { userId: "12", userProps: { role: "owner" }, accountProps: { plan: "pro", seats: 1 } }, LATER);
+    expect(await recordIdentify(site, { accountId: "acme", userId: "12", accountProps: { seats: 5 } }, LATER)).toMatchObject({ account: "acme", user: "12", created: false });
+    expect(await accounts()).toEqual(["acme"]); expect(await shares()).toBe(true);
+    // What was said about the person stays with them.
+    expect(await account("acme")).toMatchObject({ props: { plan: "pro", seats: 5 }, trusted_keys: ["plan", "seats"], channel: "Paid search", created_at: at("2026-12-01T10:05:00Z") }); expect(await userOf("12")).toEqual({ account_id: "acme", props: { role: "owner" } });
+    expect(await visits()).toEqual([["12", "acme"]]); expect(await sql("select distinct account_id from frondsight.events where account_id is not null")).toEqual([{ account_id: "acme" }]);
+    await paid(site, { id: "in_2" }, "in_2"); expect(await accounts()).toEqual(["acme"]);
+    // From now on a user alone makes no account. They wait until somebody says which one it is, and then their visits go along.
+    const phone = browser(site, { ip: "5.6.7.8" }); await phone("10:00", "$pageview", AD); await phone("10:05", "$identify", { uid: "13" });
+    expect(await accounts()).toEqual(["acme"]); expect(await visits()).toEqual([["12", "acme"], ["13", null]]);
+    await recordServerEvents(site, [{ event: SIGNUP, accountId: "beta", userId: "13", timestamp: "2026-12-01T10:06:00Z" }], LATER);
+    expect(await visits()).toEqual([["12", "acme"], ["13", "beta"]]); expect(await account("beta")).toMatchObject({ channel: "Paid search", is_user: false });
+  });
+
+  it("is not decided by a browser, which can be anybody's", async () => {
+    const site = await makeSite(), laptop = browser(site), stranger = browser(site, { ip: "6.6.6.6" });
+    await laptop("10:00", "$identify", { uid: "u1" }); await stranger("10:00", "$identify", { aid: "made-up", uid: "x" }); await stranger("10:01", "$pageview", { aid: "made-up-too" });
+    expect(await shares()).toBe(false);
+    // Somebody who paid stays where they are, whatever a page says. A server can still move them, also after a stranger wrote their id into a page.
+    await paid(site, { metadata: { user_id: "u1" } }); await stranger("11:00", "$identify", { aid: "mine", uid: "u1" }); await stranger("12:00", "$identify", { aid: "u1", uid: "y" });
+    expect(await userOf("u1")).toMatchObject({ account_id: "u1" }); expect((await sql("select account_id from frondsight.events where source = 'stripe'"))[0].account_id).toBe("u1");
+    await recordServerEvents(site, [{ event: "x", accountId: "acme", userId: "u1" }], LATER);
+    expect((await sql("select account_id from frondsight.events where source = 'stripe'"))[0].account_id).toBe("acme"); expect(await accounts()).not.toContain("u1 (user)");
+  });
+
+  it("goes along in the same visit when the page names the account a moment later", async () => {
+    const site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", "$identify", { uid: "u1" }); await laptop("10:06", "$identify", { uid: "u1", aid: "acme" }); await laptop("10:07", "$pageview", { uid: "u1", aid: "acme" });
+    // Another page names first the user and then only the account.
+    await phone("10:00", "$pageview", AD); await phone("10:05", "$identify", { uid: "u2" }); await phone("10:06", "$identify", { aid: "beta" });
+    expect(await accounts()).toEqual(["acme", "beta"]); expect((await visits()).sort()).toEqual([["u1", "acme"], ["u2", "beta"]]);
+    // And the other way around, the user stands for the account that the visit has.
+    const tablet = browser(site, { ip: "7.7.7.7" }); await tablet("10:00", "$identify", { aid: "gamma" }); await tablet("10:01", "$identify", { uid: "u3" });
+    expect(await userOf("u3")).toMatchObject({ account_id: "gamma" }); expect(await accounts()).toEqual(["acme", "beta", "gamma"]);
+  });
+
+  it("stays two people when two sign in one after the other", async () => {
+    const site = await makeSite(), shared = browser(site);
+    await shared("10:00", "$pageview", AD); await shared("10:05", "$identify", { uid: "u1" }); await shared("10:10", "$identify", { uid: "u2" }); await shared("10:11", "$pageview", { uid: "u2" });
+    expect(await visits()).toEqual([["u1", "u1"], ["u2", "u2"]]); expect(await accounts()).toEqual(["u1 (user)", "u2 (user)"]);
+  });
+
+  it("takes the account with number 12 for another one than the user with number 12", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", SIGNUP, { uid: "12" }); await laptop("10:06", "$identify", { uid: "12", p: { theme: "dark" } });
+    // The company with number 12 has nothing to do with the user with number 12, who was here before it was named.
+    expect(await recordServerEvents(site, [{ event: SIGNUP, accountId: "12", timestamp: "2026-12-05T10:00:00Z" }], LATER)).toMatchObject({ accepted: 1 });
+    expect(await account("12")).toMatchObject({ is_user: false, created_at: at("2026-12-05T10:00:00Z"), channel: null, props: {} });
+    expect(await visits()).toEqual([["12", null]]); expect(await userOf("12")).toMatchObject({ account_id: null });
+    await laptop("2026-12-06T10:00:00", "$pageview", { uid: "12" }); expect((await visits())[1]).toEqual(["12", null]);
+    // With the account it belongs to, everything of the user is found.
+    await recordIdentify(site, { accountId: "7", userId: "12" }, LATER); expect(await visits()).toEqual([["12", "7"], ["12", "7"]]);
+  });
+
+  it("goes by one id when a server calls its users accounts", async () => {
+    const id = "0b5c1f0e-user", other = "7d1e9a22-user", site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+    // The page was first, so nothing says yet that people share accounts.
+    await laptop("10:00", "$pageview", AD); await laptop("10:05", "$identify", { uid: id });
+    await recordServerEvents(site, [{ event: SIGNUP, accountId: id, timestamp: "2026-12-01T10:06:00Z" }], LATER);
+    expect(await shares()).toBe(false); expect(await account(id)).toMatchObject({ channel: "Paid search" });
+    // The server was first with an id that nobody knows. It could be a company, and the user who signs in under it says that it is not.
+    await recordServerEvents(site, [{ event: SIGNUP, accountId: other, timestamp: "2026-12-01T10:06:00Z" }], LATER); expect(await shares()).toBe(true);
+    await phone("10:00", "$pageview", AD); await phone("10:07", "$identify", { uid: other });
+    expect(await account(other)).toMatchObject({ channel: "Paid search" }); expect(await userOf(other)).toMatchObject({ account_id: other });
+    // And the page before the server, where people are known to share accounts.
+    const third = "c0ffee11-user", tablet = browser(site, { ip: "7.7.7.7" }); await tablet("10:00", "$pageview", AD); await tablet("10:05", "$identify", { uid: third });
+    expect(await account(third)).toBeUndefined();
+    await recordServerEvents(site, [{ event: SIGNUP, accountId: third, timestamp: "2026-12-01T10:06:00Z" }], LATER);
+    expect(await account(third)).toMatchObject({ channel: "Paid search" }); expect((await visits()).filter(([user, account]) => user !== account)).toEqual([]);
+  });
+
+  it("can be settled in the settings, and nothing that arrives changes that", async () => {
+    const alone = await makeSite("s1", { accounts_fixed: true }), shared = await makeSite("s2", { accounts_fixed: true, own_accounts: true });
+    // Each user is an account, also by a short number that the server calls an account.
+    await recordServerEvents(alone, [{ event: SIGNUP, accountId: 12, timestamp: "2026-12-01T10:06:00Z" }], LATER);
+    await browser(alone)("10:00", "$pageview", AD); await browser(alone)("10:05", "$identify", { uid: "12" });
+    expect(await account("12")).toMatchObject({ channel: "Paid search" }); expect(await shares()).toBe(false);
+    // And here nobody becomes one by themself.
+    await browser(shared)("10:05", "$identify", { uid: "12" });
+    expect(await sql("select 1 from frondsight.accounts where site_id = 's2'")).toEqual([]);
+  });
+
+  it("is erased as a whole, and does not come back", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$identify", { uid: "u1" }); await paid(site, { metadata: { user_id: "u1" } }); await recordServerEvents(site, [{ event: "x", userId: "u1" }], LATER);
+    expect(await eraseUser("s1", "u1")).toEqual({ found: true, events: 2 });
+    for (const table of ["accounts", "users", "events", "sessions", "stripe_customers"]) expect(await sql(`select 1 from frondsight.${table}`), table).toEqual([]);
+    expect(await recordServerEvents(site, [{ event: "x", userId: "u1" }, { event: "x", accountId: "u1" }], LATER)).toMatchObject({ accepted: 0, erased: 2 });
+    expect(await recordIdentify(site, { userId: "u1", accountProps: { plan: "pro" } }, LATER)).toMatchObject({ account: null, user: null });
+    expect(await paid(site, { id: "in_2", metadata: { user_id: "u1" } }, "in_2", null)).toBe("ignored");
+    await laptop("12:00", "$pageview", { uid: "u1" }); expect(await visits()).toEqual([[null, null]]); expect(await accounts()).toEqual([]);
+    // The account and its user are one, so the other way does the same.
+    await laptop("13:00", "$identify", { uid: "u2" }); await eraseAccount("s1", "u2"); await laptop("14:00", "$pageview", { uid: "u2" });
+    expect(await accounts()).toEqual([]); expect((await visits()).flat().filter(Boolean)).toEqual([]);
+  });
+
+  it("is as old as the user, who was here long before users were accounts", async () => {
+    const site = await makeSite(), at = "2026-11-03T09:00:00Z";
+    await sql("insert into frondsight.users (site_id, id, first_seen_at, last_seen_at) values ('s1', 'u1', $1, $1), ('s1', 'u2', $1, $1)", [at]);
+    const [{ id }] = await sql("insert into frondsight.sessions (id, site_id, visitor_id, user_id, started_at, last_at, pageviews, entry_path, exit_path, channel, device) values (gen_random_uuid(), 's1', 'dold', 'u1', $1, $1, 1, '/ad', '/ad', 'Paid search', 'Desktop') returning id", [at]);
+    await sql("insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id) values ('s1', $1, 'signup_completed', 'browser', 'dold', $2, 'u1')", [at, id]);
+    await browser(site)("10:00", "$pageview", { uid: "u1" }); await browser(site, { ip: "5.6.7.8" })("10:00", "$pageview", { uid: "u2" });
+    // The second one signed up on the server, and nobody knows when. So no day counts them as new.
+    expect(await sql("select id, created_at, first_seen_at, channel, landing_path from frondsight.accounts order by id")).toEqual([
+      { id: "u1", created_at: new Date(at), first_seen_at: new Date(at), channel: "Paid search", landing_path: "/ad" }, { id: "u2", created_at: null, first_seen_at: new Date(at), channel: null, landing_path: null }]);
+    expect((await visits()).map(([, account]) => account)).toEqual(["u1", "u1", "u2"]);
+  });
+
+  it("is told more about by a page, but nothing that is there is changed", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await recordIdentify(site, { accountId: "acme", userId: "u1", userProps: { role: "owner" }, accountProps: { plan: "pro" } }, LATER);
+    await laptop("10:00", "$identify", { uid: "u1", aid: "acme", up: { role: "admin", language: "sv", mail: "jo@example.com" }, p: { plan: "free", team: 4 } });
+    expect((await userOf("u1")).props).toEqual({ role: "owner", language: "sv" }); expect((await account("acme")).props).toEqual({ plan: "pro", team: 4 });
+    // Who is an account by themself is described by both.
+    const alone = await makeSite("s2"); await browser(alone)("10:00", "$identify", { uid: "u9", up: { role: "owner", plan: "free" }, p: { plan: "pro" } });
+    expect((await account("u9")).props).toEqual({ role: "owner", plan: "pro" });
+  });
+});
+
+describe("what a server hears back", () => {
+  it("is which account, user and visit it was about", async () => {
+    const site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+    await laptop("10:00", "$pageview", { k: "visit-01", us: "google", um: "cpc" }); await phone("10:00", "$pageview", { k: "visit-02", aid: "other" });
+    expect(await recordIdentify(site, { accountId: "a1", userId: "u1", accountCreatedAt: "2026-12-01T10:05:00Z", visit: "fs_visit_visit-01", accountProps: { plan: "pro", mail: "jo@example.com" } }, LATER))
+      .toEqual({ droppedProps: ["mail"], account: "a1", user: "u1", visit: "joined", created: true });
+    expect(await account("a1")).toMatchObject({ channel: "Paid search" });
+    expect(await recordIdentify(site, { accountId: "a1", visit: "fs_visit_visit-01" }, LATER)).toMatchObject({ user: null, visit: "joined", created: false });
+    for (const visit of ["fs_visit_visit-99", "visit-01", 7]) expect(await recordIdentify(site, { accountId: "a1", visit }, LATER), String(visit)).toMatchObject({ visit: "unknown" });
+    // A visit that belongs to somebody else already stays theirs.
+    expect(await recordIdentify(site, { accountId: "a1", visit: "fs_visit_visit-02" }, LATER)).toMatchObject({ visit: "taken" });
+    // Nobody knows which account this user is in.
+    expect(await recordIdentify(site, { userId: "u7" }, LATER)).toEqual({ droppedProps: [], account: null, user: "u7", visit: null, created: false });
+  });
+
+  it("finds the account behind a visit that knew only the user, and the other way around", async () => {
+    const site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+    await laptop("10:00", "$pageview", { k: "visit-01", us: "google", um: "cpc" }); await laptop("10:05", "$identify", { uid: "u1" });
+    expect(await recordIdentify(site, { accountId: "a1", accountCreatedAt: "2026-12-01T10:05:00Z", visit: "fs_visit_visit-01" }, LATER)).toMatchObject({ account: "a1", visit: "joined" });
+    expect(await account("a1")).toMatchObject({ channel: "Paid search" }); expect(await account("u1")).toBeUndefined();
+    await phone("10:00", "$pageview", { k: "visit-02", aid: "a2" });
+    expect(await recordIdentify(site, { userId: "u2", visit: "fs_visit_visit-02" }, LATER)).toMatchObject({ account: "a2", user: "u2", visit: "joined" });
+  });
+
+  it("credits the visit also when only the user is named", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("10:00", "$pageview", { k: "visit-01", us: "google", um: "cpc" });
+    await recordServerEvents(site, [{ event: "signup_completed", userId: "12", visit: "fs_visit_visit-01", timestamp: "2026-12-01T10:05:00Z" }], LATER);
+    expect(await account("12")).toMatchObject({ channel: "Paid search", created_at: at("2026-12-01T10:05:00Z") });
+    // Where people share accounts, the user is written to the visit, and the account follows as soon as it is known.
+    const team = await makeSite("s2", { own_accounts: true }), phone = browser(team, { ip: "5.6.7.8" });
+    await phone("10:00", "$pageview", { k: "visit-02", us: "bing", um: "cpc" });
+    await recordServerEvents(team, [{ event: "invited", userId: "13", visit: "fs_visit_visit-02", timestamp: "2026-12-01T10:05:00Z" }], LATER);
+    expect(await sql("select user_id, account_id from frondsight.sessions where site_id = 's2'")).toEqual([{ user_id: "13", account_id: null }]);
+    await recordServerEvents(team, [{ event: "signup_completed", userId: "13", accountId: "b1", timestamp: "2026-12-01T10:10:00Z" }], LATER);
+    expect(await account("b1")).toMatchObject({ channel: "Paid search", utm_source: "bing" });
+  });
+});
+
+describe("an event for a visit", () => {
+  it("belongs to the visit, and makes it neither longer nor richer", async () => {
+    const site = await makeSite(), phone = browser(site, { ua: PHONE });
+    await phone("10:00", "$pageview", { k: "visit-01", us: "google", um: "cpc" }); await phone("10:05");
+    const [before] = await sql("select * from frondsight.sessions");
+    // The second one says who it was, and that holds for the whole visit.
+    expect(await recordServerEvents(site, [{ event: "order_shipped", visit: "fs_visit_visit-01", timestamp: "2026-12-01T18:00:00Z" }, { event: "tip", accountId: "a1", visit: "fs_visit_visit-01", revenue: 5, timestamp: "2026-12-01T18:00:00Z" }], LATER)).toMatchObject({ accepted: 2, unknownVisits: 0, errors: [] });
+    expect(await sql("select name, session_id, visitor_id, account_id, country, device, hostname, channel from frondsight.events where source = 'server' order by name")).toEqual(
+      [["order_shipped", "a1"], ["tip", "a1"]].map(([name, account_id]) => ({ name, session_id: before.id, visitor_id: before.visitor_id, account_id, country: "SE", device: "Mobile", hostname: "shop.example", channel: "Paid search" })));
+    expect((await sql("select * from frondsight.sessions"))[0]).toEqual({ ...before, account_id: "a1" });
+  });
+
+  it("is refused by itself when the visit is not here, and the others are kept", async () => {
+    const site = await makeSite(); await browser(site)("10:00", "$pageview", { k: "visit-01" });
+    const result = await recordServerEvents(site, [{ event: "a", visit: "fs_visit_visit-01" }, { event: "b", visit: "fs_visit_visit-99" }, { event: "c", visit: "nonsense" }, { event: "d" }, { event: "e", accountId: "a1", visit: "fs_visit_visit-99" }, { event: "lead", props: { kind: "Form" }, visit: "fs_visit_visit-77" }], LATER);
+    const strange = "visit is not known here. Send what frondsight.visit says on the page, or an accountId or userId.";
+    expect(result).toEqual({ accepted: 3, duplicates: 0, erased: 0, unknownVisits: 4, droppedProps: [], errors: [{ index: 1, message: strange }, { index: 2, message: strange }, { index: 3, message: "Send accountId, userId or visit." }] });
+    expect((await sql("select name from frondsight.events where source = 'server' order by name")).map(row => row.name)).toEqual(["a", "e", "lead"]);
+  });
+
+  it("does not make true what a page said about people", async () => {
+    const site = await makeSite(), stranger = browser(site);
+    await recordServerEvents(site, [{ event: "x", accountId: "acme", userId: "u1" }], LATER);
+    await stranger("10:00", "$pageview", { k: "visit-01", aid: "mine", uid: "u1" });
+    await recordServerEvents(site, [{ event: "opened", visit: "fs_visit_visit-01" }], LATER);
+    expect(await sql("select account_id from frondsight.users where id = 'u1'")).toEqual([{ account_id: "acme" }]);
   });
 });

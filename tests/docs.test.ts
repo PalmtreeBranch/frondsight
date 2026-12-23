@@ -86,7 +86,7 @@ describe("examples", () => {
   it("sends events, accounts, leads and ad spend the way the server takes them", async () => {
     const site = await makeSite();
     expect(await recordServerEvents(site, body("events").events, now)).toMatchObject({ accepted: 1, errors: [], droppedProps: [] });
-    expect(await recordIdentify(site, JSON.parse(blocks(server, "json")[0]), now)).toEqual({ droppedProps: [] });
+    expect(await recordIdentify(site, JSON.parse(blocks(server, "json")[0]), now)).toEqual({ droppedProps: [], account: "org_1", user: null, visit: null, created: false });
     expect(await recordLeads(site, [body("leads")], now)).toEqual({ added: 1, updated: 0, erased: 0, errors: [], droppedProps: [] });
     expect((await sql("select status, channel, utm_campaign from frondsight.leads"))[0]).toEqual({ status: "new", channel: "Paid social", utm_campaign: "autumn-video" });
     expect(body("spend").rows.map((row: unknown) => parseSpend(row, site))).toMatchObject([{ channel: "Paid search", campaign: "spring-launch", amount: 250 }]);

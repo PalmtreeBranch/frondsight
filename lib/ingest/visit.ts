@@ -23,11 +23,15 @@ export async function claimVisits(db: Queryable, siteId: string, visit: { sessio
   if (rows.length) await creditAnew(db, siteId, rows.map(row => row.id));
 }
 
-export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** The page that was open. */ path?: string | null }
-const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId"`;
+export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** The page that was open. */ path?: string | null; country?: string | null; device?: string | null; hostname?: string | null }
+const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", s.country, s.device, s.hostname`;
 
-export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await db.query(
-  `select ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = $2`, [siteId, `b:${key}`])).rows[0] ?? null;
+/** The visits with these keys, as far as they are here. */
+export async function visitsOf(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
+  const { rows } = keys.length ? await db.query(`select e.dedupe_key as key, ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)`, [siteId, keys.map(key => `b:${key}`)]) : { rows: [] };
+  return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
+}
+export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await visitsOf(db, siteId, [key])).get(key) ?? null;
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 

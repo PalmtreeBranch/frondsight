@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
-import { forget, goneAmong } from "./erase.ts";
+import { forget } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
 import { attributeAccounts, creditAnew, touchAccount, touchUser } from "./identity.ts";
 import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
-import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
+import { accountFrom, madeOf, nowShares, sortOut, type People } from "./person.ts";
+import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
 
 /**
@@ -71,8 +72,9 @@ export interface ToldLead {
 /** Whether a lead says itself where it came from. Then that counts for its account too, also when nobody has said when the account began. */
 export const saysWhence = ({ visit, attribution }: Pick<ToldLead, "visit" | "attribution">) => !!(visit || attribution);
 
-/** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. */
-export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
+/** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. `who` is there when many come at once. */
+export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false, who?: People): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
+  who ??= await sortOut(db, site, [{ account: told.accountId, user: told.userId }]);
   if (told.id) await lock(db, `${site.id}:${told.id}`);
   const given = told.visit ? await visitOf(db, site.id, told.visit) : null, wanted = told.kind && kindKey(told.kind);
   // Something kept the page from telling about this visit, such as an ad blocker. Its name still says that two messages are about one lead.
@@ -86,8 +88,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   if (!known && onlyKnown) return { added: false, accountId: null, missing: true };
 
   const visit = known?.session_id ? await visitNow(db, site.id, known.session_id) : given;
-  const home = told.userId && !told.accountId ? (await db.query("select account_id from frondsight.users where site_id = $1 and id = $2", [site.id, told.userId])).rows[0]?.account_id : null;
-  const accountId: string | null = told.accountId ?? home ?? known?.account_id ?? visit?.accountId ?? null, own = !!visit && (!visit.accountId || visit.accountId === accountId);
+  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId)), own = !!visit && (!visit.accountId || visit.accountId === accountId);
   const userId: string | null = told.userId ?? known?.user_id ?? (own ? visit!.userId : null);
   // The visit says where it came from. When that visit is somebody else's, such as a partner who sends you a customer, the lead takes the answer along.
   const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [site.id, visit.sessionId])).rows[0])
@@ -107,7 +108,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   await mirror(db, site.id, id);
 
   if (known?.account_id && known.account_id !== accountId) await letGo(db, site.id, known.account_id, known);
-  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database });
+  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: madeOf(told.accountId, accountId, told.userId) });
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };
@@ -127,7 +128,7 @@ export async function dropLeads(db: Queryable, siteId: string, prefixes: string[
   return rows.length;
 }
 
-export interface LeadInput { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; accountId?: unknown; userId?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }
+export interface LeadInput extends NamesIds { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }
 export interface LeadResult { added: number; updated: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
 
 /** From your server. Sending the same id again tells more about the same lead: a status, or the account it became. */
@@ -144,7 +145,7 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     if (empty(input.id) && !kind && !visit) return fail("Send kind, id or visit.");
     const at = empty(input.timestamp) ? null : readTime(input.timestamp, now);
     if (typeof at === "string") return fail(`timestamp ${at}.`);
-    const account = cleanId(input.accountId, guard), user = cleanId(input.userId, guard);
+    const { account, user } = idsOf(input, guard);
     if (account.rejected) return fail("accountId looks like personal data or is too long. Send your own internal id.");
     if (user.rejected) return fail("userId looks like personal data or is too long. Send your own internal id.");
     if (!empty(input.attribution) && (typeof input.attribution !== "object" || Array.isArray(input.attribution))) return fail("attribution must be an object, such as { utm_source, utm_campaign }.");
@@ -155,12 +156,14 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
   const when = (lead: ToldLead) => lead.at ?? now, full = await refusals(site, "key", checked, when), stopped = [...full.values()].find(no => no.reason !== "full");
   // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
   if (stopped) { for (const lead of checked) countUsage(site.workspace_id, when(lead), { refused: 1 }); return { ...result, refused: stopped.text }; }
+  let news = false;
   if (checked.length) Object.assign(result, await storing(site, async db => {
-    const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Map<string, boolean>();
+    const who = await sortOut(db, site, checked.map(lead => ({ account: lead.accountId, user: lead.userId })), { leads: checked.map(lead => lead.id) }), accounts = new Map<string, boolean>();
+    news = who.news;
     let added = 0, updated = 0, erased = 0; const refused: LeadResult["errors"] = [];
     for (const lead of checked) {
-      if (gone("account", lead.accountId) || gone("lead", lead.id) || (gone("user", lead.userId) && !lead.accountId)) { erased++; continue; }
-      const no = full.get(lead), saved = await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
+      if (who.erased(lead.accountId, lead.userId) || who.gone("lead", lead.id)) { erased++; continue; }
+      const no = full.get(lead), saved = await saveLead(db, site, who.gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no, who);
       if (saved.missing) { tally(db, when(lead), { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
       if (saved.added) added++; else updated++;
       if (saved.accountId) accounts.set(saved.accountId, accounts.get(saved.accountId) || saysWhence(lead));
@@ -168,6 +171,7 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     for (const [id, named] of accounts) await attributeAccounts(db, site.id, id, { named });
     return { added, updated, erased, ...(refused.length ? { errors: inOrder(result.errors, refused), refused: refused[0].message } : {}) };
   }));
+  if (news) nowShares(site);
   return { ...result, droppedProps: [...dropped] };
 }
 
