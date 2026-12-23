@@ -1413,10 +1413,14 @@ describe("the operator's commands", () => {
     stripe.managed = true;
     process.env.BILLING_STRIPE_WEBHOOK_SECRET = "whsec_fake";
     stripe.endpoints.set("we_second", { ...structuredClone([...stripe.endpoints.values()][0]), id: "we_second" });
-    expect(wrongLines((await run(checkBilling)).said)[0]).toContain("there are 2 with this address, and each has a secret of its own");
+    const twice = [await run(checkBilling), await run(setUpBilling)];
+    for (const { said } of twice) expect(wrongLines(said)[0]).toContain("there are 2 with this address, and each has a secret of its own");
+    expect(twice.map(({ error }) => error)).toEqual([expect.stringContaining("1 thing is not right."), "1 thing is left to do by hand. The lines above say what."]);
     for (const url of ["http://localhost:3000", "https://localhost", "https://127.0.0.1:4150", "https://stats.localhost", "http://stats.example.com"]) {
       process.env.PUBLIC_URL = url;
-      expect((await run(setUpBilling)).said).toContain(`Webhook endpoint: Stripe cannot reach ${url}. To try it on your own computer, run \`stripe listen --forward-to ${url}/api/billing/webhook\` and set BILLING_STRIPE_WEBHOOK_SECRET to the secret it shows.`);
+      const { said, error } = await run(setUpBilling);
+      expect(error).toBeUndefined();
+      expect(said).toContain(`Webhook endpoint: Stripe cannot reach ${url}. To try it on your own computer, run \`stripe listen --forward-to ${url}/api/billing/webhook\` and set BILLING_STRIPE_WEBHOOK_SECRET to the secret it shows.`);
     }
     delete process.env.PUBLIC_URL;
     expect((await run(setUpBilling)).error).toBe("Set PUBLIC_URL first. Stripe has to know where this service is.");
