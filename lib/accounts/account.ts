@@ -5,7 +5,7 @@ import { one, sql, tx } from "../core/db.ts";
 import { forgetSite } from "../core/sites.ts";
 import { invitationsFor, type Asked } from "./invitations.ts";
 import { mustBeHosted } from "./links.ts";
-import { holdMine, ONLY_ADMIN, onlyAdmin, swapAddress } from "./people.ts";
+import { holdMe, holdMine, ONLY_ADMIN, onlyAdmin, swapAddress } from "./people.ts";
 
 /** One's own account on a hosted install: what it is in, what comes to it, and its end. */
 
@@ -37,8 +37,9 @@ export async function accountPage(memberId: string): Promise<AccountPage> {
 /** Takes oneself off the alerts and weekly summaries of a site. It is no error when that is done already. */
 export async function stopMessages(memberId: string, siteId: unknown): Promise<void> {
   mustBeHosted();
-  const [site] = await sql(`update frondsight.sites s set alert_emails = array_remove(s.alert_emails, m.email) from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id
-    where s.id = $1 and p.workspace_id = s.workspace_id and p.member_id = $2 and m.email = any(s.alert_emails) returning s.id`, [String(siteId), memberId]);
+  // The account first, as with every change that needs the address. Another tab can be confirming a new one.
+  const [site] = await tx(async db => (await db.query(`update frondsight.sites s set alert_emails = array_remove(alert_emails, $2) where id = $1 and $2 = any(alert_emails)
+    and exists (select 1 from frondsight.workspace_members p where p.workspace_id = s.workspace_id and p.member_id = $3) returning id`, [String(siteId), await holdMe(db, memberId), memberId])).rows);
   if (site) forgetSite(site.id);
 }
 

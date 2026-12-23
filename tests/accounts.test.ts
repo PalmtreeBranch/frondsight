@@ -379,6 +379,12 @@ describe("the account page", () => {
     for (const site of ["s1", "s1", "s2", "nowhere", undefined, { a: 1 }]) await stopMessages(jo.id, site);
     expect([(await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails]).toEqual([["sam@example.com"], ["jo@example.com"]]);
   });
+  it("stops the messages to the address that counts, also when it becomes another one at that moment", async () => {
+    const jo = await member(); await makeSite("s1", { workspace_id: jo.workspace, alert_emails: ["boss@example.com", "jo@example.com"] });
+    // Another tab has just confirmed the new address, and holds what it changes.
+    expect(await whileItWaits(() => stopMessages(jo.id, "s1"), `frondsight.members m, frondsight.sites s where m.id = '${jo.id}' and s.id = 's1'`, `update frondsight.members set email = 'new@example.com' where id = '${jo.id}'; update frondsight.sites set alert_emails = array_replace(alert_emails, 'jo@example.com', 'new@example.com')`)).toBe("done");
+    expect((await sql("select alert_emails from frondsight.sites"))[0].alert_emails).toEqual(["boss@example.com"]);
+  });
 });
 
 describe("deleting an account", () => {
