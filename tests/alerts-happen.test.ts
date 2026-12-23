@@ -111,6 +111,8 @@ describe("a message that comes late", () => {
   });
   it("is told by its event, however long the server slept", async () => {
     const { slack } = await shop(); await rule("event", EVERY, { created_at: ago(600) }); await happen({ event: "signup", accountId: "a", timestamp: ago(180).toISOString() }); await go(); expect(slack.seen[0].text).toMatch(/^Signup: a\nIt happened on \d+ \w+/);
+    // Somebody sends it once more an hour later. The sentence stands there already.
+    await sql("update frondsight.sent set at = at - interval '1 hour'"); const [{ id }] = await sql("select id from frondsight.sent"); expect(await sendAgain((await siteById("s1", true))!, id)).toEqual({ ok: true }); expect(slack.seen.pop()!.text.match(/It happened on/g)).toHaveLength(1);
   });
 });
 

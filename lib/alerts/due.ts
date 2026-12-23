@@ -96,7 +96,9 @@ export function lay(site: Site, row: Pick<Row, "rule" | "kind" | "events" | "abo
   const subject = went?.subject ?? begin + (row.subject ? fillLine(row.subject, values) : ours.ready ? ours.subject : fillLine(ours.subject, values)) + rest;
   const body = went ? went.body : row.body ? fill(row.body, values) : ours.ready ? [{ text: ours.body, filled: true as const }] : fill(ours.body, values), quiet = forPhone(ours);
   const lines = [...(about.lines ?? []), ...(more > 0 ? [{ text: `${more.toLocaleString("en-US")} more came within the minute`, ...(about.all && base ? { url: base + about.all } : {}) }] : [])];
-  const footer = [about.footer, late && about.time ? `It happened on ${about.time}${late === "first" ? ", and could not be sent before" : ""}.` : "", whose, credit].filter(Boolean).join("\n"), onPhone = row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true);
+  // Whoever gets it once more reads there when it happened, unless the words say so already.
+  const again = late === "again" && !/\{\{\s*time\s*\}\}/.test(row.body ?? ours.body), past = about.time && (late === "first" || again) ? `It happened on ${about.time}${again ? "" : ", and could not be sent before"}.` : "";
+  const footer = [about.footer, past, whose, credit].filter(Boolean).join("\n"), onPhone = row.body ? fillLine(row.body, values, true) : ours.ready ? ours.body : fillLine(quiet.body, values, true);
   return {
     note: { subject, intro: "", body, lines, ...(footer ? { footer } : {}), ...link() }, went: { subject, body },
     // A phone lies on the table: without the account, and without what your own properties say.
