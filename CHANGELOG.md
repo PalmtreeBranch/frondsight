@@ -6,6 +6,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 ## Next
 
+- **Counted differently from now on.** Without consent, an account gets the source of the first visit of its day from the same browser and network. Until now it got the visit in which somebody signed in, so the ad of the morning went without credit for the signup of the afternoon. Accounts that have a source keep it. [Read the numbers right](docs/attribution.md#read-the-numbers-right) says when this can be wrong.
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
 - Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
 - More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.

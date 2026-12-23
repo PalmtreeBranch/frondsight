@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql, type Queryable } from "../core/db.ts";
 import { grown, tallyRoom } from "../usage/meter.ts";
-import { BROUGHT, ORIGIN, visitOrigin } from "./origin.ts";
+import { BROUGHT, NO_SOURCE, ORIGIN, visitOrigin } from "./origin.ts";
 import type { Props } from "./privacy.ts";
 
 const DAY = 86_400_000;
@@ -102,26 +102,43 @@ export const markCreated = (db: Queryable, siteId: string, accountId: string, at
 /**
  * First-touch attribution. An account takes its channel from the first visit linked to it, or from a lead before that visit
  * which says itself where it came from, such as a phone call. Only what came before the account was created counts, or within
- * a day after. Without that rule, an old customer who signs in would look like a new "Direct" one.
+ * a day after. Without that rule, an old customer who signs in would look like a new "Direct" one. `named` is for a payment or
+ * a lead that says itself which visit it came from. Then the visits count too where nobody has said when the account began.
+ *
+ * Without consent we know a browser for one day. So when somebody came over an ad in the morning and signs up in the afternoon,
+ * the account takes the first visit of that day under the same id ("day"). That visit stays nobody's, because several people in
+ * one office can share an id. As soon as somebody else signed in under it that day, only the visit of the account itself counts.
  *
  * It also takes along what `BROUGHT` names, from the first visit there is, also when your own server or database said where it
  * came from. Without `accounts` it is about every account that has no source yet, and about the new ones. Older ones are looked
  * after by the chore in lib/chores/arrivals.ts.
  */
-export async function attributeAccounts(db: Queryable, siteId: string, accounts?: string | string[]) {
-  const open = "x.created_at is not null and ($2::text[] is null or x.id = any($2)) and (x.channel is null or (x.device is null and ($2 is not null or x.created_at > now() - interval '2 days')))", soon = "x.created_at + interval '1 day'";
-  const list = (names: readonly string[], row: string) => names.map(name => `${row}.${name}`).join(", "), first = "order by account_id, at, told_by desc";
+export async function attributeAccounts(db: Queryable, siteId: string, accounts?: string | string[], { named = false }: { named?: boolean } = {}) {
+  const open = "(x.created_at is not null or $3) and ($2::text[] is null or x.id = any($2)) and (x.channel is null or (x.device is null and ($2 is not null or x.created_at > now() - interval '2 days')))", soon = "coalesce(x.created_at + interval '1 day', 'infinity')";
+  const list = (names: readonly string[], row: string) => names.map(name => `${row}.${name}`).join(", "), visit = `${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")}, ${list(BROUGHT, "s")}`, first = "order by account_id, at, told_by desc";
   await db.query(
-    `with seen as materialized (
-       select s.account_id, s.started_at as at, 'visit' as told_by, ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")}, ${list(BROUGHT, "s")}
+    `with own as materialized (
+       select s.account_id, s.started_at as at, 'visit' as told_by, ${visit}, s.id as visit, s.visitor_id, s.user_id
        from frondsight.sessions s join frondsight.accounts x on x.site_id = s.site_id and x.id = s.account_id where s.site_id = $1 and ${open} and s.started_at <= ${soon}
        union all
-       select l.account_id, l.at, 'lead', ${list(ORIGIN, "l")}, ${list(BROUGHT, "s")}
+       select l.account_id, l.at, 'lead', ${list(ORIGIN, "l")}, ${list(BROUGHT, "s")}, s.id, s.visitor_id, s.user_id
        from frondsight.leads l join frondsight.accounts x on x.site_id = l.site_id and x.id = l.account_id left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id and (s.account_id is null or s.account_id = l.account_id)
        where l.site_id = $1 and l.channel is not null and ${open} and l.at <= ${soon}
+     ), seen as materialized (
+       select account_id, at, told_by, ${[...ORIGIN, ...BROUGHT].join(", ")} from own
+       union all
+       select o.account_id, s.started_at, 'day', ${visit} from own o cross join lateral (select * from frondsight.sessions d where d.site_id = $1 and d.visitor_id = o.visitor_id order by d.started_at limit 1) s
+       where o.visitor_id not like 'p%' and s.id <> o.visit and not exists (select 1 from frondsight.sessions e where e.site_id = $1 and e.visitor_id = o.visitor_id
+         and coalesce(e.account_id, e.user_id) is not null and (e.account_id = o.account_id) is not true and (e.user_id = o.user_id) is not true)
      ), told as (select distinct on (account_id) * from seen ${first}), came as (select distinct on (account_id) * from seen where device is not null ${first})
      update frondsight.accounts a set ${ORIGIN.map(name => `${name} = case when a.channel is null then t.${name} else a.${name} end`).join(", ")}, attributed_by = case when a.channel is null then t.told_by else a.attributed_by end,
        ${BROUGHT.map(name => `${name} = case when a.device is null then c.${name} else a.${name} end`).join(", ")}
      from told t left join came c on c.account_id = t.account_id
-     where a.site_id = $1 and a.id = t.account_id and (a.channel is null or (a.device is null and c.device is not null))`, [siteId, accounts === undefined ? null : [accounts].flat()]);
+     where a.site_id = $1 and a.id = t.account_id and (a.channel is null or (a.device is null and c.device is not null))`, [siteId, accounts === undefined ? null : [accounts].flat(), named]);
+}
+
+/** For accounts whose credit for the day may no longer hold. Somebody had said which visit was theirs, or they would have none. */
+export async function creditAnew(db: Queryable, siteId: string, accounts: string[]) {
+  const { rows } = await db.query(`update frondsight.accounts set ${NO_SOURCE} where site_id = $1 and id = any($2) and attributed_by = 'day' returning id`, [siteId, accounts]);
+  if (rows.length) await attributeAccounts(db, siteId, rows.map(row => row.id), { named: true });
 }

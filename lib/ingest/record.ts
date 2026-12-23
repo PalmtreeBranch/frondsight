@@ -261,7 +261,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     const gone = await goneAmong(db, site.id, { account: checked.map(event => event.accountId), user: checked.map(event => event.userId) });
     const lonely = checked.filter(event => !event.accountId && event.userId).map(event => event.userId);
     const accountOf = new Map(lonely.length ? (await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, lonely])).rows.map(row => [row.id, row.account_id]) : []);
-    const touches = new Touches(), created = new Map<string, Date>(), visits: [string, string, string | null][] = [];
+    const touches = new Touches(), created = new Map<string, Date>(), visits: [key: string, account: string, user: string | null, named: boolean][] = [];
     // What is stored already needs no room, such as when a server sends again because it never heard the answer.
     const refused: ServerResult["errors"] = [], ids = [...full.keys()].flatMap(event => event.dedupe ?? []), stored = new Set(ids.length ? (await db.query("select dedupe_key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, ids])).rows.map(row => row.dedupe_key) : []);
     for (const event of checked) {
@@ -273,7 +273,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       if (saved.missing) { tally(db, event.ts, { refused: 1 }); refused.push({ index: event.index, message: no!.text }); continue; }
       if (!saved.added) { duplicates++; continue; }
       accepted++;
-      if (event.visit && accountId) visits.push([event.visit, accountId, userId]);
+      if (event.visit && accountId) visits.push([event.visit, accountId, userId, event.revenue !== null || lead]);
       touches.add(accountId, userId, event.ts);
       if (accountId && event.name === site.signup_event) { const known = created.get(accountId); created.set(accountId, known && known < event.ts ? known : event.ts); }
     }

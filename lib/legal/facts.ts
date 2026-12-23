@@ -69,9 +69,9 @@ export function facts() {
 
     // What is seen of a visitor. Annex II in dpa.ts names the same things in full.
     visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the region and the city, the device, the browser and the operating system. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
-    // Only the visit of a signup is credited without an agreed id. When lib/ingest/visit.ts credits its whole day, these two say that.
-    ties: "One more line of yours says who is signed in, and ties a customer to that visit. When a visitor agreed to be remembered, to all their earlier visits too.",
-    cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser. Without that, whoever comes back on another day counts as new, and only the visit in which somebody signs up is credited.",
+    // Without an agreed id, the first visit of the day gets the credit for a signup. `attributeAccounts` in lib/ingest/identity.ts does that.
+    ties: "One more line of yours says who is signed in, and ties a customer to the visit that brought them.",
+    cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser. Without that, whoever comes back on another day counts as new, and only the day of the signup is known.",
 
     // Privacy.
     region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",

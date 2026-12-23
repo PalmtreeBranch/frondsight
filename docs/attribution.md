@@ -105,7 +105,8 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 
 ## Read the numbers right
 
-- Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
+- Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
+- **One day.** Without consent we know a browser for one day. An account gets the source of the first visit of that day from the same browser and network. Two people with the same browser behind one address can be taken for one, so one may get the credit of the other. The page of the account says so. Once two of them signed in on the same day, each account keeps the visit in which that happened. A day begins and ends at midnight UTC.
 - Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
 - Payments that name no account count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).

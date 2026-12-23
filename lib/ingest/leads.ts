@@ -4,7 +4,7 @@ import type { Site } from "../core/sites.ts";
 import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { forget, goneAmong } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
-import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
+import { attributeAccounts, creditAnew, touchAccount, touchUser } from "./identity.ts";
 import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
 import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
 import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
@@ -36,8 +36,9 @@ const mirror = async (db: Queryable, siteId: string, id: string, hostname: strin
      path = excluded.path, channel = excluded.channel, country = coalesce(excluded.country, e.country), device = coalesce(excluded.device, e.device), props = excluded.props
    where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props) ${toCount("e", true)}`, [siteId, id, hostname])).rows);
 
-/** An account that took its source from this lead looks for another one, once the lead turns out not to be about it. */
+/** An account that took its source from this lead, or from the day of its visit, looks for another one, once the lead turns out not to be about it. */
 async function letGo(db: Queryable, siteId: string, accountId: string, lead: Origin) {
+  await creditAnew(db, siteId, [accountId]);
   const { rowCount } = await db.query(
     `update frondsight.accounts set ${NO_SOURCE}
      where site_id = $1 and id = $2 and attributed_by = 'lead' and (${ORIGIN.join(", ")}) is not distinct from (${ORIGIN.map((_, i) => `$${i + 3}`).join(", ")})`, [siteId, accountId, ...ORIGIN.map(name => lead[name])]);
@@ -66,6 +67,9 @@ export interface ToldLead {
   /** Which connected database says so, and what its row said, so that one that says the same again costs nothing. */
   database?: string; mark?: string;
 }
+
+/** Whether a lead says itself where it came from. Then that counts for its account too, also when nobody has said when the account began. */
+export const saysWhence = ({ visit, attribution }: Pick<ToldLead, "visit" | "attribution">) => !!(visit || attribution);
 
 /** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. */
 export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
@@ -152,16 +156,16 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
   // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
   if (stopped) { for (const lead of checked) countUsage(site.workspace_id, when(lead), { refused: 1 }); return { ...result, refused: stopped.text }; }
   if (checked.length) Object.assign(result, await storing(site, async db => {
-    const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Set<string>();
+    const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Map<string, boolean>();
     let added = 0, updated = 0, erased = 0; const refused: LeadResult["errors"] = [];
     for (const lead of checked) {
       if (gone("account", lead.accountId) || gone("lead", lead.id) || (gone("user", lead.userId) && !lead.accountId)) { erased++; continue; }
       const no = full.get(lead), saved = await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
       if (saved.missing) { tally(db, when(lead), { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
       if (saved.added) added++; else updated++;
-      if (saved.accountId) accounts.add(saved.accountId);
+      if (saved.accountId) accounts.set(saved.accountId, accounts.get(saved.accountId) || saysWhence(lead));
     }
-    for (const id of accounts) await attributeAccounts(db, site.id, id);
+    for (const [id, named] of accounts) await attributeAccounts(db, site.id, id, { named });
     return { added, updated, erased, ...(refused.length ? { errors: inOrder(result.errors, refused), refused: refused[0].message } : {}) };
   }));
   return { ...result, droppedProps: [...dropped] };
@@ -181,7 +185,7 @@ export async function tieLead(site: Site, id: string, accountId: string | null):
     await db.query("update frondsight.leads set account_id = $3 where site_id = $1 and id = $2", [site.id, id, now]);
     await mirror(db, site.id, id);
     if (lead.account_id && lead.account_id !== now) await letGo(db, site.id, lead.account_id, lead);
-    if (now) await attributeAccounts(db, site.id, now);
+    if (now) await attributeAccounts(db, site.id, now, { named: !!accountId });
   });
 }
 
