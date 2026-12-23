@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
 import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
@@ -52,6 +53,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
           <td><span className={ui.share}><span className={ui.track} aria-hidden="true"><i style={{ width: `${(row.count / totals.count) * 100}%` }} /></span>{percent(row.count / totals.count)}</span></td><td className={ui.num}>{count(row.count)}</td><td className={ui.num}>{row.people ? count(row.people) : ""}</td>
         </tr>)}</Table>
         {split.values > 25 && !numbers && <p className={ui.hint}>The 25 most common of {count(split.values)} are shown. The file has {split.values > 5000 ? "the first 5,000" : "all of them"}.</p>}
+        <PlacesCredit by={by} />
       </Section>
       <div className={accounts.length ? ui.split : undefined}>
         <Section title="Latest" hint="As they came in, so you can check that everything arrives."><div className={ui.card}><ul className={ui.timeline}>{latest.map(event => <li key={event.id} className={cx(ui.event, ui.dated)}>

@@ -12,6 +12,7 @@ import { LinkButton } from "@/components/app/link-button";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
 import { Sorting } from "@/components/app/sorting";
 import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
@@ -104,6 +105,7 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
       {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={withQuery(`/${site.id}/revenue`, query, { view: "recurring", split: by, by: null, goal: null, sort: null })}>See what became of all customers from a source</Link>.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
       {by === "utm_campaign" && shown.some(row => numberIn(row.value)) && <p className={ui.hint}>An ad that says only the number of its campaign is listed by that number. <Link className={ui.link} href={`${path}?view=links#campaigns`}>Give it a name</Link>, or bring in what the ads cost with the column Campaign ID.</p>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
       {!Object.keys(filters).length && totals.visitors >= 20 && report.direct / totals.visitors > .4 && <p className={ui.hint}>{count(report.direct)} of {count(totals.visitors)} visitors came without saying from where. Links in emails, apps and documents often lose it. <Link className={ui.link} href={`${path}?view=links`}>Give those links tags</Link> to see them here.</p>}
     </Section>

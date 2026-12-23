@@ -7,6 +7,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { AccountActions } from "@/components/app/account-actions";
 import { LinkButton } from "@/components/app/link-button";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
@@ -61,5 +62,6 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
       </div>
     </div>
+    <PlacesCredit by="country" />
   </Page>;
 }

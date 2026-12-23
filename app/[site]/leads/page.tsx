@@ -5,6 +5,7 @@ import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/
 import { LeadActions } from "@/components/app/lead-actions";
 import { LeadSetup } from "@/components/app/lead-setup";
 import { Pager } from "@/components/app/pager";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
@@ -80,6 +81,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
       {!shown.length ? <p className={ui.card}>No leads in this period.</p> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
         {shown.map(row => { const href = into(row.value), name = valueLabel(by, row.value, names); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${name}`}>{name}</Link> : <span className={cx(ui.truncate, row.value.startsWith("(") && ui.muted)}>{name}</span>}</td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
       {totals.already > 0 && <p className={ui.hint}>{count(totals.already)} {totals.already === 1 ? "lead" : "leads"} came from {nouns} that paid already. They count as leads, and not as new customers.</p>}
       {!paying && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Connect Stripe</Link>, or <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>read your subscriptions from your database</Link>, to see which leads become customers.</p>}

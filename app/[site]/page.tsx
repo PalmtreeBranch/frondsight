@@ -3,7 +3,6 @@ import Link from "next/link";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
-import { PlacesCredit } from "@/components/app/places-credit";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
@@ -30,6 +29,7 @@ import { marks, type Mark } from "@/lib/query/marks.ts";
 import { memberView } from "@/lib/share/view.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
