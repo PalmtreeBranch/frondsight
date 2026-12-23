@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { alive, ends, FakeBilling, later, type Trouble } from "./fake-billing.ts";
@@ -506,6 +509,15 @@ describe("asking Stripe", () => {
     expect(stripe.asked.map(({ method, path }) => `${method} ${path}`)).toEqual(["GET /v1/subscriptions"]);
   });
 
+  it("follows nobody to another address, because the key would go along", async () => {
+    const { workspace } = await bought(), there = createServer((request, response) => { response.writeHead(307, { location: `${stripe.url}${request.url}` }).end(); }).listen(0, "127.0.0.1");
+    await once(there, "listening");
+    process.env.BILLING_STRIPE_ADDRESS = `http://127.0.0.1:${(there.address() as AddressInfo).port}`;
+    stripe.asked.length = 0;
+    const said = await openPortal(workspace).catch(String);
+    there.close();
+    expect([said, stripe.asked]).toEqual([expect.stringMatching(SILENT), []]);
+  });
   it("has nothing to ask about without a customer or a key", async () => {
     for (const workspace of [await workspaceIn("trial"), await workspaceIn("ended", {}, { status: "none" }), "nobody", "3f0a3c1e-6a0b-4c5e-9c55-3a1f0c1d2e3f"]) await refreshSubscription(workspace);
     const workspace = await workspaceIn("active");
@@ -628,6 +640,11 @@ describe("changing", () => {
     for (const change of [{ prorationDate: start }, { prorationDate: start - 1 }, { prorationDate: seconds() - 3_700 }, { prorationDate: seconds() + 3_700 }, { prorationDate: NaN }, { prorationDate: undefined }, { prorationDate: `${seen.prorationDate}` }, { price: priceOf("growth").id }, { price: undefined }, { due: seen.due - 1 }, { due: "0" }])
       await expect(changePlan(workspace, "starter", "month", { ...seen, ...change } as any)).rejects.toThrow(old);
     for (const nothing of [undefined, null, {}]) await expect(changePlan(workspace, "starter", "month", nothing as any)).rejects.toThrow(old);
+    // Nor a day after the period, when it is nearly over.
+    const [item] = sub.items.data, end = item.current_period_end;
+    item.current_period_end = seconds() + 600;
+    await expect(changePlan(workspace, "starter", "month", { ...seen, prorationDate: seconds() + 1_200 })).rejects.toThrow(old);
+    item.current_period_end = end;
     // The operator changed the price a moment ago.
     priceOf("starter").unit_amount = 400;
     await setUpBilling(() => {});
@@ -832,6 +849,20 @@ describe("cancelling and keeping", () => {
     await expect(keepPlan(workspace)).rejects.toThrow("This workspace is suspended");
     expect(sub.cancel_at_period_end).toBe(true);
     expect(await openPortal(workspace)).toContain(`/portal/${sub.customer}`);
+  });
+
+  it("leads to the invoices with our own settings, or says why not", async () => {
+    const workspace = await workspaceIn("ended"), sub = await buy(workspace), [ours] = stripe.portals.values();
+    // The account has other settings too, and ours are not the first ones.
+    stripe.portals.set("bpc_theirs", { ...structuredClone(ours), id: "bpc_theirs", metadata: {}, created: ours.created + 1 });
+    await openPortal(workspace);
+    expect(stripe.sentTo(/billing_portal\/sessions/).map(({ params }) => params)).toEqual([{ customer: sub.customer, configuration: ours.id, return_url: `https://stats.example.com/workspace/${workspace}?tab=plan&from=stripe` }]);
+    await expect(openPortal(await workspaceIn("trial"))).rejects.toThrow("Nothing was bought for this workspace yet, so there are no invoices.");
+    stripe.portals.delete(ours.id);
+    await expect(openPortal(workspace)).rejects.toThrow("The invoices cannot be opened right now. We have been told and look into it. Write to support@example.com if it stays like this.");
+    expect(await notes()).toEqual(["The settings of the customer portal are missing at Stripe, so nobody gets to their invoices. Run `billing setup`."]);
+    stripe.portals.set(ours.id, ours); stripe.deleteCustomer(sub.customer);
+    await expect(openPortal(workspace)).rejects.toThrow("Stripe has no invoices of this workspace any more. Write to support@example.com if it stays like this.");
   });
 });
 
@@ -1403,6 +1434,8 @@ describe("what a page says", () => {
       { plan: "starter", interval: "year", name: "Starter", events: 100_000, price: 50, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: "Your busiest month had 120,000 events." },
       { plan: "growth", interval: "month", name: "Growth", events: 500_000, price: 12, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: null },
     ]);
+    // Whoever bought it when it had another size does not have this one.
+    expect(see({}, { events: 750_000 }).offers.map(({ current, does }) => [current, does])).toEqual(plans.flatMap(() => [[false, "change"], [false, "change"]]));
     // A month that has just begun says little, so the ones before count too.
     const small = (now: Usage, busiest: number) => viewOf(rowOf({}, {}), now, busiest, true, today).offers.filter(({ interval }) => interval === "month").map(({ current, small }) => [current, small]);
     expect(small(used(10), 700_000)).toEqual([[false, "Your busiest month had 700,000 events."], [true, "Your busiest month had 700,000 events."], [false, null]]);
@@ -1431,6 +1464,11 @@ describe("what a page says", () => {
     const view = await planView(workspace, "admin"), text = `${takes("1,200")} Up to 3,000 MB are taken in, and nothing costs extra.`;
     expect([view.month!.events, view.month!.text, view.banner!.text]).toEqual([7, text, text]);
     expect(await planBanner(workspace, "admin")).toEqual(view.banner);
+  });
+
+  it("speaks of a purchase that was begun only as long as there is no plan", () => {
+    for (const [workspace, bought] of [[{ gift_plan: "scale" }, {}], [{}, { status: "past_due", past_due_since: days(-3) }], [suspended, begun]] as const) expect(see(workspace, { ...bought, checkout_id: "cs_1" }).facts).toEqual(see(workspace, { ...bought, checkout_id: null }).facts);
+    expect(see({ gift_plan: "scale" }, begun).facts).toEqual(["It is free, and it has no end.", BEGUN]);
   });
 
   it("does not depend on an address to write to", () => {
