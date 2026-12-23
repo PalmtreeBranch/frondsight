@@ -275,7 +275,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites"],
+  sites: ["privacy", "whether you get alerts and summaries", "left_out id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
@@ -286,7 +286,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates skipped source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.own_accounts sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
 
@@ -384,6 +384,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f9420a61f201b991175c81af3cbe92cca1071f78bcbaca2b57705d838c999e18");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("ce9fdfadd5a5b617760bb5b3b36c5d1e098797728eee654597345fdf7502e43c");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

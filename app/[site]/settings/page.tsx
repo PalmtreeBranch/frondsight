@@ -1,3 +1,7 @@
+import { isIP } from "node:net";
+import { Exclusions } from "@/components/settings/exclusions";
+import { clientIp, isPrivate } from "@/lib/ingest/client.ts";
+import { leftOutLately, writeLeftOut, type Why } from "@/lib/ingest/left-out.ts";
 import { domainToUnicode } from "node:url";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -36,15 +40,18 @@ import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
 const FOR_VIEWERS = ["team", "install", "claude"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
 const OWN_INSTALL = ["team", "server"];
 
+/** How many visits each list left out in the last week, in words. */
+const lately = async (siteId: string) => { const hits = await leftOutLately(siteId), words = (why: Why) => (hits[why] ? `Left out ${several(hits[why], "time")} in the last seven days.` : ""); return { paths: words("page"), addresses: words("address"), countries: words("country"), hosts: words("host") }; };
+
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin();
+  const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin(), ownAddress = clientIp(await headers());
   const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
   const maker = (key: ApiKey) => (!hosted() || !key.created_by ? undefined : key.created_by === member.id ? "you" : key.maker ?? "somebody who has left");
   const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
@@ -55,6 +62,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
+    {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}

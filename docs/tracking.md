@@ -124,6 +124,8 @@ Without cookies, a visitor is recognised for one day. Somebody who comes back to
 
 Open your site once with `?frondsight=ignore` after the address, in every browser you use. `?frondsight=count` brings them back.
 
+**Settings → Exclusions** leaves visits out by a list, also for people who cannot change the code of a page: single pages (`/pricing`), everything below one (`/admin/*`), hosts (`staging.example.com`, `*.example.com`), IP addresses and ranges (`203.0.113.0/24`), and countries. It holds from the moment you save it. What was counted before stays, and what comes from your server with a key is never left out. FrondSight keeps how many were left out on a day and why, and nothing else about them.
+
 ## When nothing arrives
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.

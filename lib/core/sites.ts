@@ -1,3 +1,4 @@
+import type { LeftOut } from "../ingest/left-out.ts";
 import { one, sql } from "./db.ts";
 import { hosted } from "./env.ts";
 import type { ChannelRule } from "../ingest/channel.ts";
@@ -8,6 +9,7 @@ export interface Site {
   stripe_secret_enc: string | null; alert_emails: string[]; weekly_summary: boolean; last_weekly_on: string | null; created_at: Date;
   retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[]; /** A subscription that ended within so many days was a mistake, not a customer who left. */ short_days: number; /** Whether the first visits from another site give a note. */ new_sites: boolean; /** The figure the overview begins with, see lib/aim.ts. */ aim: string | null;
   /** Visits may be looked at one by one. */ single_visits: boolean;
+  /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
 }

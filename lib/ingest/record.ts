@@ -1,3 +1,4 @@
+import { countLeftOut, whyLeftOut } from "./left-out.ts";
 import { randomUUID } from "node:crypto";
 import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
@@ -85,8 +86,12 @@ async function take(hit: BrowserHit & { s: string }, headers: Headers, now = new
 /** Too much came at once, and a page sends nothing a second time. So the reports say on which day something is missing. */
 function missed(site: Site, hit: BrowserHit, headers: Headers, now: Date) {
   const seen = judge(site, hit, headers);
-  if (typeof seen === "object" && isEvent(seen.name)) countUsage(site.workspace_id, now, { slowed: 1 });
+  if (typeof seen === "object" && isEvent(seen.name) && !unwanted(site, hit, seen.hostname, headers)) countUsage(site.workspace_id, now, { slowed: 1 });
 }
+
+/** Why the site does not want to know of it, by the lists in its settings. */
+const unwanted = (site: Site, hit: BrowserHit, hostname: string, headers: Headers) => whyLeftOut(site.left_out, { path: scrubPath(hit.u!), hostname, address: clientIp(headers), country: () => countryOf(hit, headers) });
+const countryOf = (hit: BrowserHit, headers: Headers) => placeFor(headers, clientIp(headers)).country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
 
 /** What is called how and happened where, or why it is nothing worth storing. */
 function judge(site: Site, hit: BrowserHit, headers: Headers): { name: string; hostname: string } | Exclude<HitResult, "ok"> {
@@ -112,6 +117,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   if (seen === "host") void signal(site.id, "host", hostOf(hit.u)!, now.getTime());
   if (typeof seen === "string") return seen;
   const { name, hostname } = seen, ua = headers.get("user-agent") || "", address = clientIp(headers);
+  // The script gets its usual answer, because nobody on the page has to know what its owner leaves out.
+  const why = unwanted(site, hit, hostname, headers);
+  if (why) { if (isEvent(name)) countLeftOut(site.id, why, now); return "ok"; }
   if (hosted() && (await patient(() => leftOut(site, name, address, now)))) return "ok";
 
   const guard = site.privacy_guard;
