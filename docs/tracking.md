@@ -1,13 +1,13 @@
 # Track a website
 
-Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in, and says where it goes in Next.js, Vite, Nuxt, SvelteKit, Astro, WordPress, Shopify, Webflow, Framer and Google Tag Manager. It also has a prompt that lets a coding assistant do the whole setup.
+Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in, and says where it goes in Next.js, Vite, Nuxt, SvelteKit, Astro, React Router, Angular, Gatsby, VitePress, Hugo, Laravel, Rails, Django, WordPress, Shopify, Webflow, Framer, Wix, Squarespace, Ghost, Bubble, Carrd, HubSpot, BigCommerce, Lovable and Google Tag Manager. It also has a prompt that lets a coding assistant do the whole setup.
 
 ```html
 <script>window.frondsight=window.frondsight||function(){(frondsight.q=frondsight.q||[]).push(arguments)};</script>
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 3 KB, sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 4 KB, sets no cookies and stores nothing on the device.
 
 ## Say who is signed in
 

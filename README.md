@@ -56,7 +56,7 @@ Use one of these, or all of them together. They meet in the account id.
 
 | | |
 | --- | --- |
-| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 3 KB, without cookies. |
+| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 4 KB, without cookies. |
 | [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
 | [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |
