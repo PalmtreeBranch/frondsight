@@ -139,7 +139,9 @@ describe("an invitation", () => {
     expect(page.invitations).toMatchObject([{ workspace: "Acme", role: "admin", by: "boss@example.com" }]);
     // That of somebody else, or one that never was, opens nothing and costs nothing.
     const [other] = await invitationsFor("lena@example.com");
-    for (const invitation of [other.id, STRANGE, "", "x", null]) await expect(signUp({ token, password: PASSWORD, invitation, headers })).rejects.toThrow(DEAD.invitation);
+    for (const invitation of [other.id, STRANGE, "x"]) await expect(signUp({ token, password: PASSWORD, invitation, headers })).rejects.toThrow(DEAD.invitation);
+    // A form without that field is the one for a company.
+    for (const invitation of [undefined, null, ""]) await expect(signUp({ token, password: PASSWORD, invitation, headers })).rejects.toThrow("Write the name of your company.");
     const made = await signUp({ token, password: PASSWORD, invitation: page.invitations[0].id, headers });
     expect([made.workspace, await roles(workspace), (await sql("select 1 from frondsight.trials")).length]).toEqual([workspace, { boss: "admin", new: "admin" }, 0]);
     // With a company of their own, the invitation is still there.

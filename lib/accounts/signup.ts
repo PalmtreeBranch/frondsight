@@ -55,14 +55,15 @@ function agreed(given: Company, email: string, headers: Headers): Party {
 
 /**
  * Makes the account that a link for signing up stands for, together with a workspace for the company, or inside the one of an
- * invitation. All of it or nothing: a mistake in the form leaves the link as it is. Of two who press at the same moment, one wins.
+ * `invitation`, given by its id. All of it or nothing: a mistake in the form leaves the link as it is. Of two who press at the
+ * same moment, one wins.
  */
 export async function signUp(given: { token: unknown; password: unknown; headers: Headers; invitation?: unknown } & Company): Promise<{ member: Signed; workspace: string }> {
   mustBeHosted(); mustBeOpen(); countTry(given.headers);
   const page = await welcomePage(given.token), token = given.token as string;
   if (!page) throw dead("signup");
   if (page.taken) throw hasAccount(page.email);
-  const { email } = page, password = checkPassword(given.password), party = given.invitation === undefined ? agreed(given, email, given.headers) : undefined, hash = await hashPassword(password);
+  const { email } = page, password = checkPassword(given.password), party = given.invitation ? undefined : agreed(given, email, given.headers), hash = await hashPassword(password);
   return tx(async db => {
     const become = async () => { const member = await newMember(db, email, hash); await takeLink(db, "signup", token); return member; };
     if (!party) return goIn(db, { id: isUuid(given.invitation) ? given.invitation : undefined, email }, become);
