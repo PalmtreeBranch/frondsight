@@ -3,10 +3,12 @@ import { sendDue } from "../lib/alerts/due.ts";
 import { listSent } from "../lib/alerts/sent.ts";
 import { lastPeriod, summaryOf } from "../lib/alerts/summary.ts";
 import { sendWeeklyIfDue } from "../lib/alerts/weekly.ts";
+import { tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { saveSubscription } from "../lib/ingest/subscriptions.ts";
 import { renderEmail } from "../lib/mail.ts";
 import { openChats } from "./chat-services.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -116,9 +118,17 @@ describe("what a summary says", () => {
     const all = texts(await said(site)).map(text => text.replace(/\s/g, " ")); expect(all).toEqual(expect.arrayContaining(["Demo booked: 1, 0 the week before", "SEK 150 spent on ads, SEK 0 the week before", "200% of the ad spend came back", "14 December: New prices", "16 December: Version 2"]));
     expect(all.join()).not.toMatch(/Nobody sees|Later/); expect(all.indexOf("14 December: New prices")).toBeLessThan(all.indexOf("16 December: Version 2")); expect(all.some(text => text.startsWith("Channels: Paid search (1 visitor, Demo booked: 1)"))).toBe(true);
   });
+  it("leads from a funnel and from subscriptions to the same days, where the same numbers stand", async () => {
+    const site = await makeSite(); await come(noon(1), 1); await join(site, "old", noon(8)); await recordServerEvents(site, [{ event: "call", accountId: "old", timestamp: noon(9).toISOString() }], MONDAY); await join(site, "ann", noon(16));
+    const { id } = await insert("funnels", { site_id: "s1", name: "Start", steps: JSON.stringify([{ event: "signup" }, { event: "call" }]) }), days = "range=custom&from=2026-12-14&to=2026-12-20";
+    await tx(db => saveSubscription(db, "s1", { id: "sub_1", source: "server", accountId: "ann", plan: "Starter", status: "active", currency: site.currency, monthly: 100, startedAt: noon(16), props: {}, byDates: true }, noon(16), noon(16)));
+    expect((await said(site)).lines.filter(({ text }) => /recurring|finished/.test(text)).map(({ text, url }) => [text.replace(/\s/g, " "), url])).toEqual([
+      ["SEK 100 in recurring revenue a month, SEK 100 more than a week earlier. 1 new", `https://stats.example.com/s1/revenue?${days}&view=recurring`], ['Start: 0 of 1 finished. 1 has not reached "Call"', `https://stats.example.com/s1/funnels/${id}?${days}`],
+    ]);
+  });
   it("says what is missing when a part takes too long, and is not sent at all when something is wrong", async () => {
     const slack = chats.slack(), site = await makeSite("s1", { weekly_summary: true, slack_webhook_enc: encrypt(slack.url) }); await come(noon(1), 1); await come(noon(15), 2); await join(site, "ann", noon(16));
-    await insert("funnels", { site_id: "s1", name: "Start", steps: JSON.stringify([{ event: "signup" }, { event: "call" }]) }); const whole = await said(site); expect(whole.footer).toBeUndefined(); expect(texts(whole)).toContain('Start: 0 of 1 finished. 1 have not reached "Call"');
+    await insert("funnels", { site_id: "s1", name: "Start", steps: JSON.stringify([{ event: "signup" }, { event: "call" }]) }); const whole = await said(site); expect(whole.footer).toBeUndefined(); expect(texts(whole)).toContain('Start: 0 of 1 finished. 1 has not reached "Call"');
     for (const error of [new Error("There was too much to look through for one round. The rest has to wait for the next one."), Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" })]) {
       fails.funnels = error; const message = await said(site); expect(message.footer).toBe("There was too much to look through for funnels, so that is missing here."); expect(texts(message)).toEqual(texts(whole).filter(text => !text.startsWith("Start")));
     }

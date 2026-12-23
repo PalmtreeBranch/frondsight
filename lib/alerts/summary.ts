@@ -147,12 +147,12 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   if (recurring) {
     const { opening, closing, moves } = recurring.totals, more = Math.round(closing) - Math.round(opening);
     const said = [[moves.new.payers, "new"], [moves.returned.payers, "came back"], [moves.upgraded.payers, "upgraded"], [moves.downgraded.payers, "downgraded"], [moves.lost.payers, "left"]].filter(([payers]) => payers).map(([payers, word]) => `${count(payers as number)} ${word}`);
-    lines.push({ text: `${whole(closing)} in recurring revenue a month, ${more ? `${whole(Math.abs(more))} ${more > 0 ? "more" : "less"} than a ${span} earlier` : `the same as a ${span} earlier`}${said.length ? `. ${listed(said)}` : ""}`, url: page("/revenue", { view: "recurring" }), head: ["Recurring revenue"] });
+    lines.push({ text: `${whole(closing)} in recurring revenue a month, ${more ? `${whole(Math.abs(more))} ${more > 0 ? "more" : "less"} than a ${span} earlier` : `the same as a ${span} earlier`}${said.length ? `. ${listed(said)}` : ""}`, url: page("/revenue", { ...period, view: "recurring" }), head: ["Recurring revenue"] });
   }
   const group = (name: string, all: { text: string; url?: string }[]) => all.forEach((line, i) => lines.push({ ...line, ...(i ? {} : { head: [name] }) }));
   group("Funnels", (funnels ?? []).map(({ funnel, result: { entered, completed, steps } }) => {
     const worst = steps.map((step, i) => ({ lost: step.dropped + step.waiting, next: steps[i + 1] })).filter(item => item.next).sort((a, b) => b.lost - a.lost)[0];
-    return { text: `${funnel.name}: ${count(completed)} of ${count(entered)} finished${worst?.lost ? `. ${count(worst.lost)} have not reached "${worst.next!.label}"` : ""}`, url: page(`/funnels/${funnel.id}`) };
+    return { text: `${funnel.name}: ${count(completed)} of ${count(entered)} finished${worst?.lost ? `. ${count(worst.lost)} ${worst.lost === 1 ? "has" : "have"} not reached "${worst.next!.label}"` : ""}`, url: page(`/funnels/${funnel.id}`, period) };
   }));
   group("Alerts", (stuck ?? []).map(({ id, name, n }) => ({ text: `${name}: ${several(n, site.account_noun, nouns)} right now`, url: page(`/alerts/${id}`) })));
   group("Notes", [...notes.slice(0, NOTES).reverse().map(note => ({ text: `${dayName(new Date(`${note.day}T12:00:00Z`), "UTC")}: ${note.title}`, url: note.link ?? page("/notes") })), ...(notes.length > NOTES ? [{ text: "And more", url: page("/notes") }] : [])]);

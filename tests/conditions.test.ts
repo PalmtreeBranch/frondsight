@@ -97,7 +97,7 @@ it("tells in the weekly message where a funnel loses people and who an alert is 
   const [funnel] = await sql<{ id: string }>(`insert into frondsight.funnels (site_id, name, steps) values ('s1', 'Start', '[{"event":"signup"},{"event":"call"}]') returning id`);
   const [rule] = await sql<{ id: string }>(`insert into frondsight.alert_rules (site_id, name, kind, config) values ('s1', 'No call', 'stuck', '{"after":{"event":"signup"},"until":{"event":"call"},"hours":24}') returning id`);
   const { lines, link } = await weeklyMessage(site, now);
-  expect(lines.at(-2)).toEqual({ head: ["Funnels"], text: 'Start: 1 of 3 finished. 2 have not reached "Call"', url: `https://analytics.example.com/s1/funnels/${funnel.id}` });
+  expect(lines.at(-2)).toEqual({ head: ["Funnels"], text: 'Start: 1 of 3 finished. 2 have not reached "Call"', url: `https://analytics.example.com/s1/funnels/${funnel.id}?range=custom&from=2026-12-14&to=2026-12-20` });
   expect(lines.at(-1)).toEqual({ head: ["Alerts"], text: "No call: 2 accounts right now", url: `https://analytics.example.com/s1/alerts/${rule.id}` });
   expect(link).toEqual({ label: "Open the overview", url: "https://analytics.example.com/s1?range=custom&from=2026-12-14&to=2026-12-20" });
   vi.unstubAllEnvs();
