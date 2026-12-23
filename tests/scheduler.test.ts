@@ -5,6 +5,7 @@ import { GET as cron } from "../app/api/cron/route.ts";
 import { GET as health } from "../app/api/health/route.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue } from "../lib/alerts/weekly.ts";
+import { Gate } from "../lib/core/gate.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { saveRules } from "../lib/core/rules.ts";
 import { dropOldData, lastRound, startScheduler, tick } from "../lib/core/scheduler.ts";
@@ -117,6 +118,14 @@ describe("the four loops of a hosted install", () => {
     startScheduler();
     await pass(5 * SECOND); expect(said).toEqual(['[frondsight] the round of "care" failed: the  [2Jdatabase is gone']); expect(Object.keys(await noted())).toEqual(["sites", "sources", "stripe"]);
     await pass(29 * SECOND); expect(came().care).toBe(1); await pass(1 * SECOND); expect(came().care).toBe(2); expect(Object.keys(await noted())).toContain("care");
+  });
+
+  it("wait where a page would hear that the reports are busy", async () => {
+    // Whoever does not get in at once is turned away here, and somebody is in already.
+    const slow = endless(), site = await makeSite("s1"), gate = new Gate({ each: 1, all: 1, line: 0 }), first = gate.run("somebody", slow.work); world.__frondsightAsk = gate;
+    vi.mocked(readDueSources).mockImplementationOnce(async () => { await ask(site.id, "select 1"); });
+    startScheduler(); await pass(5 * SECOND, 3); await expect(ask(site.id, "select 1")).rejects.toThrow("The reports are busy right now."); expect(Object.keys(await noted())).toEqual(["care", "sites", "stripe"]);
+    slow.end(); await first; await pass(0); expect(Object.keys(await noted())).toContain("sources"); expect(said).toEqual([]);
   });
 
   it("end the process when one of them has not come round for thirty minutes", async () => {
@@ -379,5 +388,9 @@ describe("what is asked from outside", () => {
     expect(said).toEqual(["[frondsight] s1: a rule that fails"]); expect(vi.mocked(syncSource)).toHaveBeenCalledTimes(1); expect(await sql("select 1 from frondsight.events")).toEqual([]);
     expect(came()).toEqual({ sources: 0, stripe: 0, sites: 1, care: 0 }); expect(await sql("select name from frondsight.leases")).toEqual([]);
     expect(await tick()).toEqual({ sites: [{ id: "s1", synced: 3, errors: [], fired: 0, delivered: 0, weekly: false }, { id: "s2", synced: 0, errors: [], fired: 0, delivered: 0, weekly: false }] });
+    // Sorting that was broken off goes on in the round, and is done when the round is.
+    await insert("sessions", { site_id: "s2", id: "00000000-0000-4000-8000-000000000001", visitor_id: "v", started_at: inDays(-3), last_at: inDays(-3), channel: "Referral", auto_channel: "Referral", referrer_host: "news.example.com" });
+    await saveRules("s2", [{ field: "referrer_host", op: "is", value: "news.example.com", channel: "Friends" }]); await sql("update frondsight.sites set unsorted_at = now() - interval '61 seconds' where id = 's2'");
+    await tick(); expect(await sql("select s.channel, x.unsorted_at from frondsight.sessions s join frondsight.sites x on x.id = s.site_id")).toEqual([{ channel: "Friends", unsorted_at: null }]);
   });
 });
