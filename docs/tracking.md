@@ -234,6 +234,27 @@ The user agent says the device and the system: `(iPhone; iOS 27.2)`, `(iPad; iOS
 
 A list that arrives is answered with `202` and one answer for each message, in the words of the table [below](#when-nothing-arrives): `{ "answers": [{ "answer": "ok" }, { "answer": "ok", "why": "…" }] }`. Send all of it again later when the answer is `429`, `500` or more, when there is none, or when it lacks the header `x-frondsight`, as that of a hotel that wants you to sign in first. Nothing counts twice. Drop it after any other answer. Amounts of money are only taken [from your server](server.md), because anybody can look into an app.
 
+## Pages that were written for DataFast
+
+A site that comes from DataFast can keep its code and its marks. Put one more line under the two of FrondSight, and above DataFast's own script if that is still there:
+
+```html
+<script defer src="https://analytics.example.com/f-moved.js"></script>
+```
+
+| What stands in your pages | What counts here |
+| --- | --- |
+| `datafast("signup", { plan: "pro" })` | The event `signup`, with its details. |
+| `datafast("identify", { user_id: user.id, plan: "pro" })` | The user who is signed in, with their details. A name, a picture and an email address stay in the browser. |
+| `data-fast-goal="signup"` | A click, with the details in `data-fast-goal-…`. |
+| `data-fast-scroll="viewed_pricing"` | A part of the page that somebody had in sight, with `data-fast-scroll-threshold` and `data-fast-scroll-delay`. It counts once in a page view, so the number can be lower than theirs. |
+
+Both scripts can stay for as long as you like. Each hears every call, and you can hold the numbers against each other before one goes. Then choose the event that a signup has there, such as `signup`, under **Settings → Site → Signup event**.
+
+- Where `user_id` is an email address, as their guide shows it, nobody is signed in here. FrondSight keeps no such ids, and the Tracking page says that some were left out. Send the id from your database.
+- Payments come from [your payment provider](payments.md), so `datafast("payment", …)` counts nothing.
+- An element that has `data-frondsight-event` or `data-frondsight-seen` as well counts under that name only.
+
 ## Try it out
 
 Put `data-debug="true"` on the script tag and open the console of your browser. It names each message, says what the server answered, and which part was left out and why. On localhost add `data-local="true"`. Take both off again before you publish.

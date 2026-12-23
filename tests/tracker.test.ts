@@ -20,8 +20,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. Time stands still until the test lets it `pass`. */
 function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, hidden = early, body, frame, step, answer, split }: Options = {}) {
-  const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], watched = new Set<any>(), brought: string[] = [];
-  let now = 0, told: (list: any[]) => void = () => {}, changed: () => void = () => {}, arrive = () => {};
+  const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], brought: string[] = [];
+  /** Each part of the script that looks at the page has an observer of its own, and hears only of what it asked for. */
+  const sights: { run: (list: any[]) => void; of: Set<any> }[] = [], changes: (() => void)[] = [];
+  let now = 0, arrive = () => {};
   // Whoever sends messages in another way takes the names from that list, so nothing may leave the page under one that is not in it.
   const took = (message: object) => { expect(Object.keys(message).filter(key => !(key in FIELDS))).toEqual([]); sent.push(message); return message; };
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
@@ -40,16 +42,16 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, text: string) => { requests.push({ address, beacon: true }); took(JSON.parse(text)); return true; } },
     document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => body?.querySelectorAll(what)[0] ?? null },
-    IntersectionObserver: class { constructor(run: typeof told) { told = run; } observe(what: any) { watched.add(what); } unobserve(what: any) { watched.delete(what); } disconnect() { watched.clear(); } }, MutationObserver: class { constructor(run: typeof changed) { changed = run; } observe() {} },
+    IntersectionObserver: class { of = new Set<any>(); constructor(run: (list: any[]) => void) { sights.push({ run, of: this.of }); } observe(what: any) { this.of.add(what); } unobserve(what: any) { this.of.delete(what); } disconnect() { this.of.clear(); } }, MutationObserver: class { constructor(run: () => void) { changes.push(run); } observe() {} },
   };
   window.window = window; window.top = frame ? { get location() { throw new Error("another site"); } } : window;
   const fire = (name: string, event: any = {}) => { for (const handler of listeners[name] ?? []) handler({ type: name, ...event }); };
   const page = {
-    sent, requests, said, storage, window, watched, brought, names: () => sent.map(message => message.n), api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire,
-    turn: (away: boolean) => { window.document.hidden = away; fire("visibilitychange"); }, hide: () => page.turn(true), arrive: async () => { arrive(); await settle(); }, change: () => changed(),
+    sent, requests, said, storage, window, brought, get watched() { return new Set(sights.flatMap(({ of }) => [...of])); }, names: () => sent.map(message => message.n), api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire,
+    turn: (away: boolean) => { window.document.hidden = away; fire("visibilitychange"); }, hide: () => page.turn(true), arrive: async () => { arrive(); await settle(); }, change: () => { for (const run of changes) run(); },
     pass: (time: number) => { now += time; for (const wait of waits) if (wait.run && wait.at <= now) { const { run } = wait; wait.run = undefined; run(); } },
     /** So much of an element is in the window now, which is 1200 wide and 800 high. */
-    show: (target: any, share: number, height = 100, width = 1000) => told([{ target, isIntersecting: share > 0, intersectionRect: { width, height: height * share }, boundingClientRect: { width, height } }]),
+    show: (target: any, share: number, height = 100, width = 1000) => { for (const { run, of } of sights) if (of.has(target)) run([{ target, isIntersecting: share > 0, intersectionRect: { width, height: height * share }, boundingClientRect: { width, height } }]); },
   };
   runInNewContext(`${before}\n${split ? FIRST : WHOLE}`, window);
   return page;
@@ -59,8 +61,8 @@ function el(tag: string, attributes: Record<string, string> = {}, ...children: a
   const camel = (name: string) => name.slice(5).replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
   const node: any = {
     tag, children, contentWindow: tag === "iframe" ? { frame: true } : undefined, dataset: Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith("data-")).map(([name, value]) => [camel(name), value])),
-    getAttribute: (name: string) => attributes[name] ?? null, setAttribute: (name: string, value: string) => { node[name] = attributes[name] = value; }, value: attributes.value,
-    matches: (what: string) => what.split(",").some(one => { const [, name, attribute, value] = /^(\w*)(?:\[([\w-]+)(?:=([\w-]+))?\])?$/.exec(one)!; return (!name || name === tag) && (!attribute || (attribute in attributes && (value === undefined || attributes[attribute] === value))); }),
+    attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })), hasAttribute: (name: string) => name in attributes, getAttribute: (name: string) => attributes[name] ?? null, setAttribute: (name: string, value: string) => { node[name] = attributes[name] = value; }, value: attributes.value,
+    matches: (what: string) => what.split(",").some(one => { const [, name, attribute, value, not] = /^(\w*)(?:\[([\w-]+)(?:=([\w-]+))?\])?(?::not\(\[([\w-]+)\]\))?$/.exec(one)!; return (!name || name === tag) && !(not in attributes) && (!attribute || (attribute in attributes && (value === undefined || attributes[attribute] === value))); }),
     closest: (what: string) => { for (let at = node; at; at = at.parent) if (at.matches(what)) return at; return null; },
     querySelectorAll: (what: string) => children.flatMap(child => [...(child.matches(what) ? [child] : []), ...child.querySelectorAll(what)]),
     querySelector: (what: string) => node.querySelectorAll(what)[0] ?? null,
@@ -345,10 +347,59 @@ describe("trying it out", () => {
     ]);
     expect(open("https://shop.example/").said).toEqual([]);
   });
+  it("says that the name of an event needs a word before it, because other scripts take it right there", () => {
+    const page = open("https://shop.example/", { data }); page.api("signup_completed", { plan: "pro" }); expect(page.said).toEqual(['[frondsight] frondsight("signup_completed") does nothing. An event is counted with frondsight("track", "signup_completed").']); expect(page.names()).toEqual(["$pageview"]);
+    const quiet = open("https://shop.example/"); quiet.api("signup_completed"); quiet.api("reset"); quiet.api("link", "/x"); expect(quiet.said).toEqual([]);
+  });
   it("says why nothing was sent", () => {
     expect(open("https://shop.example/", { data, robot: true }).said).toEqual(["[frondsight] $pageview was not sent. A program steers this browser."]); expect(open("https://shop.example/", { data, frame: true }).said[0]).toMatch(/data-frames/); expect(open("http://localhost:3000/", { data }).said.at(-1)).toMatch(/not sent.*data-local/);
     expect(open("https://shop.example/", { data, storage: new Map([["frondsight_ignore", "1"]]) }).said[0]).toMatch(/frondsight=count/); const page = open("https://shop.example/", { data }); page.api("page", null); page.api("track", "x"); expect(page.said.at(-1)).toMatch(/x was not sent.*frondsight\("page", null\)/);
     expect(open("https://shop.example/", { data: { site: "" } }).said[0]).toMatch(/data-site is missing/);
+  });
+});
+
+describe("a page that was written for DataFast", () => {
+  const MOVED = built("f-moved.js"), WAITS = "window.datafast = window.datafast || function () { window.datafast.q = window.datafast.q || []; window.datafast.q.push(arguments); };";
+  /** What their script does with its name: it takes the calls that waited, puts itself there, takes the queue away and then says to itself what waited. */
+  const THEIRS = "window.heard = []; (() => { const waits = window.datafast && window.datafast.q && Array.isArray(window.datafast.q) ? window.datafast.q.map(one => Array.from(one)) : []; const own = (...args) => { window.heard.push(args[0]); return 'theirs'; }; own.replay = { start() {} }; window.datafast = own; window.datafast.q && delete window.datafast.q; for (const one of waits) own.apply(null, one); })();";
+  const goals = (page: ReturnType<typeof open>) => page.sent.filter(message => !message.n.startsWith("$")).map(message => message.n), later = (page: ReturnType<typeof open>, code: string) => runInNewContext(code, page.window);
+  it("counts what its code says, also what it said before anything was there", () => {
+    const page = open("https://shop.example/", { before: `${QUEUE};${WAITS} datafast("early", { plan: "pro" });${MOVED};datafast("signup")` }); page.window.datafast("checkout", { product_id: "prod_1" });
+    expect(page.sent.map(({ n, p }) => [n, p])).toEqual([["early", { plan: "pro" }], ["signup", undefined], ["$pageview", undefined], ["checkout", { product_id: "prod_1" }]]);
+    // Without the line for the calls that wait, without ours, and with this file after the script.
+    const bare = open("https://shop.example/", { before: MOVED }); bare.window.datafast("signup"); expect(goals(bare)).toEqual(["signup"]); const after = open("https://shop.example/"); later(after, MOVED); later(after, MOVED); after.window.datafast("signup"); expect(goals(after)).toEqual(["signup"]);
+    // A payment comes from whoever took it, and nonsense is nothing.
+    for (const nothing of [["payment", { email: "x" }], [""], [undefined], [{}]]) after.window.datafast(...nothing); expect(goals(after)).toEqual(["signup"]);
+  });
+  it("lets both scripts hear every call once while theirs is still there, whichever comes first", () => {
+    const first = open("https://shop.example/", { before: `${QUEUE};${WAITS} datafast("early");${MOVED}` }); first.window.datafast("between"); later(first, THEIRS); expect(first.window.datafast("late")).toBe("theirs"); later(first, WAITS); first.window.datafast("last");
+    expect(goals(first)).toEqual(["early", "between", "late", "last"]); expect([...first.window.heard]).toEqual(["early", "between", "late", "last"]); expect(first.window.datafast.replay).toBeDefined(); expect(first.window.datafast.q).toBeUndefined();
+    const second = open("https://shop.example/", { before: `${QUEUE};${WAITS} datafast("early");${THEIRS}${MOVED}` }); second.window.datafast("late"); expect(goals(second)).toEqual(["late"]); expect([...second.window.heard]).toEqual(["early", "late"]); expect(second.window.datafast.replay).toBeDefined();
+    // What cannot be sent here still reaches them.
+    const circle: any = {}; circle.self = circle; first.window.datafast("circle", circle); expect(first.window.heard.at(-1)).toBe("circle");
+  });
+  it("signs somebody in by the id, and keeps the name, the picture and the email address in the browser", () => {
+    const page = open("https://shop.example/", { before: `${QUEUE};${MOVED}` }), who = { user_id: "u1", name: "Anna Berg", image: "https://pictures.example/anna.jpg", email: "anna@example.com", plan: "pro" };
+    page.window.datafast("identify", who); expect(page.sent[1]).toMatchObject({ n: "$identify", uid: "u1", up: { plan: "pro" } }); expect(JSON.stringify(page.sent)).not.toMatch(/Anna|anna/);
+    // Many say it at every load, and some before they know who it is.
+    page.window.datafast("identify", { name: "Anna Berg" }); page.window.datafast("identify"); page.window.datafast("identify", { user_id: "u1", name: "Anna Berg" }); expect(page.sent).toHaveLength(2); page.window.datafast("signup"); expect(page.sent[2].uid).toBe("u1");
+  });
+  it("counts a click on what it marks, with the details under the names they have there", () => {
+    const button = el("button", { "data-fast-goal": " initiate_checkout ", "data-fast-goal-plan-type": "pro", "data-fast-goal-price": "49" }, el("span")), both = el("button", { "data-fast-goal": "old", "data-frondsight-event": "new" }), page = open("https://shop.example/", { before: MOVED });
+    page.fire("click", click(button.children[0])); page.fire("click", click(both)); page.fire("click", click(el("p"))); page.fire("click", { target: {} });
+    expect(page.sent.slice(1).map(({ n, p }) => [n, p])).toEqual([["initiate_checkout", { plan_type: "pro", price: "49" }], ["new", {}]]);
+  });
+  it("counts what somebody has in sight, once in a page view", () => {
+    const part = el("section", { "data-fast-scroll": "viewed_pricing", "data-fast-scroll-place": "home" }), slow = el("section", { "data-fast-scroll": "slow", "data-fast-scroll-threshold": "0.8", "data-fast-scroll-delay": "2000" }), edge = el("section", { "data-fast-scroll": "edge", "data-fast-scroll-threshold": "0" }), ours = el("section", { "data-fast-scroll": "old", "data-frondsight-seen": "new" });
+    const page = open("https://shop.example/", { before: MOVED, body: el("body", {}, part, slow, edge, ours) }); expect(page.watched.size).toBe(4);
+    page.show(part, 0.4); expect(goals(page)).toEqual([]); page.show(part, 0.5); page.show(part, 0); page.show(part, 1); expect(goals(page)).toEqual(["viewed_pricing"]); expect(page.sent[1].p).toEqual({ place: "home" });
+    page.show(slow, 0.7); page.pass(2_000); page.show(slow, 0.8); page.pass(1_999); expect(goals(page)).toHaveLength(1); page.pass(1); expect(goals(page)[1]).toBe("slow"); page.show(edge, 0.01); expect(goals(page)[2]).toBe("edge"); page.show(ours, 1); page.pass(1_000); expect(goals(page)[3]).toBe("new");
+    // An app that goes to another page and shows the same part again.
+    page.change(); page.pass(500); page.show(part, 1); expect(goals(page)).toHaveLength(4); page.go("/other"); page.change(); page.pass(500); page.show(part, 1); expect(goals(page).slice(4)).toEqual(["viewed_pricing"]);
+  });
+  it("does not count a part twice when the script comes later than this file", () => {
+    const part = el("section", { "data-fast-scroll": "viewed_pricing" }), body = el("body", {}, part), page = open("https://shop.example/", { early: true, hidden: false, before: `${QUEUE};${MOVED}`, body });
+    page.show(part, 1); page.window.document.prerendering = false; page.fire("prerenderingchange"); page.change(); page.pass(500); page.show(part, 1); expect(goals(page)).toEqual(["viewed_pricing"]);
   });
 });
 

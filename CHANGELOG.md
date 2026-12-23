@@ -32,6 +32,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A visitor who agreed to be recognised can be one person on several of your domains, before anybody signs in. [One visitor on several domains](docs/tracking.md#one-visitor-on-several-domains) says how.
 - For banners that load the script only after a yes, `data-consent="given"` on the tag says so. An id from before is removed when the browser sends Global Privacy Control.
 - Visitors can leave themselves out with a button of yours: `frondsight("ignore")` and `frondsight("count")`.
+- Sites that come from DataFast can keep their code. One more line, `/f-moved.js`, counts what their pages say to that script here as well. [How it works](docs/tracking.md#pages-that-were-written-for-datafast).
 - `data-debug="true"` says in the browser console what became of each message, and `data-hash="all"` counts addresses such as `/#pricing` as pages.
 - FrondSight can say how likely each account is to pay, learned from what your own customers did before they paid. It says how good that is, and gives no figure when it is no better than chance. Switch it on in Settings.
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.

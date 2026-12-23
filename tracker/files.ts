@@ -11,6 +11,8 @@ export const SCRIPTS = {
   "f-more.js": script("more.ts", "esm"),
   // Both in one, for sites that pass the script on by themselves.
   "f-all.js": script("tracker.ts", "iife", true),
+  // For pages that were written for DataFast. They ask for it with a line of its own.
+  "f-moved.js": script("moved.ts", "iife"),
 };
 /** What /f.js may weigh with brotli. The first 120 of these bytes that a new part needs are kept for links to a checkout. */
 export const ROOM = 3_000;

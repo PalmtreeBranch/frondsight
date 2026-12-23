@@ -122,5 +122,10 @@ export default function second(send: Send, data: Record<string, string | undefin
 
   // The page view was faster than this file, and what it should have brought has to reach the server while the visit goes on. A moment later, because the first file does not ask this one before it is done here.
   if (late && (agreed || (!brought && kept("id") && CLICK_IDS.some(name => new URLSearchParams(location.search).has(name))))) Promise.resolve().then(() => send("$ping"));
-  return (what, ...given) => (hooks[what] ? hooks[what](...given) : given[0]);
+  return (what, ...given) => {
+    if (hooks[what]) return hooks[what](...given);
+    // Other scripts take the name of an event right there, and without a word nobody would find out why it is missing.
+    if (on("debug") && typeof what === "string") say(`frondsight("${what}") does nothing. An event is counted with frondsight("track", "${what}").`);
+    return given[0];
+  };
 }

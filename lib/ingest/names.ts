@@ -9,6 +9,8 @@ export const TAG = ["site", "api", "track", "payments", "hash", "auto", "local",
 export const TRACKS = ["leads", "outbound", "downloads", "forms"] as const;
 /** Attributes for any other element of a page. The one that ends in a dash goes on with the name of a detail. */
 export const MARKED = ["data-frondsight-event", "data-frondsight-lead", "data-frondsight-seen", "data-frondsight-seen-share", "data-frondsight-seen-after", "data-frondsight-pay", "data-frondsight-prop-"] as const;
+/** The marks of DataFast that /f-moved.js reads as they stand. What is added to the first two with a dash is a detail. */
+export const MOVED = ["data-fast-goal", "data-fast-scroll", "data-fast-scroll-threshold", "data-fast-scroll-delay"] as const;
 /** What the code of a page can say, such as frondsight("track", "report_exported"). */
 export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link"] as const;
 
