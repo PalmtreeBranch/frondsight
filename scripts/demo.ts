@@ -169,7 +169,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
 
   await tx(async db => {
     await db.query("delete from frondsight.sites where id = $1", [id]);
-    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, $2, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id, workspace]);
+    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden, own_accounts) values ($1, $2, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true, true)", [id, workspace]);
     const many = async (table: string, columns: string, types: string[], rows: unknown[][]) => {
       for (let i = 0; i < rows.length; i += 5000) { const part = rows.slice(i, i + 5000); await db.query(`insert into frondsight.${table} (${columns}) select * from unnest(${types.map((type, c) => `$${c + 1}::${type}[]`).join(", ")})`, types.map((_, c) => part.map(row => row[c]))); }
     };
