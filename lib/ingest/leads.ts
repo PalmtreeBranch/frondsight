@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { grown, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
+import { grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { forget, goneAmong } from "./erase.ts";
-import { dedupeId, dropEvents, readTime, tallyEvents, toCount } from "./event.ts";
+import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
 import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
 import { ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
 import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
@@ -45,15 +45,15 @@ async function letGo(db: Queryable, siteId: string, accountId: string, lead: Ori
 }
 
 export interface PageLead { at: Date; props: Props; visitorId: string; sessionId: string; userId: string | null; accountId: string | null; path: string; hostname: string }
-/** From the script on a page. The same kind counts once in a visit, so a second click or a form that was sent twice changes nothing. */
-export async function savePageLead(db: Queryable, siteId: string, { props: { kind: named, ...props }, ...lead }: PageLead) {
+/** From the script on a page. The same kind counts once in a visit, so a second click or a form that was sent twice changes nothing. `again` is for a try whose answer got lost. */
+export async function savePageLead(db: Queryable, siteId: string, { props: { kind: named, ...props }, ...lead }: PageLead, again = false) {
   const kind = cleanName(named) ?? PLAIN, key = kindKey(kind), id = `${lead.sessionId}:${key}`;
   await lock(db, lead.sessionId);
   const added = await db.query(
     `insert into frondsight.leads as l (site_id, id, source, at, kind, kind_key, visitor_id, session_id, user_id, account_id, path, props)
      select $1, $2, 'browser', $3, $4, $5, $6, $7, $8, $9, $10, $11 where not exists (select 1 from frondsight.leads where site_id = $1 and session_id = $7 and kind_key = $5) on conflict do nothing returning ${grown("leads", "l", "before.id = l.id")}`,
     [siteId, id, lead.at, kind, key, lead.visitorId, lead.sessionId, lead.userId, lead.accountId, lead.path, props]);
-  if (!added.rowCount) return;
+  if (!added.rowCount) { if (again) await tallyStored(db, siteId, `l:${id}`, lead.at); return; }
   tallyRoom(db, added.rows[0].grown, true);
   await mirror(db, siteId, id, lead.hostname);
 }
@@ -67,7 +67,8 @@ export interface ToldLead {
   database?: string; mark?: string;
 }
 
-export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date): Promise<{ added: boolean; accountId: string | null }> {
+/** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. */
+export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
   if (told.id) await lock(db, `${site.id}:${told.id}`);
   const given = told.visit ? await visitOf(db, site.id, told.visit) : null, wanted = told.kind && kindKey(told.kind);
   // Something kept the page from telling about this visit, such as an ad blocker. Its name still says that two messages are about one lead.
@@ -78,6 +79,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   // The page was faster. It is one lead, and from here on it goes by the id that your side gave it. One that has such an id already is another lead.
   if (!known && given) known = await find("session_id = $2 and ($3::text is null or kind_key = $3) and ($4 or starts_with(id, session_id::text)) order by at desc", given.sessionId, wanted, !told.id);
   if (!known && unseen) known = await find("starts_with(id, $2) and ($3::text is null or kind_key = $3) order by at desc", unseen, wanted);
+  if (!known && onlyKnown) return { added: false, accountId: null, missing: true };
 
   const visit = known?.session_id ? await visitNow(db, site.id, known.session_id) : given;
   const home = told.userId && !told.accountId ? (await db.query("select account_id from frondsight.users where site_id = $1 and id = $2", [site.id, told.userId])).rows[0]?.account_id : null;
@@ -122,11 +124,11 @@ export async function dropLeads(db: Queryable, siteId: string, prefixes: string[
 }
 
 export interface LeadInput { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; accountId?: unknown; userId?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }
-export interface LeadResult { added: number; updated: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[] }
+export interface LeadResult { added: number; updated: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
 
 /** From your server. Sending the same id again tells more about the same lead: a status, or the account it became. */
 export async function recordLeads(site: Site, leads: LeadInput[], now = new Date()): Promise<LeadResult> {
-  const result: LeadResult = { added: 0, updated: 0, erased: 0, errors: [], droppedProps: [] }, dropped = new Set<string>(), checked: ToldLead[] = [], guard = site.privacy_guard;
+  const result: LeadResult = { added: 0, updated: 0, erased: 0, errors: [], droppedProps: [] }, dropped = new Set<string>(), checked: (ToldLead & { index: number })[] = [], guard = site.privacy_guard;
   const empty = (value: unknown) => value === undefined || value === null || value === "";
   leads.forEach((input, index) => {
     const fail = (message: string) => { result.errors.push({ index, message }); };
@@ -144,19 +146,21 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     if (!empty(input.attribution) && (typeof input.attribution !== "object" || Array.isArray(input.attribution))) return fail("attribution must be an object, such as { utm_source, utm_campaign }.");
     const { props, dropped: left } = cleanProps(input.props, guard);
     left.forEach(key => dropped.add(key));
-    checked.push({ id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
+    checked.push({ index, id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
   });
+  const full = await refusals(site, "key", checked, lead => lead.at ?? now);
   if (checked.length) Object.assign(result, await storing(site, async db => {
     const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Set<string>();
-    let added = 0, updated = 0, erased = 0;
+    let added = 0, updated = 0, erased = 0; const refused: LeadResult["errors"] = [];
     for (const lead of checked) {
       if (gone("account", lead.accountId) || gone("lead", lead.id) || (gone("user", lead.userId) && !lead.accountId)) { erased++; continue; }
-      const saved = await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now);
+      const no = full.get(lead), saved = no && no.reason !== "full" ? undefined : await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
+      if (!saved || saved.missing) { tally(db, lead.at ?? now, { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
       if (saved.added) added++; else updated++;
       if (saved.accountId) accounts.add(saved.accountId);
     }
     for (const id of accounts) await attributeAccounts(db, site.id, id);
-    return { added, updated, erased };
+    return { added, updated, erased, ...(refused.length ? { errors: inOrder(result.errors, refused), refused: refused[0].message } : {}) };
   }));
   return { ...result, droppedProps: [...dropped] };
 }

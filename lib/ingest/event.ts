@@ -1,7 +1,9 @@
 import type { Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
+import type { Site } from "../core/sites.ts";
 import { sizeOf, tally } from "../usage/meter.ts";
+import { LIFECYCLE } from "./lifecycle.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
 
 export interface StoredEvent {
@@ -14,15 +16,19 @@ const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excl
      where (events.ts, events.name, events.props, events.revenue, events.currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, coalesce(excluded.account_id, events.account_id))`;
 
 interface Written { day: string; browser: boolean; bytes: number; /** The day and the bytes of what stood there before. */ before?: [day: string, bytes: number] | null }
-const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`;
+const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`, counted = (row: string) => `${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes`;
 /** The end of a statement that writes events, for `tallyEvents`. With `replaces` it can also change one, and the question inside still sees that one as it was before. A self-hosted install counts nothing, so it is not asked. */
-export const toCount = (row: string, replaces: boolean) => (hosted() ? `returning ${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes${replaces ? `,
+export const toCount = (row: string, replaces: boolean) => (hosted() ? `returning ${counted(row)}${replaces ? `,
      (select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key) as before` : ""}` : "");
 /** Counts what such a statement did. One that was only changed is no new event. */
 export function tallyEvents(db: Queryable, rows: Written[]) {
   const count = ({ day, browser }: Written, bytes: number, sign: 1 | -1) => tally(db, new Date(day), browser ? { events: 1, bytes, browser: 1, browserBytes: bytes } : { events: 1, bytes }, sign);
   for (const row of rows) { count(row, row.bytes, 1); if (row.before) count({ ...row, day: row.before[0] }, row.before[1], -1); }
 }
+
+/** Counts an event that is there already, because the connection was lost before anybody heard that it had been stored. The time says that it is this one, and not another with the same key. */
+export const tallyStored = async (db: Queryable, siteId: string, key: string, at: Date) =>
+  tallyEvents(db, (await db.query(`select ${counted("e")} from frondsight.events e where e.site_id = $1 and e.dedupe_key = $2 and e.ts = $3`, [siteId, key, at])).rows);
 
 /** Channel is copied from the session, so a breakdown never needs a join. `replace` is for a better record of the same thing. */
 export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
@@ -45,6 +51,9 @@ export async function dropEvents(db: Queryable, where: string, values: unknown[]
   return rows.reduce((sum, row) => sum + row.events, 0);
 }
 
+/** What was wrong with some of them, in the order in which they were sent. */
+export const inOrder = <T extends { index: number }>(...lists: T[][]) => lists.flat().sort((a, b) => a.index - b.index);
+
 const OLDEST = Date.UTC(2000, 0, 1);
 /** Reads a time the way people send it: ISO text, or a number in seconds or in milliseconds. */
 export function readTime(value: unknown, now: Date): Date | string {
@@ -56,6 +65,19 @@ export function readTime(value: unknown, now: Date): Date | string {
   if (at.getTime() < OLDEST) return "is before the year 2000. Send ISO 8601 text, or a number in seconds or milliseconds";
   if (at.getTime() > now.getTime() + 10 * 60_000) return "is in the future";
   return at;
+}
+
+/** What `dropOldData` never deletes, next to everything with revenue: leads, and what a subscription tells. */
+const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
+/**
+ * Whether a site would delete this event right away, because it no longer keeps anything from that time. With many customers
+ * it is not even taken in, or a server that sends five years again and again would have them stored, counted and deleted
+ * each time.
+ */
+export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date()): boolean {
+  if (!hosted() || !site.retention_months || (event.revenue ?? null) !== null || KEPT.includes(event.name)) return false;
+  const oldest = new Date(now); oldest.setUTCMonth(oldest.getUTCMonth() - site.retention_months);
+  return event.ts < oldest;
 }
 
 /** Any id that is safe to keep. A long one, or one that names a person, is replaced by its hash and still tells doubles apart. */

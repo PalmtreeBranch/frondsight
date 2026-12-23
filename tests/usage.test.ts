@@ -1,6 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { from, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { admin, from, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
+import { POST as openE } from "../app/api/e/route.ts";
+import { POST as openErase } from "../app/api/v1/erase/route.ts";
+import { POST as openEvents } from "../app/api/v1/events/route.ts";
+import { POST as openIdentify } from "../app/api/v1/identify/route.ts";
+import { POST as openLeads } from "../app/api/v1/leads/route.ts";
+import { POST as openSpend } from "../app/api/v1/spend/route.ts";
+import { createKey } from "../lib/auth/keys.ts";
 import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written } from "../lib/usage/meter.ts";
 import { pool, tx, type Queryable } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
@@ -8,13 +16,20 @@ import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.t
 import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
 import { inLine } from "../lib/ingest/lines.ts";
 import { dropLeads, recordLeads, saveLead } from "../lib/ingest/leads.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
+import { saveSpend } from "../lib/spend.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
+
+/** What a route leaves for after its answer. Next waits for it before it stops. */
+const later = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock("next/server", () => ({ after: (run: () => unknown) => { later.push(run); } }));
+vi.mock("../lib/spend.ts", async load => { const real = await load<typeof import("../lib/spend.ts")>(); return { ...real, saveSpend: vi.fn(real.saveSpend) }; });
 
 let off = () => {};
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
-beforeEach(async () => { await written(true); await reset(); service(); });
+beforeEach(async () => { await written(true); await reset(); service(); later.length = 0; });
 afterEach(() => { off(); off = () => {}; vi.restoreAllMocks(); });
 afterAll(stop);
 
@@ -23,6 +38,10 @@ const now = new Date(), month = now.toISOString().slice(0, 7), M = 1_000_000;
 const used = (workspace: string, day: Date, amount: Record<string, number>) => insert("usage", { workspace_id: workspace, day: day.toISOString().slice(0, 10), ...amount });
 /** Another process wrote something, and this one has forgotten what it knew. */
 const forgetRooms = () => (globalThis as any).__frondsightMeter.seen.clear();
+/** Waits for something that comes sooner or later, on a busy computer too. */
+const until = (check: () => unknown) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
+/** How many questions stand before a lock. */
+const blocked = async () => (await sql("select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'"))[0].n;
 const event = (over: Partial<StoredEvent> = {}): StoredEvent => ({ siteId: "s1", ts: now, name: "order", source: "server", accountId: "acme", ...over });
 
 describe("counting", () => {
@@ -46,7 +65,7 @@ describe("counting", () => {
     await sql("alter table frondsight.usage rename to away");
     try {
       countUsage(workspace, now, { events: 2 });
-      const stored = written(); await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1), 4_000);
+      const stored = written(); await until(() => expect(said).toHaveBeenCalledTimes(1));
       countUsage(workspace, now, { events: 3 }); await sql("alter table frondsight.away rename to usage");
       await stored; expect(await usageOf(workspace)).toMatchObject({ events: 5 });
     } finally { await sql("alter table if exists frondsight.away rename to usage"); }
@@ -57,7 +76,7 @@ describe("counting", () => {
     await sql("alter table frondsight.usage rename to away");
     try {
       countUsage(workspace, now, { events: 2 }); let over = false; const stored = written(true).then(() => { over = true; });
-      await vi.waitFor(() => expect(meter.failing).toBeDefined()); expect(over).toBe(false); meter.failing -= 61_000; await stored;
+      await until(() => expect(meter.failing).toBeDefined()); expect(over).toBe(false); meter.failing -= 61_000; await stored;
       // It ended without them, and nobody holds the process for them any longer.
       expect(meter.timer.hasRef()).toBe(false); await sql("alter table frondsight.away rename to usage");
     } finally { await sql("alter table if exists frondsight.away rename to usage"); }
@@ -71,9 +90,9 @@ describe("counting", () => {
     const workspace = await workspaceIn("active"), meter = (globalThis as any).__frondsightMeter; let all: Promise<void> | undefined;
     await tx(async db => {
       await db.query("lock table frondsight.usage in exclusive mode"); countUsage(workspace, now, { events: 1 }); expect(meter.timer.hasRef()).toBe(false);
-      await vi.waitFor(() => expect(meter.writing).toBeDefined(), 4_000); countUsage(workspace, now, { events: 1 }); all = written();
+      await until(() => expect(meter.writing).toBeDefined()); countUsage(workspace, now, { events: 1 }); all = written();
     });
-    await vi.waitFor(() => expect(meter.writing).toBeUndefined()); expect(meter.timer.hasRef()).toBe(true); await all; expect((await usageOf(workspace)).events).toBe(2);
+    await until(() => expect(meter.writing).toBeUndefined()); expect(meter.timer.hasRef()).toBe(true); await all; expect((await usageOf(workspace)).events).toBe(2);
   });
   it("is not stopped by a workspace that is gone", async () => {
     const workspace = await workspaceIn("active"), gone = await workspaceIn("active");
@@ -245,5 +264,169 @@ describe("the lines in front of what comes with a key", () => {
   });
   it("does not stand on an install of one's own", async () => {
     off(); off = () => {}; const all = Array.from({ length: 10 }, () => slow(site("a"), "long")); expect(all.every(one => one.runs)).toBe(true); for (const one of all) { one.end(); await one.answer; }
+  });
+});
+
+describe("the script at the door of a hosted install", () => {
+  const post = async (hit: object, headers = from()) => { const answer = await openE(new Request("http://localhost/api/e", { method: "POST", headers, body: JSON.stringify(hit) })); return `${answer.status} ${answer.headers.get("x-frondsight")}`; };
+  const view = (more: object = {}) => ({ s: "s1", n: "$pageview", u: "https://acme.com/", k: randomUUID(), ...more }), ip = (n: number) => from(`10.${n >> 16}.${(n >> 8) & 255}.${n & 255}`);
+  const stored = async () => (await sql("select (select count(*) from frondsight.events) as events, (select count(*) from frondsight.sessions) as visits"))[0];
+  const seen = async (workspace: string) => { await written(true); return (await sql("select coalesce(sum(events), 0) as events, coalesce(sum(refused), 0) as refused, coalesce(sum(slowed), 0) as slowed from frondsight.usage where workspace_id = $1", [workspace]))[0]; };
+  const open = async (...args: Parameters<typeof workspaceIn>) => { const workspace = await workspaceIn(...args); await makeSite("s1", { workspace_id: workspace, hostnames: ["acme.com"] }); return workspace; };
+  /** Everything that writes a visit has to wait until `run` is over. */
+  const held = (run: () => Promise<void>) => tx(async db => { await db.query("lock table frondsight.sessions in exclusive mode"); await run(); });
+
+  it("takes a page view, counts it, and leaves it to Next to wait until that is written", async () => {
+    const workspace = await open("active"); expect(await post(view())).toBe("202 ok"); expect(later).toHaveLength(1); expect(await sql("select * from frondsight.usage")).toEqual([]);
+    await later[0](); expect(await sql("select events, browser from frondsight.usage")).toEqual([{ events: 1, browser: 1 }]); await expectCounted(workspace);
+    off(); off = () => {}; expect(await post(view())).toBe("202 ok"); expect(later).toHaveLength(1);
+  });
+  it("answers as always when it takes nothing in, so nobody can read there how a customer stands", async () => {
+    const all: [workspace: string, name: string][] = [[await open("ended", { ended_at: inDays(-30) }), "ended"]];
+    for (const [workspace, name] of [...all, [await workspaceIn("suspended"), "suspended"], [await workspaceIn("active"), "full"]] as [string, string][]) {
+      await sql("update frondsight.sites set workspace_id = $1", [workspace]); if (name === "full") await used(workspace, now, { events: 1.5 * M }); (globalThis as any).__frondsightSites.clear();
+      const { refused } = await seen(workspace);
+      for (const hit of [view(), view({ n: "Plan chosen" }), view({ n: "lead" }), view({ n: "$ping" }), view({ n: "$identify", uid: "u1" })]) expect(await post(hit), name).toBe("202 ok");
+      expect(await post(view(), from("1.2.3.4", "Googlebot/2.1"))).toBe("202 bot"); expect(await post(view({ u: "https://elsewhere.example/" }))).toBe("202 host"); expect(await post(view({ n: "" }))).toBe("400 invalid");
+      expect(await stored(), name).toEqual({ events: 0, visits: 0 }); expect((await seen(workspace)).refused - refused, name).toBe(3);
+    }
+    expect(await post(view({ s: "nobody" }))).toBe("404 unknown-site"); expect(await post({ n: "$pageview" })).toBe("400 invalid"); expect(await post(view({ p: { text: "x".repeat(17_000) } }))).toBe("413 too-large");
+  });
+  it("slows down one address while the month is beyond its plan, and nobody else", async () => {
+    const workspace = await open("active"); await used(workspace, now, { events: M / 2 });
+    for (let i = 0; i < 20; i++) await post(view({ n: "$ping" })); for (let i = 0; i < 120; i++) expect(await post(view())).toBe("202 ok");
+    const { events } = await stored(); expect(events).toBeGreaterThanOrEqual(100); expect(events).toBeLessThan(105); expect(await seen(workspace)).toEqual({ events: M / 2 + events, refused: 0, slowed: 120 - events });
+    expect(await post(view(), ip(1))).toBe("202 ok"); expect((await stored()).events).toBe(events + 1); await sql("update frondsight.usage set events = 5"); forgetRooms(); await post(view()); expect((await stored()).events).toBe(events + 2);
+  });
+  it("says for a site with far too many a minute that there is a gap, and counts no robots for that", async () => {
+    const workspace = await open("active"), said = vi.spyOn(console, "warn").mockImplementation(() => {}); (limits.siteHits as any).buckets.set(workspace, { tokens: -1_000, at: Date.now() });
+    expect(await post(view())).toBe("429 site-full"); expect(await post(view(), from("1.2.3.4", "Googlebot/2.1"))).toBe("429 site-full"); expect(await post(view({ n: "$ping" }))).toBe("429 site-full"); expect(await post(view({ u: "https://elsewhere.example/" }))).toBe("429 site-full");
+    expect(await seen(workspace)).toEqual({ events: 0, refused: 0, slowed: 1 }); expect(said).toHaveBeenCalledTimes(1);
+    // The sites of one customer share it, and nobody else does.
+    await makeSite("s2", { workspace_id: workspace }); await makeSite("s3"); expect(await post(view({ s: "s2" }))).toBe("429 site-full"); expect(await post(view({ s: "s3" }))).toBe("202 ok");
+  });
+  it("counts the room of a visit that begins with nothing but who somebody is", async () => {
+    const workspace = await open("active"); await post(view({ n: "$identify", uid: "u1" })); await written(true); const { events, browserBytes, bytes } = await usageOf(workspace); expect(events).toBe(0); expect(browserBytes).toBeGreaterThan(500); expect(bytes).toBe(browserBytes);
+    await post(view({ n: "$identify", uid: "u1" })); await written(true); expect(await usageOf(workspace)).toMatchObject({ bytes }); expect(await stored()).toEqual({ events: 0, visits: 1 });
+  });
+  it("lets four of one site at the database at once, one of each visitor, and others past the rest", async () => {
+    const workspace = await open("active"); await makeSite("s2"); const all: Promise<string>[] = [];
+    await held(async () => {
+      for (let i = 0; i < 30; i++) all.push(post(view(), ip(i))); await until(async () => expect(await blocked()).toBe(4));
+      for (let i = 0; i < 10; i++) all.push(post(view({ s: "s2" }))); await until(async () => expect(await blocked()).toBe(5)); await new Promise(resolve => setTimeout(resolve, 50)); expect(await blocked()).toBe(5);
+    });
+    expect(new Set(await Promise.all(all))).toEqual(new Set(["202 ok"])); expect(await stored()).toEqual({ events: 40, visits: 31 }); await expectCounted(workspace);
+  });
+  it("turns away what comes on top of a thousand that wait for one site, and says so in the log", async () => {
+    const workspace = await open("active"), said = vi.spyOn(console, "error").mockImplementation(() => {}); await makeSite("s2"); const all: Promise<string>[] = []; let other: Promise<string>;
+    await held(async () => {
+      for (let i = 0; i < 1_000; i++) all.push(post(view(), ip(i))); await until(async () => expect(await blocked()).toBe(4));
+      expect(await Promise.all([post(view(), ip(1_001)), post(view(), ip(1_002))])).toEqual(["503 busy", "503 busy"]); other = post(view({ s: "s2" }));
+    });
+    expect(new Set(await Promise.all(all))).toEqual(new Set(["202 ok"])); expect(await other!).toBe("202 ok"); expect(await stored()).toEqual({ events: 1_001, visits: 1_001 }); expect(await expectCounted(workspace)).toMatchObject({ events: 1_000 });
+    expect(said.mock.calls).toEqual([["[frondsight] page views are turned away, because too many wait or the database does not answer."]]); expect(await post(view(), ip(1_003))).toBe("202 ok");
+  });
+  it("tries again when the connection was lost, and stores and counts everything once", async () => {
+    const workspace = await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); await post(view()); const all: Promise<string>[] = [];
+    for (let round = 0; round < 4; round++) {
+      for (let i = 0; i < 60; i++) all.push(post(view(), ip(i))); await new Promise(resolve => setTimeout(resolve, 20));
+      await admin(`select pg_terminate_backend(pid) from unnest('{${(pool() as any)._clients.map((client: any) => client.processID ?? 0)}}'::int[]) pid where pid > 0`);
+    }
+    expect(new Set(await Promise.all(all))).toEqual(new Set(["202 ok"])); expect((await stored()).events).toBe(241); expect(await expectCounted(workspace)).toMatchObject({ events: 241 });
+  });
+  it("counts what was stored without anybody hearing of it", async () => {
+    const workspace = await open("active"); await post(view()); const connect = pool().connect.bind(pool()) as (told?: unknown) => Promise<any>; let lost = 0;
+    // The commit goes through, and then the connection is gone.
+    vi.spyOn(pool(), "connect").mockImplementation((async (told?: unknown) => {
+      if (told) return connect(told);
+      const client = await connect(), query = client.query.bind(client);
+      client.query = (text: any, ...rest: unknown[]) => text === "commit" && lost++ % 2 === 0 ? query(text).then(() => { throw new Error("Connection terminated unexpectedly"); }) : query(text, ...rest);
+      const { release } = client; client.release = (broken?: Error) => { client.query = query; client.release = release; release.call(client, broken); }; return client;
+    }) as any);
+    for (const hit of [view(), view({ k: undefined })]) expect(await post(hit)).toBe("202 ok"); expect(lost).toBe(4); expect(await stored()).toEqual({ events: 3, visits: 1 }); expect((await expectCounted(workspace)).events).toBe(3);
+    expect(await post(view({ n: "lead", p: { kind: "Demo" } }))).toBe("202 ok"); expect(lost).toBe(6); expect(await stored()).toEqual({ events: 4, visits: 1 }); expect(await sql("select pageviews from frondsight.sessions")).toEqual([{ pageviews: 3 }]); expect((await seen(workspace)).events).toBe(4);
+  });
+  it("waits for a database that is away, and gives up after a minute", async () => {
+    await open("active"); vi.spyOn(console, "error").mockImplementation(() => {}); const gone = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }); let tries = 0, later = 0;
+    const real = Date.now, failing = vi.spyOn(pool(), "query").mockImplementation((async () => { if (++tries > 2) later = 61_000; throw gone; }) as any); vi.spyOn(Date, "now").mockImplementation(() => real() + later);
+    expect(await post(view())).toBe("503 busy"); expect(tries).toBe(3); failing.mockRestore(); vi.mocked(Date.now).mockRestore();
+    // It is back after two tries, and nothing else ever makes it try again.
+    tries = 0; const query = pool().query.bind(pool()) as (...args: unknown[]) => unknown; vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (++tries <= 2) throw gone; return query(...args); }) as any); expect(await post(view())).toBe("202 ok"); expect((await stored()).events).toBe(1); vi.mocked(pool().query).mockRestore();
+    tries = 0; vi.spyOn(pool(), "connect").mockImplementation((async () => { tries++; throw Object.assign(new Error("syntax error"), { code: "42601" }); }) as any); await expect(post(view())).rejects.toThrow("syntax error"); expect(tries).toBe(1);
+  });
+});
+
+describe("the doors that want a key, on a hosted install", () => {
+  const doors = { events: openEvents, leads: openLeads, identify: openIdentify, spend: openSpend, erase: openErase }, last = inDays(-32);
+  /** A site whose workspace stands like this, and what sends to it. */
+  const open = async (...args: Parameters<typeof workspaceIn>) => {
+    const workspace = await workspaceIn(...args), site = await makeSite(`s${++sites}`, { workspace_id: workspace }), key = await createKey(site.id, "server", "write");
+    const send = async (door: keyof typeof doors, body: unknown) => { const answer = await doors[door](new Request("http://localhost/", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) })); return { status: answer.status, retry: answer.headers.get("retry-after"), ...await answer.json() }; };
+    return { workspace, site, send, refused: async () => { await written(true); return sql("select day, refused from frondsight.usage where workspace_id = $1 and refused > 0 order by day", [workspace]); } };
+  };
+  let sites = 0;
+  const day = (at: Date) => at.toISOString().slice(0, 10), full = { events: 1.5 * M }, said = expect.stringMatching(/^This workspace has taken in far more than its plan holds, so nothing more is taken in (until|for) .+\. An admin can choose a larger plan\.$/);
+  const order = (at: Date, more: object = {}) => ({ event: "order", accountId: "acme", timestamp: at.toISOString(), ...more });
+
+  it("judge every event by the month in which it happened", async () => {
+    const { workspace, send, refused } = await open("active"); await used(workspace, last, full);
+    expect(await send("events", { events: [order(last), order(now), { event: "" }, order(last, { id: 1 })] })).toEqual({ status: 200, retry: null, accepted: 1, duplicates: 0, erased: 0, droppedProps: [], errors: [{ index: 0, message: said }, { index: 2, message: "event is required and cannot start with $." }, { index: 3, message: said }] });
+    expect(await refused()).toEqual([{ day: day(last), refused: 2 }]); expect(await sql("select count(*) as n from frondsight.accounts")).toEqual([{ n: 1 }]);
+    // None was taken in, and one of them only because there is no room.
+    expect(await send("events", [order(last), { event: "" }])).toEqual({ status: 402, retry: null, error: said }); expect(await send("events", { event: "" })).toMatchObject({ status: 400, accepted: 0, errors: [{ index: 0 }] });
+    expect(await send("events", { events: [order(new Date(now.getTime() + 3_600_000))] })).toMatchObject({ status: 400, errors: [{ message: "timestamp is in the future." }] }); expect(later).toHaveLength(4);
+  });
+  it("take in what is sent again, although the month is full now", async () => {
+    const { workspace, send, refused } = await open("active"); expect(await send("events", order(now, { id: "a" }))).toMatchObject({ accepted: 1 }); await written(true); await sql("update frondsight.usage set events = $1", [full.events]); forgetRooms();
+    expect(await send("events", [order(now, { id: "a" })])).toMatchObject({ status: 200, accepted: 0, duplicates: 1, errors: [] }); expect(await refused()).toEqual([]);
+    expect(await send("events", [order(now, { id: "a" }), order(now, { id: "b" }), order(now)])).toMatchObject({ status: 200, duplicates: 1, errors: [{ index: 1 }, { index: 2 }] }); expect((await refusal({ id: "s", workspace_id: workspace }, "key"))?.reason).toBe("full");
+  });
+  it("can always change a lead that is there, and take in no other", async () => {
+    const { workspace, send, refused } = await open("active"); expect(await send("leads", { id: 1, kind: "Demo" })).toMatchObject({ status: 200, added: 1 }); await written(true); await sql("update frondsight.usage set events = $1", [full.events]); forgetRooms();
+    expect(await send("leads", [{ id: 2, kind: "Demo" }, { id: 1, status: "won", accountId: "acme" }, { id: 4, kind: 5 }])).toMatchObject({ status: 200, added: 0, updated: 1, errors: [{ index: 0, message: said }, { index: 2, message: expect.stringMatching(/^kind must be /) }] });
+    expect(await sql("select status from frondsight.leads")).toEqual([{ status: "won" }]); expect(await send("leads", { id: 2 })).toEqual({ status: 402, retry: null, error: said });
+    // As an event it is the same lead.
+    expect(await send("events", [order(now, { event: "lead", id: 1 }), order(now, { event: "lead", id: 3 })])).toMatchObject({ status: 200, duplicates: 1, errors: [{ index: 1 }] }); expect(await refused()).toEqual([{ day: day(now), refused: 3 }]);
+    expect(await sql("select count(*) as n from frondsight.leads")).toEqual([{ n: 1 }]); expect((await usageOf(workspace)).events).toBe(full.events);
+  });
+  it("are closed when nothing is taken in any more, apart from the one for erasing", async () => {
+    for (const [state, extra, text] of [["ended", { ended_at: inDays(-30) }, "The trial of this workspace has ended, so nothing is taken in any more. An admin can choose a plan."], ["suspended", {}, "This workspace is suspended, so nothing is taken in. Write to support@example.com to sort it out."]] as const) {
+      const { site, send, refused } = await open(state, extra); await tx(db => insertEvent(db, event({ siteId: site.id }))); await tx(db => saveLead(db, site, { id: "s:1", source: "server", at: now, kind: null, status: null, path: null, props: {}, userId: null, accountId: null, visit: null, attribution: null }, now));
+      for (const [door, body] of [["events", order(now)], ["leads", { id: 1, status: "won" }], ["identify", { accountId: "acme", accountProps: { plan: "pro" } }], ["spend", { date: day(now), channel: "Paid search", amount: 5 }]] as const) expect(await send(door, body), door).toEqual({ status: 402, retry: null, error: text });
+      expect(await send("spend", { amount: "?" })).toMatchObject({ status: 400 }); expect(await send("identify", {})).toEqual({ status: 400, retry: null, error: "Send accountId, userId or both." });
+      expect(await refused()).toEqual([{ day: day(now), refused: 2 }]); expect(await send("erase", { accountId: "acme" })).toEqual({ status: 200, retry: null, ok: true, found: true, eventsDeleted: 1 });
+    }
+    const { workspace, site, send } = await open("active"); await sql("update frondsight.workspaces set closed_at = now(), delete_after = now() + interval '7 days' where id = $1", [workspace]); (globalThis as any).__frondsightSites.delete(site.id); expect((await send("erase", { accountId: "acme" })).status).toBe(401);
+  });
+  it("do not take in what the site would delete at once", async () => {
+    const { site, send, refused } = await open("active"), old = inDays(-400); await sql("update frondsight.sites set retention_months = 12 where id = $1", [site.id]); (globalThis as any).__frondsightSites.delete(site.id);
+    expect(await send("events", [order(old), order(old, { revenue: 0 }), order(old, { event: "lead" }), order(old, { event: "subscription_started" }), order(inDays(-300))])).toMatchObject({ status: 200, accepted: 4, errors: [{ index: 0, message: "timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site." }] });
+    expect(await send("events", order(old))).toMatchObject({ status: 400, errors: [{ index: 0 }] }); expect(await send("leads", { id: 1, timestamp: old.toISOString() })).toMatchObject({ status: 200, added: 1 }); expect(await refused()).toEqual([]);
+    off(); off = () => {}; expect(await recordServerEvents({ ...site, retention_months: 12 }, [order(old)])).toMatchObject({ accepted: 1, errors: [] });
+  });
+  it("stay open for a customer whose script is being flooded", async () => {
+    const { workspace, site, send } = await open("active"), hit = async () => (await openE(new Request("http://localhost/api/e", { method: "POST", headers: from(), body: JSON.stringify({ s: site.id, n: "$pageview", u: "https://acme.com/", k: randomUUID() }) }))).status;
+    await used(workspace, now, { events: 1.5 * M - 1, browser: 1.5 * M - 1, bytes: 1.5 * M * 2_000, browser_bytes: 1.5 * M * 2_000 }); expect([await hit(), await hit()]).toEqual([202, 202]);
+    expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 0 }]); expect(await send("events", order(now))).toMatchObject({ status: 200, accepted: 1 }); expect(await send("leads", { id: 1 })).toMatchObject({ added: 1 }); expect(await send("identify", { accountId: "acme", accountProps: { plan: "pro" } })).toMatchObject({ ok: true });
+  });
+  it("count for all sites of a customer together", async () => {
+    const { workspace, send } = await open("active"), second = await makeSite("second", { workspace_id: workspace }), key = await createKey(second.id, "server", "write"), other = await open("active");
+    for (const limiter of [limits.events, limits.identify, limits.spend, limits.erase]) (limiter as any).buckets.set(workspace, { tokens: -1_000, at: Date.now() });
+    for (const door of ["events", "leads", "identify", "spend", "erase"] as const) { expect((await send(door, {})).status, door).toBe(429); expect((await doors[door](new Request("http://localhost/", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: "{}" }))).status, door).toBe(429); expect((await other.send(door, {})).status, door).toBe(400); }
+  });
+  it("say it when a site has no room for more of something", async () => {
+    const { send } = await open("active"), row = { date: day(now), channel: "Paid search", campaign: "Spring", campaignId: "1", amount: 5 }, text = "A site has room for 500 campaigns with a name. Remove what you no longer need, or write to support@example.com.";
+    vi.mocked(saveSpend).mockRejectedValueOnce(new Error(text)); expect(await send("spend", row)).toEqual({ status: 400, retry: null, error: text }); expect(await send("spend", row)).toEqual({ status: 200, retry: null, saved: 1, errors: [] });
+    // Everything else that goes wrong is for the log.
+    for (const wrong of [new TypeError("x is not a function"), Object.assign(new Error("duplicate key"), { code: "23505" }), new Error("Connection terminated unexpectedly")]) { vi.mocked(saveSpend).mockRejectedValueOnce(wrong); await expect(send("spend", row)).rejects.toThrow(wrong.message); }
+    off(); off = () => {}; vi.mocked(saveSpend).mockRejectedValueOnce(new Error("anything")); await expect(send("spend", row)).rejects.toThrow("anything");
+  });
+  it("tell whoever sends far too much at once to come again later", async () => {
+    const { send } = await open("active"), other = await open("active"), all: ReturnType<typeof send>[] = [];
+    await tx(async db => {
+      await db.query("lock table frondsight.events in exclusive mode"); for (let i = 0; i < 103; i++) all.push(send("events", order(now))); await until(async () => { expect(await blocked()).toBe(3); expect((globalThis as any).__frondsightLines.short.waiting).toBe(100); });
+      expect(await send("events", order(now))).toEqual({ status: 503, retry: "5", error: "There is a lot going on right now. Try again in a few seconds." }); all.push(other.send("events", order(now)));
+    });
+    expect(new Set((await Promise.all(all)).map(answer => answer.status))).toEqual(new Set([200])); expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 104 }]);
   });
 });
