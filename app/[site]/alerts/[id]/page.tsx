@@ -8,7 +8,8 @@ import { SentList } from "@/components/app/alert-sent";
 import { Pager } from "@/components/app/pager";
 import { Part } from "@/components/app/part";
 import { Download, Page, Section, Table, ui } from "@/components/app/ui";
-import { trafficText } from "@/lib/alerts/kinds.ts";
+import { likelyText, trafficText } from "@/lib/alerts/kinds.ts";
+import { likelyNow } from "@/lib/alerts/likely.ts";
 import { countMatches, describeRule, getRule, looksAtAccounts, matches, matchText, titlesOf, waitingRules, type AccountRule, type StuckConfig } from "@/lib/alerts/rules.ts";
 import { tallies } from "@/lib/alerts/save.ts";
 import { listSent } from "@/lib/alerts/sent.ts";
@@ -39,6 +40,12 @@ async function Accounts({ site, rule, page }: { site: Site; rule: AccountRule; p
   </Section>;
 }
 
+/** How many stand at the highest step already, and where they are listed. */
+async function Likely({ site, editable }: { site: Site; editable: boolean }) {
+  const now = await likelyNow(site);
+  return <p className={ui.hint}>{likelyText(now, site.account_noun, plural(site.account_noun))} {now.now ? <Link className={ui.link} href={`/${site.id}/accounts?sort=likely`}>See them</Link> : now.off && editable && <Link className={ui.link} href={`/${site.id}/settings`}>Settings</Link>}</p>;
+}
+
 /** One alert: whether it goes, what it is about now, and what it sent. */
 export default async function AlertPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), rule = await getRule(site.id, (await params).id);
@@ -50,6 +57,7 @@ export default async function AlertPage({ params, searchParams }: { params: Para
     {waits && (rule.enabled ? <Alert tone="warning" title="This alert is on hold">{waits}</Alert> : <Alert tone="warning" title={waits} />)}
     {none && rule.enabled && <Alert tone="warning" title="This alert has nowhere to go">{manage ? none : "None of its places can be reached."} Until that changes, it is only listed here. {manage && <Link className={ui.link} href={own ? `/${site.id}/alerts/${rule.id}/edit` : `/${site.id}/settings?tab=notifications`}>{own ? "Choose where it goes" : "Choose where alerts go"}</Link>}</Alert>}
     {rule.kind === "traffic" && <Part instead={busy => <p className={ui.hint} role="status">{busy ?? "Counting the last hour…"}</p>}>{async () => <p className={ui.hint}>{trafficText(await trafficNow(site))}</p>}</Part>}
+    {rule.kind === "likely" && <Likely site={site} editable={manage} />}
     {accounts && <Part instead={busy => <Section title={capital(plural(site.account_noun))}><p className={ui.hint} role="status">{busy ?? "Looking for those that match…"}</p></Section>}>{() => Accounts({ site, rule: accounts, page: pageNumber(query.p) })}</Part>}
     <Section title="Sent" hint={`${tallyText(site, tally.get(rule.id))}${manage && places.length ? ` It goes to ${new Intl.ListFormat("en-GB").format(places.map(place => place.name))}.` : ""}`} action={sent.total > LATEST && <Link className={ui.link} href={`/${site.id}/alerts?tab=sent&rule=${rule.id}`}>See all {count(sent.total)}</Link>}>
       {sent.rows.length > 0 && <SentList siteId={site.id} rows={sentRows(site, member.role, sent.rows, true)} editable={manage} />}

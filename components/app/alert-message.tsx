@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popove
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { FIELDS } from "@/lib/alerts/fill.ts";
-import { fieldsFor, trafficText, wordsFor, type Kind } from "@/lib/alerts/kinds.ts";
+import { fieldsFor, likelyText, trafficText, wordsFor, type Kind } from "@/lib/alerts/kinds.ts";
 import type { Preview } from "@/lib/alerts/preview.ts";
 import { count, several } from "@/lib/format.ts";
 import type { KnownProp } from "@/lib/query/known.ts";
@@ -23,7 +23,6 @@ export function WordFields({ kind, visits, named, words, props, problems, onChan
   const subject = useRef<HTMLInputElement>(null), body = useRef<HTMLTextAreaElement>(null), last = useRef<"subject" | "body" | null>(null), [open, setOpen] = useState(false), fields = fieldsFor(kind, visits), caret = useRef<{ box: RefObject<HTMLInputElement | HTMLTextAreaElement | null>; at: number } | null>(null);
   // The cursor stands behind what was put in, once the field holds it.
   useEffect(() => { const to = caret.current; if (!to) return; caret.current = null; to.box.current?.focus(); to.box.current?.setSelectionRange(to.at, to.at); }, [words.subject, words.body]);
-  if (!fields.length) return null;
   const put = (name: string) => {
     // Whoever has not been in one of them yet writes on at the end of the text.
     const where = last.current ?? "body", box = where === "subject" ? subject : body, text = words[where], from = (last.current && box.current?.selectionStart) ?? text.length, to = (last.current && box.current?.selectionEnd) ?? from, field = `${!last.current && /\S$/.test(text) ? " " : ""}{{${name}}}`;
@@ -57,13 +56,13 @@ function often({ times, messages, more }: NonNullable<Preview["often"]>): string
 export interface PreviewState { result?: Preview; error?: string; /** It is about what stands in the form right now. */ fresh: boolean }
 /** What will arrive, made with the latest thing that really happened. It stands beside the form, so every change shows there. */
 export function MessagePreview({ state: { result, error, fresh }, ready, noun, nouns }: { state: PreviewState; ready: boolean; noun: string; nouns: string }) {
-  const { often: had, accounts, traffic, message } = result ?? {}, daily = had ? Math.round(had.messages / 30) : 0;
+  const { often: had, accounts, traffic, likely, message } = result ?? {}, daily = had ? Math.round(had.messages / 30) : 0;
   const sentence = !ready ? "Choose what it is about, and the message appears here." : error && fresh ? error : !result ? "Looking at the last 30 days…" : had ? often(had)
     : accounts !== undefined ? accounts ? `${count(accounts)} ${accounts === 1 ? `${noun} matches` : `${nouns} match`} now, and ${accounts === 1 ? "is" : "are"} in the list. Messages go out about those that come after.` : `No ${noun} matches now.`
-      : traffic ? trafficText(traffic) : "";
+      : traffic ? trafficText(traffic) : likely ? likelyText(likely, noun, nouns) : "";
   return <aside className={cx(ui.card, styles.preview)} aria-label="Preview">
     <h2 className={ui.cardTitle}>Preview</h2>
-    <p className={cx(ui.hint, ready && !fresh && styles.pending)} role="status">{sentence}</p>
+    <p className={cx(ui.hint, ready && !fresh && styles.pending)} role="status" hidden={!sentence}>{sentence}</p>
     {ready && daily >= LIVELY && <Alert tone="info" title={`About ${count(daily)} messages a day`}>Add a condition to hear only of what matters. After twenty in an hour, the rest are counted in one message.</Alert>}
     {ready && message && <div className={cx(styles.message, !fresh && styles.pending)}>
       <p className={styles.subject}>{message.subject}</p>

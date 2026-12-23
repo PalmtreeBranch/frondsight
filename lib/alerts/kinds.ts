@@ -140,7 +140,7 @@ export const isKind = (value: unknown): value is Kind => typeof value === "strin
 const ALWAYS: Field[] = ["event", "account", "time", "site", "link"], MONEY: Field[] = ["amount", "plan"], VISIT: Field[] = ["source", "channel", "medium", "campaign", "content", "term", "country", "region", "city", "device", "browser", "os", "first_visit"];
 export function fieldsFor(kind: Kind, visits: boolean): Field[] {
   if (kind === "stuck" || kind === "quiet") return ALWAYS;
-  if (kind !== "event" && kind !== "payment" && kind !== "trial") return [];
+  if (kind !== "event" && kind !== "payment" && kind !== "trial") return kind === "likely" ? ALWAYS : ALWAYS.filter(name => name !== "account");
   return [...ALWAYS.slice(0, 2), ...MONEY, ...(visits ? VISIT : []), ...(visits && kind === "event" ? ["page" as const] : []), ...ALWAYS.slice(2)];
 }
 /** What somebody's own words begin with. It is said of whatever comes, so it holds nothing that was only true of the last one. `named`: these events usually have an account. */
@@ -148,8 +148,12 @@ export function wordsFor(kind: Kind, visits: boolean, named = true): { subject: 
   const lines = { plan: "Plan: {{plan}}", source: visits ? "Source: {{source}}" : "", country: visits ? "Country: {{country}}" : "", time: "Time: {{time}}" }, all = (...names: (keyof typeof lines)[]) => names.map(name => lines[name]).filter(Boolean).join("\n");
   if (kind === "payment") return { subject: "{{event}}: {{amount}}, {{account}}", body: all("plan", "source", "country") };
   if (kind === "trial") return { subject: "{{event}}: {{account}}", body: all("plan", "source", "country") };
+  if (kind === "traffic" || kind === "broken" || kind === "shield") return { subject: "{{event}}", body: "" };
   return { subject: named ? "{{event}}: {{account}}" : "{{event}}", body: kind === "event" ? all("source", "country") || lines.time : "" };
 }
+/** How many stand at the highest step of "Likely to pay" now, or why nobody knows. */
+export interface LikelyNow { now?: number; why?: string; /** It is switched off. */ off?: true }
+export const likelyText = ({ now, why }: LikelyNow, noun: string, nouns: string): string => why ?? (now ? `${several(now, noun, nouns)} ${now === 1 ? "stands" : "stand"} at the highest step now, and ${now === 1 ? "is" : "are"} not told. Messages go out about those that come after.` : `No ${noun} stands at the highest step now.`);
 /** The last hour beside what is usual at this time, or that nobody can know that yet. */
 export function trafficText({ hour, usual }: { hour: number; usual: number | null }): string {
   const now = `${several(hour, "visitor")} came in the last hour`, often = Math.round(usual ?? 0);

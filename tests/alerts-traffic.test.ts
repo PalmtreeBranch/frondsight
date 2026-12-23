@@ -55,7 +55,7 @@ describe("many more visitors than usual", () => {
     const jump = (hour: number, usual: number | null) => isJump({ hour, usual, two: hour, usually: null, fewest: null }); expect([jump(49, 0), jump(50, 0), jump(50, 17), jump(51, 17), jump(500, 300), jump(5_000, null)]).toEqual([false, true, false, true, false, false]);
   });
   it("only says what holds: the largest part is not most of them", () => {
-    const say = (source: [string, number], page?: [string, number]) => sayJump({ id: "s1" }, { id: "r", name: "Rule" }, { hour: 100, usual: 0 }, { source, page }).words; expect(say(["Google", 40], ["/", 50])).toMatchObject({ subject: "100 visitors in the last hour, usually none", body: "The largest part came from Google (40)." }); expect(say(["Direct", 51], ["/a", 51])!.body).toBe("Most came directly (51). Most of them began on /a (51).");
+    const say = (source: [string, number], page?: [string, number]) => sayJump({ id: "s1", timezone: "UTC" }, { id: "r", name: "Rule" }, { hour: 100, usual: 0 }, { source, page }).words; expect(say(["Google", 40], ["/", 50])).toMatchObject({ subject: "100 visitors in the last hour, usually none", body: "The largest part came from Google (40)." }); expect(say(["Direct", 51], ["/a", 51])!.body).toBe("Most came directly (51). Most of them began on /a (51).");
   });
   it("waits for an alert that asks for it", async () => {
     const { site, slack } = await shop({}, { stop: true }); await weekly(12); await come(before(0.5), 80); const seen = await look(site); expect(slack.seen).toEqual([]); expect(seen.jumped).toBeUndefined();

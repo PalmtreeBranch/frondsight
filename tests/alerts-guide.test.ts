@@ -89,7 +89,7 @@ describe("the guide to messages", () => {
     const code = ["alerts/due", "alerts/tell", "alerts/raise", "alerts/put", "alerts/words", "alerts/traffic", "alerts/weekly", "alerts/forget", "hooks/hooks"].map(name => readFileSync(new URL(`../lib/${name}.ts`, import.meta.url), "utf8")).join("\n");
     const known = new Set([...code.matchAll(/type: "([a-z]+(?:\.[a-z]+)?)"/g)].map(match => match[1])), list = [...rows().keys()]; expect([...known].filter(type => !list.includes(type))).toEqual([]);
     // Those that are put together from a kind.
-    expect(list.filter(type => !known.has(type)).sort()).toEqual(["alert.broken", "alert.counted", "alert.event", "alert.held", "alert.likely", "alert.payment", "alert.trial", "summary.month", "summary.week"].filter(type => !known.has(type)).sort());
+    expect(list.filter(type => !known.has(type)).sort()).toEqual(["alert.broken", "alert.counted", "alert.event", "alert.held", "alert.payment", "alert.trial", "summary.month", "summary.week"].filter(type => !known.has(type)).sort());
   });
 });
 

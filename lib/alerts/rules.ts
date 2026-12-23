@@ -11,7 +11,7 @@ import { trialsEnding } from "./happen.ts";
 import { awaitsOf, describeKind, isKind, nameFor, parseKind, titled, type Happens, type Naming, type Noticed } from "./kinds.ts";
 import { holdAlerts, put, type Target } from "./put.ts";
 import { placesFor, waysOf } from "./where.ts";
-import { sayAccounts, when, type Head } from "./words.ts";
+import { sayAccounts, when, type Found, type Head, type Said } from "./words.ts";
 
 export interface StuckConfig { after: Condition | "created"; until: Condition; hours: number }
 export interface QuietConfig { event: Condition | "any"; days: number }
@@ -144,7 +144,7 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
          select $1, $2, t.account_id, t.dedupe, t.since from unnest($3::text[], $4::text[], $5::timestamptz[]) as t (account_id, dedupe, since)
          where not exists (select 1 from frondsight.alert_firings f where f.rule_id = $1 and f.account_id = t.account_id and f.since > t.since) on conflict do nothing returning id`,
         [rule.id, site.id, due.map(match => match.account_id), due.map(match => (rule.kind === "stuck" ? "once" : match.since.toISOString())), due.map(match => match.since)])).length;
-      const told = await handOver(site, rule, describeRule(rule, site.account_noun, naming), placesFor(ways, rule.to_whom));
+      const what = describeRule(rule, site.account_noun, naming), told = await handOver(site, rule, rows => sayAccounts(site, rule, what, rows), placesFor(ways, rule.to_whom));
       delivered += told; messages += told;
     }
   } finally { if (messages) await runSoon("messages", null); }
@@ -152,12 +152,12 @@ export async function evaluateAlerts(site: Site): Promise<{ fired: number; deliv
 }
 
 /** One message about all accounts that were found and not told yet. What was found when the round broke off is told in the next one, for a day. */
-const handOver = (site: Site, rule: AccountRule, what: string, target: Target): Promise<number> => tx(async db => {
+export const handOver = (site: Site, rule: Rule, say: (rows: (Found & { /** What speaks for it and against it, see `signsOf`. */ score_why: string[] | null })[]) => Said, target: Target): Promise<number> => tx(async db => {
   await holdAlerts(db, site.id);
-  const { rows } = await db.query(`select f.id, f.account_id, f.since, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id and r.enabled left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
+  const { rows } = await db.query(`select f.id, f.account_id, f.since, a.props, a.score_why from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id and r.enabled left join frondsight.accounts a on a.site_id = f.site_id and a.id = f.account_id
     where f.rule_id = $1 and f.delivered_at is null and f.fired_at > now() - interval '1 day' order by f.since desc, f.id for update of f`, [rule.id]);
   if (!rows.length) return 0;
-  await put(db, site, rule, [{ key: `f:${Math.max(...rows.map(row => Number(row.id)))}`, said: sayAccounts(site, rule, what, rows as never), account: rows.length === 1 ? rows[0].account_id : null }], target, { alone: true });
+  await put(db, site, rule, [{ key: `f:${Math.max(...rows.map(row => Number(row.id)))}`, said: say(rows as never), account: rows.length === 1 ? rows[0].account_id : null }], target, { alone: true });
   await db.query("update frondsight.alert_firings set delivered_at = now(), tried_at = now(), attempts = attempts + 1, last_error = null where id = any($1)", [rows.map(row => row.id)]);
   return rows.length;
 });

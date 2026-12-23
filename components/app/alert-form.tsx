@@ -66,8 +66,8 @@ export function AlertForm({ id, draft, nouns, ...form }: FormProps & { id?: stri
         <KindSelect kind={kind} kinds={kinds} onChange={change(choose)} />
         <WhenFields key={kind} kind={kind} config={config} onChange={change(next => setConfigs(all => ({ ...all, [kind]: next })))} siteId={siteId} known={known} noun={noun} currency={currency} paid={form.paid} plans={form.plans} />
       </section>
-      {!["traffic", "likely", "broken", "shield"].includes(kind) && <section className={cx(ui.card, styles.card)} aria-label="Message"><h2 className={ui.cardTitle}>Message</h2>
-        <WordFields kind={kind} visits={visits} named={named} words={words} props={props} problems={words.own && state.fresh ? state.result?.problems : undefined} onChange={change(setWords)} /></section>}
+      <section className={cx(ui.card, styles.card)} aria-label="Message"><h2 className={ui.cardTitle}>Message</h2>
+        <WordFields kind={kind} visits={visits} named={named} words={words} props={props} problems={words.own && state.fresh ? state.result?.problems : undefined} onChange={change(setWords)} /></section>
       <section className={cx(ui.card, styles.card)} aria-label="Where to"><h2 className={ui.cardTitle}>Where to</h2>
         <WhereFields siteId={siteId} places={form.places} share={form.share} where={where} onChange={change(setWhere)} />
         <Input label="Name" value={name} maxLength={100} placeholder={nameFor(kind, config, { currency })} description="What it is called in your list. Leave it empty, and it is called as shown." onChange={e => setName(e.target.value)} autoComplete="off" /></section>

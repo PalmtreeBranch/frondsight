@@ -148,7 +148,7 @@ describe("what other parts notice", () => {
     // Switched off means that it goes where it went before there was an alert.
     await switchRule("s1", id, false); await raise(await fresh(), "broken", { ...broken, key: "stripe:3" }); await sendDue(quiet); expect(slack.seen).toHaveLength(2);
   });
-  it("is told of fake visits and of accounts that are likely to pay only where somebody asked for it", async () => {
+  it("is told of fake visits only where somebody asked for it", async () => {
     const { site, slack } = await shop(), rush = { key: "shield:1", subject: "Fake visits arrive in a rush", lines: ["9,000 visits in ten minutes."], path: "/s1/bots" }; await raise(site, "shield", rush); await sendDue(quiet); expect(await sql("select 1 from frondsight.sent")).toEqual([]);
     await alert({ kind: "shield", config: {} }); await raise(await fresh(), "shield", rush); await sendDue(quiet); expect(texts(slack)).toEqual(["Fake visits arrive in a rush\n9,000 visits in ten minutes.\nOpen it in FrondSight"]);
   });

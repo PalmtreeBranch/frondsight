@@ -35,7 +35,8 @@ export interface Said extends Values {
 }
 
 const day = (at: Date, timeZone: string, now: Date) => { const year = (when: Date) => new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }).format(when); return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", ...(year(at) === year(now) ? {} : { year: "numeric" }) }).format(at); };
-const moment = (at: Date, timeZone: string, now = new Date()) => `${day(at, timeZone, now)}, ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at)}`;
+/** "23 December, 14:05", as the field {{time}} says it. */
+export const moment = (at: Date, timeZone: string, now = new Date()) => `${day(at, timeZone, now)}, ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(at)}`;
 /** "today at 14:02", "yesterday at 14:02", "on 3 December at 14:02". */
 export function atTime(at: Date, timeZone: string, now = new Date()): string {
   const dayOf = (when: Date) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(when), that = dayOf(at), name = that === dayOf(now) ? "today" : that === dayOf(new Date(now.getTime() - 86_400_000)) ? "yesterday" : `on ${day(at, timeZone, now)}`;
@@ -94,16 +95,33 @@ export function sayHappened(site: Site, rule: Pick<Head, "id" | "name" | "kind" 
 
 export const accountUrl = (site: Pick<Site, "id">, id: string) => (publicUrl() ? `${publicUrl()}/${encodeURIComponent(site.id)}/accounts/${encodeURIComponent(id)}` : undefined);
 export const when = (at: Date | string, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(at));
-/** Accounts that an alert found, the first ones by name. `what` says what they did not do. */
-export function sayAccounts(site: Site, rule: Pick<Head, "id" | "name" | "kind">, what: string, found: { account_id: string; since: Date; props: Record<string, unknown> | null }[], now = new Date()): Said {
+export interface Found { account_id: string; since: Date; props: Record<string, unknown> | null }
+/** What every message about accounts has: who they are, for a field, for a program and for whoever is erased. */
+function aboutThem(site: Site, rule: Pick<Head, "id" | "name" | "kind">, found: Found[], line: (row: Found, name: string) => string, now: Date): Omit<Said, "path" | "event" | "words"> {
   const n = found.length, [first] = found, name = accountName(site, first.account_id, first.props), told = found.slice(0, 100);
   return {
-    type: "alert.accounts", path: `/${encodeURIComponent(site.id)}/alerts/${rule.id}`, event: what, account: n > 1 ? `${name} and ${n - 1} more` : site.account_label_prop ? name : first.account_id, time: moment(first.since, site.timezone, now), accounts: told.map(row => row.account_id),
+    type: "alert.accounts", account: n > 1 ? `${name} and ${n - 1} more` : site.account_label_prop ? name : first.account_id, time: moment(first.since, site.timezone, now), accounts: told.map(row => row.account_id),
     facts: { alerts: [{ id: rule.id, name: rule.name, kind: rule.kind, accounts: told.map(({ account_id, since }) => ({ id: account_id, since: since.toISOString() })), ...(n > told.length ? { more: n - told.length } : {}) }] },
-    lines: found.slice(0, 20).map(row => ({ text: `${accountName(site, row.account_id, row.props)}, since ${when(row.since, site.timezone)}`, url: accountUrl(site, row.account_id) })), ...(n > 20 ? { footer: `And ${n - 20} more.` } : {}),
-    words: { subject: `${rule.name}: ${n} ${n === 1 ? site.account_noun : plural(site.account_noun)}`, body: `${what}.`, ready: true },
+    lines: found.slice(0, 20).map(row => ({ text: line(row, accountName(site, row.account_id, row.props)), url: accountUrl(site, row.account_id) })), ...(n > 20 ? { footer: `And ${n - 20} more.` } : {}),
   };
 }
+/** Accounts that an alert found, the first ones by name. `what` says what they did not do. */
+export const sayAccounts = (site: Site, rule: Pick<Head, "id" | "name" | "kind">, what: string, found: Found[], now = new Date()): Said => ({
+  ...aboutThem(site, rule, found, (row, name) => `${name}, since ${when(row.since, site.timezone)}`, now), path: `/${encodeURIComponent(site.id)}/alerts/${rule.id}`, event: what,
+  words: { subject: `${rule.name}: ${found.length} ${found.length === 1 ? site.account_noun : plural(site.account_noun)}`, body: `${what}.`, ready: true },
+});
+/** Accounts that came up to the highest step of "Likely to pay". `signsOf` says what speaks for each of them, as whole sentences. */
+export function sayLikely<Row extends Found>(site: Site, rule: Pick<Head, "id" | "name" | "kind">, found: Row[], signsOf: (row: Row) => string[], now = new Date()): Said {
+  const [first] = found, nouns = plural(site.account_noun), home = `/${encodeURIComponent(site.id)}/accounts`, short = (signs: string[]) => signs.map(sign => sign.replace(/, as \d+ of 100 .*$/s, "")).join(". ");
+  const about = aboutThem(site, rule, found, (row, name) => { const signs = short(signsOf(row as Row)); return signs ? `${name}: ${signs}` : name; }, now);
+  if (found.length > 1) return { ...about, path: `${home}?sort=likely`, event: `${found.length} ${nouns} are likely to pay`, words: { subject: `${found.length} ${nouns} are likely to pay`, body: 'They came up to the step "Very likely". This is what speaks for each of them.', ready: true } };
+  // Its name stands in a field, so a phone that lies on the table goes without it.
+  return { ...about, path: `${home}/${encodeURIComponent(first.account_id)}`, event: "Likely to pay", lines: signsOf(first).map(text => ({ text })), words: { subject: "{{event}}: {{account}}", body: 'It came up to the step "Very likely".' } };
+}
+
+/** What another part of FrondSight noticed, in the words of that part. */
+export const sayRaised = (site: Pick<Site, "timezone">, rule: Pick<Head, "id" | "name">, kind: "broken" | "shield", { subject, lines, path }: { subject: string; lines: string[]; path: string }, now = new Date()): Said =>
+  ({ type: `alert.${kind}`, path, event: subject, time: moment(now, site.timezone, now), facts: { rule: { id: rule.id, name: rule.name }, event: subject, lines }, words: { subject, body: lines.join("\n"), ready: true } });
 
 /** For a phone that lies on the table: our words without what only says who it was. */
 export const forPhone = ({ subject, body }: Pick<Words, "subject" | "body">): Words => ({ subject: subject.replace(/(?:: | from | to )\{\{account\}\}/g, ""), body: body.split("\n").filter(line => !/\{\{(?:property:|account\}\})/.test(line)).join("\n") });

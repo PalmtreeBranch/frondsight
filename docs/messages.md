@@ -58,8 +58,8 @@ Your address gets a `POST` with JSON:
 | `alert.payment` | Somebody paid. When money went back, `amount` is below zero. | The same. |
 | `alert.trial` | A trial or a subscription changed. `amount` is what it brings in a month. | The same, and `until`, the day on which it ends. |
 | `alert.traffic` | Many more visitors than usual, or none. | `rule`, `event` (`jump` or `silence`), `usual`, and `visitors`, `source`, `from_source`, `page` or `since` |
-| `alert.accounts` | Accounts are stuck or went quiet. | `alerts`, each with `id`, `name`, `kind` and `accounts`, which have `id` and `since` |
-| `alert.likely`, `alert.broken` | An account is likely to pay, or something stopped working. | `rule`, `event`, `lines` |
+| `alert.accounts` | Accounts are stuck, went quiet or are likely to pay. | `alerts`, each with `id`, `name`, `kind` and `accounts`, which have `id` and `since` |
+| `alert.broken` | Something stopped working. | `rule`, `event`, `lines` |
 | `alert.held` | An alert had more than 20 messages in an hour. | `rule`, and `count`, how many more there were |
 | `alert.counted` | What visitors did who are not signed in, once an hour, on a site where single visits are switched off. | `rule`, `count` |
 | `summary.week`, `summary.month` | The summary of a site. | `period`, `currency`, `figures` (each with `now` and `before`), `best`, `recurring`, `advice`, `link` |

@@ -6,14 +6,15 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { ask } from "../query/ask.ts";
 import { creditFor, hasOthers, lay, sendOnce, type Tried } from "./due.ts";
 import { checkWords, EXAMPLES, type Part } from "./fill.ts";
-import { TRIAL_EVENTS, type Happens, type Only } from "./kinds.ts";
+import { TRIAL_EVENTS, type Happens, type LikelyNow, type Only } from "./kinds.ts";
+import { likelyNow, sayRisen, topOf } from "./likely.ts";
 import { about, happenedSql, type Happening } from "./match.ts";
 import { DAILY, HOUR, wouldSend } from "./put.ts";
 import { countMatches, describeRule, looksAtAccounts, matches, parseRule, titlesOf } from "./rules.ts";
 import { readRule, type Given } from "./save.ts";
 import { sayJump, trafficNow, type Traffic } from "./traffic.ts";
 import { placesFor, waysOf } from "./where.ts";
-import { atTime, sayAccounts, sayHappened, type Said } from "./words.ts";
+import { atTime, sayAccounts, sayHappened, sayRaised, type Said } from "./words.ts";
 
 /**
  * What an alert would do, for whoever is still writing it: how often it would have sent something, and what the message looks
@@ -23,7 +24,7 @@ import { atTime, sayAccounts, sayHappened, type Said } from "./words.ts";
 export interface Preview {
   /** Accounts that match right now, for the kinds that look for them. */ accounts?: number;
   /** How often it happened in the last thirty days, and how many messages that would have been. `more`: nobody counted to the end. */ often?: { times: number; messages: number; more?: true };
-  traffic?: Traffic;
+  traffic?: Traffic; likely?: LikelyNow;
   /** What is wrong with the words of one's own. */ problems?: { subject?: string; body?: string };
   message?: Shown;
 }
@@ -65,8 +66,8 @@ function madeUp(site: Site, rule: Happens, now: Date): Happening {
   };
 }
 
-/** What a message of this rule would say now, and how that is called. Null for what other parts notice by themselves. */
-async function sayNow(site: Site, id: string, rule: Parsed, now: Date): Promise<{ said: Said; from: string; real: boolean } | null> {
+/** What a message of this rule would say now, and how that is called. */
+async function sayNow(site: Site, id: string, rule: Parsed, now: Date): Promise<{ said: Said; from: string; real: boolean }> {
   const head = { id, name: rule.name, kind: rule.kind, config: rule.config }, made = "With a made-up example, because nothing like it has happened here in the last 90 days.";
   if (looksAtAccounts(rule)) {
     const what = describeRule(rule, site.account_noun, { titles: await titlesOf(site.id) }), [match] = await matches(site.id, rule, 1), hours = rule.kind === "stuck" ? rule.config.hours : rule.config.days * 24;
@@ -76,8 +77,13 @@ async function sayNow(site: Site, id: string, rule: Parsed, now: Date): Promise<
     const it = await latest(site, rule);
     return { said: sayHappened(site, head, it ?? madeUp(site, rule, now), now), real: !!it, from: it ? `With what happened ${atTime(it.ts, site.timezone, now)}.` : made };
   }
-  if (rule.kind === "traffic") return { said: sayJump(site, head, { hour: 412, usual: 30 }, { source: ["Hacker News", 380] }), real: false, from: "With a made-up example." };
-  return null;
+  if (rule.kind === "likely") {
+    const [top, one] = await Promise.all([topOf(site), `${/^[aeiou]/i.test(site.account_noun) ? "an" : "a"} ${site.account_noun}`]);
+    return { said: sayRisen(site, head, top ? [top] : [{ account_id: EXAMPLES.account, since: now, props: null, signs: ["Looked at the prices, as 64 of 100 who paid did and 12 of 100 others.", "Came on 5 days or more, as 71 of 100 who paid did and 20 of 100 others."] }], now), real: !!top, from: top ? `With ${one} at the highest step now.` : `With a made-up example, because no ${site.account_noun} stands at the highest step.` };
+  }
+  if (rule.kind === "traffic") return { said: sayJump(site, head, { hour: 412, usual: 30 }, { source: ["Hacker News", 380] }, now), real: false, from: "With a made-up example." };
+  const home = `/${encodeURIComponent(site.id)}`, example = rule.kind === "broken" ? { subject: `${site.name}: Stripe can no longer be read`, lines: ["Payments and subscriptions from Stripe no longer come in. The key was revoked. Make a new one and paste it in the settings."], path: `${home}/settings?tab=stripe` } : { subject: `${site.name}: Many made-up visits at once`, lines: ["9,000 visits came in ten minutes, and nearly all of them look made up."], path: home };
+  return { said: sayRaised(site, head, rule.kind, example, now), real: false, from: "With a made-up example." };
 }
 /** The fields that somebody uses in an example that has nothing for them. */
 function complete(said: Said, words: string): Said {
@@ -90,16 +96,15 @@ const checked = (value: unknown, what: "subject" | "text"): { words: string | nu
 /** `rule` comes from `parseRule`. Words that cannot be saved yet are named in `problems`, and ours stand in their place. */
 export async function previewRule(site: Site, rule: Parsed, given: Pick<Given, "subject" | "body">, now = new Date()): Promise<Preview> {
   const { words: subject, problem: wrong } = checked(given.subject, "subject"), { words: body, problem } = checked(given.body, "text");
-  const [figures, now_] = await Promise.all([
-    looksAtAccounts(rule) ? countMatches(site.id, rule).then(accounts => ({ accounts })) : happens(rule) ? oftenOf(site, rule).then(often => ({ often })) : rule.kind === "traffic" ? trafficNow(site, now).then(traffic => ({ traffic })) : {},
+  const [figures, found] = await Promise.all([
+    looksAtAccounts(rule) ? countMatches(site.id, rule).then(accounts => ({ accounts })) : happens(rule) ? oftenOf(site, rule).then(often => ({ often })) : rule.kind === "traffic" ? trafficNow(site, now).then(traffic => ({ traffic })) : rule.kind === "likely" ? likelyNow(site).then(likely => ({ likely })) : {},
     sayNow(site, "", rule, now),
   ]);
-  if (!now_) return figures;
-  const said = now_.real ? now_.said : complete(now_.said, `${subject} ${body}`);
+  const said = found.real ? found.said : complete(found.said, `${subject} ${body}`);
   const { note } = lay(site, { rule: rule.name, kind: rule.kind, events: 1, about: said, subject, body }, { credit: await creditFor(subject, body, said), named: await hasOthers(site) });
   return {
     ...figures, ...(wrong || problem ? { problems: { ...(wrong ? { subject: wrong } : {}), ...(problem ? { body: problem } : {}) } } : {}),
-    message: { subject: note.subject, body: note.body ?? [], lines: note.lines.map(line => line.text), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { link: note.link.label } : {}), from: now_.from, ...(said.account ? {} : { nobody: true as const }) },
+    message: { subject: note.subject, body: note.body ?? [], lines: note.lines.map(line => line.text), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { link: note.link.label } : {}), from: found.from, ...(said.account ? {} : { nobody: true as const }) },
   };
 }
 
@@ -108,6 +113,6 @@ export async function testRule(site: Site, given: Given, { share = true }: { sha
   const ways = await waysOf(site), rule = await readRule(site, given, { share, ways }), { places, none } = placesFor(ways, rule.toWhom);
   if (!places.length) throw new Error(none);
   if (!limits.connect.allow(limitKey(site))) throw new Error("That was a lot of tests. Wait a minute, then try again.");
-  const found = await sayNow(site, "", rule, now) ?? { said: { type: `alert.${rule.kind}`, path: `/${encodeURIComponent(site.id)}`, words: { subject: rule.name, body: "Something like this arrives when it happens.", ready: true } } as Said, real: false };
+  const found = await sayNow(site, "", rule, now);
   return sendOnce(site, places, { rule: rule.name, kind: rule.kind, about: found.real ? found.said : complete(found.said, `${rule.subject} ${rule.body}`), subject: rule.subject, body: rule.body });
 }

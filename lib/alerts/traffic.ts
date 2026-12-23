@@ -12,7 +12,7 @@ import type { TrafficConfig } from "./kinds.ts";
 import { sourceName } from "./match.ts";
 import { holdAlerts, put } from "./put.ts";
 import { placesFor, waysOf } from "./where.ts";
-import type { Head, Said } from "./words.ts";
+import { moment, type Head, type Said } from "./words.ts";
 
 /**
  * Many more visitors than usual, and none at all. Whole days are judged by `lib/query/unusual.ts`, a day too late to do anything
@@ -53,16 +53,17 @@ async function mostOf(site: Pick<Site, "id">, now: Date): Promise<{ source?: [st
 
 const clock = (at: Date, timeZone: string, now: Date) => { const day = (when: Date) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(when); return new Intl.DateTimeFormat("en-GB", { timeZone, ...(day(at) === day(now) ? {} : { day: "numeric", month: "long" }), hour: "2-digit", minute: "2-digit" }).format(at); };
 type Named = Pick<Head, "id" | "name">;
-const said = (site: Pick<Site, "id">, rule: Named, path: string, subject: string, body: string, facts: Record<string, unknown>): Said =>
-  ({ type: "alert.traffic", path: `/${encodeURIComponent(site.id)}${path}`, event: subject, facts: { rule: { id: rule.id, name: rule.name }, ...facts }, words: { subject, body, ready: true } });
+type At = Pick<Site, "id" | "timezone">;
+const said = (site: At, rule: Named, path: string, now: Date, subject: string, body: string, facts: Record<string, unknown>): Said =>
+  ({ type: "alert.traffic", path: `/${encodeURIComponent(site.id)}${path}`, event: subject, time: moment(now, site.timezone, now), facts: { rule: { id: rule.id, name: rule.name }, ...facts }, words: { subject, body, ready: true } });
 /** `most` is only said where it is more than half, and otherwise that it is the largest part. */
-export function sayJump(site: Pick<Site, "id">, rule: Named, { hour, usual }: Pick<Traffic, "hour" | "usual">, { source, page }: Awaited<ReturnType<typeof mostOf>>): Said {
+export function sayJump(site: At, rule: Named, { hour, usual }: Pick<Traffic, "hour" | "usual">, { source, page }: Awaited<ReturnType<typeof mostOf>>, now = new Date()): Said {
   const part = ([name, n]: [string, number]) => (n * 2 > hour ? "Most" : "The largest part") + (name === "Direct" ? " came directly" : ` came from ${name}`) + ` (${count(n)}).`;
   const first = page && page[1] * 2 > hour ? ` Most of them began on ${page[0]} (${count(page[1])}).` : "";
-  return said(site, rule, "/live", `${several(hour, "visitor")} in the last hour, usually ${usual ? count(usual) : "none"}`, `${source ? part(source) : ""}${first}`.trim(), { event: "jump", visitors: hour, usual: Math.round(usual ?? 0), ...(source ? { source: source[0], from_source: source[1] } : {}), ...(first ? { page: page![0] } : {}) });
+  return said(site, rule, "/live", now, `${several(hour, "visitor")} in the last hour, usually ${usual ? count(usual) : "none"}`, `${source ? part(source) : ""}${first}`.trim(), { event: "jump", visitors: hour, usual: Math.round(usual ?? 0), ...(source ? { source: source[0], from_source: source[1] } : {}), ...(first ? { page: page![0] } : {}) });
 }
-export const saySilence = (site: Pick<Site, "id" | "timezone">, rule: Named, { usually }: Pick<Traffic, "usually">, last: Date, now: Date): Said =>
-  said(site, rule, "/settings", `Nobody has come since ${clock(last, site.timezone, now)}`, `At this time there are usually ${several(Math.round(usually ?? 0), "visitor")} in two hours. See whether the script is still on your pages.`, { event: "silence", since: last.toISOString(), usual: Math.round(usually ?? 0) });
+export const saySilence = (site: At, rule: Named, { usually }: Pick<Traffic, "usually">, last: Date, now: Date): Said =>
+  said(site, rule, "/settings", now, `Nobody has come since ${clock(last, site.timezone, now)}`, `At this time there are usually ${several(Math.round(usually ?? 0), "visitor")} in two hours. See whether the script is still on your pages.`, { event: "silence", since: last.toISOString(), usual: Math.round(usually ?? 0) });
 
 /** What one look leaves for the next. */
 export interface Seen { looked?: string; /** Since when this install has been awake without a break. */ up?: string; jumped?: string; /** The last visitor before a silence that was told. */ silent?: string }
@@ -95,7 +96,7 @@ export async function lookAtTraffic(site: Site, seen: Seen, now = new Date()): P
     const rules = (await db.query("select * from frondsight.alert_rules where site_id = $1 and kind = 'traffic' and enabled order by created_at, id", [site.id])).rows as unknown as (Head & { config: TrafficConfig })[];
     let begun = 0;
     for (const rule of rules) {
-      if (jump && rule.config.jump) begun += await put(db, site, rule, [{ key: `jump:${hour}`, said: sayJump(site, rule, traffic, most) }], placesFor(ways, rule.to_whom), { alone: true });
+      if (jump && rule.config.jump) begun += await put(db, site, rule, [{ key: `jump:${hour}`, said: sayJump(site, rule, traffic, most, now) }], placesFor(ways, rule.to_whom), { alone: true });
       if (quiet && rule.config.stop) begun += await put(db, site, rule, [{ key: `silence:${last!.toISOString()}`, said: saySilence(site, rule, traffic, last!, now) }], placesFor(ways, rule.to_whom), { alone: true });
     }
     return { rules, begun };

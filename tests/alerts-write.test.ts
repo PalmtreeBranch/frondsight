@@ -4,7 +4,7 @@ import { choicesFor } from "../lib/alerts/choices.ts";
 import { sendDue } from "../lib/alerts/due.ts";
 import { formOf, readDraft } from "../lib/alerts/form.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
-import { nameFor, wordsFor } from "../lib/alerts/kinds.ts";
+import { fieldsFor, nameFor, wordsFor } from "../lib/alerts/kinds.ts";
 import { previewRule, testRule } from "../lib/alerts/preview.ts";
 import { getRule, parseRule, ruleFor } from "../lib/alerts/rules.ts";
 import { removeRule, saveRule, switchRule, tallies, type Given } from "../lib/alerts/save.ts";
@@ -101,7 +101,17 @@ describe("the preview", () => {
     await shop(); await insert("accounts", { site_id: "s1", id: "slow", created_at: inDays(-5), first_seen_at: inDays(-5), last_seen_at: inDays(-5) });
     expect(await look({ kind: "stuck", config: { after: "created", until: { event: "done" }, hours: 24 } })).toMatchObject({ accounts: 1, message: { subject: 'Stuck before "Done": 1 account', from: "With an account that matches now.", lines: [expect.stringMatching(/^slow, since /)] } });
     expect(await look({ kind: "quiet", config: { event: { event: "done" }, days: 7 } })).toMatchObject({ accounts: 0, message: { from: "With a made-up example, because no account matches now." } });
-    expect(await look({ kind: "traffic", config: { jump: true } })).toMatchObject({ traffic: { hour: 0, usual: null }, message: { subject: "412 visitors in the last hour, usually 30" } }); expect(await look({ kind: "broken", config: {} })).toEqual({});
+    expect(await look({ kind: "traffic", config: { jump: true } })).toMatchObject({ traffic: { hour: 0, usual: null }, message: { subject: "412 visitors in the last hour, usually 30" } });
+  });
+  it("shows the words of whatever another part notices, and one's own in their place", async () => {
+    await shop(); const text = (body: { text: string }[]) => body.map(part => part.text).join("");
+    for (const kind of ["traffic", "likely", "broken"] as const) {
+      const ours = (await look({ kind, config: { jump: true } })).message!, { subject, body } = wordsFor(kind, true); expect(ours, kind).toMatchObject({ subject: expect.stringMatching(/\S/), from: expect.stringMatching(/^With a made-up example/) });
+      // What the form begins with says the same as ours do.
+      expect(fieldsFor(kind, true).length).toBeGreaterThan(3); expect((await look({ kind, config: { jump: true } }, { subject, body })).message).toEqual(ours);
+      const own = (await look({ kind, config: { jump: true } }, { subject: "Look: {{event}}", body: "{{time}}, {{site}}" })).message!; expect(own.subject).toMatch(/^Look: \S/); expect(text(own.body)).toMatch(/^\d+ \w+, \d\d:\d\d, Shop$/);
+      expect((await look({ kind, config: { jump: true } }, { subject: "{{nothing}}" })).problems).toEqual({ subject: expect.stringMatching(/There is no field/) });
+    }
   });
 });
 
