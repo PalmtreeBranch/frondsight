@@ -1,9 +1,11 @@
 import { sql, tx } from "./core/db.ts";
+import { hosted } from "./core/env.ts";
 import { sortSpend } from "./core/rules.ts";
 import { siteById } from "./core/sites.ts";
 import { cleanCampaignId, learnNames, nameCampaign } from "./ingest/campaign.ts";
 import { channelNamed, classify, ruleFor, type ChannelRule } from "./ingest/channel.ts";
 import { cleanCampaign, cleanTag } from "./ingest/privacy.ts";
+import { sizeOf, storing, tallyRoom } from "./usage/meter.ts";
 
 /**
  * What was paid for ads. Read from a spreadsheet, an export from an ad platform, or the API. `campaign` is the name in the ad
@@ -187,16 +189,21 @@ export async function saveSpend(siteId: string, rows: Spend[]): Promise<{ saved:
   if (!site || !unique.length) return { saved: 0, sort: false };
   for (const { campaignId, campaign } of unique) if (campaignId && campaign) titles.set(campaignId, campaign);
   for (let i = 0; i < unique.length; i += 1_000) parts.push(toJson(unique.slice(i, i + 1_000)));
-  const renamed = await tx(async db => {
+  // A cost is no event, but it takes up room. What it replaces gives its room back.
+  const room = hosted() ? `returning ${sizeOf("spend", "s")} as bytes` : "";
+  const renamed = await storing(site, async db => {
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spend:${siteId}`]);
+    let grown = 0;
+    const write = async (sign: 1 | -1, text: string, part: string) => { for (const { bytes } of (await db.query(`${text} ${room}`, [siteId, part])).rows) grown += sign * bytes; };
     // Everything old goes before anything new comes, or two rows of one import could take each other's place.
     for (const part of parts) {
-      await db.query(`delete from frondsight.spend s using ${ROWS} where s.site_id = $1 and n.external_id is null and ${SAME}`, [siteId, part]);
-      await db.query(`delete from frondsight.spend s using ${ROWS} where s.site_id = $1 and s.external_id = n.external_id`, [siteId, part]);
+      await write(-1, `delete from frondsight.spend s using ${ROWS} where s.site_id = $1 and n.external_id is null and ${SAME}`, part);
+      await write(-1, `delete from frondsight.spend s using ${ROWS} where s.site_id = $1 and s.external_id = n.external_id`, part);
     }
-    for (const part of parts) await db.query(
-      `insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount, external_id)
-       select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, [siteId, part]);
+    for (const part of parts) await write(1,
+      `insert into frondsight.spend as s (site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount, external_id)
+       select $1, first_day, last_day, channel, channel, source, title, title, campaign_id, amount, external_id from ${ROWS}`, part);
+    tallyRoom(db, grown);
     const changed = await learnNames(db, siteId, titles);
     await sortSpend(db, siteId, site.channel_rules);
     return changed;

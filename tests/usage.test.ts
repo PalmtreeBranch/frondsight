@@ -19,7 +19,7 @@ import { dropLeads, recordLeads, saveLead } from "../lib/ingest/leads.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
-import { saveSpend } from "../lib/spend.ts";
+import { parseSpend, saveSpend } from "../lib/spend.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
 /** What a route leaves for after its answer. Next waits for it before it stops. */
@@ -163,6 +163,12 @@ describe("a transaction that stores", () => {
     expect(await account({ props: { note: "x".repeat(1_000) } })).toBe(1_000 + '"note": "", '.length + "note,".length); expect(await account({ props: { note: "x" } })).toBe(-999);
     expect(await user()).toBe(100 + "u1acme{}".length); expect(await user({ last: later(5) })).toBe(0); expect(await user({ props: { name: "å" } })).toBe('"name": "å"'.length + 1);
     const touches = new Touches(); touches.add("acme", "u1", later(6)); touches.add("other", "u2", later(6)); expect(await room(db => touches.save(db, "s1"))).toBe(100 + "other{}{}".length + 100 + "u2other{}".length); await expectCounted(workspace);
+  });
+  it("takes up room for costs, and none for costs that are sent again", async () => {
+    const save = async (...rows: object[]) => { await saveSpend("s1", rows.map(row => parseSpend({ date: "2026-12-01", channel: "Paid search", amount: 5, ...row }, site))); await written(true); return (await usageOf(workspace)).bytes; };
+    const there = async () => (await sql("select coalesce(sum(100 + octet_length(concat(auto_channel, utm_source, title, campaign_id, external_id))), 0) as bytes from frondsight.spend"))[0].bytes;
+    const first = await save({ campaign: "Spring" }, { campaign: "Summer", campaignId: "17" }, { id: "mine" }); expect(first).toBe(300 + "Paid search".length * 3 + "SpringSummer17api:mine".length); expect(await there()).toBe(first);
+    expect(await save({ campaign: "Spring", amount: 9 }, { campaign: "Summer", campaignId: "17" }, { id: "mine", campaign: "Autumn" })).toBe(first + "Autumn".length); expect(await save({ id: "mine", campaign: "A" })).toBe(await there()); expect(await usageOf(workspace)).toMatchObject({ events: 0, browserBytes: 0 });
   });
   it("counts a lead once, whatever becomes of it", async () => {
     const lead = { id: "y:x:Leads:1", source: "sync" as const, at: now, kind: "Demo", status: null, path: null, props: {}, userId: null, accountId: null, visit: null, attribution: null };
