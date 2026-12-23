@@ -9,6 +9,7 @@ import * as bots from "../app/actions/bots.ts";
 import * as delivery from "../app/actions/delivery.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as hooks from "../app/actions/hooks.ts";
+import * as imports from "../app/actions/imports.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
@@ -71,6 +72,7 @@ const lock = async (home: Home) => { await sql("delete from frondsight.billing w
 const quiet = { name: "Taken", kind: "quiet", config: { event: { event: "order" }, days: 9 } }, input = { name: "Taken", url_env: "SOURCE_MAIN_URL", mapping: "{}" }, row = { from: "2026-12-01", to: "", channel: "Email", source: "newsletter", campaign: "Spring", amount: "7" }, paste = "Day,Campaign,Amount\n2026-12-01,Spring,7", defaults = { channel: "Email", source: "newsletter" } as never;
 /** Everything that can be done about the plan of a workspace. */
 const PLAN = Object.fromEntries(Object.entries(plan).map(([name, act]) => [name, (workspace: string) => (act as (...given: unknown[]) => unknown)(workspace, "growth", "month", {})]));
+const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark: "1.2.abc" };
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
@@ -84,6 +86,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   nameCampaign: site => growth.nameCampaign(site, "1200001", "Taken"), saveChannelRules: site => growth.saveChannelRules(site, []), leadAccounts: site => growth.leadAccounts(site), tieLead: site => growth.tieLead(site, "lead", "acme"), removeLead: site => growth.removeLead(site, "lead"),
   addAddress: site => hooks.addAddress(site, form({ name: "Taken", address: "https://hooks.example.com/in" })), saveAddress: (site, of) => hooks.saveAddress(site, of.hook, form({ name: "Taken" })), switchAddress: (site, of) => hooks.switchAddress(site, of.hook, false), testAddress: (site, of) => hooks.testAddress(site, of.hook), newSecretFor: (site, of) => hooks.newSecretFor(site, of.hook), removeAddress: (site, of) => hooks.removeAddress(site, of.hook),
   linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
+  beginUpload: site => imports.beginUpload(site, "csv", past), finishUpload: site => imports.finishUpload(site, 1, 1), lookAtTool: site => imports.lookAtTool(site, "datafast", "x", ""), readTool: site => imports.readTool(site, "datafast", "x", "", past), goOnImport: site => imports.goOnImport(site, 1), countImport: site => imports.countImport(site, 1), undoImport: site => imports.undoImport(site, 1),
   makeBotKey: site => bots.makeBotKey(site), saveBots: site => bots.saveBots(site, { off: ["gptbot"], hidden: true }),
   askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
@@ -95,7 +98,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -213,8 +216,8 @@ describe("a page", () => {
 });
 
 describe("a route of the dashboard", () => {
-  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => name !== "download");
-  // Files are for admins only, so tests/data.test.ts has them.
+  const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => name !== "download" && name !== "import");
+  // Files and pieces of an import are for admins only, so tests/data.test.ts and tests/import-page.test.ts have them.
   const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   beforeEach(service);

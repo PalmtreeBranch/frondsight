@@ -13,6 +13,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Alerts and summaries also go to channels in Slack, Discord and Teams, to programs of your own, and as messages to your phone or browser. [Messages](docs/messages.md) says how.
 - The page Bots is new: which assistants, search engines and other bots read your site, which pages, and what they looked for in vain. Your own server tells it, by one file or one setting at Cloudflare. [Visits of bots](docs/bots.md) has the steps.
 - Payments and subscriptions can come from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify too, beside Stripe. [Payments from other providers](docs/payments.md) has the steps. They were tried against made-up servers only, so compare the totals.
+- Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.
 - The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.

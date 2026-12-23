@@ -44,5 +44,6 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
       </button>
       {on && <div className={cx(ui.stack, ui.checkBody)}>{step.body}</div>}
     </li>; })}</ol>}
+    {wide && !state.past && <p className={ui.hint}>Coming from DataFast, Plausible or another tool? {to("import", "Bring your history")}, and your charts begin where theirs did.</p>}
   </section>;
 }

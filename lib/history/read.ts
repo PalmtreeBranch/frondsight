@@ -15,21 +15,21 @@ export const OTHERS = "(others)";
 export type ListKey = FilterKey | "host";
 
 const TAG_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
-/** Which kind of row knows a filter or a list, and in which column. */
+/** Which kind of row knows a filter or a list, and in which column. No tool tells regions and cities by day. */
 const PLACE = {
   channel: ["source", "channel"], referrer: ["source", "referrer_host"], ...Object.fromEntries(TAG_KEYS.map(tag => [tag, ["source", tag]])),
   ...Object.fromEntries((["entry", "exit", "country", "device", "browser", "os", "page", "event", "host"] as const).map(kind => [kind, [kind, "value"]])),
-} as Record<ListKey, [kind: Kind, column: string]>;
+} as Partial<Record<ListKey, [kind: Kind, column: string]>>;
 
 /**
  * The one kind of row that can answer, or null when sums have to stay out: every filter and the list have to be about the same
  * thing. Rows of a page or an event say nothing about the rest of a visit, and no sum knows the hour.
  */
 export function kindFor(filters: Filters, per: Bucket, list?: ListKey): Kind | null {
-  const kinds = new Set(testsOf(filters).map(({ key }) => PLACE[key][0]));
+  const kinds = new Set(testsOf(filters).map(({ key }) => PLACE[key]?.[0]));
   if (per === "hour" || kinds.has("page") || kinds.has("event")) return null;
-  if (list) kinds.add(PLACE[list][0]);
-  return kinds.size > 1 ? null : [...kinds][0] ?? "all";
+  if (list) kinds.add(PLACE[list]?.[0]);
+  return kinds.size > 1 || kinds.has(undefined) ? null : [...kinds][0] ?? "all";
 }
 
 /** The days that lie wholly in a period, in the time zone of the site. A sum cannot be cut, so half a day has none. The last one is before the first when there is none. */
@@ -51,9 +51,9 @@ export interface PastSql {
 }
 /** The rows that count for a question, for a statement of your own. */
 export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, { filters = {}, per = "day", list }: Asked = {}): PastSql {
-  const [first, last] = wholeDays(range, site.timezone), tests = testsOf(filters), kind = kindFor(filters, per, list), column = list ? PLACE[list][1] : "value";
+  const [first, last] = wholeDays(range, site.timezone), tests = testsOf(filters), kind = kindFor(filters, per, list), column = (list && PLACE[list]?.[1]) ?? "value";
   const of = (kind: Kind | null) => `frondsight.imported d join frondsight.imports i on i.id = d.import_id and i.ready and (i.days is null or i.days @> d.day) where ${kind === null || last < first ? "false"
-    : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...tests.map(test => passes(params, tested(PLACE[test.key][1]), test))].join(" and ")}`;
+    : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...tests.map(test => passes(params, tested(PLACE[test.key]![1]), test))].join(" and ")}`;
   // With a filter the whole is everybody who passes, and without one it is every visitor. A list that has no answer here is only about visits, and so is its whole.
   return { from: of(kind), value: shown(column), whole: () => of(kind && (tests.length ? kind : "all")) };
 }

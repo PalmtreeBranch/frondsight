@@ -28,7 +28,7 @@ const PAGES: Record<string, string[]> = {
   revenue: ["", `by=prop:plan&${QUARTER}`, "by=link", "view=recurring", "view=recurring&split=channel&credit=last", "view=recurring&split=prop:plan", "view=recurring&split=sub:interval"],
   events: ["", "sort=accounts", "origin=server"], "events/[name]": ["", `by=channel&${QUARTER}`, `by=prop:kind&${QUARTER}`, "by=prop:minutes"], funnels: [""], "funnels/new": ["", "start=signup_completed"], "funnels/[id]": ["", "by=country", `by=prop:plan&step=2&${QUARTER}`], "funnels/[id]/edit": [""],
   retention: ["", "entity=user&period=month&start=signup_completed", "back=first_real_call&mode=after"], accounts: ["", "sort=events", "sort=revenue", "status=active&sort=created", "status=excluded", "q=Partner", "p=2"], "accounts/[id]": ["", "pages=hide"],
-  bots: ["", `class=answer&${QUARTER}`, "bot=company:openai&unconfirmed=1", "q=/blog/*"], alerts: [""], "alerts/[id]": [""], settings: ["", ...["install", "database", "stripe", "bots", "claude", "notifications"].map(tab => `tab=${tab}`)],
+  import: [""], bots: ["", `class=answer&${QUARTER}`, "bot=company:openai&unconfirmed=1", "q=/blog/*"], alerts: [""], "alerts/[id]": [""], settings: ["", ...["install", "database", "stripe", "bots", "claude", "notifications"].map(tab => `tab=${tab}`)],
 };
 const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts"];
 /** What the routes below /api/app/<site> can be asked for. */
@@ -103,7 +103,7 @@ async function everything(site: string) {
 describe("what a site shows", () => {
   it("is asked for here on every page, and by every route", () => {
     const below = (path: string, file: RegExp) => readdirSync(fileURLToPath(new URL(`../app/${path}`, import.meta.url)), { recursive: true }).map(String).filter(name => file.test(name)).map(name => name.replace(file, "")).sort();
-    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
+    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
   });
   it("does not depend on what another workspace holds", async () => {
     const all = async () => ({ demo: await everything("demo"), begun: await everything("begun"), empty: await everything("empty") }), next = await all();

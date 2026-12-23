@@ -20,9 +20,9 @@ export interface News { subject: string; lines: string[]; go: string }
 /** What a mail says once an import is ready, or cannot go on without somebody. */
 export function newsOf(site: Pick<Site, "name">, { name, about, days, error, enough, notes }: Import, ready: boolean): News {
   const from = `${name}${about ? ` (${about})` : ""}`;
-  return ready ? { subject: `${site.name}: your history from ${name} is in`, lines: [days.length ? `The numbers from ${from} are in: ${daysText(days)}. They stand in the reports before the first day that FrondSight counted itself.` : `The numbers from ${from} are in, but another import has all of its days by now. So nothing of them counts.`, ...notes], go: "settings" }
-    : { subject: `${site.name}: the import from ${name} has stopped`, lines: [error ?? "It cannot go on by itself.", `What came from ${from} so far is kept. Open the settings and go on, ${enough ? "let what is there count, " : ""}or take it back.`,
-      `When nobody does anything for ${PATIENCE} days, ${enough ? "what is there counts by itself" : "it is taken back by itself"}.`], go: "settings" };
+  return ready ? { subject: `${site.name}: your history from ${name} is in`, lines: [days.length ? `The numbers from ${from} are in: ${daysText(days)}. They stand in the reports before the first day that FrondSight counted itself.` : `The numbers from ${from} are in, but another import has all of its days by now. So nothing of them counts.`, ...notes], go: "import" }
+    : { subject: `${site.name}: the import from ${name} has stopped`, lines: [error ?? "It cannot go on by itself.", `What came from ${from} so far is kept. Open the page of your imports and go on, ${enough ? "let what is there count, " : ""}or take it back.`,
+      `When nobody does anything for ${PATIENCE} days, ${enough ? "what is there counts by itself" : "it is taken back by itself"}.`], go: "import" };
 }
 
 /**

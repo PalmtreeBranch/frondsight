@@ -252,6 +252,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly was_monthly was_currency plan how"],
   stripe_customers: ["dpa", "Which customer there is which account of yours", "site_id customer_id account_id made_by"],
   spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at"],
+  imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
   signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
@@ -266,6 +267,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
   payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
+  imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
   sites: ["privacy", "whether you get alerts and summaries", "id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
@@ -280,7 +282,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
 const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sites.keep_totals sites.own_accounts sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
+const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sites.joined sites.keep_totals sites.own_accounts sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
@@ -376,6 +378,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("2bd79db3a6aa49c93e83c501d34f0e194966700c469d894cf5d191168a3e17cc");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("bd650f932a66095aa33adb22da0aa3c9b966dc4cf75052e7fcb9d1f37dea2c43");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

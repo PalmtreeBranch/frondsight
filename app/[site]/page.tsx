@@ -19,6 +19,9 @@ import { known } from "@/lib/query/known.ts";
 import { blank, listRows, outcomes, type Outcomes } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
+import { daysText } from "@/lib/history/plan.ts";
+import { whoCounted } from "@/lib/history/read.ts";
+import { howMany, SOURCES } from "@/lib/history/rows.ts";
 import { before, chartPeriod } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { placesShown } from "@/lib/places/credit.ts";
@@ -33,20 +36,20 @@ const METRICS: BoardMetric[] = [
   { key: "visitors", label: "Visitors", unit: "count" }, { key: "visits", label: "Visits", unit: "count" }, { key: "pageviews", label: "Page views", unit: "count" },
   { key: "bounceRate", label: "Bounce rate", unit: "percent", lowerIsBetter: true }, { key: "duration", label: "Visit time", unit: "seconds" },
 ];
-const values = (point?: SeriesPoint) => Object.fromEntries(METRICS.map(({ key }) => [key, Number(point?.[key as "visitors"] ?? 0)]));
+const values = (point?: SeriesPoint) => Object.fromEntries([...METRICS.map(({ key }) => key), "imported"].map(key => [key, Number(point?.[key as "visitors"] ?? 0)]));
 /** The lists that come with the page. Those behind a tab are asked for when somebody opens it. */
 const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
   const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
-  if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
+  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, sorting = any.visit && sortingText(site);
-  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: any.visit ? LISTS : [], filters, goal }) : null;
-  const [web, came, past, product, earlier, recurring, names, ...lists] = await Promise.all([
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
+  const [web, came, past, product, earlier, recurring, names, counted, ...lists] = await Promise.all([
     webOverview(site, range, filters), brought, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
-    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id),
+    productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null, known(site.id), whoCounted(site, range),
     ...LISTS.map(async key => listRows(site, range, key, { filters, limit: 6, brought: (await brought)?.by.get(key) })),
   ]);
   const at = (found: Outcomes | null, label: string) => (found ? { ...(found.points.get(label) ?? blank()) } : {});
@@ -59,7 +62,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {any.visit && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
+    {seen && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
     {any.account && !narrowed && <Stats>
@@ -67,9 +70,10 @@ export default async function Overview({ params, searchParams }: { params: Promi
       {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta range={range} value={recurring.totals.payers} previous={recurring.totals.openingPayers} before="At the start" />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta range={range} value={recurring.totals.closing} previous={recurring.totals.opening} before="At the start" format={write} />} /></>
         : any.paid && <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta range={range} value={product.paying} previous={earlier.paying} />} />}
     </Stats>}
-    {any.visit ? <>
+    {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <MetricBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} />
+        {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
         <BreakdownCard {...card} title="Where from" first={lists[0]} empty="No visits in this period." tabs={[{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referrer" }, { key: "utm_campaign", label: "Campaign" }]} />

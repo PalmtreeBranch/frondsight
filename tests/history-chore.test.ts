@@ -27,7 +27,7 @@ describe("the background work for imports", () => {
     expect(await due()).toEqual(["s1"]);
     for (let i = 0; (await due()).length; i++) { expect(i).toBeLessThan(20); await run(); }
     expect(await store.listImports(site)).toMatchObject([{ id, status: "ready", untold: false }]);
-    expect(told).toEqual([["s1", `import:${id}:ready:${TODAY}`, { subject: "Acme shop: your history from DataFast is in", lines: ["The numbers from DataFast (example.com) are in: 20 September 2026 to 1 October 2026. They stand in the reports before the first day that FrondSight counted itself."], go: "settings" }]]);
+    expect(told).toEqual([["s1", `import:${id}:ready:${TODAY}`, { subject: "Acme shop: your history from DataFast is in", lines: ["The numbers from DataFast (example.com) are in: 20 September 2026 to 1 October 2026. They stand in the reports before the first day that FrondSight counted itself."], go: "import" }]]);
     await run();
     expect(told).toHaveLength(1);
   });
@@ -45,7 +45,7 @@ describe("the background work for imports", () => {
     expect(await due()).toEqual(["s1"]);
     say = { status: 403, body: { error: { message: "no" } } };
     await run();
-    expect(told).toEqual([["s1", `import:${id}:stopped:${TODAY}`, { subject: "Acme shop: the import from DataFast has stopped", lines: ["This key may not read that at DataFast. It needs the permission analytics:read for this website, and a plan with their API.", "What came from DataFast (example.com) so far is kept. Open the settings and go on, or take it back.", "When nobody does anything for 30 days, it is taken back by itself."], go: "settings" }]]);
+    expect(told).toEqual([["s1", `import:${id}:stopped:${TODAY}`, { subject: "Acme shop: the import from DataFast has stopped", lines: ["This key may not read that at DataFast. It needs the permission analytics:read for this website, and a plan with their API.", "What came from DataFast (example.com) so far is kept. Open the page of your imports and go on, or take it back.", "When nobody does anything for 30 days, it is taken back by itself."], go: "import" }]]);
     expect(await due()).toEqual([]);
     say = undefined;
     await store.tryAgain(site, id);
@@ -131,7 +131,7 @@ describe("the background work for imports", () => {
   });
   it("says so when another import has all the days by now", () => {
     const one: Import = { id: 1, source: "datafast", name: "DataFast", about: null, status: "ready", days: [], rows: 9, timezone: null, byKey: false, done: null, asked: null, waits: null, error: null, notes: ["A note."], ends: null, customers: null, enough: false, untold: true, at: new Date() };
-    expect(newsOf({ name: "Acme" }, one, true)).toEqual({ subject: "Acme: your history from DataFast is in", lines: ["The numbers from DataFast are in, but another import has all of its days by now. So nothing of them counts.", "A note."], go: "settings" });
+    expect(newsOf({ name: "Acme" }, one, true)).toEqual({ subject: "Acme: your history from DataFast is in", lines: ["The numbers from DataFast are in, but another import has all of its days by now. So nothing of them counts.", "A note."], go: "import" });
     expect(newsOf({ name: "Acme" }, one, false).lines[0]).toBe("It cannot go on by itself.");
   });
   it("does not let one that is broken hold up another", async () => {

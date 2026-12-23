@@ -122,7 +122,7 @@ function FullList({ list, by, label, empty, results, result, currency, href, onP
   // What the chart shows stands first, so it is in sight on a phone as well.
   const columns: Column[] = [
     { key: "visitors", label: "Visitors", value: row => row.visitors, write: count },
-    ...(result ? [figure(result), { key: "rate", label: result.unit === "money" ? "Per visitor" : "Conversion", hint: `${result.label} for each visitor`, value: (row: ListRow) => { const rate = rateOf(result, { visitors: row.visitors, [result.key]: brought(row, result) }); return !rate || rate < 0 || (result.unit === "count" && rate > 1) ? null : rate; }, write: (value: number) => (result.unit === "money" ? money(Math.round(value * 100) / 100, currency) : percent(value, 1)) }] : []),
+    ...(result ? [figure(result), { key: "rate", label: result.unit === "money" ? "Per visitor" : "Conversion", hint: `${result.label} for each visitor`, value: (row: ListRow) => { const rate = rateOf(result, { visitors: row.visitors, imported: row.imported ?? 0, [result.key]: brought(row, result) }); return !rate || rate < 0 || (result.unit === "count" && rate > 1) ? null : rate; }, write: (value: number) => (result.unit === "money" ? money(Math.round(value * 100) / 100, currency) : percent(value, 1)) }] : []),
     EXTRA[by] ? { key: "extra", label: EXTRA[by], value: row => row.extra ?? null, write: count } : { key: "share", label: "Share", value: row => row.share, write: percent },
     ...results.filter(item => item !== result).map(figure),
   ];

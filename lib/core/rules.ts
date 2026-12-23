@@ -3,6 +3,7 @@ import { channelNamed, comparable, RULE_FIELDS, RULE_OPS, type ChannelRule } fro
 import { cleanText } from "../ingest/privacy.ts";
 import { step } from "../query/ask.ts";
 import { roomFor } from "../workspace/caps.ts";
+import { sortImported } from "../history/store.ts";
 import { getToKnow, one, Params, sql, tx, type Queryable } from "./db.ts";
 import { withLease } from "./lease.ts";
 import { forgetSite, siteById, type Site } from "./sites.ts";
@@ -111,6 +112,7 @@ export const applyRules = (siteId: string) => withLease(`rules:${siteId}`, async
     if (table === "sessions") changed += some;
   }
   await step(siteId, db => sortSpend(db, siteId, site.channel_rules));
+  await sortImported(siteId, site.channel_rules);
   if (note.known) await sorted(siteId, { mark: note.mark });
   return changed;
 });

@@ -56,8 +56,8 @@ function Tiles({ name, items, chosen, columns, totals, previous, tone, currency,
   </div></div>;
 }
 
-/** How many of the visitors, or how much for each. Null without visitors. */
-export const rateOf = (result: Pick<Result, "unit"> & { key: string }, values: Record<string, number>) => (values.visitors ? (values[result.key] ?? 0) / values.visitors : null);
+/** How many of the visitors, or how much for each. Null without visitors. Of those from another tool nobody knows what they did, so they are left out. */
+export const rateOf = (result: Pick<Result, "unit"> & { key: string }, values: Record<string, number>) => { const visitors = (values.visitors ?? 0) - (values.imported ?? 0); return visitors > 0 ? (values[result.key] ?? 0) / visitors : null; };
 /** "SEK 12.40 per visitor" and "2.1% of visitors". */
 export const rateText = (result: Result, values: Record<string, number>, currency: string) => { const rate = rateOf(result, values); return rate === null || rate < 0 || (result.unit === "count" && rate > 1) ? null : result.unit === "money" ? `${money(Math.round(rate * 100) / 100, currency)} per visitor` : `${percent(rate, 1)} of visitors`; };
 

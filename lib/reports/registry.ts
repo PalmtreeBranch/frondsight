@@ -131,7 +131,7 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
 const every: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...CREDIT, ...GOAL, ...CHARTED, ...FILTERS }),
-    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active, and knows no filters. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.`,
+    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active, and knows no filters. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate.`,
     async run(site, args) {
       const range = await rangeOf(site, args), filters = filtersOf(args), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
       const [web, came, past, product, earlier] = await Promise.all([webOverview(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
@@ -144,7 +144,7 @@ const every: Report[] = [
   },
   {
     name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CREDIT, ...GOAL, ...RANGE, ...FILTERS }, ["by"]),
-    description: `Visitors split by page, event, channel, referrer, campaign, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit.`,
+    description: `Visitors split by page, event, channel, referrer, campaign, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that another tool counted before.`,
     async run(site, args) {
       const { by } = args;
       if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
