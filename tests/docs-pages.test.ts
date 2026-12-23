@@ -12,7 +12,7 @@ import Version, { generateMetadata as versionMetadata } from "../app/(public)/ne
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
-import { placeOf } from "../lib/docs/places.ts";
+import { pageOf, placeOf } from "../lib/docs/places.ts";
 import { beside, chapters, fill, leads, library, markdown, opening, OWN } from "../lib/docs/read.ts";
 import { sellingPrompt } from "../lib/install.ts";
 import { VERSION } from "../lib/version.ts";
@@ -101,6 +101,22 @@ describe("a place that a guide names", () => {
     expect(placeOf("Settings → Sharing", { hosted: false, editor: false })).toBeUndefined(); expect(placeOf("Settings → Tracking", { hosted: false, editor: false })).toBe("settings?tab=install");
     for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, editor: true }), said).toBeUndefined();
   });
+  it("can be one of a service, and is one for whoever has it", () => {
+    const here = { hosted: true, member: true, workspace: "7f" }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
+    for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
+    expect(pageOf("Your account", here)).toBe("/account"); expect(pageOf("Your account", { hosted: true, member: false })).toBeUndefined(); expect(pageOf("Pricing", { hosted: true, member: false })).toBe("/pricing"); expect(pageOf("Pricing", { ...here, hosted: false })).toBeUndefined();
+    for (const said of ["Workspace", "Workspace → constructor", "Plan", ""]) expect(pageOf(said, here), said).toBeUndefined();
+  });
+});
+
+describe("a figure of the app", () => {
+  it("is explained by the name that stands above it", () => {
+    const files = readdirSync(new URL("../app/[site]", import.meta.url), { recursive: true }).map(String).filter(name => name.endsWith(".tsx")).map(name => `app/[site]/${name}`), named = files.flatMap(file => [...read(file).matchAll(/<Stat label=(?:"([^"]+)"|\{`([^`]+)`\})|label: (?:"([^"]+)"|`([^`]+)`), unit:/g)].map(match => match.slice(1).find(Boolean)!)); expect(new Set(named).size).toBeGreaterThan(20);
+    // The word for a customer is one that each site chooses.
+    const plainly = (label: string) => label.replaceAll("${an(noun)}", "an account").replaceAll("${nouns}", "accounts").replaceAll("${noun}", "account").toLowerCase();
+    const rows = library().all.get("figures")!.blocks.flatMap(block => (block.kind === "table" ? block.rows.map(([first]) => plain(first)) : [])).map(row => row.toLowerCase()), bold = [...read("docs/figures.md").matchAll(/\*\*([^*]+)\*\*/g)].map(match => match[1].toLowerCase());
+    expect([...new Set(named.map(plainly))].filter(label => ![...rows, ...bold].some(row => row === label || row.endsWith(` ${label}`)))).toEqual([]);
+  });
 });
 
 describe("the pages", () => {
@@ -117,7 +133,7 @@ describe("the pages", () => {
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
         const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3).replace(/\/README$/, ""))
-          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml"] : ["/"]).includes(to);
+          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/"]).includes(to);
         if (!fine) wrong.push(`${path}: ${href}`);
       }
     }

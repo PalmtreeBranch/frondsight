@@ -49,7 +49,9 @@ export const PAGES: Record<string, About> = {
   "/new": { name: "Add a site", at: "settings#site" },
   "/account": { name: "Your account", at: "settings#your-account" },
   "/workspace/new": { name: "New workspace", at: "settings#workspace" },
-  "/workspace/[id]": { name: "Workspace", at: "settings#workspace" },
+  "/workspace/[id]": { name: "Workspace, Plan", at: "settings#plan-and-invoices" },
+  "/workspace/[id]?tab=people": { name: "Workspace, People", at: "settings#people-and-invitations" },
+  "/workspace/[id]?tab=data": { name: "Workspace, Data", at: "settings#your-data" },
 };
 
 /** A page as its kind. */

@@ -4,7 +4,7 @@ import { cache } from "react";
 import { sitesFor, type SiteEntry } from "@/lib/auth/rights.ts";
 import type { Member } from "@/lib/auth/session.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { placeOf } from "@/lib/docs/places.ts";
+import { pageOf, placeOf } from "@/lib/docs/places.ts";
 import type { Filling } from "@/lib/docs/read.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { reader } from "../signed-in.ts";
@@ -21,9 +21,11 @@ export const reading = cache(async (): Promise<Reading> => {
   // The docs of a service have to stand whatever else is down.
   try { if (member) sites = await sitesFor(member.id); } catch (error) { unstable_rethrow(error); }
   const chosen = sites.find(site => site.id === wanted), site = chosen ?? (sites.length === 1 ? sites[0] : undefined);
+  // Several sites can still belong to a single workspace.
+  const workspaces = new Set(sites.map(one => one.workspace_id)), workspace = site?.workspace_id ?? (workspaces.size === 1 ? sites[0].workspace_id : undefined);
   return {
     member, sites, site, here: asked.pathname, asked: asked.searchParams.get("q") ?? "", filling: { address: await requestOrigin(), site: site?.id },
     way: to => { if (!chosen || sites.length < 2 || !to.startsWith("/docs")) return to; const [path, hash] = to.split("#"); return `${path}${path.includes("?") ? "&" : "?"}site=${chosen.id}${hash ? `#${hash}` : ""}`; },
-    place: said => { const to = site && placeOf(said, { hosted: hosted(), editor: site.role !== "viewer" }); return to && `/${site.id}/${to}`; },
+    place: said => { const to = site && placeOf(said, { hosted: hosted(), editor: site.role !== "viewer" }); return to ? `/${site.id}/${to}` : pageOf(said, { hosted: hosted(), member: !!member, workspace }); },
   };
 });

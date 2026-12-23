@@ -38,7 +38,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 
 ## Team
 
-On an install of your own, this tab lists everybody who may sign in. An admin enters an address and gets a password to pass on, which is shown once. Everybody sees every site of the install.
+On an install of your own, this tab lists everybody who may sign in. An admin invites somebody by entering an address, and gets a password to pass on, which is shown once. Everybody sees every site of the install.
 
 You change your own password here, and see the phones and browsers that get your messages. On a service both stand on [your account](#your-account), and people belong to [the workspace](#workspace).
 
@@ -50,16 +50,30 @@ On an install of your own, this tab looks up what usually goes wrong when FrondS
 
 ## Workspace
 
-On a service your sites belong to a workspace, which has a page of its own in the menu.
+On a service your sites belong to a workspace, which has a page of its own in the menu. A viewer reads every report and changes nothing. An admin does the rest.
 
-- **Plan** shows what you have used this month, and is where an admin changes the plan, the card or the invoices.
-- **People** is where an admin invites somebody, changes what they may do, or removes them. The invitation works for seven days.
-- **Data** is for taking everything along as files, erasing one customer, and deleting a site or the whole workspace. It also keeps the agreement that you accepted.
+### Plan and invoices
 
-A viewer reads every report and changes nothing. An admin does the rest.
+**Workspace → Plan** shows how long a trial runs, how many events came in this month, and how many the plan holds. An admin chooses, changes or cancels the plan there. **Invoices and payment** opens the page at Stripe with the card and every invoice.
+
+A cancelled plan runs to the end of the time that is paid. The page **Pricing** says what counts as an event, what happens in a month with more of them than the plan holds, and how long your data is kept when you leave.
+
+### People and invitations
+
+Under **Workspace → People** an admin invites a colleague, changes what somebody may do, or removes them. The invitation comes by mail and works for seven days.
+
+### Your data
+
+**Workspace → Data** is for taking everything along as files, erasing one customer or person, and deleting a site or the whole workspace. It also keeps the agreement that you accepted.
 
 ## Your account
 
-On a service your account is yours and belongs to no workspace, so you can be in several. Its page is where you change your address and your password, leave a workspace, stop the mails of a site, and disconnect an app that reads in your name.
+On a service your account is yours and belongs to no workspace, so you can be in several. Under **Your account** you change your email address and your password, leave a workspace, stop the mails of a site, and disconnect an app that reads in your name.
 
 Deleting the account takes your address and your place in every workspace away at once. The data of your sites stays with the others there. If nobody else is an admin, make somebody one first, or delete the workspace.
+
+## Help
+
+**Help** at the end of the menu says what the open page is for, and searches these pages. When that is not enough, it begins a mail to whoever runs the service. The page you came from and your site stand in it already.
+
+A server without an address for such mails leads to an issue at GitHub instead. Everybody can read that one, so it names neither your site nor your workspace.

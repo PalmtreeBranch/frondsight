@@ -6,6 +6,8 @@
 
 Revenue is everything that was paid in the period, less what was paid back. **First payments** are those of accounts that had never paid before, **Later payments** all others: renewals, upgrades, a second purchase. Growth that comes from new customers and growth that comes from old ones look the same in the sum, and quite different here.
 
+**Refunds** are taken off on the day you made them. When you pay back a sale of April in May, May gets smaller and April stays as it was.
+
 **Return on ad spend** appears once you [bring in what ads cost](ads.md). It sets what the paid channels earned against what they cost.
 
 ## Where the money comes from

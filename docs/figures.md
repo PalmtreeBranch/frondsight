@@ -22,7 +22,7 @@ These stand in the second row of figures on the overview, and beside each channe
 | --- | --- |
 | Leads | People who asked for something: a form, a call, a booking. [How to count them](tracking.md#leads). |
 | New accounts | Accounts that were created in the period. |
-| New paying | Accounts that paid for the first time in the period. |
+| New paying accounts | Accounts that paid for the first time in the period. |
 | New recurring | What those new customers pay a month. |
 | Revenue | Everything that was paid in the period, less what was paid back in it. **First payments** come from new customers, **Later payments** from those you had. |
 | An event of yours | Everybody who did it, once each. Choose it with **Count an event**. |
@@ -40,8 +40,55 @@ On the overview all of this stands with the first visit of whoever did it, also 
 | Active accounts | Accounts that did something in the period. A renewal that Stripe collects by itself is not something they did. |
 | Paying accounts | On the overview, how many have a subscription that costs something at the end of the period. On **Revenue**, how many paid in the period, for whatever it was. |
 | Recurring revenue a month | What all subscriptions together are worth a month, at the end of the period. A yearly plan counts for a twelfth. [More about it](attribution.md#recurring-revenue). |
-| Per paying account | Revenue of the period, divided by the accounts that paid. |
+| Per paying account | Revenue of the period, divided by the accounts that paid. Under **Recurring revenue** it is what one of them pays a month. |
+| Refunds | What you paid back in the period, also for older sales. A payment that a bank took back is one too. |
 | Return on ad spend | What the channels that you paid for earned, out of what they cost. At 121% every euro brought back 1.21. |
+
+## Subscriptions
+
+These stand under **Revenue → Recurring revenue**, below what [came and went](attribution.md#recurring-revenue).
+
+| Figure | How it is counted |
+| --- | --- |
+| Lost per month | Of a hundred accounts that pay, how many leave in a month, at the pace of this period. |
+| Still there from the start | What those who paid at the start of the period pay at its end, out of what they paid then. Upgrades count, so it can be more than 100%. Below it stands the same without upgrades. |
+| Value of an account | What one pays until it leaves: its amount a month, divided by the share that leaves in a month. Before five have left, nobody can say. |
+| Trials that went on to pay | Of the trials that ended in the period, how many pay now. |
+| In a year, as it is now | Recurring revenue of a month, times twelve. |
+| Trials now | Trials that still run today, and what they bring in a month if all of them stay. |
+| Subscriptions that will end | Cancelled already, and paid until a day that is still to come. |
+| Late payments | Subscriptions whose last payment has not come in. They count until they end. |
+
+## Leads
+
+**Leads** follows everybody who asked for something in the period, up to today. So a lead of last month that pays tomorrow changes the figures of last month.
+
+| Figure | How it is counted |
+| --- | --- |
+| Signed up | Leads that have an account by now. |
+| Leads that became customers | How many of a hundred leads have paid since. Whoever was a customer before they asked is not one of them. |
+| From lead to customer | How many days that took. Half of them took less. |
+| Revenue from them | Everything that they have paid by today. |
+| Cost per lead from ads | What ads cost in the period, divided by the leads of the channels that the money went to. |
+
+## One account, event or funnel
+
+| Figure | How it is counted |
+| --- | --- |
+| Last seen | When the account, or somebody in it, last did something. |
+| Created | The day of its [signup event](settings.md#site), or the one that your database has. |
+| Active days, 30 days | On how many of the last 30 days it did something. Three people on one day are one active day. |
+| Times | How often an event came in. |
+| Started | How many did the first step of [a funnel](funnels.md) in the period. |
+| Finished | How many of those did the last step, in the time that the funnel gives them. |
+| Finished, share | The same, out of a hundred that started. |
+
+## Visits of bots
+
+| Figure | How it is counted |
+| --- | --- |
+| Pages fetched | Every page or file that [a bot](bots.md) asked for, once each time. |
+| Ended with an error | Of those, how many got an error instead of a page, for example because it is gone. "Unknown" when your setup does not tell how a page was answered. |
 
 ## The small figure beside each one
 
