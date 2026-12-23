@@ -144,6 +144,11 @@ describe("Where a name leads", () => {
     // Nor does it go on asking behind anybody's back.
     const { length } = dns.asked; await new Promise(resolve => setTimeout(resolve, 2_000)); expect(dns.asked).toHaveLength(length);
   });
+  it("nobody can say either while our own name does not answer, and what was known of it before still counts", async () => {
+    dns.set("x.acme.com", { a: [HERE] }); dns.set(GOAL, { silent: true }); expect(await lookAt("x.acme.com", GOAL)).toEqual({ state: "silent", seen: {}, text: [] });
+    dns.set(GOAL, { a: [HERE] }); expect((await lookAt("x.acme.com", GOAL)).state).toBe("good"); (world.__frondsightTarget as { until: number }).until = 0;
+    dns.set(GOAL, { silent: true }); expect((await lookAt("x.acme.com", GOAL)).state).toBe("good"); dns.set("x.acme.com", { a: ["198.51.100.20"] }); expect((await lookAt("x.acme.com", GOAL)).state).toBe("elsewhere");
+  }, 30_000);
   it("knows who runs the domain, so nobody has to search for it", () => {
     expect(["Ada.NS.Cloudflare.com.", "ns-12.awsdns-34.co.uk", "ns01.domaincontrol.com", "ns1.example.org", "evil-cloudflare.com"].map(hostOf)).toEqual(["Cloudflare", "Amazon Route 53", "GoDaddy", undefined, undefined]);
   });

@@ -156,11 +156,13 @@ export async function leadsNowhere(target: string): Promise<boolean> {
 /** For how long the addresses of our own name are remembered. */
 const KEPT = 60_000;
 const holder = globalThis as unknown as { __frondsightTarget?: { name: string; until: number; ours: Ours } };
-/** Where our own name leads, for those whose provider turns the alias into an address. */
-async function here(target: string, round: Round): Promise<Ours> {
-  const kept = holder.__frondsightTarget;
-  if (kept?.name === target && kept.until > Date.now()) return kept.ours;
-  const usual = round.server(), [a, aaaa] = await Promise.all([round.ask(() => usual.resolve4(target)).catch(() => []), round.ask(() => usual.resolve6(target)).catch(() => [])]), ours = { target, a, aaaa };
+/** Where our own name leads, for those whose provider turns the alias into an address. When nobody says it right now, it is where it was, or null when that is not known. */
+async function here(target: string, round: Round): Promise<Ours | null> {
+  const last = holder.__frondsightTarget, kept = last?.name === target ? last : undefined;
+  if (kept && kept.until > Date.now()) return kept.ours;
+  const usual = round.server(), [a, aaaa] = await Promise.all([round.ask(() => usual.resolve4(target)).catch(() => kept?.ours.a), round.ask(() => usual.resolve6(target)).catch(() => kept?.ours.aaaa ?? [])]);
+  if (!a) return null;
+  const ours = { target, a, aaaa };
   if (a.length || aaaa.length) holder.__frondsightTarget = { name: target, until: Date.now() + KEPT, ours };
   return ours;
 }
@@ -173,10 +175,12 @@ export async function lookAt(name: string, target: string, limit = 10_000): Prom
   /** What only makes the answer clearer may be missing. */
   const inTime = <T>(more: Promise<T>, without: T) => Promise.race([more, late]).catch(() => without);
   try {
-    const [found, ours] = await Promise.race([Promise.all([lookUp(name, round), here(target, round)]), late]), { state, seen } = judge(found, ours);
+    const [found, ours] = await Promise.race([Promise.all([lookUp(name, round), here(target, round)]), late]), { state, seen } = judge(found, ours ?? { target, a: [], aaaa: [] });
+    // Without our own addresses nobody can tell whether one of theirs is ours, and our bad day is not theirs.
+    if (!ours && !["good", "missing", "doubled", "caa"].includes(state)) return { state: "silent", seen: {}, text: [] };
     // Some forms want only what comes before the domain, and make "stats.example.com.example.com" of a whole name.
     if (["elsewhere", "proxied"].includes(state) && found.zone && await inTime(isStar(name, found.views, round), false)) return { state, seen: { ...seen, star: true }, text: found.text };
-    if (state === "missing" && found.zone && (await inTime(round.ask(() => round.server().resolveCname(`${name}.${found.zone}`)), [])).some(to => plain(to) === ours.target)) return { state: "doubled", seen, text: found.text };
+    if (state === "missing" && found.zone && (await inTime(round.ask(() => round.server().resolveCname(`${name}.${found.zone}`)), [])).some(to => plain(to) === target)) return { state: "doubled", seen, text: found.text };
     return { state, seen, text: found.text };
   } catch { return { state: "silent", seen: {}, text: [] }; } finally { clearTimeout(timer); late.catch(() => {}); round.end(); }
 }
