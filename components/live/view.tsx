@@ -55,10 +55,10 @@ export function LiveView({ siteName, timezone, signup, ...page }: { siteName: st
   if (signedOut) return show(<Alert tone="info" title="You are signed out"><Link className={ui.link} href={`/login?next=/${siteId}/live`}>Sign in again</Link> to go on watching.</Alert>);
   if (!data || !shown) return show(failed ? <Alert tone="danger" title="The live view could not be read">It tries again every five seconds.</Alert> : <div className={ui.card}><Skeleton label="Loading the live view" lines={6} /></div>);
 
-  const only = (id: string) => { setBack(null); set({ visit: id }); }, name = data.visit ? data.visit.name : "One visitor";
+  const only = (id: string) => { setBack(null); set({ visit: id }); }, name = data.visit ? data.visit.name : "One visitor", narrowed = Object.keys(filters).length > 0 || !!search.get("segment");
   if (visit && !old && data.visit === null) return show(<Gone onBack={() => set({ visit: null })} />);
 
-  const lists = <Lists lists={shown.lists} filters={filters} onPick={pick} />;
+  const lists = <Lists lists={shown.lists} filters={filters} narrowed={narrowed} onPick={pick} />;
   return show(<>
     {failed && at && <Alert tone="warning" title={`Not up to date since ${clock(at, timezone)}`}>The connection dropped. It keeps trying.</Alert>}
     <FilterBar {...bar} more={visit ? [{ key: "visit", name: "Visitor", value: name }] : []} />
@@ -67,7 +67,7 @@ export function LiveView({ siteName, timezone, signup, ...page }: { siteName: st
         <div className={ui.headText}>
           <span className={ui.hint}>{moment ? `At ${clock(moment.at, timezone)}` : "On the site now"}</span>
           <span className={styles.number}><Rolling value={shown.visitors} /></span>
-          <span className={ui.hint}>{shown.visitors === 1 ? "Visitor" : "Visitors"} {moment ? "in the five minutes before" : "in the last five minutes"}{Object.keys(filters).length > 0 && ` who ${shown.visitors === 1 ? "fits" : "fit"} your filters`}</span>
+          <span className={ui.hint}>{shown.visitors === 1 ? "Visitor" : "Visitors"} {moment ? "in the five minutes before" : "in the last five minutes"}{narrowed && ` who ${shown.visitors === 1 ? "fits" : "fit"} your filters`}</span>
         </div>
         {moment ? <div className={ui.stack}><p className={ui.hint}>This is how it was then. Single visitors and events are only shown for now.</p><div><Button variant="secondary" size="sm" onClick={() => setBack(null)}>Back to now</Button></div></div> : <Minutes minutes={data.minutes} />}
       </div>
@@ -82,7 +82,7 @@ export function LiveView({ siteName, timezone, signup, ...page }: { siteName: st
       {data.visit && <Person siteId={siteId} person={data.visit} at={data.at} timezone={timezone} noun={noun} onBack={() => set({ visit: null })} />}
     </div> : <div className={ui.split}>
       <div className={ui.stack}>
-        {data.people && <People people={data.people} visitors={data.visitors} at={data.at} onPick={only} />}
+        {data.people && <People people={data.people} visitors={data.visitors} at={data.at} narrowed={narrowed} onPick={only} />}
         {data.events && <Log siteId={siteId} events={data.events} at={data.at} timezone={timezone} one={false} onPick={only} />}
       </div>
       <div className={ui.stack}>{lists}</div>

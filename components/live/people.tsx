@@ -9,18 +9,18 @@ import { clock, count, dateTime, flag, several } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
 import type { LivePerson } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
-import { since } from "./words.ts";
+import { nobody, since } from "./words.ts";
 
 const FIRST = 12;
 const uses = (person: LivePerson) => [person.device, person.browser].filter(Boolean).join(", ") || "Unknown device";
 const cameFrom = ({ source, channel }: LivePerson) => (source ? `From ${source}` : channel);
 
 /** Everybody who is here. Who has signed in goes by the name of the account, and all others by a made-up one. */
-export function People({ people, visitors, at, onPick }: { people: LivePerson[]; visitors: number; at: string; onPick: (visit: string) => void }) {
+export function People({ people, visitors, at, narrowed, onPick }: { people: LivePerson[]; visitors: number; at: string; narrowed: boolean; onPick: (visit: string) => void }) {
   const [all, setAll] = useState(false), shown = all ? people : people.slice(0, FIRST);
   return <section className={cx(ui.card, ui.stack)} aria-label="Who is here">
     <h2 className={ui.cardTitle}>Who is here</h2>
-    {!people.length ? <p className={ui.hint}>Nobody right now.</p> : <ul className={styles.people}>{shown.map(person => <li key={person.id}><button type="button" className={styles.person} onClick={() => onPick(person.id)}>
+    {!people.length ? <p className={ui.hint}>{nobody(narrowed)}</p> : <ul className={styles.people}>{shown.map(person => <li key={person.id}><button type="button" className={styles.person} onClick={() => onPick(person.id)}>
       <Face look={person.look} size={32} />
       <span><b>{person.account?.name ?? person.name}</b><span>{person.country && flag(person.country)} {person.place}</span></span>
       <span><b title={person.page ?? undefined}>{person.page ?? "No page"}</b><span>{cameFrom(person)}</span></span>
