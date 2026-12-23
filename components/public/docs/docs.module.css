@@ -46,6 +46,9 @@
 .text > :is(h2, h3, h4) > a { text-decoration: none; }
 .text > :is(h2, h3, h4) > a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 .text strong { font-weight: 500; }
+/* Green beside black is too little for some eyes, so a link in a sentence has a line. */
+:is(.text, .home, .news) .said { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+:is(.text, .home, .news) .said:hover { text-decoration-thickness: 2px; }
 .text :is(ul, ol) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-left: 1.5em; }
 .text li > :is(p, ul, ol, div, figure) + :is(p, ul, ol, div, figure) { margin-top: 10px; }
 .text .boxes { padding: 0; list-style: none; }
@@ -69,7 +72,7 @@
 .text .table { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .text table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: normal; }
 .text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
-.text thead th { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
+.text thead :is(th, td) { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
 .text tbody tr:last-child :is(th, td) { border-bottom: 0; }
 
 /* The fields of an answer, with what is inside of one below it. */

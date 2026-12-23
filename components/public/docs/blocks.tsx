@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ui } from "@/components/app/ui";
+import { cx, ui } from "@/components/app/ui";
 import { plain, type Block, type Words } from "@/lib/docs/markdown.ts";
 import { fill, leads, type Filling } from "@/lib/docs/read.ts";
 import { Code } from "./code";
@@ -8,15 +8,17 @@ import styles from "./docs.module.css";
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
 
+/** A link in a sentence, which has a line below it as well as a colour of its own. */
+export const saying = cx(ui.link, styles.said);
 export function Say({ words, around }: { words: Words; around: Around }): ReactNode {
   return words.map((word, i) => {
     if (typeof word === "string") return fill(word, around.filling);
     if ("code" in word) return <code key={i}>{fill(word.code, around.filling)}</code>;
     if ("em" in word) return <em key={i}><Say words={word.em} around={around} /></em>;
-    if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={ui.link} href={place}>{strong}</a> : strong; }
+    if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={saying} href={place}>{strong}</a> : strong; }
     // Only a picture that this install has itself, because nothing on these pages may ask another server for something.
     if ("picture" in word) return word.picture.startsWith("/") ? <img key={i} src={word.picture} alt={word.alt} loading="lazy" /> : word.alt;
-    return <a key={i} className={ui.link} href={around.way(leads(fill(word.to, around.filling), around.from))}><Say words={word.words} around={around} /></a>;
+    return <a key={i} className={saying} href={around.way(leads(fill(word.to, around.filling), around.from))}><Say words={word.words} around={around} /></a>;
   });
 }
 
@@ -45,7 +47,7 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
       return <List key={i} start={block.first === 1 ? undefined : block.first} className={block.boxes ? styles.boxes : undefined}>{block.items.map((item, i) => <li key={i}>{item.length === 1 && item[0].kind === "text" ? <Say words={item[0].words} around={around} /> : <Blocks blocks={item} around={around} about={said} />}</li>)}</List>;
     }
     return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, a table`}><table>
-      <thead><tr>{block.head.map((cell, i) => <th key={i} scope="col"><Say words={cell} around={around} /></th>)}</tr></thead>
+      <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} scope="col"><Say words={cell} around={around} /></th> : <td key={i} />))}</tr></thead>
       <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i}><Say words={cell} around={around} /></td> : <th key={i} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
     </table></div>;
   });

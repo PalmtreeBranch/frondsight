@@ -4,6 +4,7 @@ import { ui } from "@/components/app/ui";
 import { search } from "@/lib/docs/search.ts";
 import { guardedIp } from "@/lib/ingest/client.ts";
 import { addressGroup, Limiter } from "@/lib/ingest/ratelimit.ts";
+import { saying } from "./blocks";
 import styles from "./docs.module.css";
 import { wayOut } from "./frame";
 import { reading } from "./reading.ts";
@@ -23,7 +24,7 @@ export async function FoundPage() {
     <header><h1>{!asked || !few ? "Search the docs" : <>{found.length ? "Found for" : "Nothing about"} “{asked}”</>}</h1></header>
     {!asked ? <p>Write a word or a question in the field. What people call it elsewhere works too, such as MRR, goals or internal traffic.</p>
       : !few ? <p>That was a lot of searches in a short time. Wait a minute, then load this page again.</p>
-      : !found.length ? <p>Try another word, or <a className={ui.link} href={out.href}>{out.label}</a>.</p>
+      : !found.length ? <p>Try another word, or <a className={saying} href={out.href}>{out.label}</a>.</p>
       : <ol className={styles.hits}>{found.map(one => <li key={one.to}><a className={ui.link} href={way(one.to)}>{one.page}{one.heading && <> <span aria-hidden="true">›</span> {one.heading}</>}</a><p><Line line={one.line} /></p></li>)}</ol>}
   </article>;
 }

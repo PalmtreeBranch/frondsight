@@ -11,7 +11,7 @@ import { operator } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
 import { Structured } from "../structured";
-import { Blocks, Say, type Around } from "./blocks";
+import { Blocks, Say, saying, type Around } from "./blocks";
 import styles from "./docs.module.css";
 import { noteOf, partsOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
@@ -75,8 +75,8 @@ function Known({ one, chapter }: { one: Sheet; chapter?: Sheet }) {
 const TRY: Block = { kind: "heading", level: 2, id: "try-it", words: ["Try it"] };
 /** For whoever has a site. Everybody else has the answer of the made-up site further down. */
 function Asking({ now: { member, sites, site, filling, here }, report, trying }: { now: Reading; report: string; trying: Trying }) {
-  if (!member) return <p><a className={ui.link} href={signInPath(here)}>Sign in</a> to ask with your own numbers. What a made-up site answers stands further down.</p>;
-  if (!sites.length) return <p>As soon as there is <a className={ui.link} href="/new">a site</a>, you can ask for its numbers here. What a made-up one answers stands further down.</p>;
+  if (!member) return <p><a className={saying} href={signInPath(here)}>Sign in</a> to ask with your own numbers. What a made-up site answers stands further down.</p>;
+  if (!sites.length) return <p>As soon as there is <a className={saying} href="/new">a site</a>, you can ask for its numbers here. What a made-up one answers stands further down.</p>;
   return <><noscript><p>This form needs scripts. The lines above ask the same from a command line.</p></noscript><Try report={report} sites={sites.map(({ id, name }) => ({ id, name }))} site={site?.id} trying={trying} address={filling.address ?? ""} /></>;
 }
 
