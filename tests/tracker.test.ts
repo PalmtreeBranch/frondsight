@@ -474,7 +474,7 @@ describe("the two files", () => {
   });
   it("come packed to every browser that takes them so", async () => {
     const { beforeFiles } = await config.rewrites!() as { beforeFiles: { source: string; has?: { value?: string }[]; destination: string }[] }, [{ has, destination }] = beforeFiles, takes = (header: string) => new RegExp(`^${has![0].value}$`).test(header); expect(destination).toBe("/:file.js.br");
-    for (const header of ["br", "gzip, deflate, br, zstd", "gzip,br", "br;q=1.0, gzip;q=0.8", "gzip, br;q=0.5"]) expect(takes(header), header).toBe(true); for (const header of ["", "gzip, deflate", "br;q=0, gzip", "gzip, br;q=0.0", "x-br", "brx"]) expect(takes(header), header).toBe(false);
+    for (const header of ["br", "gzip, deflate, br, zstd", "gzip,br", "br;q=1.0, gzip;q=0.8", "gzip, br;q=0.5", "br; q=0.5, gzip", "br ; q=1"]) expect(takes(header), header).toBe(true); for (const header of ["", "gzip, deflate", "br;q=0, gzip", "gzip, br;q=0.0", "br; q=0, gzip", "gzip, br ;  q=0.000", "x-br", "brx"]) expect(takes(header), header).toBe(false);
   });
   it("counts at once, and waits only where an address has to be looked at before", async () => {
     expect(open("https://app.example.com/", { split: "yes", data: hosts }).sent).toHaveLength(1);

@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 process.env.NEXT_TELEMETRY_DISABLED ??= "1";
 
 // The files of the script as scripts/build-tracker.mjs leaves them in "public". Beside each lies a packed one for every browser that takes brotli.
-const SCRIPT = "/:file(f|f-more|f-moved|f-all).js", PACKED = [{ type: "header" as const, key: "accept-encoding", value: "(?:.*[, ])?br(?!;q=0(?:\\.0*)?(?:[, ]|$))(?:[,; ].*)?" }], OWN = "/p/:key/f.js";
+const SCRIPT = "/:file(f|f-more|f-moved|f-all).js", PACKED = [{ type: "header" as const, key: "accept-encoding", value: "(?:.*[, ])?br(?! *; *q=0(?:\\.0*)?(?:[, ]|$))(?:[,; ].*)?" }], OWN = "/p/:key/f.js";
 
 const config: NextConfig = {
   output: "standalone",
