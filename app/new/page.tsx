@@ -1,16 +1,35 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { AskAdmin } from "@/components/app/ask-admin";
 import { AuthLayout } from "@/components/app/auth-layout";
-import { sitesFor, workspacesFor } from "@/lib/auth/rights.ts";
-import { requireMember } from "@/lib/auth/session.ts";
+import { Frame } from "@/components/app/frame";
 import { NewSite } from "@/components/app/new-site";
-import { ui } from "@/components/app/ui";
+import { Page, ui } from "@/components/app/ui";
+import { sitesFor, workspacesFor } from "@/lib/auth/rights.ts";
+import { requireMember, type Member } from "@/lib/auth/session.ts";
+import { hosted } from "@/lib/core/env.ts";
 import { text, type Search } from "@/lib/page.ts";
+import { standing } from "@/lib/workspace/standing.ts";
 
 export const metadata = { title: "Add a site" };
 export const dynamic = "force-dynamic";
 export default async function New({ searchParams }: { searchParams: Search }) {
   const [member, query] = await Promise.all([requireMember(), searchParams]);
-  const [sites, all] = await Promise.all([sitesFor(member.id), workspacesFor(member.id)]), places = all.filter(place => place.role === "admin").map(({ id, name }) => ({ id, name }));
-  if (!places.length) return <AuthLayout><div><h1>No site yet</h1><p className={ui.lead}>An admin has to add the first site.</p></div></AuthLayout>;
-  return <NewSite foot={sites.length > 0 && <Link className={ui.link} href="/">Cancel</Link>} {...(places.length > 1 ? { places, chosen: places.find(place => place.id === text(query.workspace))?.id } : {})} />;
+  if (hosted()) return onService(member, text(query.workspace));
+  const [sites, places] = await Promise.all([sitesFor(member.id), workspacesFor(member.id)]), foot = sites.length > 0 && <Link className={ui.link} href="/">Cancel</Link>;
+  if (places.some(place => place.role === "admin")) return <NewSite foot={foot} />;
+  return sites.length ? <AuthLayout><div><h1>Add a site</h1><p className={ui.lead}>Only an admin can do this.</p></div><Link className={ui.link} href="/">Go to the overview</Link></AuthLayout>
+    : <AuthLayout><div><h1>No site yet</h1><p className={ui.lead}>An admin has to add the first site.</p></div></AuthLayout>;
+}
+
+/** With the workspaces that a new site can go to: they run it, and it is open. `wanted` is the one that the address names. */
+async function onService(member: Member, wanted?: string) {
+  const all = await workspacesFor(member.id), named = all.find(place => place.id === wanted), run = all.filter(place => place.role === "admin"), places: { id: string; name: string }[] = [];
+  if (!all.length) redirect("/workspace/new");
+  if (named?.role === "viewer" || !run.length) return <Frame member={member} workspace={named?.id}><Page narrow title="Add a site" lead="Only an admin of a workspace can add a site to it.">
+    <div className={ui.group}>{(named ? [named] : all).map(place => <div key={place.id} className={ui.item}><div className={ui.itemText}><strong>{place.name}</strong><span className={ui.hint}><AskAdmin workspace={place.id} /></span></div></div>)}</div>
+  </Page></Frame>;
+  for (const { id, name } of run) if ((await standing(id)).reports) places.push({ id, name });
+  if (named ? !places.some(place => place.id === named.id) : !places.length) redirect(`/workspace/${(named ?? run[0]).id}`);
+  return <Frame member={member} workspace={named?.id ?? (places.length === 1 ? places[0].id : undefined)}><NewSite places={places} chosen={named?.id} /></Frame>;
 }

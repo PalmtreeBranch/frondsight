@@ -131,7 +131,7 @@ describe("an action about a site", () => {
 
 describe("an action about a workspace", () => {
   beforeEach(service);
-  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })) };
+  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })) };
 
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
@@ -194,9 +194,9 @@ describe("a page", () => {
     for (const tab of ["", "site", "database", "stripe", "notifications", "team", "server"]) { const shown = await open(vic, tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</); }
   });
   it("starts with a site that can be read", async () => {
-    const start = async (who: Browser) => who.show((await import("../app/page.tsx")).default); expect([await start(ann), await start(vic), await start(bob), await start(nobody)]).toEqual(["/ours", "/ours", "/theirs", "/login"]);
+    const start = async (who: Browser) => who.show((await import("../app/page.tsx")).default); expect([await start(ann), await start(vic), await start(bob)]).toEqual(["/ours", "/ours", "/theirs"]); expect(await start(nobody)).toContain('href="/login"');
     await sql("insert into frondsight.workspace_members (workspace_id, member_id) values ($1, $2)", [theirs.workspace, ours.member]); await stand(ours, "suspended_at = now()"); expect(await start(ann)).toBe("/theirs"); expect(await start(vic)).toBe(`/workspace/${ours.workspace}`);
-    await closeSite("ours"); expect(await start(vic)).toBe("/new");
+    await closeSite("ours"); expect(await start(vic)).toBe(`/workspace/${ours.workspace}`);
   });
 });
 
@@ -236,13 +236,15 @@ describe("a door before any site", () => {
   it("opens for the right password, and does not say which addresses it knows", async () => {
     off = hostedOn(); await person("jo@example.com"); const jo = await signedIn();
     expect([await enter(jo, "jo@example.com", "wrong"), await enter(jo, "none@example.com"), await enter(jo, "none@example.com", "x".repeat(300))]).toEqual([wrong, wrong, wrong]); expect(await jo.show(New)).toBe("/login");
-    expect(await enter(jo, " Jo@Example.com ", words, "/shop?range=7d")).toBe("/shop?range=7d"); expect(await jo.show(New)).toContain("An admin has to add the first site."); for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) expect(await enter(jo, "jo@example.com", words, next)).toBe("/");
+    expect(await enter(jo, " Jo@Example.com ", words, "/shop?range=7d")).toBe("/shop?range=7d"); expect(await jo.show(New)).toBe("/workspace/new"); for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) expect(await enter(jo, "jo@example.com", words, next)).toBe("/");
   });
   it("offers a new site only to who runs a workspace, and names no other one", async () => {
     await service(); const offered = async (who: Browser, workspace?: string) => { const found = /\[(\{.*\})\]/.exec(String(await who.show(New, {}, workspace ? { workspace } : {})).replaceAll("&quot;", '"')); return found && JSON.parse(found[1]); };
-    expect(await vic.show(New)).toContain("An admin has to add the first site."); expect(await offered(ann)).toEqual({}); expect(await offered(ann, theirs.workspace)).toEqual({});
-    await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [theirs.workspace, ours.member]); expect(await offered(ann)).toEqual({}); await sql("update frondsight.workspace_members set role = 'admin'");
-    const places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], third = await workspaceIn("active"); expect(await offered(ann)).toEqual({ places }); expect(await offered(ann, theirs.workspace)).toEqual({ places, chosen: theirs.workspace }); expect(await offered(ann, third)).toEqual({ places });
+    const only = "Only an admin of a workspace can add a site to it.", places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], [first] = places;
+    const told = await vic.show(New); expect(told).toContain(only); expect(told).toContain("mailto:ann@example.com"); expect(told).not.toMatch(/bob@|Theirs/); expect(await offered(ann)).toEqual({ places: [first] }); expect(await offered(ann, theirs.workspace)).toEqual({ places: [first] });
+    // Somebody who only reads one of them is not led to put a site into the other by mistake.
+    await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [theirs.workspace, ours.member]); expect(await offered(ann)).toEqual({ places: [first] }); expect(await ann.show(New, {}, { workspace: theirs.workspace })).toContain(only); await sql("update frondsight.workspace_members set role = 'admin'");
+    const third = await workspaceIn("active"); expect(await offered(ann)).toEqual({ places }); expect(await offered(ann, theirs.workspace)).toEqual({ places, chosen: theirs.workspace }); expect(await offered(ann, third)).toEqual({ places });
   });
 });
 

@@ -1,14 +1,14 @@
 "use server";
 import { refresh } from "next/cache";
-import { onlySelfHosted, openWorkspace, type Role } from "@/lib/auth/access.ts";
+import { onlyHosted, onlySelfHosted, openWorkspace, type Role } from "@/lib/auth/access.ts";
 import { setPassword } from "@/lib/auth/password.ts";
 import { checkEmail } from "@/lib/auth/rules.ts";
 import { requireMember } from "@/lib/auth/session.ts";
-import { one, tx, type Queryable } from "@/lib/core/db.ts";
+import { one, sql, tx, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { hashPassword, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
-import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
+import { checkWorkspaceName, homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { idOf, run } from "./run.ts";
 
 /** The people of a workspace, which on an install of one's own is everybody. */
@@ -73,4 +73,11 @@ export const setRole = async (workspaceId: string, id: string, role: Role) => ru
     if (next !== "admin") await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2", [workspace.id, person.id]);
   });
   refresh();
+});
+
+/** The name that the workspace goes by, in the menu and in mails. An install of one's own has only one, which has no name that anybody sees. */
+export const renameWorkspace = async (workspaceId: string, name: string) => run(async () => {
+  onlyHosted(); const { workspace } = await openWorkspace(workspaceId, "admin", { locked: "fine" }), given = checkWorkspaceName(name);
+  await sql("update frondsight.workspaces set name = $2 where id = $1", [workspace.id, given]); refresh();
+  return { name: given };
 });

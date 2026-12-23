@@ -23,5 +23,7 @@ export async function endSubscription(_workspaceId: string): Promise<void> {}
 export async function closeCheckout(_workspaceId: string): Promise<void> {}
 /** Asks Stripe and stores the answer. */
 export async function refreshSubscription(_workspaceId: string): Promise<void> {}
+/** For the page of a workspace, before it says how the plan stands: asks Stripe when a purchase was begun, or when somebody comes back from there, with "stripe" under `from` in the address. It never throws, and does not wait for long. */
+export async function refreshForPage(_workspaceId: string, _from?: unknown): Promise<void> {}
 /** Every round of the background work, for the ones that were not asked about for a day. */
 export async function repairSubscriptions(_now: Date): Promise<void> {}

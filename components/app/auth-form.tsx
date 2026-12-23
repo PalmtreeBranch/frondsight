@@ -8,24 +8,26 @@ import type { Result } from "@/app/actions/run";
 import { useAct } from "./act";
 import { AuthLayout } from "./auth-layout";
 import { useHydrated } from "./use-hydrated";
-import { ui } from "./ui";
+import { cx, ui } from "./ui";
 
 type Action = (state: Result | null, form: FormData) => Promise<Result>;
 
-export function AuthForm({ title, lead, action, submit, children, foot }: { title: string; lead: string; action: Action; submit: string; children: ReactNode; foot?: ReactNode }) {
-  // The form works before the page's own scripts have loaded. After that it is sent by hand, so a mistake empties no field.
+/** A form that leads to another page. It works before the page's own scripts have loaded. After that it is sent by hand, so a mistake empties no field. As a `card` it stands in a page with a frame. */
+export function SendForm({ action, submit, card, children }: { action: Action; submit: string; card?: boolean; children: ReactNode }) {
   const [state, run, sent] = useActionState(action, null), { busy, error, act } = useAct(), [tried, setTried] = useState(false);
-  const problem = tried ? error : state && !state.ok ? state.error : undefined;
-  return <AuthLayout>
-    <div><h1>{title}</h1><p className={ui.lead}>{lead}</p></div>
-    <form action={run} className={ui.form} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); setTried(true); act(() => action(null, data)); }}>
-      {problem && <Alert tone="danger" title={problem} />}
-      {children}
-      <Button type="submit" loading={busy || sent}>{submit}</Button>
-    </form>
-    {foot}
-  </AuthLayout>;
+  const problem = tried ? error : state && !state.ok ? state.error : undefined, button = <Button type="submit" loading={busy || sent}>{submit}</Button>;
+  return <form action={run} className={cx(card && ui.card, ui.form)} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); setTried(true); act(() => action(null, data)); }}>
+    {problem && <Alert tone="danger" title={problem} />}
+    {children}
+    {card ? <div>{button}</div> : button}
+  </form>;
 }
+
+export const AuthForm = ({ title, lead, action, submit, children, foot }: { title: string; lead: string; action: Action; submit: string; children: ReactNode; foot?: ReactNode }) => <AuthLayout>
+  <div><h1>{title}</h1><p className={ui.lead}>{lead}</p></div>
+  <SendForm action={action} submit={submit}>{children}</SendForm>
+  {foot}
+</AuthLayout>;
 
 export const EmailField = () => <Input label="Email" name="email" type="email" autoComplete="username" required />;
 export const NewPassword = ({ name = "password", label = "Password" }: { name?: string; label?: string }) => <PasswordField label={label} name={name} description="At least 10 characters." autoComplete="new-password" minLength={10} required />;
