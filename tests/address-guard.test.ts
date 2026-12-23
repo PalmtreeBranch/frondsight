@@ -227,10 +227,14 @@ describe("a server that lies", () => {
   const scram = signIn(10, "SCRAM-SHA-256\0\0");
   test.each<[string, Buffer, string | RegExp]>([
     ["nothing after yes", failure("28000", `no pg_hba.conf entry for host ${SECRET}`), "The database does not let reader in from here. Allow it in pg_hba.conf or at your provider."],
+    ["a rule that keeps it out", failure("28000", `pg_hba.conf rejects connection for host ${SECRET}`), "The database does not let reader in from here. Allow it in pg_hba.conf or at your provider."],
     ["a wrong password", failure("28P01", `password authentication failed for user "${SECRET}"`), "The user name or the password is wrong."],
     ["another database", failure("3D000", SECRET), "There is no database called app. Check the end of the address."],
     ["too many", failure("53300", SECRET), /^The database has no free connections right now/],
-    ["a pooler with other customers", failure("XX000", `Tenant or user not found ${SECRET}`), /^The connection pooler does not know this user/],
+    ["a pooler with other customers", failure("XX000", `Tenant or user not found ${SECRET}`), /^The connection pooler does not know this user/], ["the same in other words", failure("XX000", `(ENOTFOUND) tenant/user ${SECRET} not found`), /^The connection pooler does not know this user/],
+    // PgBouncer has one code for everything, so only its words tell.
+    ["a wrong password behind a pooler", failure("08P01", "SASL authentication failed"), "The user name or the password is wrong."], ["another database behind a pooler", failure("08P01", `no such database: ${SECRET}`), "There is no database called app. Check the end of the address."],
+    ["a pooler that is full", failure("08P01", `no more connections allowed (max_client_conn) ${SECRET}`), /^The database has no free connections right now/], ["a list of who may come", failure("XX000", `Address not in tenant allow_list: ${SECRET}`), /^The database does not let reader in from here/],
     ["an error that nobody knows", failure("XX000", SECRET, `D${SECRET}`, `H${SECRET}`), "The database answered with the error XX000. Its own log says more about it."],
     ["an error with a code that is none", failure(SECRET, SECRET), "The database answered with the error XX000. Its own log says more about it."],
     ["an error without an end", say("E", "SERROR"), STRANGE], ["an error that is empty", say("E"), /XX000/], ["an error without a last zero", say("E", "SERROR\0C28P01\0Mx\0"), "The user name or the password is wrong."],

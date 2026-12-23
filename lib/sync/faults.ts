@@ -24,9 +24,13 @@ export function faultOf(error: unknown): Fault {
   if (/ENETUNREACH|EHOSTUNREACH|EADDRNOTAVAIL|ETIMEDOUT|ECONNRESET|EPIPE|time(?:d )?-?out|terminated|not queryable|ERR_STREAM/i.test(text)) return new Fault("silent");
   return new Fault("strange");
 }
-/** What Postgres and the poolers in front of it are known to say. Only these words are ever passed on, and never the rest of the text. */
-const KNOWN = /no pg_hba|tenant or user not found|no such user|no such database|too many (?:clients|connections)|connection slots|no more connections|max clients/i;
-export const knownIn = (text: string) => KNOWN.exec(text)?.[0].toLowerCase() ?? "";
+/** What Postgres and the poolers in front of it are known to say where the code tells nothing. Only our own word for it is passed on, and never a part of the text. */
+const KNOWN: [RegExp, string][] = [
+  [/pg_hba|allow_?list|not allowed to connect/i, "not from here"], [/no such user|tenant or user not found|tenant\/user .{0,200}not found/i, "unknown user"], [/no such database/i, "unknown database"],
+  [/authentication fail/i, "wrong password"], [/too many (?:clients|connections)|connection slots|no more connections|max clients/i, "too many"],
+];
+/** What the driver throws has our word in it already. */
+export const knownIn = (text: string) => KNOWN.find(([words, ours]) => ours === text || words.test(text))?.[1] ?? "";
 
 /** What to do about it. Names the customer's own host, because they gave it, and never the password. */
 export function explainFault(error: unknown, { user, password, host, port, database, sslmode }: Address): string {
@@ -47,12 +51,12 @@ export function explainFault(error: unknown, { user, password, host, port, datab
     case code === "sign-in": return "The database asks for a way to sign in that does not work from here, such as Kerberos. Let this user sign in with a password (scram-sha-256).";
     case code === "much": return "The database sent more at once than is read here. Leave out columns that hold long texts.";
     case code === "late" || code === "57014": return "The database took too long to answer. An index on the cursor column usually helps.";
-    case message === "no pg_hba": return `The database does not let ${user} in from here. Allow it in pg_hba.conf or at your provider${ip ? `, for ${ip}` : ""}.`;
-    case /tenant|such user/.test(message): return "The connection pooler does not know this user. Some want the project after the name, as in frondsight_reader.yourproject. Otherwise use the direct address of the database.";
-    case code === "28P01" || code === "28000":
+    case message === "not from here": return `The database does not let ${user} in from here. Allow it in pg_hba.conf or at your provider${ip ? `, for ${ip}` : ""}.`;
+    case message === "unknown user": return "The connection pooler does not know this user. Some want the project after the name, as in frondsight_reader.yourproject. Otherwise use the direct address of the database.";
+    case code === "28P01" || code === "28000" || message === "wrong password":
       return `The user name or the password is wrong${pooled({ host, port }) ? ", or the connection pooler does not know this user yet. If both are right, use the direct address of the database." : "."}${/^\[.*\]$/.test(password) ? " The password stands in square brackets, which are usually not part of it." : ""}`;
-    case code === "3D000" || /such database/.test(message): return `There is no database called ${database}. Check the end of the address.`;
-    case code === "53300" || /clients|connections|slots/.test(message): return "The database has no free connections right now. It is worth trying again in a few minutes.";
+    case code === "3D000" || message === "unknown database": return `There is no database called ${database}. Check the end of the address.`;
+    case code === "53300" || message === "too many": return "The database has no free connections right now. It is worth trying again in a few minutes.";
     case /^57P0[1-5]$/.test(code): return "The database is starting or shutting down. Try again in a minute.";
     case code === "42501": return `${user} is not allowed to read this. Run the SQL from the preview in your database once more.`;
     case /^(42P01|42703|3F000)$/.test(code): return "A table or a column that is read here is no longer there. Open Change what is read and look at the tables again.";
