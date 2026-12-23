@@ -114,6 +114,16 @@ describe("start", () => {
   }, 120_000);
 });
 
+describe("views", () => {
+  it("counts as done only when an update has come to its end meanwhile", async () => {
+    await pad.run(["start"]); const web = () => pad.rig.containers.find(({ part }) => part === "web")!, next = { ...web(), id: "next" }, noted = () => /^views /m.test(readFileSync(join(pad.folder, "confirmed"), "utf8")), NONE = "No update has come to its end meanwhile. In another window: ./service.sh update\n";
+    const none = await pad.run(["views"]); expect(none.code, none.said).toBe(0); expect(none.said).toContain(NONE); expect(noted()).toBe(false);
+    // The new one works next to the old one.
+    pad.rig.meanwhile = () => { pad.rig.containers.push(next); }; expect((await pad.run(["views"])).said).toContain(NONE); expect(noted()).toBe(false); pad.rig.containers.pop();
+    pad.rig.meanwhile = () => { pad.rig.containers[pad.rig.containers.indexOf(web())] = next; }; expect((await pad.run(["views"])).said).toBe("Sent 1 page view, and every one is stored.\n"); expect(noted()).toBe(true);
+  });
+});
+
 describe("the copy of .env", () => {
   /** What was confirmed, without what is remembered about building. */
   const said = () => readFileSync(join(pad.folder, "confirmed"), "utf8").replace(/^built-.*\n/gm, "");

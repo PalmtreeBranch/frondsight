@@ -7,6 +7,7 @@ export interface Rig {
   images: Record<string, string>; /** What stood behind each "build". */ built: string[]; containers: { id: string; part: string; hash: string; image: string; env: Record<string, string> }[]; count: number;
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
   /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
+  /** What happens while "views" sends page views. */ meanwhile?: () => void;
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
 }
 /** What was typed behind "docker", and where. Of the environment it gets what compose.yml asks for. */
@@ -45,6 +46,8 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (rest[0] === "scripts/setup.ts" && rest[1] === "ip") return rig.ip ? end(0, `offer ip ${rig.ip}`) : end(1, "checkip.amazonaws.com did not say it.");
     // Whoever hands something in waits until it is read.
     if (rest[0] === "scripts/setup.ts" && rig.fine) return rest[1] === "storage" ? { program: ["sh", "-c", "cat > /dev/null"], env: { PATH: process.env.PATH! } } : end();
+    // Whether each page view arrives can only be seen with a service that answers.
+    if (rest[0] === "--input-type=module") { rig.meanwhile?.(); return end(0, "Sent 1 page view, and every one is stored."); }
     if (rest[1]?.startsWith("fetch(")) return end(rig.front ? 0 : 1);
     // What brings the tables up to date would begin another life of the database that the tests share.
     if (rest.join(" ") === "scripts/frondsight.ts migrate") return end();

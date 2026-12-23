@@ -397,9 +397,10 @@ run() {
 
 # Page views while an update puts another container in the place of this one say whether any of them is lost.
 views() {
-  local before; begin; before=$(compose ps -q web)
+  local before now; begin; before=$(compose ps -q web)
   once web node --input-type=module -e "$(cat views.mjs)" <&3
-  if [ "$before" != "$(compose ps -q web)" ]; then mark views; else say "There was no update meanwhile. In another window: ./service.sh update"; fi
+  # As long as the one of before is there, no update has come to its end.
+  now=$(compose ps -q web); if [ -n "$before" ] && [ -n "$now" ] && ! grep -qxF "$before" <<<"$now"; then mark views; else say "No update has come to its end meanwhile. In another window: ./service.sh update"; fi
 }
 
 case "${1:-}" in
