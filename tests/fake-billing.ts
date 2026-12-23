@@ -71,8 +71,8 @@ const ENDPOINT = `url enabled_events[] description ${META}`;
 const NOT_MANAGED = ["adaptive_pricing", "automatic_tax", "tax_id_collection", "subscription_data[default_tax_rates]", "subscription_data[invoice_settings]", "payment_method_configuration", "customer_update[name]", "customer_update[address]", "invoice_creation"];
 /** The only ones that can wait for a payment. */
 const CAN_WAIT = ["items", "payment_behavior", "proration_behavior", "proration_date", "billing_cycle_anchor", "metadata", "cancel_at_period_end", "expand"];
-/** What a restricted key needs, by the beginning of the path. The last two names are assumed. */
-const RIGHTS: [string, string][] = [["/v1/customers", "customer"], ["/v1/products", "product"], ["/v1/prices", "plan"], ["/v1/checkout/sessions", "checkout_session"], ["/v1/subscriptions", "subscription"], ["/v1/invoices", "invoice"], ["/v1/billing_portal", "customer_portal"], ["/v1/webhook_endpoints", "webhook"]];
+/** What a restricted key needs, by the beginning of the path. The last three names are assumed. */
+const RIGHTS: [string, string][] = [["/v1/customers", "customer"], ["/v1/products", "product"], ["/v1/prices", "plan"], ["/v1/checkout/sessions", "checkout_session"], ["/v1/subscriptions", "subscription"], ["/v1/invoices", "invoice"], ["/v1/billing_portal", "customer_portal"], ["/v1/webhook_endpoints", "webhook"], ["/v1/account", "accounts_kyc_basic"]];
 /** Everything that is a moment, so that it can get older. */
 const MOMENTS = new Set(["created", "current_period_start", "current_period_end", "trial_start", "trial_end", "cancel_at", "canceled_at", "ended_at", "start_date", "billing_cycle_anchor", "expires_at", "start", "end", "paid_at"]);
 
@@ -90,6 +90,8 @@ export class FakeBilling {
   /** Rights that the key lacks, such as "invoice_write". */
   readonly denied = new Set<string>();
   key = "sk_test_fake"; secret = "whsec_fake";
+  /** Whose key it is, as /api/accounts/retrieve gives it. */
+  account: any = { id: "acct_fake", object: "account", charges_enabled: true, business_profile: { name: null }, settings: { dashboard: { display_name: "Acme" } } };
   /** The share that comes on top of a price. */
   tax = .25;
   /** Whether Managed Payments is switched on in the Dashboard. */
@@ -353,6 +355,7 @@ export class FakeBilling {
 
   /** Method, path, the parameters that exist, and what happens. */
   private readonly routes: [method: string, path: RegExp, names: string, work: (p: any, id: string, sent: string[]) => any][] = [
+    ["GET", /^\/v1\/account$/, "", () => this.account],
     ["POST", /^\/v1\/customers$/, `email name ${META}`, p => { const id = next("cus"); this.customers.set(id, { id, object: "customer", created: seconds(), email: p.email ?? null, name: p.name ?? null, balance: 0, currency: null, metadata: p.metadata ?? {} }); return this.customers.get(id); }],
     ["GET", /^\/v1\/customers\/(\w+)$/, "", (_, id) => get(this.customers, "customer", id)],
     ["POST", /^\/v1\/customers\/(\w+)$/, `email name ${META}`, (p, id) => this.update(this.usable(id, "id"), p)],
