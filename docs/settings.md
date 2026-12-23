@@ -34,7 +34,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 | Bots | See [which bots read your pages](bots.md). |
 | Sharing | Make [a link for people without an account](sharing.md), or a figure for your own website. |
 | Claude | Connect [an assistant](claude.md), and make keys that can only [ask for reports](api.md). |
-| Notifications | Say where [alerts and the weekly summary](messages.md) go. |
+| Notifications | Say where [alerts and summaries](alerts.md) go, and [set up the places](messages.md). |
 
 ## Team
 

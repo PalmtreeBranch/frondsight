@@ -8,12 +8,15 @@
  * about them, in `tests/docs-api.test.ts`.
  */
 import { writeFileSync } from "node:fs";
+import { tellWhatHappened } from "../lib/alerts/happen.ts";
+import { saveRule } from "../lib/alerts/save.ts";
 import { scores } from "../lib/chores/scores.ts";
 import { pool, ready, sql } from "../lib/core/db.ts";
 import { publicUrl } from "../lib/core/env.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
 import { tidy } from "../lib/docs/tidy.ts";
+import { recordServerEvents } from "../lib/ingest/record.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import { demo } from "./demo.ts";
 
@@ -22,7 +25,7 @@ const DEMO = "demo";
 const COUNTED = "exists (select 1 from frondsight.accounts a where a.site_id = s.site_id and a.id = s.account_id and not a.excluded)";
 const ask = async (name: string, args: Record<string, unknown> = {}): Promise<any> => reportByName(name)!.run((await siteById(DEMO, true))!, args);
 
-/** The made-up site with what it does not have by itself: somebody on it at this moment, a score for its accounts, and a connected database. */
+/** The made-up site with what it does not have by itself: somebody on it at this moment, a score for its accounts, a connected database, and an alert that has sent something. */
 export async function prepared(): Promise<void> {
   await demo();
   // The latest visits happen now. Whoever has an account among them comes first, and visits of one page say little.
@@ -34,9 +37,17 @@ export async function prepared(): Promise<void> {
   const learned = await scores.run((await siteById(DEMO, true))!, { state: {}, now: new Date(), signal: new AbortController().signal });
   if (learned?.state) await sql("insert into frondsight.chores (id, site_id, state) values ('scores', $1, $2)", [DEMO, learned.state]);
   await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_started_at, last_ok_at, warnings) values ($1, 'Product database', 'SOURCE_MAIN_URL', '{}', now() - interval '3 minutes', now() - interval '3 minutes', $2)", [DEMO, JSON.stringify(["accounts: 2 rows have no id, so they were left out."])]);
+  // Two payments a while ago, and an alert that is older than both. What it wrote counts as arrived, because there is nobody to send it to.
+  const site = (await siteById(DEMO, true))!; await saveRule(site, { name: "Large payments", kind: "payment", config: { which: "all", from: 100 } });
+  await sql("update frondsight.alert_rules set created_at = now() - interval '1 day' where site_id = $1 and kind = 'payment'", [DEMO]);
+  const payers = await sql<{ id: string }>("select id from frondsight.accounts where site_id = $1 and not excluded order by last_seen_at desc, id limit 2", [DEMO]);
+  for (const [i, { id }] of payers.entries()) {
+    await recordServerEvents(site, [{ event: "invoice_paid", accountId: id, revenue: 149 + i * 100, currency: "EUR", timestamp: new Date(Date.now() - (2 - i) * 5 * 60_000).toISOString() }]); await tellWhatHappened();
+    await sql("update frondsight.sent set at = at - interval '1 minute' * $2, place = 'slack', delivered_at = at - interval '1 minute' * $2 + interval '3 seconds', try_at = null, last_error = null where site_id = $1 and delivered_at is null", [DEMO, (2 - i) * 5]);
+  }
 }
-/** Without the database, which nobody could read. */
-export const tidied = () => sql("delete from frondsight.sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", [DEMO]);
+/** Without the database, which nobody could read, and the alert, which would go on. */
+export const tidied = async () => { await sql("delete from frondsight.sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", [DEMO]); await sql("delete from frondsight.alert_rules where site_id = $1 and kind = 'payment'", [DEMO]); };
 
 /** The ids that `:visit`, `:funnel` and `:account` stand for: one who did much and paid, and whose visit is over. */
 export async function ids(): Promise<Record<string, string>> {

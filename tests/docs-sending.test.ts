@@ -2,9 +2,12 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { odd, paths } from "./docs-fits.ts";
+import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
+import { changes } from "../lib/reports/changes.ts";
 import type { Fields } from "../lib/docs/answers.ts";
 
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -25,8 +28,9 @@ beforeAll(async () => {
 afterAll(stop);
 
 it("has every address that takes data, and no other", () => {
-  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "openapi.json"].includes(name)).toSorted());
+  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "openapi.json"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
   for (const { about, says } of Object.values(TAKES)) { expect(about).toMatch(/^[A-Z].{10,108}[.]$/); expect(says).not.toMatch(/\]\(/); }
+  for (const { about } of Object.values(CHANGES)) expect(about).toMatch(/^[A-Z].{10,108}[.]$/);
 });
 
 /** What else to send, so that every part of an answer is seen. */
@@ -47,6 +51,17 @@ describe("the address", () => {
     for (const body of MORE[name]) expect(odd((await send(name, body)).answer, fields, name, seen), JSON.stringify(body)).toEqual([]);
     expect(paths(fields, name).filter(path => !seen.has(path) && !UNSEEN.has(path)), "a sentence without a field").toEqual([]);
   });
+});
+
+it("makes every change as the reference says, and nothing at all with dry", async () => {
+  const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
+  const plain = (value: Record<string, unknown>) => ({ ...value, ...("id" in value && { id: "" }), ...("open" in value && { open: "" }) });
+  for (const { name } of changes) {
+    const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>(), first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
+    // Without the alert there is nothing to try.
+    if (name === "delete_alert") await make("save_alert", CHANGES.save_alert.send);
+    const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); expect(tried.answer.dry, name).toBe(true); expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
+  }
 });
 
 /** One thing with every field that the reference names. */

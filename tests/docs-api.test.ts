@@ -23,14 +23,15 @@ const MORE: Record<string, Record<string, unknown>[]> = {
   run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
   get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
-  get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }],
+  get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }], get_sent_messages: [{ rule: "summaries" }, { limit: 100 }],
+  draft_alert: [{ kind: "stuck", conditions: { until: { event: "first_real_call" }, hours: 48 } }, { kind: "traffic" }, { kind: "event", conditions: { event: { page: "/pricing" } }, text: "é".repeat(1_500) }],
 };
 /** Every report that can be narrowed is asked so too: for a channel, for two things at once, for places where few people live, and for something that nobody has. */
 const NARROWED: Record<string, unknown>[] = [{ channel: "Email" }, { country: "SE", device: "Mobile" }, { region: "SE:Gotland" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters }));
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
-  "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
+  "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
@@ -55,6 +56,11 @@ async function lived(): Promise<void> {
   await sql("insert into frondsight.subscriptions (site_id, id, source, customer_id, status, currency, monthly, started_at, ended_at) select 'demo', 'other-' || n, 'stripe', 'cus_other' || n, case when n < 3 then 'active' else 'ended' end, case when n < 3 then 'USD' else 'EUR' end, 10, now() - interval '9 days', case when n < 3 then null else now() - interval '8 days' end from generate_series(1, 40) n");
   await sql("insert into frondsight.subscription_changes (site_id, subscription_id, at, monthly, how) select site_id, id, started_at, 10, 'start' from frondsight.subscriptions where site_id = 'demo' and ended_at is not null and id like 'other-%' union all select site_id, id, ended_at, 0, 'seen' from frondsight.subscriptions where site_id = 'demo' and id like 'other-%' and ended_at is not null");
   await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, pageviews, entry_path, exit_path, channel, referrer_host, country) select gen_random_uuid(), 'demo', 'crowd-' || n, $1, $1, 1, '/', '/', 'Referral', 'news.ycombinator.com', 'US' from generate_series(1, 900) n", [`${day}T11:00:00Z`]);
+  // A summary that nobody got, a message whose words are gone, and one that only counts. And an alert with words and places of its own.
+  await sql("insert into frondsight.sent (site_id, kind, key, place, at, last_error) values ('demo', 'weekly', 'weekly:1', 'none', now() - interval '3 days', 'No place is set up.')");
+  await sql("insert into frondsight.sent (site_id, kind, key, place, at, events, about, delivered_at) values ('demo', 'alerts', 'held:1', 'slack', now() - interval '2 days', 12, '{\"held\":true,\"type\":\"alert.held\",\"path\":\"/demo/alerts\"}', now() - interval '2 days')");
+  await sql("insert into frondsight.hooks (site_id, name, url_enc, secret_enc) values ('demo', 'Robot', '', '')");
+  await sql("update frondsight.alert_rules set subject = 'Look at {{account}}', body = 'It is stuck.', to_whom = jsonb_build_object('hooks', jsonb_build_array((select id from frondsight.hooks where site_id = 'demo'))) where site_id = 'demo' and kind = 'stuck'");
   await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_started_at, last_error) values ('demo', 'Another', 'SOURCE_OTHER_URL', '{}', now(), 'The password is wrong.')");
   const [{ id }] = await sql("insert into frondsight.note_sources (site_id, kind) values ('demo', 'bluesky') returning id");
   await sql("insert into frondsight.notes (site_id, at, kind, body, link, word, source_id, made_by) values ('demo', $1, 'mention', 'Somebody wrote about us', 'https://bsky.app/profile/example.com/post/1', 'demo', $2, 'source')", [`${day}T10:00:00Z`, id]);

@@ -300,12 +300,12 @@ export const ANSWERS: Record<string, Answered> = {
   },
   list_funnels: {
     part: "What people do", about: "The funnels that were saved, with their steps and ids.", ask: {}, list: true,
-    more: "[Funnels and alerts](../funnels.md) says how to make one.",
+    more: "[Funnels](../funnels.md) says how to make one.",
     answer: { id: text("The funnel. Other reports take it as `funnel_id`."), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last. Each is an event or a page.", STEP) },
   },
   suggest_funnels: {
     part: "What people do", about: "Funnels that fit this site, made from the order in which things usually happen.", ask: {}, list: true,
-    more: "[Funnels and alerts](../funnels.md) says how to read them.",
+    more: "[Funnels](../funnels.md) says how to read them.",
     answer: {
       name: text("A name for it."), why: text("What it would tell you."), ...FUNNEL, steps: list("The steps, first to last. `run_funnel` takes them as they are.", PLAIN_STEP),
       reached: list("How many came to each step in the last 30 days.", { label: text("The step in words."), count: number("How many.") }), open: text("The page in FrondSight that shows it, ready to save."),
@@ -313,7 +313,7 @@ export const ANSWERS: Record<string, Answered> = {
   },
   run_funnel: {
     part: "What people do", about: "How many get from one step to the next, for a saved funnel or steps of your own.", ask: { funnel_id: ":funnel", by: "device", range: "30d" },
-    more: "[Funnels and alerts](../funnels.md) explains how steps are counted.",
+    more: "[Funnels](../funnels.md) explains how steps are counted.",
     answer: {
       name: text("The name of the funnel, or `Not saved`."), ...FUNNEL, ...PERIOD,
       steps: list("The steps, first to last.", {
@@ -328,7 +328,7 @@ export const ANSWERS: Record<string, Answered> = {
   },
   explain_funnel: {
     part: "What people do", about: "What those who finished a funnel have in common, and what the others did instead.", ask: { funnel_id: ":funnel", range: "90d" },
-    more: "[Funnels and alerts](../funnels.md) says how far to trust this. It shows what goes together with finishing, and never why.",
+    more: "[Funnels](../funnels.md) says how far to trust this. It shows what goes together with finishing, and never why.",
     answer: {
       name: text("The name of the funnel, or `Not saved`."), ...PERIOD, entered: number("How many did the first step."), completed: number("How many did the last."), watchedHours: number("For how many hours after the first step everybody was watched."),
       thin: yes("True when too few finished or stopped to compare them."), finishMoreOften: list("Signs of those who finish more often than others.", SIGN), finishLessOften: list("Signs of those who finish less often.", SIGN),
@@ -413,7 +413,7 @@ export const ANSWERS: Record<string, Answered> = {
   },
   get_stuck_accounts: {
     part: "Accounts", about: "Which accounts did one step of a funnel and not the next.", ask: { funnel_id: ":funnel", step: "2", limit: "2" },
-    more: "[Funnels and alerts](../funnels.md) says how to be told of them.",
+    more: "[Alerts](../alerts.md) says how to be told of them.",
     settings: { limit: "How many accounts to list. Left out, it is 50." },
     answer: {
       ...GAP, funnel: text("The name of the funnel, or `Not saved`."), total: number("How many stopped there."), waiting: number("How many of them still have time."),
@@ -424,11 +424,36 @@ export const ANSWERS: Record<string, Answered> = {
     },
   },
   get_alerts: {
-    part: "Accounts", about: "Your alerts, and which accounts each of them matches right now.", ask: {}, list: true,
-    more: "[Alerts](../funnels.md#alerts) says how to set them up.",
+    part: "Accounts", about: "Your alerts: what each looks for, where it goes, and how often it sent something.", ask: {}, list: true,
+    more: "[Alerts and summaries](../alerts.md) says how to make one. [What was sent](get_sent_messages.md) is a report of its own, and a program can [save an alert](save_alert.md).",
     answer: {
-      id: text("The alert."), name: text("Its name."), enabled: yes("Whether it is switched on."), rule: text("What it looks for, in words."), waits: sometimes(text("Why it cannot be trusted at the moment.")), matching: number("How many accounts match."),
-      accounts: list("The latest 50 of them.", { account_id: text("The account."), since: moment("Since when it matches."), props: PROPS }),
+      id: text("The alert."), name: text("Its name."), enabled: yes("Whether it is switched on."), kind: text("What it is about: `event`, `payment`, `trial`, `traffic`, `stuck`, `quiet`, `likely` or `broken`."), rule: text("What it looks for, in words."), conditions: free("The same for a program, as `save_alert` takes it."),
+      subject: maybe(text("The subject that somebody wrote for it. Null when FrondSight writes it.")), text: maybe(text("The text that somebody wrote for it. Null when FrondSight writes it.")),
+      where: maybe(list("The places of its own, and none when those are gone. Null when it goes where all alerts of the site go.", { place: text("What `save_alert` takes."), kind: text("`mail`, `phone`, `slack`, or `hook` for a web address."), name: sometimes(text("What a web address is called.")) })),
+      sent30: number("How many messages arrived somewhere in the last 30 days."), lastSent: maybe(moment("When the last of them was written. Null for none.")), waits: sometimes(text("Why it is on hold at the moment.")),
+      matching: sometimes(number("How many accounts match right now. Only for `stuck` and `quiet`.")), accounts: sometimes(list("The latest 50 of them.", { account_id: text("The account."), since: moment("Since when it matches."), props: PROPS })), open: text("Its page."),
+    },
+  },
+  get_sent_messages: {
+    part: "Accounts", about: "What alerts and summaries sent, where it went, and why something did not arrive.", ask: { limit: "2" },
+    more: "[What was sent](../alerts.md#what-was-sent) shows the same on a page.",
+    answer: {
+      messages: list("The latest first. One message to three places is one entry.", {
+        id: maybe(number("The message.")), at: moment("When it was written."), kind: text("The kind of the alert. `weekly`, `monthly`, `broken`, `import` and `erased` come without one."), about: sometimes(text("What it is, when no alert sent it, such as `Summary of the week`.")),
+        alert: maybe(group("The alert that sent it. Null when none did.", { id: maybe(text("The alert. Null once it is deleted.")), name: text("What it is called.") })), events: number("How many happenings it is about."), account_id: maybe(text("The account it is about.")), held: sometimes(yes("True when it only says how many others were held back.")),
+        subject: maybe(text("Its subject. The words are kept for 30 days, and null after that.")), text: maybe(text("What it said.")), lines: maybe(list("What stood below, such as the accounts that match.", "text")),
+        places: list("Where it went.", { kind: text("`slack`, `mail`, `phone`, `hook` for a web address, `none` when there was nowhere to go, or `unknown` when that was not kept."), state: text("`sent`, `waiting` or `failed`."), at: maybe(moment("When it arrived, or when it is tried again.")), why: sometimes(text("Why it did not arrive, or not yet.")) }),
+      }),
+      next: maybe(number("Send it as `after` to get older ones. Null at the end.")),
+    },
+  },
+  draft_alert: {
+    part: "Accounts", about: "Writes an alert without saving it, and says how often it would have come.", ask: { kind: "payment", conditions: '{"from":100}' },
+    more: "[Make an alert](../alerts.md#make-an-alert) shows the form that `open` leads to. It is made for assistants. A program can [save an alert](save_alert.md) by itself.",
+    answer: {
+      name: text("Its name."), rule: text("What it looks for, in words."), last30Days: sometimes(group("How often it would have come in the last 30 days. Only for `event`, `payment` and `trial`.", { times: number("How often it happened."), messages: number("How many messages that would have been.") })),
+      matching: sometimes(number("How many accounts match right now. Only for `stuck` and `quiet`.")), traffic: sometimes(group("Only for `traffic`.", { lastHour: number("Visitors of the last hour."), usual: maybe(number("What this hour usually has. Null while there are too few days to say so.")) })),
+      message: sometimes(group("What it would say now.", { subject: text("The subject."), text: text("The text."), lines: list("What stands below, such as the accounts that match.", "text"), madeWith: text("What it was made with: something that happened, or an example.") })), open: text("Where somebody looks at it and saves it. Nothing is saved before."), leftOut: sometimes(text("What was too long for that address.")),
     },
   },
 

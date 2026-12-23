@@ -2,24 +2,27 @@
  * The page of every report and of every address that takes data, as Markdown. The settings come from the list of reports, the
  * sentences from `answers.ts` and `sending.ts`, and the answers from the made-up site, so nothing here can fall behind.
  */
+import { changes } from "../reports/changes.ts";
 import { reports, type Report } from "../reports/registry.ts";
+import type { Change } from "../reports/types.ts";
 import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
 import { askedWith } from "./asking.ts";
+import { CHANGES } from "./changing.ts";
 import given from "./examples.json" with { type: "json" };
 import { TAKES } from "./sending.ts";
 import { tidy } from "./tidy.ts";
 
 const ADDRESS = "https://analytics.example.com", EXAMPLES = given as unknown as Record<string, { ask: Record<string, string>; answer: unknown }>;
-/** Under which heading the addresses that take data stand in the list. */
-export const SEND = "Send data";
+/** Under which heading the addresses that take data stand in the list, and those that change something. */
+export const SEND = "Send data", CHANGE = "Change something";
 export interface ReferenceSheet { path: string; name: string; about: string; part: string; description: string; source: string; text: string }
 
 const code = (word: string) => `\`${word}\``, codes = (words: readonly string[]) => words.map(code).join(", ");
 /** The sentences of a report were written for assistants, who know its fields and settings. Here a name of one looks like a name, and what is only meant for them is left out. */
 function marked(text: string, names: readonly string[]): string {
-  return text.replace(" Start here.", "").replace(", so say it that way", "").split(/("[^"\s]+"|\{[^{}]*\}|\[\{.*?\}\])/).map((part, i) => {
+  return text.replace(" Start here.", "").replace(", so say it that way", "").split(/(\[\{.*?\}\]|\["[^\]]*"\]|\{(?:[^{}]|\{[^{}]*\})*\}|"\w+":(?:"[^"]*"|\w+)|\w+:<[^>]+>|"[^"\s]+")/).map((part, i) => {
     if (i % 2) return code(part.replace(/^"(.*)"$/, "$1"));
-    return part.replace(/\b(?:page|event|channel)=(?:\/[\w/]*)?/g, said => code(`filter.${said}`)).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code).replace(/(?<![`\w.])(?<!\b(?:the|an?|what|which) )([a-z]\w*)(?= (?:is|says|holds|means|lists|counts|sums|marks|has)\b)|(?<=\bvalue of )[a-z]\w*/g, word => (names.includes(word) ? code(word) : word));
+    return part.replace(/(?<=[.] )[a-z_]+(?=: )/g, code).replace(/\b(?:page|event|channel)=(?:\/[\w/]*)?/g, said => code(`filter.${said}`)).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code).replace(/(?<![`\w.])(?<!\b(?:the|an?|what|which) )([a-z]\w*)(?= (?:is|says|holds|means|lists|counts|sums|marks|has)\b)|(?<=\bvalue of )[a-z]\w*/g, word => (names.includes(word) ? code(word) : word));
   }).join("");
 }
 const namesIn = (fields: Fields): string[] => Object.entries(fields).flatMap(([name, { of }]) => [name, ...(of ? namesIn(of) : [])]);
@@ -62,10 +65,10 @@ function settingOf(name: string, schema: Schema, names: string[], ours = ""): [s
   const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
   return [name, [values, said].filter(Boolean).join(" ")];
 }
-function settings(report: Report): string {
-  const needed = new Set(report.input.required ?? []), names = [...namesIn(ANSWERS[report.name].answer), ...Object.keys(report.input.properties)], rows = Object.entries(report.input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, ANSWERS[report.name].settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
+function settings({ name: of, input }: Pick<Report, "name" | "input">, answer: Fields, word = "Setting"): string {
+  const needed = new Set(input.required ?? []), names = [...namesIn(answer), ...Object.keys(input.properties)], rows = Object.entries(input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, ANSWERS[of]?.settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
   if (!rows.length) return "This report has no settings.";
-  return ["| Setting | What it does |", "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
+  return [`| ${word} | What it does |`, "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
 }
 
 const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
@@ -88,7 +91,7 @@ ${name === "run_funnel" ? `\nSteps of your own go along as a list, written as JS
 
 ## Settings
 
-${settings(report)}
+${settings(report, answer)}
 
 ## Answer
 
@@ -103,6 +106,44 @@ ${list ? "The answer is a list. Each entry has these fields.\n\n" : ""}${told(an
   return { path: `api/${name}`, name: title, about, part, description: `${about} Its settings, every field and an example.`, source: "lib/docs/answers.ts", text };
 }
 
+/** The same request on a command line and in JavaScript. */
+const sending = (address: string, send: unknown) => `${block("bash", `curl ${address} \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${tidy(send, undefined, 2, 6)}'`)}
+
+${block("js", `const url = "${address}";\nconst response = await fetch(url, {\n  method: "POST",\n  headers: {\n    Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`,\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify(${tidy(send, undefined, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}`;
+
+/** The page of a change that a program can make. */
+function pageFor(change: Change): ReferenceSheet {
+  const { name, title, description, input } = change, { about, more, send, answer, given: example } = CHANGES[name];
+  const text = `# ${title}: ${code(name)}
+
+${marked(description, [...namesIn(answer), ...Object.keys(input.properties)])}
+
+${more}
+
+## Send
+
+${sending(`${ADDRESS}/api/v1/changes/${name}`, send)}
+
+**Key.** A write key, which begins with \`fs_write_\`. [Where to make one](../api.md#get-a-key).
+
+**Limits.** One change and 64 kB in one request. Changes, notes and costs share 60 requests a minute.
+
+## What to send
+
+${settings(change, answer, "Field")}
+| \`dry\` | \`true\` checks everything, says what would happen, and changes nothing. |
+
+## Answer
+
+${block("json", tidy(example))}
+
+${told(answer).join("\n")}
+
+[What an error means](../api.md#when-something-goes-wrong) is the same for every address.
+`;
+  return { path: `api/${name}`, name: title, about, part: CHANGE, description: `${about} What to send, what the answer says, and an example.`, source: "lib/docs/changing.ts", text };
+}
+
 function pageTo(name: string): ReferenceSheet {
   const { title, about, says, more, key, much, body, several, query, send, answer, given: example, errors } = TAKES[name], address = `${ADDRESS}/api/v1/${name}`;
   const text = `# ${title}: ${code(`/${name}`)}
@@ -113,9 +154,7 @@ ${more}
 
 ## Send
 
-${block("bash", `curl ${address} \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${tidy(send, undefined, 2, 6)}'`)}
-
-${block("js", `const url = "${address}";\nconst response = await fetch(url, {\n  method: "POST",\n  headers: {\n    Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`,\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify(${tidy(send, undefined, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}
+${sending(address, send)}
 
 **Key.** ${key} [Where to make one](../api.md#get-a-key).
 
@@ -139,7 +178,7 @@ ${told(answer).join("\n")}
 /** All pages in the order of the list. */
 export function referenceSheets(): ReferenceSheet[] {
   const known = reports.filter(({ name }) => name in ANSWERS && name in EXAMPLES);
-  return [...PARTS.flatMap(part => known.filter(({ name }) => ANSWERS[name].part === part).map(pageOf)), ...Object.keys(TAKES).map(pageTo)];
+  return [...PARTS.flatMap(part => known.filter(({ name }) => ANSWERS[name].part === part).map(pageOf)), ...Object.keys(TAKES).map(pageTo), ...changes.filter(({ name }) => name in CHANGES).map(pageFor)];
 }
 /** The same as a list, for a page that stands alone. */
-export const REFERENCE_LINES = () => { const sheets = referenceSheets(); return [...PARTS, SEND].map(part => `### ${part}\n\n${sheets.filter(one => one.part === part).map(one => `- [${one.name}](${one.path}.md): ${one.about}`).join("\n")}`).join("\n\n"); };
+export const REFERENCE_LINES = () => { const sheets = referenceSheets(); return [...PARTS, SEND, CHANGE].map(part => `### ${part}\n\n${sheets.filter(one => one.part === part).map(one => `- [${one.name}](${one.path}.md): ${one.about}`).join("\n")}`).join("\n\n"); };

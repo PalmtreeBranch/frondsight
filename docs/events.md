@@ -25,7 +25,7 @@ For every event it says how often it came in, how that has changed, how many acc
 
 ## One event
 
-A click on an event shows it over time, as times, accounts, visitors or the money it brought. From there you can see what people do next, make a funnel that begins with it, or [be told](funnels.md#alerts) when the next step does not follow.
+A click on an event shows it over time, as times, accounts, visitors or the money it brought. From there you can see what people do next, make a funnel that begins with it, or [be told](alerts.md) each time it happens.
 
 **In more detail** splits it by one of its properties. `report_exported` with a `format` shows how many were PDF and how many CSV. For a property that is a number, such as an amount or a duration, it says what half of them stay below, the average, the smallest, the largest and the sum.
 

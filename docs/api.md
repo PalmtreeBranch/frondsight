@@ -11,7 +11,7 @@ A key opens one site. There are two kinds:
 | Begins with | What it does |
 | --- | --- |
 | `fs_read_` | Asks for reports and changes nothing. An admin makes one under **Settings → Claude**. |
-| `fs_write_` | Sends data and reads nothing. An admin makes one under **Settings → Tracking**. |
+| `fs_write_` | Sends data and [changes alerts](alerts.md#from-a-program), and reads no figures. An admin makes one under **Settings → Tracking**. |
 
 A key is shown once, so copy it to where your server keeps its secrets. Never put one into a page, or into an app that others install: whoever looks inside could use it. The script on your pages works without a key.
 

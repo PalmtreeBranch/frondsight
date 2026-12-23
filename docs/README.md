@@ -25,7 +25,8 @@ Every install has these pages at `/docs`, with a search and its own address in t
 - [Live](live.md): Who is there right now, on a map or a globe.
 - [Accounts](accounts.md): Who uses your product, how much, and who has stopped.
 - [Events](events.md): What happened besides page views, and which events are worth sending.
-- [Funnels and alerts](funnels.md): How many get from one step to the next, and who stopped.
+- [Funnels](funnels.md): How many get from one step to the next, and who stopped.
+- [Alerts and summaries](alerts.md): When a message comes, what it says and where it goes.
 - [Retention and journeys](retention.md): Who comes back after weeks, and what people do step by step.
 - [Who is likely to pay](score.md): What earlier customers did before they paid, as a sign for the accounts of today.
 - [Notes](notes.md): What happened on which day, on the chart.
