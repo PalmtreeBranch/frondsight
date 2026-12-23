@@ -83,7 +83,7 @@ describe("the page of a workspace", () => {
         expect(LOCKED.includes(state), state).toBe(!read.includes("The reports of this workspace are open.")); expect(shell.activeId).toBe("");
       }
       // Whoever only reads has no use for that tab, also when they know its address.
-      expect(words(await page(ann, id, { tab: "data" }))).toContain("in its own settings"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("in its own settings"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/2 people in this workspace, 1 admin among them\./);
+      expect(words(await page(ann, id, { tab: "data" }))).toContain("in its own settings"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("in its own settings"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Only an admin sees who else is in it, and can change that\. Ask ann@example\.com\./);
     }
   });
   it("tells how it goes on where there is no site", async () => {

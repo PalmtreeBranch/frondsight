@@ -212,7 +212,7 @@ describe("the people of a workspace", () => {
     const [one, other] = [await workspaceIn("active"), await workspaceIn("active")], { ann, bo, as } = await two(one); await makeMember("bo@example.com", "admin", other); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] });
     for (const [id, workspace_id] of [["s1", one], ["s2", one], ["s3", other]]) { await makeSite(id, { workspace_id, alert_emails: ["bo@example.com", "ann@example.com"] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id, site_id: id === "s1" ? null : id }); }
     const key = new Headers({ authorization: `Bearer ${((await as.bo.run(() => makeKey("s1", "Server", "read"))) as { key: string }).key}` }); await invite(one, bo.id, "x@example.com"); await invite(one, ann.id, "y@example.com"); await invite(other, bo.id, "z@example.com");
-    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true });
+    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"] });
     expect([await people(one), await people(other)]).toEqual([["ann@example.com admin"], ["bo@example.com admin"]]); expect(await as.bo.run(() => openSite("s1")).catch(error => error.message)).toBe("This site no longer exists."); expect((await as.bo.run(() => openSite("s3"))).site.id).toBe("s3");
     expect((await Promise.all(["s1", "s2", "s3"].map(id => siteById(id)))).map(site => site!.alert_emails)).toEqual([["ann@example.com"], ["ann@example.com"], ["bo@example.com", "ann@example.com"]]);
     expect(await sql("select workspace_id from frondsight.oauth_grants")).toEqual([{ workspace_id: other }]); expect((await sql("select email from frondsight.invitations order by email")).map(row => row.email)).toEqual(["y@example.com", "z@example.com"]);
@@ -222,7 +222,7 @@ describe("the people of a workspace", () => {
   it("lose the invitations they sent when they are no longer an admin, and keep their apps", async () => {
     const id = await workspaceIn("active"), { ann, bo, as } = await two(id); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: id }); await invite(id, bo.id, "x@example.com"); await invite(id, ann.id, "y@example.com");
     expect(await as.ann.run(() => setRole(id, bo.id, "admin"))).toEqual({ ok: true }); expect(await count("invitations")).toBe(2);
-    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
+    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true, withdrawn: ["x@example.com"] }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
     expect(await as.bo.run(() => setRole(id, ann.id, "viewer"))).toEqual(refused("Only an admin can do this.")); expect(await as.ann.run(() => setRole(id, bo.id, "owner" as never))).toEqual({ ok: true }); expect((await people(id))[1]).toBe("bo@example.com viewer");
   });
   it("cannot change their own place, however they write their id", async () => {
