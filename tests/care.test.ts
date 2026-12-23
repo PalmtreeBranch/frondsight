@@ -72,6 +72,11 @@ function during(text: RegExp, happens: () => Promise<unknown>) {
   vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { const answer = await real(...args); if (!done && text.test(String(args[0]))) { done = true; await happens(); } return answer; }) as never);
 }
 
+/** Mail goes to a server that refuses every line of this kind, and repeats it in what it says, as real ones do. */
+async function strict(line: RegExp) {
+  const server = createServer(socket => { socket.on("error", () => {}).on("data", said => { socket.write(line.test(String(said)) ? `550 no to ${String(said).trim()}\r\n` : "250 fine\r\n"); }).write("220 hello\r\n"); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); process.env.SMTP_URL = `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`; return server;
+}
 /** Lets time pass for the code, which otherwise takes a moment for everything. Gives back what makes it later by so many minutes. */
 function slowly() {
   const real = Date.now; let late = 0; vi.spyOn(Date, "now").mockImplementation(() => real() + late * 60_000); return (minutes: number) => { late += minutes; };
@@ -242,6 +247,10 @@ describe("sending", () => {
     // The log is no place for the addresses of customers, whatever the mail server says.
     expect(JSON.stringify([...vi.mocked(console.error).mock.calls, ...vi.mocked(console.warn).mock.calls])).not.toContain("jo@example.com"); expect(console.error).toHaveBeenCalled();
   });
+  it("keeps the addresses that a mail server repeats out of the log", async () => {
+    const id = await workspaceIn("active"); await join(id); const server = await strict(/^RCPT/i); expect(await writeToAdmins(id, "announcement", { text: "x" })).toBe(false); server.close();
+    const log = vi.mocked(console.error).mock.calls.flat().join(" "); expect(log).toContain("no to RCPT TO:<(an address)>"); expect(log).not.toContain("example.com");
+  });
   it("does not try the next admin when there is no mail server at all", async () => {
     process.env.SMTP_URL = "smtp://127.0.0.1:1"; const id = await workspaceIn("active"); for (const name of ["a", "b", "c"]) await join(id, `${name}@example.com`);
     expect(await writeToAdmins(id, "announcement", { text: "Hello" }, "x")).toBe(false); expect(console.error).toHaveBeenCalledTimes(1);
@@ -362,10 +371,10 @@ describe("what is due", () => {
   it("is nothing for a workspace that runs, that never ends, or that is closed", async () => {
     await nothing(["active", old], ["open"], ["closed", { delete_after: after(6) }], ["trial", { trial_ends_at: after(3.01) }], ["active", { ...free, gift_until: null }], ["active", { ...free, gift_until: after(7.01) }]);
   });
-  it("leaves out the end of a free plan after which nothing changes, or something as good runs", async () => {
+  it("is the end of a free plan, a week before, and not when nothing changes then or something as good runs", async () => {
     // A plan of the same size counts as the paid one, so its end is not the free one's.
-    await nothing(["active", { ...free, gift_until: after(3) }, { plan: "scale", events: 1_000_000 }], ["open", { gift_plan: "scale", gift_until: after(3) }]);
-    expect(await hears(await workspaceIn("active", { ...free, gift_until: after(3) }))).toEqual(['The free plan of "Acme" ends on 8 March 2027']);
+    await nothing(["active", { ...free, gift_until: after(3) }, { plan: "scale", events: 1_000_000 }], ["open", { gift_plan: "scale", gift_until: after(3) }], ["active", { ...free, gift_until: after(7.01) }]);
+    expect(await hears(await workspaceIn("active", { ...free, gift_until: after(7) }))).toEqual(['The free plan of "Acme" ends on 12 March 2027']);
   });
   it("is an open payment also beside a free plan, but not under a suspension", async () => {
     const owing = { past_due_since: before(3) };
@@ -417,8 +426,7 @@ describe("what is due", () => {
     await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
   });
   it("stops as well when the mail server refuses us as the sender, because that is about every message", async () => {
-    const server = createServer(socket => { socket.on("error", () => {}).on("data", line => { socket.write(/^MAIL/i.test(String(line)) ? "550 not from you\r\n" : "250 fine\r\n"); }).write("220 hello\r\n"); });
-    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); process.env.SMTP_URL = `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const server = await strict(/^MAIL/i);
     for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); await care(); server.close();
     expect(vi.mocked(console.error).mock.calls.filter(([text]) => String(text).includes("was not sent"))).toHaveLength(1); expect(await sql("select key from frondsight.operator_notes")).toEqual([{ key: "mail to customers" }]);
     process.env.SMTP_URL = box.url; await care(after(1 / 288)); expect(mail().filter(line => line.endsWith("has ended"))).toHaveLength(3);
@@ -698,6 +706,11 @@ describe("what is old", () => {
     await care(); const kept = async (table: string, column: string) => (await sql(`select ${column} as name from frondsight.${table} order by 1`)).map(row => row.name);
     for (const [table, column] of [["mail_links", "email"], ["invitations", "email"], ["trials", "address_hash"], ["operator_notes", "key"], ["removed", "id"]]) expect(await kept(table, column), table).toEqual(["stays"]);
     expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:ticks", "source:stays"]);
+  });
+  it("goes also when something before it cannot", async () => {
+    await insert("trials", { address_hash: "x", used_at: before(900) }); await insert("leases", { name: "billing:x", holder: "x", until: before(9) }); const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).startsWith("delete from frondsight.trials")) throw new Error("canceling statement due to lock timeout"); return real(...args); }) as never);
+    await care(); expect([await count("trials"), await count("leases", "name = 'billing:x'")]).toEqual([1, 0]);
   });
   it("keeps the list of what was deleted while nobody knows how old the backups get", async () => {
     await insert("removed", { kind: "site", id: "x", at: before(400) }); delete process.env.BACKUP_DAYS; await care(); expect(await count("removed")).toBe(1); process.env.BACKUP_DAYS = "0"; await care(); expect(await count("removed")).toBe(0);
