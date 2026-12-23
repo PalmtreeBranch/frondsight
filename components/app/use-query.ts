@@ -63,16 +63,23 @@ function plan() {
 const came = () => { asked = null; plan(); };
 /** Somebody goes on to another page. */
 export function goesOn() { clearTimeout(later); next = null; leave(); }
+const here = () => window.location.pathname + window.location.search;
+/** The last link that somebody followed, and where that was. */
+let went: { at: number; from: string } | null = null;
 function followed(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (link && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.getAttribute("target") && !link.hasAttribute("download") && !link.getAttribute("href")!.startsWith("#")) goesOn();
+  if (link && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.getAttribute("target") && !link.hasAttribute("download") && !link.getAttribute("href")!.startsWith("#")) { went = { at: Date.now(), from: here() }; goesOn(); }
 }
+// Before anything on the page listens, because a link can be followed while the page still wakes up.
+if (typeof document !== "undefined") document.addEventListener("click", followed, true);
+/** Whether another page is on its way, by a press or by a link. Whoever writes something into the address then makes Next forget where it was going. */
+export const onItsWay = () => ahead !== null || (went !== null && went.from === here() && Date.now() - went.at < LONGEST);
 /** Whoever goes back does not want what was asked for before that. */
 const back = () => { goesOn(); goTo(null); };
 function subscribe(tell: () => void) {
-  if (!listeners.size) { window.addEventListener("popstate", back); document.addEventListener("click", followed, true); }
+  if (!listeners.size) window.addEventListener("popstate", back);
   listeners.add(tell);
-  return () => { listeners.delete(tell); if (!listeners.size) { window.removeEventListener("popstate", back); document.removeEventListener("click", followed, true); } };
+  return () => { listeners.delete(tell); if (!listeners.size) window.removeEventListener("popstate", back); };
 }
 const now = () => ahead, none = () => null;
 /** Says for as long as it is on its way that a part of a page is. */
