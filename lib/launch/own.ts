@@ -20,20 +20,29 @@ export async function ownWorkspace(db?: Queryable): Promise<Own | undefined> {
 /** As the company is called in the terms, unless that is no name for a workspace. */
 function nameOfOwn(): string { try { return checkWorkspaceName([...(operator()?.name ?? "")].slice(0, 60).join("")); } catch { return "FrondSight"; } }
 
+/** What `letIn` has done: made the workspace, or a place in it, and whose place that was before. */
+export interface Made { workspace: boolean; place: boolean; instead: string[] }
 /**
  * Lets somebody in who runs the service. The first one gets the workspace, and everybody after that joins it, once whoever
  * types this is `sure`. A new account has no password, so `resetLink` leads to choosing one.
  */
-export const letIn = (email: string, sure: boolean): Promise<{ own: Own; /** What was made: the account, the workspace, or the place in it. */ made: { account: boolean; workspace: boolean; place: boolean } }> => tx(async db => {
+export const letIn = (email: string, sure: boolean): Promise<{ own: Own; made: Made }> => tx(async db => {
   // Two at once must not make two.
   await db.query("select pg_advisory_xact_lock(7823, 3)");
   const before = await ownWorkspace(db), inside = !!before?.admins.some(admin => admin.email === email);
-  if (before && !inside && !sure) throw new Error(`${before.name} is your own workspace already, and it belongs to ${new Intl.ListFormat("en-GB").format(before.admins.map(admin => admin.email))}. ${email} would read and change everything in it too. If that is right: account ${email} --yes`);
-  const account = !!(await db.query("insert into frondsight.members (email) values ($1) on conflict do nothing returning id", [email])).rows.length;
+  // As long as nobody has ever signed in, another address puts right the one of before. It may be that of a stranger, who could ask for a password by mail.
+  const instead = before && !inside && !sure && before.admins.every(admin => !admin.password) ? before.admins.map(admin => admin.email) : [];
+  if (before && !inside && !sure && !instead.length) throw new Error(`${before.name} is your own workspace already, and it belongs to ${new Intl.ListFormat("en-GB").format(before.admins.map(admin => admin.email))}. ${email} would read and change everything in it too. If that is right: account ${email} --yes`);
+  await db.query("insert into frondsight.members (email) values ($1) on conflict do nothing", [email]);
   const { id: member } = (await db.query("select id from frondsight.members where email = $1 for no key update", [email])).rows[0];
   const workspace: string = before?.id ?? (await db.query("insert into frondsight.workspaces (name, owner_id) values ($1, $2) returning id", [nameOfOwn(), member])).rows[0].id;
   if (!inside) await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin') on conflict (workspace_id, member_id) do update set role = 'admin', only_sites = null", [workspace, member]);
-  return { own: (await ownWorkspace(db))!, made: { account, workspace: !before, place: !inside } };
+  if (instead.length) {
+    await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [workspace, member]);
+    await db.query("delete from frondsight.workspace_members p using frondsight.members m where m.id = p.member_id and p.workspace_id = $1 and m.email = any($2)", [workspace, instead]);
+    await db.query("delete from frondsight.members m where email = any($1) and password_hash is null and not exists (select 1 from frondsight.workspace_members p where p.member_id = m.id)", [instead]);
+  }
+  return { own: (await ownWorkspace(db))!, made: { workspace: !before, place: !inside, instead } };
 });
 
 /** The site for `OWN_SITE`, made on first need. It belongs to the address of the service. */

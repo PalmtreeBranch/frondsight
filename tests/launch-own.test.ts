@@ -56,12 +56,24 @@ describe("the account of whoever runs the service", () => {
     expect([again[1], again[3]]).toEqual(["For a new password here. The link works once, for 1 hour:", "Whoever opens it gets in as jo@example.com. Until then the password of before counts."]);
     expect(await resetPage(tokenOf(again))).toEqual({ email: "jo@example.com", first: false });
   });
+  it("puts right an address that was typed wrong, as long as nobody has signed in with it", async () => {
+    await run("account", "jo@exampel.com"); await run("own-site"); const wrong = tokenOf(await run("account", "jo@exampel.com")), { id } = (await ownWorkspace())!;
+    expect((await run("account", "jo@example.com"))[0]).toBe("jo@example.com is now an admin of Acme AB, your own workspace, in place of jo@exampel.com, who never signed in.");
+    // The other one is gone, and so is every way in for whoever that is. What was made meanwhile stays.
+    expect(await people()).toEqual([{ email: "jo@example.com", password: false, name: "Acme AB", role: "admin" }]); expect(await resetPage(wrong)).toBeUndefined();
+    expect(await sql("select w.id, m.email, (select count(*) from frondsight.sites) as sites from frondsight.workspaces w join frondsight.members m on m.id = w.owner_id")).toEqual([{ id, email: "jo@example.com", sites: 1 }]);
+    // Somebody who is a customer as well keeps that account. And whoever says it twice wants both.
+    await makeMember("kim@example.com", "viewer", await workspaceIn("active", { name: "Example Ltd" })); await sql("update frondsight.members set password_hash = null"); await sql("insert into frondsight.agreements (workspace_id, company, country, accepted_by, terms, dpa) select id, name, 'Sweden', 'x', 'x', 'x' from frondsight.workspaces where name = 'Example Ltd'");
+    await run("account", "kim@example.com", "--yes"); expect(await people()).toHaveLength(3);
+    expect((await run("account", "sam@example.com"))[0]).toBe("sam@example.com is now an admin of Acme AB, your own workspace, in place of jo@example.com and kim@example.com, who never signed in.");
+    expect(await people()).toEqual([{ email: "kim@example.com", password: false, name: "Example Ltd", role: "viewer" }, { email: "sam@example.com", password: false, name: "Acme AB", role: "admin" }]);
+  });
   it("lets a second person in only when it is said twice", async () => {
-    await run("account", "jo@example.com");
+    await newPassword({ token: tokenOf(await run("account", "jo@example.com")), password: PASSWORD, headers });
     expect(await refused("account", "kim@example.com")).toBe("Acme AB is your own workspace already, and it belongs to jo@example.com. kim@example.com would read and change everything in it too. If that is right: account kim@example.com --yes");
     expect(await people()).toHaveLength(1);
     expect((await run("account", "kim@example.com", "--yes"))[0]).toBe("kim@example.com is now an admin of Acme AB, your own workspace.");
-    expect(await people()).toEqual(["jo@example.com", "kim@example.com"].map(email => ({ email, password: false, name: "Acme AB", role: "admin" })));
+    expect(await people()).toEqual(["jo@example.com", "kim@example.com"].map(email => ({ email, password: email.startsWith("jo"), name: "Acme AB", role: "admin" })));
   });
   it("can be that of somebody who is a customer already, or who only reads along", async () => {
     const { workspace } = await makeMember("jo@example.com", "admin", await workspaceIn("trial", { name: "Example Ltd" }));

@@ -255,7 +255,7 @@ async function account([address]: string[], say: Say, sure: boolean) {
   const email = checkEmail(address);
   if (!publicUrl()) throw new Error("Set PUBLIC_URL first, because the link begins with it.");
   const { own, made } = await letIn(email, sure), first = own.admins.some(admin => admin.email === email && !admin.password);
-  say(made.workspace ? `${own.name} is your own workspace. It has no limit and no end, and ${email} is its admin.` : `${email} is ${made.place ? "now " : ""}an admin of ${own.name}, your own workspace.`);
+  say(made.workspace ? `${own.name} is your own workspace. It has no limit and no end, and ${email} is its admin.` : `${email} is ${made.place ? "now " : ""}an admin of ${own.name}, your own workspace${made.instead.length ? `, in place of ${new Intl.ListFormat("en-GB").format(made.instead)}, who never signed in` : ""}.`);
   say(`${first ? "Choose the password" : "For a new password"} here. The link works once, for ${several(RESET_HOURS, "hour")}:`); say((await resetLink(email))!);
   say(`Whoever opens it gets in as ${email}.${first ? "" : " Until then the password of before counts."}`);
 }
