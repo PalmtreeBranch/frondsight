@@ -490,8 +490,8 @@ describe("looking at the database of a customer, and testing it", () => {
   test("lets nobody wait behind a long line, and holds nothing up once it is gone", async () => {
     const answers = Promise.allSettled(Array.from({ length: 6 }, () => exploreSource({ address: READER }, site)));
     await vi.waitFor(() => expect(awaited(site)).toBe(true));
-    // One looks, three wait, and the rest hears it at once.
-    expect((await answers).map(answer => (answer.status === "rejected" ? (answer.reason as Error).message : "looked"))).toEqual([...Array(4).fill("looked"), ...Array(2).fill("There is a lot going on right now. Try again in a few seconds.")]);
+    // One looks, three wait, and the rest hears it at once. Which of them comes to the line first is chance.
+    expect((await answers).map(answer => (answer.status === "rejected" ? (answer.reason as Error).message : "looked")).sort()).toEqual([...Array(2).fill("There is a lot going on right now. Try again in a few seconds."), ...Array(4).fill("looked")]);
     expect(awaited(site)).toBe(false);
   });
   test("believes nothing that a catalog says about itself", async () => {
