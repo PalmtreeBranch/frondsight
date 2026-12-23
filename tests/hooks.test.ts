@@ -387,7 +387,8 @@ describe("an install of one's own", () => {
 });
 
 it("is quick to write", () => {
-  const big = note({ body: fill("{{campaign}}\n".repeat(100), { campaign: "*a* <@1> x.y ".repeat(15) }), lines: Array.from({ length: 200 }, (_, i) => ({ text: `acct_${i} *x*`, url: `${HOME}/${i}` })) }), started = performance.now();
+  const big = note({ body: fill("{{campaign}}\n".repeat(100), { campaign: "*a* <@1> x.y ".repeat(15) }), lines: Array.from({ length: 200 }, (_, i) => ({ text: `acct_${i} *x*`, url: `${HOME}/${i}` })) }), before = process.cpuUsage();
   for (let n = 0; n < 20; n++) { slackBody(big); discordBody(big); teamsBody(big); ownBody({ type: "a.b", at: new Date(), site: { id: "s1", name: "x" } }, big); }
-  expect((performance.now() - started) / 20).toBeLessThan(100);
+  // Milliseconds of work, and not by the clock, which also counts how long this waits for others on a busy machine.
+  expect(process.cpuUsage(before).user / 20_000).toBeLessThan(100);
 });

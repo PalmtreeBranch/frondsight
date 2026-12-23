@@ -170,14 +170,15 @@ describe("what goes wrong in a file", () => {
     expect(read(`Day,Campaign,Cost\n${"2026-12-21,Launch,1\n".repeat(20_000)}`)).toMatchObject({ problems: [], rows: [{ amount: 20_000 }] });
   });
   it("is not held up by a file that was made for it", () => {
-    const head = "Day,Campaign,Campaign ID,Cost,Impr.\n", full = (piece: string, before = "") => before + piece.repeat(Math.floor((LARGEST / 4 - before.length) / piece.length)), began = performance.now();
+    const head = "Day,Campaign,Campaign ID,Cost,Impr.\n", full = (piece: string, before = "") => before + piece.repeat(Math.floor((LARGEST / 4 - before.length) / piece.length)), started = process.cpuUsage();
     for (const piece of ["a;", "\n", "a\n", '"a",', '"', "ab ", "1."]) expect(read(Buffer.from(full(piece))), piece).toMatchObject({ rows: [], problems: [expect.any(String)] });
     const days = (text: string) => read(text).rows.map(({ from, campaign, amount }) => [from, campaign, amount]);
     expect(days(full("1.", `${head}2026-12-21,Launch,1,5,`))).toEqual([["2026-12-21", "launch", 5]]); expect(read(full("ab ", `${head}2026-12-21,`)).problems).toHaveLength(1);
     // What a spreadsheet writes when a whole sheet was marked, and a quote that nobody closed.
     expect(days(full(",,,,\n", `${head}2026-12-21,Launch,,5,1\n`))).toEqual([["2026-12-21", "launch", 5]]);
     expect(days(`${head}2026-12-21,"Launch,,5,1\n${"2026-12-22,Sale,,1,1\n".repeat(2_000)}2026-12-23,"Late, ""very""",,7,1`).map(row => row[2])).toEqual([5, 2_000, 7]);
-    expect(performance.now() - began).toBeLessThan(8_000);
+    // Half a second of work. It was six when a file could hold it up. The clock would also count the turns of others on a busy machine.
+    expect(process.cpuUsage(started).user / 1_000).toBeLessThan(3_000);
   });
   it("says which column is missing", () => {
     expect(read("Day,Campaign\n2026-12-21,Launch").problems[0]).toMatch(/no column with an amount/); expect(read("Campaign,Cost\nLaunch,5").problems[0]).toMatch(/no date in this file/);
