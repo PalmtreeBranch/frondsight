@@ -218,7 +218,7 @@ const every: Report[] = [
   },
   {
     name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...COMPARED }),
-    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
+    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. sentBy stands at a step that no visitor can reach, because its event comes from a server, a database or a payment provider and never from a browser: its 0 says nothing, so run the funnel with counts mixed. open is a page where a person can see it, and save it when it is new.",
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
       const funnel = await funnelOf(site, args), range = await rangeOf(site, args), now = new Date(), [{ progress: _, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now), runBefore(site, funnel, range, now)]);

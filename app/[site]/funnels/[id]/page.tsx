@@ -9,6 +9,7 @@ import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { Notice } from "@/components/app/notice";
 import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -18,6 +19,7 @@ import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { itemTitle, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
+import { beyondVisitors } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
@@ -76,6 +78,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   if (!funnel) notFound();
   const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", admin = member.role === "admin", owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
   const [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now), runBefore(site, funnel, range, now), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
+  const beyond = beyondVisitors(steps);
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const names: Names = funnel.entity === "account" ? { one: site.account_noun, many: plural(site.account_noun) } : funnel.entity === "user" ? { one: "user", many: "users" } : { one: "visitor", many: "visitors" }, noun = (n: number) => (n === 1 ? names.one : names.many);
@@ -87,6 +90,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
+    {beyond && <Notice tone="warning" title={beyond}>Count visitors who become {plural(site.account_noun)} instead.</Notice>}
     <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
     <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: range.versus === "year" ? "Compared with a year before" : "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>

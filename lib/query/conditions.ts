@@ -1,4 +1,5 @@
 import type { Params } from "../core/db.ts";
+import { isProvider, PROVIDERS } from "../payments/names.ts";
 
 export type PropOp = "is" | "is_not" | "contains" | "gt" | "lt" | "exists" | "not_exists";
 export interface PropFilter { key: string; op: PropOp; value?: string }
@@ -40,6 +41,15 @@ export function humanEvent(name: string): string {
   if (name === "$pageview") return "Page view";
   const words = name.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Why no visitor stands at some steps of a funnel that counts visitors: their events never come from a browser. Null where every step can be reached. */
+export function beyondVisitors(steps: { label: string; sentBy?: string }[]): string | null {
+  const found = [...new Map(steps.filter(step => step.sentBy).map(step => [step.label, step.sentBy!]))], names = found.map(([label]) => `"${label}"`);
+  if (!found.length) return null;
+  if (found.length > 1) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are not sent by a browser, so no visitor reaches them`;
+  const [[, from]] = found;
+  return `${names[0]} ${isProvider(from) ? `comes from ${PROVIDERS[from]}` : from === "sync" ? "comes from your database" : "is sent by your server"}, so no visitor reaches it`;
 }
 
 /** A page without the slash that many people write at its end. Pages are stored without it, see `scrubPath`. */

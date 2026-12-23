@@ -10,7 +10,7 @@ import { Input } from "@/components/arc/input/input";
 import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
 import { count, duration, percent } from "@/lib/format.ts";
-import { conditionLabel, isWritten, type Step } from "@/lib/query/conditions.ts";
+import { beyondVisitors, conditionLabel, isWritten, type Step } from "@/lib/query/conditions.ts";
 import type { Followed } from "@/lib/query/funnel-insights.ts";
 import type { Entity, FunnelDraft, FunnelResult } from "@/lib/query/funnels.ts";
 import type { Known } from "@/lib/query/known.ts";
@@ -18,6 +18,7 @@ import { WINDOWS } from "@/lib/query/windows.ts";
 import { useAct } from "./act";
 import { ConditionFields } from "./condition-fields";
 import { LinkButton } from "./link-button";
+import { Notice } from "./notice";
 import { cx, ui } from "./ui";
 
 interface Item { key: number; step: Step }
@@ -67,6 +68,7 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
   const ready = items.filter(filled), body = useMemo(() => { const steps = items.filter(filled).map(({ step }) => ({ ...step, filters: step.filters?.filter(isWritten) })); return steps.length ? JSON.stringify({ entity: form.entity, ordering: form.ordering, window_hours: form.window_hours, steps }) : null; }, [form.entity, form.ordering, form.window_hours, items]);
   const { result, error: unread, fresh } = usePreview(siteId, body), live = (item: Item) => { const at = ready.indexOf(item); return at >= 0 && result?.steps.length === ready.length ? result.steps[at] : undefined; };
   const people = form.entity === "account" ? nouns : form.entity === "user" ? "users" : "visitors";
+  const beyond = form.entity === "visitor" && result ? beyondVisitors(result.steps) : null;
   const add = (step: Step = { event: "" }) => {
     const empty = items.findIndex(item => !filled(item));
     if (step.event === "" || empty < 0) { const key = next.current++; setItems([...items, { key, step }]); if (step.event === "") setAdded(key); }
@@ -89,6 +91,7 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
           onChange={step => setItems(items.map(other => (other.key === item.key ? { ...other, step } : other)))} />)}
       </Reorder.Group>
       <span className={ui.unseen} role="status">{moved}</span>
+      {beyond && <Notice tone="warning" title={beyond} action={<Button variant="secondary" size="sm" onClick={() => setForm({ ...form, entity: "mixed" })}>Count visitors who become {nouns}</Button>} />}
       {items.length < 12 && <div className={ui.stack} style={{ gap: 10 }}>
         <div><Button variant="secondary" size="sm" onClick={() => add()}><Icon icon={PlusSignIcon} />Add a step</Button></div>
         {!!result?.next.length && ready.length === result.steps.length && <div className={ui.row} role="group" aria-label="What usually comes next"><span className={ui.hint}>Usually next:</span>{result.next.map(item => <button key={item.label} type="button" className={ui.chip} style={{ paddingRight: 12 }} onClick={() => add(item.step)}><span>{item.label}</span><i>{percent(item.share)}</i></button>)}</div>}

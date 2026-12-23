@@ -6,7 +6,7 @@ A funnel is a list of things that should happen in order, such as visit, signup,
 
 **Funnels** suggests a few, made from the events you already have. Take one of them as it is, change it, or start from nothing.
 
-- **Whom to count:** accounts, people, website visitors, or visitors who become accounts. The last one goes from a page on your website all the way to a payment.
+- **Whom to count:** accounts, people, website visitors, or visitors who become accounts. The last one goes from a page on your website all the way to a payment. Website visitors alone are known by their browser, so none of them reaches an event that your server or a payment provider sends.
 - **Steps:** up to twelve events or pages. `/blog/*` is every page under it, and `/*` is any page. Each event can be narrowed by its properties, such as `plan is pro` or `amount is more than 100`.
 - **Time to finish:** from an hour to a year. Whoever still has time left is counted as on the way, not as lost.
 - **Order:** the steps in this order, or in any order.

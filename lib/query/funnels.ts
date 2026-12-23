@@ -52,6 +52,8 @@ export interface FunnelStepResult {
   label: string; count: number; fromPrevious: number; fromStart: number;
   /** Stopped here with the window closed, and stopped here with time left. */
   dropped: number; waiting: number; medianSeconds: number | null;
+  /** Who sends the event of this step, where a funnel counts visitors and no browser ever sends it: the 0 there says nothing about anybody. */
+  sentBy?: string;
 }
 export interface FunnelResult { steps: FunnelStepResult[]; entered: number; completed: number; /** From the first step to the last, for those who finished. */ medianSeconds: number | null; small: boolean; truncated: boolean; segments: { value: string; counts: number[] }[]; progress: FunnelProgress[] }
 
@@ -59,6 +61,13 @@ export interface FunnelResult { steps: FunnelStepResult[]; entered: number; comp
 export type Split = Dimension | `prop:${string}`;
 export const SPLITS = (Object.keys(DIMENSIONS) as Dimension[]).filter(key => key !== "exit");
 export const isSplit = (value: unknown): value is Split => typeof value === "string" && ((SPLITS as string[]).includes(value) || /^prop:.{1,64}$/.test(value));
+
+/** Which of these events no browser sends, with who sends them. Their latest 300 decide, so that a name with millions of them is no work. */
+async function sentElsewhere(siteId: string, names: string[]): Promise<Map<string, string>> {
+  const rows = names.length ? await ask<{ name: string; source: string }>(siteId, `select n.name, (array_agg(e.source order by e.ts desc))[1] as source from unnest($2::text[]) n(name)
+    cross join lateral (select source, visitor_id, ts from frondsight.events where site_id = $1 and name = n.name order by ts desc limit 300) e group by n.name having bool_and(e.visitor_id is null)`, [siteId, names]) : [];
+  return new Map(rows.map(row => [row.name, row.source]));
+}
 
 /** Reads what counts as a step in time order, and follows everybody through it. Nothing after `now` is looked at. */
 export const runFunnel = (site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, by?: Split, now = new Date()): Promise<FunnelResult> => workOut(site.id, () => follow(site, funnel, range, by, now));
@@ -85,11 +94,14 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   const truncated = rows.length > MAX_ROWS, total = funnel.steps.length;
   const progress = walk(rows, total, windowMs, { from: range.from.getTime(), to: range.to.getTime() }, funnel.ordering);
   const count = funnel.steps.map((_, i) => progress.filter(entry => entry.reached > i).length), seconds = (entry: FunnelProgress, a: number, b: number) => Math.abs(entry.times[b] - entry.times[a]) / 1000;
+  // Only of a step that nobody reached, so that it never stands beside a number that says the opposite.
+  const elsewhere = funnel.entity === "visitor" ? await sentElsewhere(site.id, [...new Set(funnel.steps.flatMap((step, i) => (step.event && !step.page && !count[i] ? [step.event] : [])))]) : null;
   const steps = funnel.steps.map((step, i): FunnelStepResult => {
     const stopped = i === total - 1 ? [] : progress.filter(entry => entry.reached === i + 1), waiting = stopped.filter(entry => isWaiting(entry, windowMs, now)).length;
     return {
       label: stepLabel(step), count: count[i], fromPrevious: i ? (count[i - 1] ? count[i] / count[i - 1] : 0) : 1, fromStart: count[0] ? count[i] / count[0] : 0,
       waiting, dropped: stopped.length - waiting, medianSeconds: i ? median(progress.filter(entry => entry.reached > i).map(entry => seconds(entry, i - 1, i))) : null,
+      ...(!step.page && !count[i] && elsewhere?.has(step.event ?? "") ? { sentBy: elsewhere.get(step.event!) } : {}),
     };
   });
   return {
