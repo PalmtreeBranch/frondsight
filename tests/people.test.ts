@@ -346,7 +346,7 @@ describe("the people of a workspace", () => {
       await expect(withdraw(other.boss.id, other.workspace, which)).rejects.toThrow("This invitation was answered or withdrawn in the meantime.");
     }
     for (const which of [sam.id, STRANGE, "x"]) {
-      await expect(changeRole(other.boss.id, other.workspace, which, "admin")).rejects.toThrow("This person no longer has access.");
+      expect(await changeRole(other.boss.id, other.workspace, which, "admin")).toEqual({ role: null, withdrawn: [] });
       expect(await removePerson(other.boss.id, other.workspace, which)).toEqual({ withdrawn: [] });
     }
     expect([await everything(), box.letters]).toEqual([before, []]);
@@ -391,7 +391,7 @@ describe("the people of a workspace", () => {
   it("always have an admin among them", async () => {
     const ONLY = "You are the only admin of “Acme”. Make somebody else an admin there, or delete the workspace first.";
     const { workspace, boss } = await team(), lena = await person("lena@example.com", "viewer", workspace);
-    await expect(removePerson(boss.id, workspace, boss.id)).rejects.toThrow("You cannot remove yourself. Leave the workspace instead.");
+    await expect(removePerson(boss.id, workspace, boss.id)).rejects.toThrow("You cannot remove yourself.");
     for (const way of [() => leave(boss.id, workspace), () => deleteAccount(boss.id, PASSWORD)]) await expect(way()).rejects.toThrow(ONLY);
     expect((await accountPage(boss.id)).workspaces).toMatchObject([{ only_admin: true }]); expect((await accountPage(lena.id)).workspaces).toMatchObject([{ only_admin: false }]);
     await changeRole(boss.id, workspace, lena.id, "admin"); await leave(boss.id, workspace);

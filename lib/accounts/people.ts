@@ -46,12 +46,12 @@ export async function holdMine(db: Queryable, memberId: string): Promise<{ email
 }
 
 const personIn = async (db: Queryable, place: Place, id: unknown): Promise<{ id: string; email: string } | undefined> => (isUuid(id) ? (await db.query("select m.id, m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id = $2", [place.id, id])).rows[0] : undefined);
-/** Nobody changes their own role, and whoever changes one is an admin, so one always stays. The invitations of somebody who is no admin any more end with it, and come back here by address. */
-export async function changeRole(memberId: string, workspaceId: string, id: string, role: Role): Promise<{ role: Role; withdrawn: string[] }> {
+/** Nobody changes their own role, and whoever changes one is an admin, so one always stays. The invitations of somebody who is no admin any more end with it, and come back here by address. `role` is empty when they were taken out in the meantime. */
+export async function changeRole(memberId: string, workspaceId: string, id: string, role: Role): Promise<{ role: Role | null; withdrawn: string[] }> {
   return tx(async db => {
     const place = await hold(db, workspaceId, memberId, "admin"), person = await personIn(db, place, id), next = role === "admin" ? "admin" : "viewer";
-    if (!person) throw new Error("This person no longer has access.");
-    if (person.id === memberId) throw new Error("Another admin has to change your role.");
+    if (person?.id === memberId) throw new Error("Another admin has to change your role.");
+    if (!person) return { role: null, withdrawn: [] };
     await db.query("update frondsight.workspace_members set role = $3 where workspace_id = $1 and member_id = $2", [place.id, person.id, next]);
     const withdrawn = next === "admin" ? [] : (await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2 returning email", [place.id, person.id])).rows;
     return { role: next, withdrawn: withdrawn.map(row => row.email) };
@@ -72,7 +72,7 @@ async function endPlace(db: Queryable, place: Place, person: { id: string; email
 export async function removePerson(memberId: string, workspaceId: string, id: string): Promise<{ withdrawn: string[] }> {
   const { withdrawn, sites } = await tx(async db => {
     const place = await hold(db, workspaceId, memberId, "admin"), person = await personIn(db, place, id);
-    if (person?.id === memberId) throw new Error(hosted() ? "You cannot remove yourself. Leave the workspace instead." : "You cannot remove yourself.");
+    if (person?.id === memberId) throw new Error("You cannot remove yourself.");
     if (person && hosted()) return endPlace(db, place, person);
     if (person) await db.query("delete from frondsight.members where id = $1", [person.id]);
     return { withdrawn: [], sites: [] };
