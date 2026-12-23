@@ -132,7 +132,7 @@ docker compose up -d --build
 
 With a Postgres of your own, add `--no-deps app` to the second line. Tables are updated when the app starts. [What changed](../CHANGELOG.md).
 
-Make a [backup](#back-up) first. An older version does not know the new tables. After the update from 0.2 to this one, 0.2 still takes in visits and shows reports, but it can add no site and connect no app. To go back for good, [restore](#restore-or-move-to-another-server) the backup under the older version.
+Make a [backup](#back-up) first. An older version does not know the new tables. After an update from 0.2, that version still takes in visits and shows reports, but it can add no site and connect no app. To go back for good, [restore](#restore-or-move-to-another-server) the backup under the older version.
 
 ## Back up
 

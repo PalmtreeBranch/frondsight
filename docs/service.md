@@ -137,7 +137,7 @@ This is for a disaster, such as an update that destroyed data. It takes everybod
 
 What happened after that moment is gone: visits, new customers, changed settings. But some of it must not come back. A colleague who was removed at three would read the reports again, a password that was changed because it was stolen would work again, and a workspace that was deleted would be back. So the script first writes down what was taken away since then, brings the moment back, says how many of each it is about to take away again, and waits for your yes. Only then does the service open again.
 
-When the numbers look wrong, answer no. The service stays closed, and the script says how to go on. This happens when what was there last is damaged itself. Then name the last moment that was still in order, and it counts from there:
+Take your time over the numbers. When they look wrong, answer no. The service stays closed, and the script says how to go on. This happens when what was there last is damaged itself. Then name the last moment that was still in order, and it counts from there:
 
 ```bash
 ./service.sh restore "2026-05-20 14:00" "2026-05-20 15:30"
@@ -152,7 +152,7 @@ What to do afterwards:
 - Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A weekly summary can go out a second time.
 - If you have [erased a visitor](#erasing-a-visitor) by hand since that moment, do it again.
 
-A restore that was interrupted goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service.
+A restore that was interrupted, by a lost connection or because the server went down, goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service, also not a restart of the server.
 
 If your database is not the one from `deploy/hosted`, you do the same by hand. Stop the app, but keep the newest state of the database. With it, `removals export "2026-05-20 14:00" > removals.json` writes down what was taken away since. Bring the moment back, look at the numbers that `removals apply removals.json` shows, and run that again with `--yes`. Then start the app, and delete the file, which is as secret as the database.
 
@@ -168,6 +168,7 @@ If your database is not the one from `deploy/hosted`, you do the same by hand. S
 | `[029]` | The backups were made with another `BACKUP_KEY`. |
 | `[028]` | The backups belong to another database. Set `BACKUP_S3_FOLDER` to a folder that is not in use. |
 | `[082]` | What the database writes does not arrive within a minute. The lines of `db` say why. |
+| `[103]` with `FileMissingError` | The folder in the bucket is empty. The next try begins there with a new whole backup. If there were backups in it, find out who deleted them. |
 
 As long as the storage takes nothing, everything waits on the disk of the server, and nothing is lost until it is full. When the storage is back, it goes there by itself. `./service.sh backup` then makes the backup that was missed.
 

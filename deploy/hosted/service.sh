@@ -33,8 +33,9 @@ NEEDS=(
   "BACKUP_S3_KEY|the key for the bucket."
   "BACKUP_S3_SECRET|the secret that belongs to the key."
 )
-# A restore that was begun: its moment, the newest one there was, and the life of the database which that one belongs to. As long
-# as this file is there, the service stays closed. The other holds what was taken away between the two, and is as secret as the database.
+# A restore that was begun: its moment, the newest one there was, the life of the database which that one belongs to, and "there" once
+# the database is back at the moment. As long as this file is there, the service stays closed. The other one holds what was taken away
+# between the two, and is as secret as the database.
 BEGUN=restore.begun REMOVALS=removals.json
 
 say() { printf '%s\n' "$@"; }
@@ -90,7 +91,7 @@ start() {
     say "Made $PWD/.env, with three secrets in it." ""
   fi
   begin; alone
-  docker compose build
+  docker compose build db
   if ! answers; then
     # A new database must not take the place of one that only has to be brought back.
     once --entrypoint test db -s /var/lib/postgresql/data/PG_VERSION || case "$(backups info --output=json | grep -o '"status":{"code":[0-9]*' | tail -1 | grep -o '[0-9]*$')" in
@@ -101,6 +102,7 @@ start() {
     esac
     up db || fail "" "The database does not start."
   fi
+  docker compose build web
   put
   say "" "The service runs."
   check || say "" "But what the database writes does not reach the storage for the backups. docs/service.md says what the errors mean. Without backups, let no customer in."
@@ -160,7 +162,7 @@ put() {
   fi
   if [ -n "$old" ]; then
     # One that ended would count as the second one.
-    compose rm -f web
+    compose rm -f web >/dev/null 2>&1
     compose up -d --no-deps --no-recreate --scale "web=$(($(wc -w <<<"$old") + 1))" web && new=$(compose ps -q web | grep -vxF "$old") || undo "The new version does not start."
     late=$((SECONDS + 120))
     until [ "$(docker inspect -f '{{.State.Health.Status}}' "$new")" = healthy ]; do
@@ -211,9 +213,12 @@ reach() {
 # Puts the files of the database back as they were at a moment, or at the last one there is, and waits until it answers. After
 # each time the database begins a new life. The moment is looked for in the one of the last backup before it, or in the one named.
 rewind() {
-  local how=() db
+  local how=() db left
   [ -z "$1" ] || how=(--type=time "--target=$1" --target-action=promote "--target-timeline=${2:-current}")
   say "" "Bringing back $([ -n "$1" ] && read_as "$1" || echo "the last moment there is"). This shows how far it is: docker logs -f $COMPOSE_PROJECT_NAME-db-1"
+  # A command whose terminal is gone goes on in its container, and may still be writing the same files.
+  left=$(docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter label=com.docker.compose.oneoff=True)
+  [ -z "$left" ] || docker rm -f $left >/dev/null
   compose stop db
   # A database that was not ended properly leaves this behind, and then nobody may touch its files.
   once --entrypoint rm backup -f /var/lib/postgresql/data/postmaster.pid
@@ -229,48 +234,53 @@ rewind() {
 
 restore() {
   begin; alone restore
-  local at= newest= life= old last here= back=
+  local at= newest= life= there= old last here= back=
   [ -z "${1:-}" ] || at=$(moment "$1")
   [ -z "${2:-}" ] || newest=$(moment "$2")
   [ -z "$newest" ] || (($(seconds "$newest") >= $(seconds "$at"))) || fail "The second moment is the last one that was in order. It cannot be before the first."
   if [ -f $BEGUN ]; then
     # Without a moment it goes on where it stopped. With another one, what was taken away since then has to be looked up again.
-    IFS='|' read -r old last life < $BEGUN
-    [ -z "$at" ] || [ "$at|${newest:-$last}" = "$old|$last" ] || rm -f $REMOVALS
+    IFS='|' read -r old last life there < $BEGUN
+    [ -z "$at" ] || [ "$at|${newest:-$last}" = "$old|$last" ] || { rm -f $REMOVALS; there=; }
     [ -z "$newest" ] || [ "$newest" = "$last" ] || life=
     at=${at:-$old} newest=${newest:-$last}
+    [ "$newest" = "$at" ] || [ -f $REMOVALS ] || there=
   fi
   docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || docker compose build
-  reach "$at"; [ -z "$newest" ] || reach "$newest"
-  sure "This closes the service, and its database goes back to $([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage"). What came later goes away." || fail "Nothing was changed."
-  compose stop web worker backup
-  say "$at|$newest|$life" > $BEGUN
-  if [ -z "$newest" ]; then
-    if [ -n "$at" ]; then
-      answers || rewind ""
-      # The next full second is after everything that was written here, and before the line after it. So it can be found again.
-      newest=$(date -u -d "1 second" '+%F %T+00') here=1 back=1
-      sleep 2; ask "select pg_current_xact_id()" >/dev/null
-      life=$((16#$(ask "select left(pg_walfile_name(pg_current_wal_lsn()), 8)")))
-      say "$at|$newest|$life" > $BEGUN
+  if [ -z "$there" ] || ! answers; then
+    reach "$at"; [ -z "$newest" ] || reach "$newest"
+    sure "This closes the service, and its database goes back to $([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage"). What came later goes away." || fail "Nothing was changed."
+    compose stop web worker backup
+    say "$at|$newest|$life" > $BEGUN
+    if [ -z "$newest" ]; then
+      if [ -n "$at" ]; then
+        answers || rewind ""
+        # The next full second is after everything that was written here, and before the line after it. So it can be found again.
+        newest=$(date -u -d "1 second" '+%F %T+00') here=1 back=1
+        sleep 2; ask "select pg_current_xact_id()" >/dev/null
+        life=$((16#$(ask "select left(pg_walfile_name(pg_current_wal_lsn()), 8)")))
+        say "$at|$newest|$life" > $BEGUN
+      fi
+      if answers && ! check; then
+        back=; sure "What was written last does not reach the storage, so it would be lost." || { rm -f $BEGUN; fail "" "Nothing was changed. This opens the service again: ./service.sh start"; }
+      fi
     fi
-    if answers && ! check; then
-      back=; sure "What was written last does not reach the storage, so it would be lost." || { rm -f $BEGUN; fail "" "Nothing was changed. This opens the service again: ./service.sh start"; }
+    if [ "$newest" != "$at" ] && [ ! -f $REMOVALS ]; then
+      [ -n "$here" ] || rewind "$newest" "$life"
+      app removals export "$at" > $REMOVALS.part || { rm -f $REMOVALS.part; closed "It is not known what was taken away since then."; }
+      mv $REMOVALS.part $REMOVALS
     fi
+    if [ "$newest" = "$at" ]; then rewind "$at" "$life"; else rewind "$at"; fi
+    # Whoever thinks about the numbers for a while does not have to wait for all of this again.
+    say "$at|$newest|$life|there" > $BEGUN
   fi
-  if [ "$newest" != "$at" ] && [ ! -f $REMOVALS ]; then
-    [ -n "$here" ] || rewind "$newest" "$life"
-    app removals export "$at" > $REMOVALS.part || { rm -f $REMOVALS.part; closed "It is not known what was taken away since then."; }
-    mv $REMOVALS.part $REMOVALS
-  fi
-  if [ "$newest" = "$at" ]; then rewind "$at" "$life"; else rewind "$at"; fi
   if [ -f $REMOVALS ]; then
     # The last line of the first one names the command that follows here by itself, and the second one repeats the numbers.
     say ""; app removals apply - < $REMOVALS | sed '$d'
     say ""; sure "Is that right?" || closed "When the numbers are right after all: ./service.sh restore"
     app removals apply - --yes < $REMOVALS | tail -1
   fi
-  rm -f $REMOVALS $BEGUN
+  rm -f $REMOVALS $REMOVALS.part $BEGUN
   up || fail "" "Not everything runs."
   say "" "The service is open again."
   [ -z "$back" ] || say "Should it have been a mistake, this leads back to what was here before, without what happens from now on: ./service.sh restore \"${newest%+00}\" \"${newest%+00}\""
