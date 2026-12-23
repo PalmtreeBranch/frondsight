@@ -54,8 +54,9 @@ describe("looking something up", () => {
     for (const question of ["constructor", "__proto__", "toString", "<script>alert(1)</script>"]) expect(Array.isArray(search(question)), question).toBe(true); expect(() => search(Array.from({ length: 5_000 }, (_, i) => `wort${i}`).join(" "))).not.toThrow();
   });
   it("takes no longer than somebody notices", () => {
-    search("warm"); const asked = ["how do I leave out my own visits when I am signed in", "atribution of revenu", "x".repeat(200), Array(24).fill("revenue").join(" "), "why is my revenue wrong"], from = performance.now(); for (let i = 0; i < 5; i++) for (const question of asked) search(question);
-    expect((performance.now() - from) / 25, "it takes 2 to 5 ms on a machine that has nothing else to do").toBeLessThan(100);
+    search("warm"); const asked = ["how do I leave out my own visits when I am signed in", "atribution of revenu", "x".repeat(200), Array(24).fill("revenue").join(" "), "why is my revenue wrong"], from = process.cpuUsage(); for (let i = 0; i < 5; i++) for (const question of asked) search(question);
+    // How long it works, and not how much time passes: the machine may be busy with something else.
+    const { user, system } = process.cpuUsage(from); expect((user + system) / 25_000, "2 to 5 ms for each question").toBeLessThan(100);
   });
   it("knows how far one word is from another", () => {
     expect(near("atribution", "attribution", 1)).toBe(true); expect(near("webhok", "webhooks", 1)).toBe(true); expect(near("trakcing", "tracking", 1)).toBe(true); expect(near("funnel", "tunnel", 1)).toBe(true); expect(near("script", "stripe", 1)).toBe(false); expect(near("identfy", "identify", 1)).toBe(true); expect(near("revenue", "rev", 1)).toBe(false);
