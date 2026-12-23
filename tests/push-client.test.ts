@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** lib/push/client.ts in a browser that is made up around it. */
 const KEY = "BPub", keyOf = (text: string) => new Uint8Array(Buffer.from(text, "base64url")).buffer;
 interface Made { endpoint: string; key: string; gone?: boolean; stuck?: Error }
-let client: typeof import("../lib/push/client.ts"), browser: { sub: Made | null; refuses?: string; closed: boolean; hangs: boolean }, saved: Map<string, string>, told: { type: string }[], registered: unknown[][], page: Record<string, unknown>;
+let client: typeof import("../lib/push/client.ts"), browser: { sub: Made | null; refuses?: string; closed: boolean; hangs: boolean; secret: boolean }, saved: Map<string, string>, told: { type: string }[], registered: unknown[][], page: Record<string, unknown>;
 const subOf = (made: Made) => ({
   endpoint: made.endpoint, options: { applicationServerKey: keyOf(made.key) }, toJSON: () => ({ endpoint: made.endpoint, keys: { p256dh: "p", auth: "a" } }),
   unsubscribe: async () => { if (made.stuck) throw made.stuck; made.gone = true; if (browser.sub === made) browser.sub = null; return true; },
 });
 beforeEach(async () => {
-  browser = { sub: null, closed: false, hangs: false }; saved = new Map(); told = []; registered = [];
+  browser = { sub: null, closed: false, hangs: false, secret: false }; saved = new Map(); told = []; registered = [];
   const registration = {
     active: { postMessage: (message: { type: string }) => { told.push(message); } },
     pushManager: {
-      getSubscription: async () => { if (browser.hangs) await new Promise(() => {}); return browser.sub && subOf(browser.sub); },
+      getSubscription: async () => { if (browser.hangs) await new Promise(() => {}); if (browser.secret) throw new DOMException("private", "InvalidStateError"); return browser.sub && subOf(browser.sub); },
       subscribe: async ({ applicationServerKey }: { applicationServerKey: string }) => { if (browser.refuses) throw new DOMException("no", browser.refuses); return subOf(browser.sub = { endpoint: "https://push.example/new", key: applicationServerKey }); },
     },
   };
@@ -101,6 +101,7 @@ describe("the switch", () => {
   it("says what a page has to show", async () => {
     expect(await client.pushState()).toBe("off");
     on(); expect(await client.pushState()).toBe("on");
+    browser.secret = true; expect(await client.pushState()).toBe("never"); browser.secret = false;
     (page.Notification as { permission: string }).permission = "denied"; expect(await client.pushState()).toBe("blocked");
     delete page.Notification; expect(await client.pushState()).toBe("never");
     for (const agent of [{ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }, { userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 5 }]) { vi.stubGlobal("navigator", agent); expect(await client.pushState()).toBe("install"); }
