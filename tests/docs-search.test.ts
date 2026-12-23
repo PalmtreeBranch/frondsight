@@ -49,6 +49,10 @@ describe("looking something up", () => {
     const line = search("consent")[0].line; expect(line.filter(([, hit]) => hit).map(([text]) => text.toLowerCase())).toContain("consent"); expect(line.filter(([, hit]) => !hit).map(([text]) => text).join("")).not.toMatch(/\bconsent\b/i);
     expect(lineOf("nothing arrives")).toMatch(/nothing/i);
   });
+  it("reads a row of a table as a sentence, and shows code only where no sentence has the word", () => {
+    expect(lineOf("refunds")).toMatch(/^Refunds: What /);
+    const mapping = search("revenue", 20).find(({ to }) => to === "/docs/database#write-the-mapping-yourself"); expect(mapping?.line.map(([text]) => text).join("")).toMatch(/^revenue: The column /);
+  });
   it("says nothing rather than something else, and never breaks", () => {
     for (const question of ["", " ", "a", "?", "—", "x".repeat(200), "x".repeat(100_000), "qqqqzzzz", "\0", "(((((", "\\", "🌿"]) expect(search(question), question.slice(0, 20)).toEqual([]);
     for (const question of ["constructor", "__proto__", "toString", "<script>alert(1)</script>"]) expect(Array.isArray(search(question)), question).toBe(true); expect(() => search(Array.from({ length: 5_000 }, (_, i) => `wort${i}`).join(" "))).not.toThrow();

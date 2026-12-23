@@ -23,8 +23,10 @@ const NAMES = /[\p{L}\p{N}]+(?:[-_./:][\p{L}\p{N}]+)*/gu, namesIn = (text: strin
 const together = (lines: string[]) => lines.map(line => ` ${namesIn(line).join(" ")} `).join("|");
 /** What stands before a colon belongs to the sentence after it, when it is only a name. */
 const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).reduce<string[]>((lines, part) => { const last = lines.at(-1); if (last && last.length < 70 && last.endsWith(":")) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); return lines; }, []);
-/** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last. */
-const linesOf = (blocks: Block[]): string[] => blocks.flatMap(block => (block.kind === "text" ? sentences(plain(block.words)) : block.kind === "list" ? block.items.flatMap(linesOf) : block.kind === "table" ? [...block.rows, block.head].map(row => row.map(plain).filter(Boolean).join(", ")) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
+/** A row of a table as a sentence: what it is about, and what is said about it. */
+const rowOf = (row: string[]) => row.filter(Boolean).reduce((said, cell, i) => (i ? said + (/[.?!:]$/.test(said) ? " " : i > 1 ? ", " : ": ") : "") + cell, "");
+/** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last there, and code comes after all that is said about it. */
+const linesOf = (blocks: Block[], code = false): string[] => blocks.flatMap(block => (block.kind === "list" ? block.items.flatMap(item => linesOf(item, code)) : code !== (block.kind === "code") ? [] : block.kind === "text" ? sentences(plain(block.words)) : block.kind === "table" ? [...block.rows, block.head].map(row => rowOf(row.map(plain))).filter(Boolean) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
 /** What is explained beside it: the first cell of a row, and what a paragraph or a point begins with, in bold or as the name of a field. */
 const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
   if (block.kind === "table") return block.rows.map(row => plain(row[0] ?? []));
@@ -41,7 +43,7 @@ function build(): Index {
     const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .6 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
     for (const block of sheet.blocks) if (block.kind === "heading") parts.push({ heading: block, blocks: [] }); else parts.at(-1)!.blocks.push(block);
     for (const { heading, blocks } of guide ? parts.slice(0, 1) : parts) {
-      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, said: together([first, ...lines]) }) - 1;
+      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = [...linesOf(blocks), ...linesOf(blocks, true)], first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, said: together([first, ...lines]) }) - 1;
       count(sheet.title, at, (said ? 2 : TITLE) * worth); count(names, at, (said ? 1.5 : NAME) * worth); if (said) count(said, at, HEADING * worth); else count(sheet.about, at, 2 * worth);
       // The more words it has, the less it is about one of them.
       for (const term of termsOf(blocks)) count(term, at, (sheet.above === "api" ? TERM / 2 : TERM) * worth / Math.max(1, namesIn(term).length / 2), true);
