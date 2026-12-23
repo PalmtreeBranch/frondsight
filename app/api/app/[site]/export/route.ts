@@ -26,7 +26,8 @@ const cents = (value: number) => Math.round(value * 100) / 100;
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
 const keysOf = (rows: { props: Record<string, unknown> }[]) => [...new Set(rows.flatMap(row => Object.keys(row.props)))].slice(0, 60);
-class Missing extends Error {}
+class Missing extends Error { status = 404; }
+class TooLarge extends Missing { status = 413; }
 const askedFor = (site: Site, range: Range, query: Query) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters: readFilters(query), kind: query.kind || null });
 /** Tables of how things are now, whatever the period says. */
 const NOW = new Set(["accounts", "alert"]);
@@ -93,16 +94,31 @@ const tables: Record<string, (site: Site, range: Range, query: Query) => Promise
   },
 };
 
-/** A table can take a gigabyte of memory, so a service makes one at a time. The next has its turn when this one is fetched, or after a minute. */
-const making = new Gate({ each: 1, all: 1, line: 5, lineAll: 50, patience: 60_000 }), HELD = 60_000, PIECE = 65_536;
+/**
+ * A table can take a gigabyte of memory while it is made, so a service makes one at a time. Then it is kept until somebody
+ * has fetched it, on however slow a line. That holds up nobody but the next table of the same workspace: there is room for
+ * eight, for ten minutes each.
+ */
+const turns = { each: 1, line: 5, lineAll: 50, patience: 120_000 }, making = new Gate({ ...turns, all: 1 }), keeping = new Gate({ ...turns, all: 8 });
+const HELD = 600_000, PIECE = 65_536, LARGEST = 64 * 2 ** 20;
 const inTurn = (site: Site, gone: AbortSignal, make: () => Promise<string>) => new Promise<ReadableStream>((answer, fail) => {
-  making.run(site.workspace_id, async () => {
-    // Whoever closed the page needs no table any more, whether they waited for their turn or for the table.
-    gone.throwIfAborted(); const bytes = new TextEncoder().encode(await make()); gone.throwIfAborted();
+  keeping.run(site.workspace_id, async () => {
+    const bytes = await making.run(site.workspace_id, async () => {
+      // Whoever closed the page needs no table any more, whether they waited for their turn or for the table.
+      gone.throwIfAborted(); const text = await make(); gone.throwIfAborted();
+      if (Buffer.byteLength(text) > LARGEST) throw new TooLarge("This table is too large for one file. Choose a shorter period or a filter.");
+      return new TextEncoder().encode(text);
+    });
     await new Promise<void>(done => {
-      let at = 0;
-      setTimeout(done, HELD).unref(); gone.addEventListener("abort", () => done());
-      answer(new ReadableStream({ pull(file) { if (at < bytes.length) file.enqueue(bytes.subarray(at, (at += PIECE))); else { file.close(); done(); } }, cancel: () => done() }));
+      let at = 0, late: NodeJS.Timeout;
+      const end = () => { clearTimeout(late); done(); };
+      gone.addEventListener("abort", end);
+      answer(new ReadableStream({
+        // The download fails then. Half a table that looks like a whole one would be worse.
+        start(file) { late = setTimeout(() => { file.error(new Error("Nobody fetched this table in time.")); done(); }, HELD).unref(); },
+        pull(file) { if (at < bytes.length) file.enqueue(bytes.subarray(at, (at += PIECE))); else { file.close(); end(); } },
+        cancel: end,
+      }));
     });
   }).catch(fail);
 });
@@ -115,7 +131,7 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
     return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) {
     if (isBusy(error)) throw error;
-    if (error instanceof Missing) return json({ error: error.message }, 404);
+    if (error instanceof Missing) return json({ error: error.message }, error.status);
     if (error !== request.signal.reason) console.error("[frondsight] export failed:", error);
     return json({ error: `The table could not be made. ${whereToTurn()}` }, 500);
   }

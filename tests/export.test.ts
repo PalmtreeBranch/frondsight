@@ -3,9 +3,12 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { GET } from "../app/api/app/[site]/export/route.ts";
 import { tx } from "../lib/core/db.ts";
+import { toCsv } from "../lib/csv.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { saveSubscription } from "../lib/ingest/subscriptions.ts";
+
+vi.mock("../lib/csv.ts", async original => { const real = await original<typeof import("../lib/csv.ts")>(); return { ...real, toCsv: vi.fn(real.toCsv) }; });
 
 let me: Browser;
 beforeEach(async () => { await reset(); me = await signedIn(await makeMember("vic@example.com", "viewer")); });
@@ -84,10 +87,23 @@ describe("on a service", () => {
     const theirs = await (await ask(jo, "s1")).text(); expect(theirs.length).toBeGreaterThan(130_000); expect(rowsOf(theirs)).toHaveLength(4_001);
     off(); const home = await makeMember("vic@example.com", "viewer", (await sql("select workspace_id from frondsight.sites where id = 's1'"))[0].workspace_id); expect(await (await ask(await signedIn(home), "s1")).text()).toBe(theirs);
   });
-  it("makes one table at a time, and the next when that one is fetched", async () => {
-    const first = await ask(jo, "s1"), second = ask(jo, "s1"), other = ask(sam, "s2"); expect([await waits(second), await waits(other)]).toEqual([true, true]);
-    // Whoever has waited longest without a table comes first.
-    await first.text(); expect((await other).status).toBe(200); expect(await waits(second)).toBe(true); await (await other).body!.cancel(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+  it("makes one table at a time", async () => {
+    const both = await tx(async db => {
+      // Nobody gets at the accounts, so whoever makes a table hangs there, with a question about the rows and one about their number.
+      await db.query("lock table frondsight.accounts in access exclusive mode"); const asked = [ask(jo, "s1"), ask(sam, "s2")];
+      const hanging = async () => (await sql("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%frondsight.accounts%'"))[0].n;
+      while ((await hanging()) < 2) await moment(); await new Promise(resolve => setTimeout(resolve, 300)); expect(await hanging()).toBe(2); return asked;
+    });
+    for (const answer of both) expect(rowsOf(await (await answer).text())).toHaveLength(4_001);
+  });
+  it("keeps a table until it is fetched, and only the next one of the same workspace waits for that", async () => {
+    const first = await ask(jo, "s1"), second = ask(jo, "s1"); expect(await waits(second)).toBe(true);
+    expect(rowsOf(await (await ask(sam, "s2")).text())).toHaveLength(4_001); expect(await waits(second)).toBe(true); await first.text(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+  });
+  it("has room for the tables of eight workspaces, and the ninth waits until one is fetched", async () => {
+    const answers: Promise<Response>[] = [];
+    for (let i = 0; i < 9; i++) { const one = await makeMember(`p${i}@example.com`); await makeSite(`p${i}`, { workspace_id: one.workspace }); answers.push(ask(await signedIn(one), `p${i}`)); if (i < 8) await answers[i]; }
+    expect(await waits(answers[8])).toBe(true); await (await answers[3]).text(); expect((await answers[8]).status).toBe(200); for (const answer of answers) await (await answer).body!.cancel().catch(() => {});
   });
   it("goes on when somebody closes the page, before, while or after their table is made", async () => {
     const [before, during, after] = [new AbortController(), new AbortController(), new AbortController()], said = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -98,15 +114,24 @@ describe("on a service", () => {
     // Next answers HEAD with this too, and lets go of the body.
     await (await ask(jo, "s1")).body!.cancel(); expect((await (await ask(jo, "s1")).text()).length).toBeGreaterThan(130_000);
   });
-  it("waits a minute for somebody who does not fetch it, and no longer", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const first = await ask(jo, "s1"), second = ask(sam, "s2"); expect(await waits(second)).toBe(true);
-    await vi.advanceTimersByTimeAsync(55_000); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(5_000); vi.useRealTimers(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
-    // Whoever is slow still gets all of it.
-    expect(rowsOf(await first.text())).toHaveLength(4_001);
+  it("keeps it for ten minutes, and then the download fails instead of ending half way", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const slow = (await ask(jo, "s1")).body!.getReader(), second = ask(jo, "s1"); await slow.read();
+    expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(115_000); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(5_000); expect((await second).status).toBe(503);
+    await vi.advanceTimersByTimeAsync(475_000); expect((await slow.read()).done).toBe(false); const third = ask(jo, "s1"); expect(await waits(third)).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000); expect(rowsOf(await (await third).text())).toHaveLength(4_001); await expect((async () => { while (!(await slow.read()).done); })()).rejects.toThrow("Nobody fetched this table in time.");
+  });
+  it("forgets a table as soon as it is fetched", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const left = async () => { await (await ask(jo, "s1")).text(); return vi.getTimerCount(); };
+    const once = await left(); for (let i = 0; i < 9; i++) await left(); expect(await left()).toBeLessThan(once + 8);
+  });
+  it("says so when a table is too large to be kept, and goes on with the next", async () => {
+    vi.mocked(toCsv).mockReturnValueOnce("ä".repeat(33 * 2 ** 20)); const answer = await ask(jo, "s1"); expect([answer.status, await answer.json()]).toEqual([413, { error: "This table is too large for one file. Choose a shorter period or a filter." }]);
+    expect(rowsOf(await (await ask(jo, "s1")).text())).toHaveLength(4_001); off(); off = () => {}; vi.mocked(toCsv).mockReturnValueOnce("ä".repeat(33 * 2 ** 20));
+    const home = await makeMember("vic@example.com", "viewer", (await sql("select workspace_id from frondsight.sites where id = 's1'"))[0].workspace_id); expect((await (await ask(await signedIn(home), "s1")).arrayBuffer()).byteLength).toBe(66 * 2 ** 20);
   });
   it("turns away the seventh of one workspace, and nobody else", async () => {
     const first = await ask(jo, "s1"), line = Array.from({ length: 5 }, () => ask(jo, "s1")); expect(await waits(line[4])).toBe(true); const more = await ask(jo, "s1"); expect([more.status, more.headers.get("retry-after"), (await more.json()).error]).toEqual([503, "10", "There is a lot going on right now. Try again in a few seconds."]);
-    const other = ask(sam, "s2"); expect(await waits(other)).toBe(true); await first.text(); await (await other).text();
+    expect((await ask(sam, "s2")).status).toBe(200); await first.text();
     // They come out of the line in the order in which the database knew them, so they are read as they come.
     expect((await Promise.all(line.map(async answer => rowsOf(await (await answer).text()).length)))).toEqual(Array(5).fill(4_001));
   });
