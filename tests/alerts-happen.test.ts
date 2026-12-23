@@ -3,11 +3,12 @@ import { sendDue } from "../lib/alerts/due.ts";
 import { forgetMessages } from "../lib/alerts/forget.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
 import { awaitsOf, type Only } from "../lib/alerts/kinds.ts";
+import { happenedSql } from "../lib/alerts/match.ts";
 import { MAILS, put } from "../lib/alerts/put.ts";
 import { evaluateAlerts, parseRule } from "../lib/alerts/rules.ts";
 import { listSent, sendAgain } from "../lib/alerts/sent.ts";
 import { placesFor, waysOf } from "../lib/alerts/where.ts";
-import { tx } from "../lib/core/db.ts";
+import { Params, tx } from "../lib/core/db.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
@@ -76,6 +77,15 @@ describe("something happens", () => {
     await happen({ event: "signup", accountId: "before", timestamp: ago(11).toISOString() }, { event: "signup", accountId: "old", timestamp: ago(60 * 25).toISOString() }, { event: "signup", accountId: "now" }); await go();
     expect(slack.seen.map(message => message.text.split("\n")[0])).toEqual(["Signup: now"]); expect(await sql("select * from frondsight.alert_queue where done_at is null")).toEqual([]);
   });
+  it("tells nothing that a connection brings along from before it was made, whichever one it is, and nothing of an account that is left out", async () => {
+    const { slack } = await shop(), at = ago(5), kept = { site_id: "s1", key_enc: "x", key_end: "1234", connected_at: at, heard_at: at }, { id } = await insert("sources", { site_id: "s1", name: "Our database", url_env: "SOURCE_X_URL", mapping: "{}", created_at: at });
+    await insert("stripe_connections", kept); await insert("payment_connections", { ...kept, provider: "polar" }); await rule("event", { ...EVERY, event: { event: "order" } }); await insert("accounts", { site_id: "s1", id: "ours", excluded: true });
+    for (const [source, key] of [["stripe", "st:in_"], ["polar", "polar:"], ["sync", `y:${id}:orders:`], ["sync", `l:y:${id}:leads:`], ["server", "s:"]]) {
+      const brings = async (account_id: string, minutes: number) => insert("alert_queue", { site_id: "s1", event_id: (await insert("events", { site_id: "s1", name: "order", source, account_id, ts: ago(minutes), dedupe_key: key + account_id })).id });
+      await brings("before", 6); await brings("ours", 1); await brings("after", 4); await go(); expect([source, key, slack.seen.splice(0).map(message => message.text.split("\n")[0])]).toEqual([source, key, [source === "server" ? "Order: before" : "Order: after"]]);
+      await sql("delete from frondsight.sent"); await sql("delete from frondsight.events");
+    }
+  });
   it("tells of an account once when that is what somebody asked for", async () => {
     const { slack } = await shop(); await rule("event", { ...EVERY, once: true });
     await happen({ event: "signup", accountId: "seen", timestamp: ago(60 * 24 * 9).toISOString() }); await sql("delete from frondsight.alert_queue");
@@ -96,6 +106,13 @@ describe("something happens", () => {
     expect(await check([{ field: "property:kind", op: "is_not", value: "demo" }], props({ kind: "Demo" }), props({ kind: "other" }), {})).toBe(2);
     expect(await check([{ field: "property:kind", op: "contains", value: "em" }, { field: "plan", op: "is", value: "PRO" }], props({ kind: "Demo", plan: "pro" }), props({ kind: "demo", plan: "free" }))).toBe(1);
     expect(await check([{ field: "amount", op: "at_least", value: "100" }], { revenue: 99.99, currency: "EUR" }, { revenue: 100, currency: "EUR" }, {})).toBe(1);
+  });
+  it("knows a source by each of the names that people have for it", async () => {
+    const { site } = await shop(), came = { tweet: { referrer_host: "t.co" }, tagged: { utm_source: "Twitter" }, phone: { referrer_host: "m.facebook.com" }, search: { referrer_host: "www.google.co.uk" }, ad: { utm_source: "google" }, other: { referrer_host: "notgoogle.com" }, direct: { channel: "Direct" } }, all = Object.keys(came);
+    for (const [id, over] of Object.entries(came)) await insert("accounts", { site_id: "s1", id, first_seen_at: ago(9), channel: "Referral", ...over }); await happen(...all.map(accountId => ({ event: "signup", accountId })));
+    const who = async (op: Only["op"], value: string) => { const params = new Params(), text = happenedSql(params, site, { kind: "event", config: { ...EVERY, only: [{ field: "source", op, value }] } }, "e.account_id", () => "true"); const found = (await sql(text, params.values)).map(row => row.account_id); return all.filter(id => found.includes(id)); };
+    for (const value of ["x.com", "twitter", "X", "t.co"]) expect(await who("is", value), value).toEqual(["tweet", "tagged"]); for (const value of ["Facebook", "m.facebook.com", "fb"]) expect(await who("is", value), value).toEqual(["phone"]); for (const value of ["Google", "google.com", "www.google.de"]) expect(await who("is", value), value).toEqual(["search", "ad"]);
+    expect(await who("is", "NotGoogle.com")).toEqual(["other"]); expect(await who("is", "direct")).toEqual(["direct"]); expect(await who("is_not", "google")).toEqual(["tweet", "tagged", "phone", "other", "direct"]); expect(await who("contains", "GOOG")).toEqual(["search", "ad", "other"]);
   });
 });
 
@@ -132,6 +149,9 @@ describe("somebody pays", () => {
     expect(await send({ which: "first" }, pays("a", 10), pays("a", 10), pays("b", 20), pays(undefined, 5, { userId: "u1" }), pays(undefined, 5, { userId: "u1" }))).toEqual(["New customer: EUR 10 from a", "New customer: EUR 20 from b", "New customer: EUR 5"]);
     expect(await send({ which: "refund" }, pays("a", 10), pays("a", -10))).toEqual(["Refund: EUR 10 to a"]);
     expect(await send({ which: "all", from: "100,50" }, pays("a", 100), pays("a", 100.5))).toEqual(["Payment: EUR 100.50 from a"]);
+    // What a provider calls a renewal is no first payment, also when nobody read what came before it. Without a rate nobody knows how much something is, so it is told.
+    expect(await send({ which: "first" }, pays("a", 10, { props: { reason: "renewal" } }), pays("b", 10, { props: { reason: "new" } }))).toEqual(["New customer: EUR 10 from b"]);
+    expect(await send({ which: "all", from: "100" }, pays("a", 50), pays("b", 50, { currency: "XAF" }), pays("c", 100))).toEqual([expect.stringMatching(/^New customer: XAF 50 from b$/), "New customer: EUR 100 from c"]);
   });
   it("calls nobody a new customer whom it does not know", async () => {
     // A payment link that anybody can open names no customer.

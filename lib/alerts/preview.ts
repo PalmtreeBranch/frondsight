@@ -12,7 +12,7 @@ import { about, happenedSql, type Happening } from "./match.ts";
 import { DAILY, HOUR, wouldSend } from "./put.ts";
 import { countMatches, describeRule, looksAtAccounts, matches, parseRule, titlesOf } from "./rules.ts";
 import { readRule, type Given } from "./save.ts";
-import { sayJump, trafficNow, type Traffic } from "./traffic.ts";
+import { sayJump, saySilence, SILENCE, trafficNow, type Traffic } from "./traffic.ts";
 import { placesFor, waysOf } from "./where.ts";
 import { atTime, sayAccounts, sayHappened, sayRaised, type Said } from "./words.ts";
 
@@ -75,13 +75,14 @@ async function sayNow(site: Site, id: string, rule: Parsed, now: Date): Promise<
   }
   if (happens(rule)) {
     const it = await latest(site, rule);
-    return { said: sayHappened(site, head, it ?? madeUp(site, rule, now), now), real: !!it, from: it ? `With what happened ${atTime(it.ts, site.timezone, now)}.` : made };
+    // As it was told when it happened. What came late would say so, and hardly anything does.
+    return { said: sayHappened(site, head, it ?? madeUp(site, rule, now), it?.ts ?? now), real: !!it, from: it ? `With what happened ${atTime(it.ts, site.timezone, now)}.` : made };
   }
   if (rule.kind === "likely") {
     const [top, one] = await Promise.all([topOf(site), `${/^[aeiou]/i.test(site.account_noun) ? "an" : "a"} ${site.account_noun}`]);
     return { said: sayRisen(site, head, top ? [top] : [{ account_id: EXAMPLES.account, since: now, props: null, signs: ["Looked at the prices, as 64 of 100 who paid did and 12 of 100 others.", "Came on 5 days or more, as 71 of 100 who paid did and 20 of 100 others."] }], now), real: !!top, from: top ? `With ${one} at the highest step now.` : `With a made-up example, because no ${site.account_noun} stands at the highest step.` };
   }
-  if (rule.kind === "traffic") return { said: sayJump(site, head, { hour: 412, usual: 30 }, { source: ["Hacker News", 380] }, now), real: false, from: "With a made-up example." };
+  if (rule.kind === "traffic") return { said: rule.config.jump ? sayJump(site, head, { hour: 412, usual: 30 }, { source: ["Hacker News", 380] }, now) : saySilence(site, head, { usually: 30 }, new Date(now.getTime() - SILENCE.hours * HOUR), now), real: false, from: "With a made-up example." };
   const home = `/${encodeURIComponent(site.id)}`, example = rule.kind === "broken" ? { subject: `${site.name}: Stripe can no longer be read`, lines: ["Payments and subscriptions from Stripe no longer come in. The key was revoked. Make a new one and paste it in the settings."], path: `${home}/settings?tab=stripe` } : { subject: `${site.name}: Many made-up visits at once`, lines: ["9,000 visits came in ten minutes, and nearly all of them look made up."], path: home };
   return { said: sayRaised(site, head, rule.kind, example, now), real: false, from: "With a made-up example." };
 }

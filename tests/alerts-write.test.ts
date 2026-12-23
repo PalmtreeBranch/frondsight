@@ -106,6 +106,8 @@ describe("the preview", () => {
   it("counts what would have been sent, and shows the message with what really happened last", async () => {
     await shop(); await happen(...[1, 2, 3].map(n => ({ event: "signup", accountId: `a${n}`, timestamp: ago(60 * n).toISOString() })), { event: "signup", accountId: "b", timestamp: ago(60).toISOString() }, { event: "signup", accountId: "ancient", timestamp: ago(60 * 24 * 40).toISOString() });
     const seen = await look({ kind: "event", config: EVERY }, { subject: "Hello {{account}}", body: "" }); expect(seen.often).toEqual({ times: 4, messages: 4 }); expect(seen.message).toMatchObject({ subject: "Hello b", link: "Open it in FrondSight" }); expect(seen.message!.from).toMatch(/^With what happened (today|yesterday) at \d\d:\d\d\.$/); expect(seen.problems).toBeUndefined();
+    // Our own words are those that went out an hour ago, and not those of a message that comes too late.
+    expect((await look({ kind: "event", config: EVERY })).message).toMatchObject({ subject: "Signup: b", body: [] });
     // Nobody is told of this, and it is no message.
     expect(await sql("select 1 from frondsight.sent")).toEqual([]);
   });
@@ -126,6 +128,8 @@ describe("the preview", () => {
     expect(await look({ kind: "stuck", config: { after: "created", until: { event: "done" }, hours: 24 } })).toMatchObject({ accounts: 1, message: { subject: 'Stuck before "Done": 1 account', from: "With an account that matches now.", lines: [expect.stringMatching(/^slow, since /)] } });
     expect(await look({ kind: "quiet", config: { event: { event: "done" }, days: 7 } })).toMatchObject({ accounts: 0, message: { from: "With a made-up example, because no account matches now." } });
     expect(await look({ kind: "traffic", config: { jump: true } })).toMatchObject({ traffic: { hour: 0, usual: null }, message: { subject: "412 visitors in the last hour, usually 30" } });
+    // One that is only about silence shows no jump, which it never sends.
+    const { subject, body } = (await look({ kind: "traffic", config: { stop: true } })).message!; expect(subject).toMatch(/^Nobody has come since (\d+ \w+(,| at) )?\d\d:\d\d$/); expect(body.map(part => part.text).join("")).toMatch(/^At this time there are usually 30 visitors in two hours\./);
   });
   it("shows the words of whatever another part notices, and one's own in their place", async () => {
     await shop(); const text = (body: { text: string }[]) => body.map(part => part.text).join("");

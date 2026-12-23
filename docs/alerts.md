@@ -19,7 +19,7 @@ Open **Alerts → New alert**. Say when it comes, what it says and where it goes
 | An account is likely to pay | An account comes up to *Very likely*, the highest step. Offered when [this is switched on](score.md). |
 | Something stopped working | A connection, a source of ad costs or a web address for messages needs you. |
 
-The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10.
+The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10. An amount in a currency that nobody knows a rate for cannot be held against yours, so it is always told.
 
 There are shorter ways too: **Tell me when this happens** stands on the page of each event and beside each step of a funnel, and fills the form in for you.
 

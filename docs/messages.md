@@ -67,7 +67,7 @@ Your address gets a `POST` with JSON:
 | `message` | Something needs you although no alert is about it, such as a connection that ended. | |
 | `hook.test` | Somebody pressed **Send a test** under **Settings → Notifications**. | |
 
-A message that stands for several has `count`. What the button in the form of an alert sends has `"test": true`.
+A message that stands for several has `count`. What **Send a test** in the form of an alert and **Send last week's summary now** send has `"test": true`.
 
 New types and fields can be added, so let your program ignore the ones it does not know. Answer with a status from 200 to 299 within ten seconds, and do the work after that. The same message can come twice. It then has the same `webhook-id`.
 
