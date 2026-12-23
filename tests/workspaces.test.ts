@@ -19,6 +19,7 @@ import { connectStripe } from "../lib/stripe/connect.ts";
 import { readStripe } from "../lib/stripe/run.ts";
 import { roomFor } from "../lib/workspace/caps.ts";
 import { addSource } from "../lib/sync/change.ts";
+import { listSources } from "../lib/sync/status.ts";
 import { closeSite, closeWorkspace, removeClosed, reopenSite, reopenWorkspace } from "../lib/workspace/close.ts";
 import { standing } from "../lib/workspace/standing.ts";
 import { adminsOf, checkParty, checkWorkspaceName, homeWorkspace, makeWorkspace, workspaceById, type Party } from "../lib/workspace/workspaces.ts";
@@ -297,10 +298,10 @@ describe("the sites of a service", () => {
 describe("databases and payments of a service, until they are read in the background", () => {
   const later = { ok: true, later: true };
   it("name no setting of the server, and are only marked when somebody wants them read", async () => {
-    service(); const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), no = refused("Databases cannot be connected here yet."); jo.finishes = false; await makeSite("s1", { workspace_id: id }); process.env.SOURCE_MAIN_URL = "postgres://reader:secret@127.0.0.1:1/x";
-    try { const input = { name: "x", url_env: "SOURCE_MAIN_URL", mapping: "{}" }; expect([await jo.run(() => lookAtSource("s1", null, "SOURCE_MAIN_URL")), await jo.run(() => testSource("s1", input)), await jo.run(() => saveSource("s1", null, input))]).toEqual([no, no, no]); } finally { delete process.env.SOURCE_MAIN_URL; }
-    const source = await insert("sources", { site_id: "s1", name: "x", url_env: "SOURCE_MAIN_URL", mapping: "{}" }); expect(source.wanted_at).toBeNull(); expect(await jo.run(() => saveSource("s1", source.id, { name: "y", url_env: "SOURCE_OTHER_URL", mapping: "{}" }))).toEqual(no);
-    expect(await jo.run(() => syncNow("s1", source.id))).toMatchObject(later); const [after] = await sql("select name, wanted_at, last_started_at from frondsight.sources"); expect(after).toMatchObject({ name: "x", wanted_at: expect.any(Date), last_started_at: null }); expect(jo.later).toEqual([]);
+    service(); const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), no = { ok: false, error: expect.stringMatching(/^Paste the address of your database\./) }; jo.finishes = false; await makeSite("s1", { workspace_id: id }); process.env.SOURCE_MAIN_URL = "postgres://reader:secret@127.0.0.1:1/x";
+    const mapping = JSON.stringify({ accounts: [{ name: "teams", table: "teams", id: "id", account: "id" }] }); try { const input = { name: "x", url_env: "SOURCE_MAIN_URL", mapping }; expect([await jo.run(() => lookAtSource("s1", null, "SOURCE_MAIN_URL")), await jo.run(() => testSource("s1", input)), await jo.run(() => saveSource("s1", null, input))]).toEqual([no, no, no]); } finally { delete process.env.SOURCE_MAIN_URL; }
+    const source = await insert("sources", { site_id: "s1", name: "x", url_env: "SOURCE_MAIN_URL", mapping: "{}" }); expect(source.wanted_at).toBeNull(); expect(await jo.run(() => saveSource("s1", source.id, { name: "y", url_env: "SOURCE_OTHER_URL", mapping }))).toEqual(no);
+    expect(await jo.run(() => syncNow("s1", source.id))).toMatchObject(later); expect(await listSources("s1")).toEqual([expect.objectContaining({ name: "x", doing: "waiting", last_started_at: null })]); expect(jo.later).toEqual([]);
   });
   it("keep a key from Stripe without reading, and do not try one after the other", async () => {
     service(); const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), shop = new FakeStripe(), connect = (key: string) => jo.run(() => linkStripe("s1", form({ key }))); jo.finishes = false; await makeSite("s1", { workspace_id: id }); process.env.STRIPE_API_URL = await shop.start(); shop.add("/v1/charges", charge(5_000, "2026-05-01"));

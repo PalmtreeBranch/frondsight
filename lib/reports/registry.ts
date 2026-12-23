@@ -21,6 +21,7 @@ import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recur
 import { retention, type Period } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
+import { listSources } from "../sync/status.ts";
 import { parseCondition } from "../query/conditions.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
@@ -282,9 +283,10 @@ const every: Report[] = [
   {
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
     async run(site) {
-      const [found, { gap }] = await Promise.all([sql(`select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1
-        union all select 'Stripe', true, ok_at, error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
-      return gap ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings: [gap] }, ...found] : found;
+      // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
+      const [databases, stripe, { gap }] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
+        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
+      return [...(gap ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings: [gap] }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
     },
   },
 ];
