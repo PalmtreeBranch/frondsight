@@ -7,7 +7,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
-import { readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
+import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
 
 /** The Stripe account that belongs to a site: what its own customers pay. A service reads it in the background, and starts nothing here. */
@@ -22,7 +22,7 @@ export const linkStripe = async (siteId: string, form: FormData) => run(async ()
 /** `later` says that it is asked in the background. */
 export const askStripe = async (siteId: string) => run(async () => {
   const { site } = await openSite(siteId, "admin");
-  if (hosted()) { await sql("update frondsight.stripe_connections set asked_at = null where site_id = $1", [site.id]); refresh(); return { busy: false, later: true }; }
+  if (hosted()) { await askStripeSoon(site.id); refresh(); return { busy: false, later: true }; }
   const round = await readStripe(site.id, { forMs: 20_000 }); refresh();
   if (round.error) throw new Error(round.error);
   return { busy: !!round.skipped, later: false };
