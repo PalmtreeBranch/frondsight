@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { admin, from, hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { tx } from "../lib/core/db.ts";
 import { Gate } from "../lib/core/gate.ts";
-import { applyRules, saveRules, sortingText, type RuleInput } from "../lib/core/rules.ts";
+import { applyRules, saveRules, sorted, sortingText, unsort, type RuleInput } from "../lib/core/rules.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { ruleFor, type ChannelRule } from "../lib/ingest/channel.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
@@ -123,12 +123,26 @@ describe("questions of reports with many customers in one place", () => {
     const pages = many(3, () => ask(site.id, text("page")));
     await until(async () => (await inside()).page === 1);
     const work = patiently(async () => { begun(); return Promise.all(many(4, () => ask(site.id, text("work")))); });
+    // Neither does whoever sorts a history, although nobody said there that it can wait.
+    const sorting = many(1, () => step(site.id, db => db.query("select 1")));
     // The background is not behind the pages of its workspace, and what is over the line there asks again.
     await until(async () => (await inside()).work === 1);
     expect(await inside()).toEqual({ page: 1, work: 1 });
     await wait(1_200); await letGo();
     expect((await Promise.all(pages)).sort()).toEqual(["answered", BUSY, BUSY].sort());
-    expect(await work).toEqual(["answered", "answered", "answered", "answered"]); expect(begun).toHaveBeenCalledTimes(1);
+    expect(await work).toEqual(["answered", "answered", "answered", "answered"]); expect(begun).toHaveBeenCalledTimes(1); expect(await Promise.all(sorting)).toEqual(["answered"]);
+  });
+
+  it("gives a step the place of a question, so what is left for page views stays theirs", async () => {
+    const sites = [await makeSite("a"), await makeSite("b"), await makeSite("c")], { text, inside, letGo } = await held(), all: Promise<string>[] = [];
+    try {
+      for (const { id } of sites) all.push(...many(3, () => step(id, db => db.query(text("step")))));
+      await until(async () => (await inside()).step === 2);
+      for (const { id } of sites) all.push(...many(3, () => ask(id, text("ask"))));
+      await until(async () => (await inside()).ask === 5); await wait(100);
+      expect(await inside()).toEqual({ ask: 5, step: 2 });
+    } finally { await letGo(); }
+    expect(new Set(await Promise.all(all))).toEqual(new Set(["answered"]));
   });
 
   it("passes on what the database says, and frees the place", async () => {
@@ -243,6 +257,9 @@ describe("sorting a long history again", () => {
     await older();
     expect(await applyRules("s1")).toBe(1); expect(await text()).toBeNull(); expect(await note()).toBeNull();
     expect(await applyRules("s1")).toBe(0); expect(await applyRules("nobody")).toBe(0);
+    // Whoever is done takes away the note they began with, and no newer one.
+    const [first, newer] = [await tx(db => unsort(db, "s1")), await tx(db => unsort(db, "s1"))]; expect([first.alone, newer.alone]).toEqual([true, false]);
+    await sorted("s1", first); expect(await note()).toBe(newer.mark); await sorted("s1", newer); expect(await note()).toBeNull();
   });
 
   it("commits a thousand visits at a time, so page views go on, and begins anew when the rules change in the middle", async () => {
@@ -260,7 +277,8 @@ describe("sorting a long history again", () => {
     const other: RuleInput[] = [{ field: "utm_source", op: "is", value: "newsletter", channel: "Letters" }];
     await saveRules("s1", other); expect(await note()).not.toBe(first);
     await letGo(); await pass;
-    // The one that was going on does not say that it is done, and what it left half done is put right.
+    // The one that was going on stops where it is. It does not say that it is done, and what it left half done is put right.
+    expect(await sql("select 1 from frondsight.accounts where site_id = 's1' and channel = any($1)", [RULES.map(rule => rule.channel)])).toEqual([]);
     expect(await note()).not.toBeNull(); expect(await note()).not.toBe(first);
     await older(); await applyRules("s1");
     expect(await note()).toBeNull(); expect((await counts()).Letters).toBe(VISITS / 4);

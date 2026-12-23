@@ -15,7 +15,7 @@ const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFu
 const questions = () => (holder.__frondsightAsk ??= new Gate({ each: 3, all: Math.max(1, Math.floor(poolSize() * .7)), line: 1_000, patience: 30_000 }));
 /** The page with all funnels of a site works them out one after the other, so the last one has to wait for longer. */
 const funnels = () => (holder.__frondsightFunnel ??= new Gate({ each: 1, all: 2, line: 1_000, patience: 120_000 }));
-/** A step has nobody who gives up waiting. Two in all, because page views need connections too. */
+/** A step has nobody who gives up waiting. Two in all, or whoever sorts a long history would slow down the reports of everybody. */
 const steps = () => (holder.__frondsightSteps ??= new Gate({ each: 1, all: 2 }));
 const patient = () => (holder.__frondsightPatient ??= new AsyncLocalStorage());
 
@@ -26,8 +26,8 @@ const patient = () => (holder.__frondsightPatient ??= new AsyncLocalStorage());
  */
 export const patiently = <T>(work: () => Promise<T>, forMs = Infinity): Promise<T> => patient().run(performance.now() + forMs, work);
 
-async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>): Promise<T> {
-  const workspace = (await siteById(siteId))?.workspace_id ?? siteId, until = patient().getStore(), waits = until !== undefined;
+async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until = patient().getStore()): Promise<T> {
+  const workspace = (await siteById(siteId))?.workspace_id ?? siteId, waits = until !== undefined;
   for (;;) {
     if (waits && performance.now() > until) throw new Error("There was too much to look through for one round. The rest has to wait for the next one.");
     try { return await gate.run(waits ? `patient:${workspace}` : workspace, work); }
@@ -45,6 +45,7 @@ export const workOut = <T>(siteId: string, work: () => Promise<T>): Promise<T> =
 
 /**
  * Work on everything a site has, such as sorting its history by new rules, goes in steps that are committed one by one. So a
- * page view that meets the same rows waits for a moment and not for minutes. One step at a time for a workspace.
+ * page view that meets the same rows waits for a moment and not for minutes. One step at a time for a workspace, and each
+ * takes the place of a question, so page views keep their connections.
  */
-export const step = <T>(siteId: string, run: (db: Queryable) => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => tx(run)) : tx(run));
+export const step = <T>(siteId: string, run: (db: Queryable) => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => turn(questions(), siteId, () => tx(run), Infinity)) : tx(run));
