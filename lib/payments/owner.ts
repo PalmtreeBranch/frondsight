@@ -41,8 +41,8 @@ export async function visitsBy(db: Queryable, siteId: string, keys: string[]): P
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
 
-/** From here on, everything that this customer pays belongs to the account, and so does what came before anybody knew that. */
-export async function tieCustomer(db: Queryable, siteId: string, customer: string, account: string) {
+/** From here on, everything that this customer pays belongs to the account, and so does what came before anybody knew that. `user` is for `moveAccount`. */
+export async function tieCustomer(db: Queryable, siteId: string, customer: string, account: string, user?: boolean) {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id as string | undefined;
   if (before === account && !link.made_by) return;
   await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id) values ($1, $2, $3) on conflict (site_id, customer_id) do update set account_id = excluded.account_id, made_by = null", [siteId, customer, account]);
@@ -50,7 +50,7 @@ export async function tieCustomer(db: Queryable, siteId: string, customer: strin
   await db.query(`update frondsight.events set account_id = $3 where site_id = $1 and source = '${whoIs(customer)?.provider ?? "stripe"}' and props ->> 'customer' = $2 and account_id is null`, [siteId, customer, account]);
   await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and account_id is null", [siteId, customer, account]);
   // Until now their own number stood in for the account.
-  if (before === customer) await moveAccount(db, siteId, customer, account);
+  if (before === customer) await moveAccount(db, siteId, customer, account, user);
 }
 
 /** Gives a visit to the account it led to, unless it belongs to somebody else already. */
@@ -139,7 +139,7 @@ export class Owners {
     if (before === account) return;
     if (!before) this.fresh.add(customer);
     this.links.set(customer, account);
-    if (!this.fresh.has(customer)) await tieCustomer(this.db, this.siteId, customer, account);
+    if (!this.fresh.has(customer)) await tieCustomer(this.db, this.siteId, customer, account, !this.own || undefined);
   }
   /**
    * Writes down the customers that are new, before their payments are. From here on the rows are locked, so a database of the

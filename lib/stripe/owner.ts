@@ -33,11 +33,11 @@ async function knownIn(db: Queryable, siteId: string, object: any): Promise<stri
   return rows.length === 1 ? rows[0].id : null;
 }
 
-/** Everything of one account goes to another, because they turned out to be the same customer. */
-export async function moveAccount(db: Queryable, siteId: string, from: string, to: string) {
+/** Everything of one account goes to another, because they turned out to be the same customer. `user` is for one that is new here, as in `touchAccount`: without it nobody would know the user with number 12 again. */
+export async function moveAccount(db: Queryable, siteId: string, from: string, to: string, user?: boolean) {
   if (from === to) return;
   const source = await sourceOf(db, siteId, from);
-  await touchAccount(db, siteId, { id: to, trusted: true });
+  await touchAccount(db, siteId, { id: to, trusted: true, user });
   for (const table of ["events", "sessions", "leads", "subscriptions", "stripe_customers"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
   const { rows: people } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.account_id = $2 returning ${grown("users", "u", "before.id = u.id")}`, [siteId, from, to]);
   // What was said about the account goes along, but not what was said about its user, who stays one. Whatever the other account says itself counts more.
@@ -54,16 +54,16 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
 /**
  * From here on, everything this customer of Stripe pays belongs to that account, and so does what came before it was known.
  * `corrected` is for when the customer itself names the account: then what went to the old one goes along. `database` is the
- * connected one that says so, when Stripe does not.
+ * connected one that says so, when Stripe does not. `user` is for `moveAccount`.
  */
-export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}) {
+export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null, user }: { corrected?: boolean; database?: string | null; user?: boolean } = {}) {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id;
   if (before !== accountId || (link.made_by && !database)) {
     const { rows } = await db.query(link
       ? `update frondsight.stripe_customers c set account_id = $3, made_by = $4 where c.site_id = $1 and c.customer_id = $2 returning ${grown("stripe_customers", "c", "before.customer_id = c.customer_id")}`
       : `insert into frondsight.stripe_customers as c (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do nothing returning ${sizeOf("stripe_customers", "c")} as grown`, [siteId, customer, accountId, database]);
     // Somebody else has just written the same customer down. Its room counts once, so it is looked at again.
-    if (!rows.length) return linkCustomer(db, siteId, customer, accountId, { corrected, database });
+    if (!rows.length) return linkCustomer(db, siteId, customer, accountId, { corrected, database, user });
     tallyRoom(db, rows[0].grown);
   }
   // Payments can arrive before the event that says whose they are.
@@ -71,7 +71,7 @@ export async function linkCustomer(db: Queryable, siteId: string, customer: stri
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);
   await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and (account_id is null or account_id = $4)", [siteId, customer, accountId, old]);
   // Somebody bought straight from a page, and got an account under the customer's own id. Now the real one is known.
-  if (before === customer) await moveAccount(db, siteId, customer, accountId);
+  if (before === customer) await moveAccount(db, siteId, customer, accountId, user);
 }
 
 /**
@@ -117,6 +117,6 @@ export async function ownerOf(db: Queryable, site: Site, object: any, customer: 
     await touchAccount(db, site.id, { id: accountId!, createdAt: known ? null : at, first: at, trusted: true });
   }
   if (visit && accountId) await linkVisit(db, site.id, visit, accountId, null, true);
-  if ((sent || visit) && accountId && customer) await linkCustomer(db, site.id, customer, accountId, { corrected: object?.object === "customer" });
+  if ((sent || visit) && accountId && customer) await linkCustomer(db, site.id, customer, accountId, { corrected: object?.object === "customer", user: !site.own_accounts || undefined });
   return { accountId, named: Boolean((sent || visit) && accountId) };
 }

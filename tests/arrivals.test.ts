@@ -25,6 +25,8 @@ import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { save } from "../lib/payments/keep.ts";
+import type { Payment } from "../lib/payments/types.ts";
 import { moveAccount } from "../lib/stripe/owner.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 
@@ -299,6 +301,22 @@ describe("who somebody is", () => {
       { name: "project_created", user_id: "12", account_id: "12" }, { name: "lead", user_id: "12", account_id: "12" }, { name: "invoice_paid", user_id: null, account_id: "12" }, { name: "invoice_paid", user_id: null, account_id: "12" }]);
     expect(await shares()).toBe(false);
     expect((await sourceReport(site, resolveRange({ from: "2026-11-25", to: "2026-12-20" }, site.timezone, LATER), { by: "utm_campaign" })).rows[0]).toMatchObject({ value: "spring", signups: 1, customers: 1 });
+  });
+
+  it("is the account of whoever paid first and turned out to be them later, also under a short number", async () => {
+    const site = await makeSite(), visitors = ["1.2.3.4", "5.6.7.8"].map(ip => browser(site, { ip })), nobody = { account: null, external: null, hints: [], datafast: null }, bill = { ...nobody, amount: 49, currency: "SEK", reason: null, subscription: null, products: [], checkout: null, test: false };
+    const polar = (more: Partial<Payment>) => save(site, "polar", { payments: [{ ...bill, ...more } as Payment], refunds: [], disputes: [], subscriptions: [], bills: [], people: [], unread: [] });
+    for (const [index, look] of visitors.entries()) await look("10:00", "$pageview", { ...AD, k: `visit-0${index}` });
+    // They buy without an account, so the number of the customer stands in for one. Then the shop says which of its users that is.
+    await recordStripe(site, event("checkout.session.completed", session("2026-12-01T10:05:00Z", { amount_total: 4_900, customer: "cus_1", client_reference_id: "fs_visit_visit-00" }), "2026-12-01T10:05:00Z"));
+    await polar({ id: "one", at: at("2026-12-01T10:05:00Z"), customer: "c1", user: null, visit: "visit-01" });
+    expect((await sql("select id from frondsight.accounts order by id")).map(row => row.id)).toEqual(["cus_1", "polar:c1"]);
+    await recordStripe(site, event("customer.updated", { id: "cus_1", object: "customer", metadata: { user_id: "12" } }, "2026-12-01T12:00:00Z"));
+    await polar({ id: "two", at: at("2026-12-01T12:00:00Z"), customer: "c1", user: "13", visit: null });
+    expect(await accounts()).toEqual(["12 (user)", "13 (user)"]);
+    // The next day they sign in, and are known.
+    for (const [index, look] of visitors.entries()) await look("2026-12-02T09:00:00", "$identify", { uid: `1${index + 2}` });
+    expect((await visits()).sort()).toEqual([[null, "12"], [null, "13"], ["12", "12"], ["13", "13"]]); expect(await sql("select id, account_id from frondsight.users order by id")).toEqual([{ id: "12", account_id: "12" }, { id: "13", account_id: "13" }]);
   });
 
   it("moves into the account that a server names for them, with all they did and paid", async () => {

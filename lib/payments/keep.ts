@@ -254,7 +254,7 @@ class Keeper {
     const old = (await this.db.query("select account_id, customer_id from frondsight.subscriptions where site_id = $1 and id = any($2) and id <> $3 and account_id is not null limit 1", [this.site.id, [`st:${id}`, ...(["polar", "paddle", "dodo", "creem"] as const).map(name => keyOf(name, id))], sub.id])).rows[0];
     if (!old || old.account_id === sub.accountId) return;
     if (sub.accountId === mine) await this.owners.tie(mine, old.account_id);
-    else if (old.customer_id && old.customer_id === old.account_id) await tieCustomer(this.db, this.site.id, old.customer_id, sub.accountId!);
+    else if (old.customer_id && old.customer_id === old.account_id) await tieCustomer(this.db, this.site.id, old.customer_id, sub.accountId!, !this.site.own_accounts || undefined);
     else return;
     this.use(this.owners.tied(mine)); this.subs.get(sub.id)!.account_id = this.owners.tied(mine);
   }
