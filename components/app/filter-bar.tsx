@@ -63,7 +63,7 @@ export function FilterBar({ address, more = [], besides = [], never, ...bar }: B
   const reasons = [...new Set(left.map(item => item.why))].map(reason => ({ reason, names: [...new Set(left.filter(item => item.why === reason).map(item => nameOf(tests.find(test => test.name === item.name)!.key)))] }));
   return <div ref={root} className={cx(styles.bar, pending && ui.pending)} role="group" aria-label="Filters">
     <div className={ui.row}>
-      {more.map(item => <span key={item.key} data-chip={item.key} className={styles.chip}><span className={styles.words}><i>{item.name}</i> <span>{item.value}</span></span><Away what={`${item.name} ${item.value}`} onClick={() => away(item.key)} /></span>)}
+      {more.map(item => <span key={item.key} data-chip={item.key} className={styles.chip}><span className={styles.words}><Words name={item.name} value={item.value} /></span><Away what={`${item.name} ${item.value}`} onClick={() => away(item.key)} /></span>)}
       {tests.map(item => <Chip key={item.name} bar={bar} item={item} search={search} why={why.get(item.name)} onAway={() => away(item.name)} onChange={(changes, name) => { next.current = name ? { chip: name } : { place: taken.indexOf(item.name) }; set(changes); }} />)}
       {!never && <Meaning />}
       {taken.length > 1 && <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>}
@@ -73,13 +73,14 @@ export function FilterBar({ address, more = [], besides = [], never, ...bar }: B
   </div>;
 }
 
+const Words = ({ name, value }: { name: string; value: string }) => <span className={styles.text}><i>{name}</i> <span>{value}</span></span>;
 const Away = ({ what, onClick }: { what: string; onClick: () => void }) => <button type="button" className={styles.away} aria-label={`Take away: ${what}`} onClick={onClick}><Icon icon={Cancel01Icon} size={14} /></button>;
 
 function Chip({ bar, item, search, why, onAway, onChange }: { bar: Bar; item: FilterTest; search: URLSearchParams; why?: string; onAway: () => void; onChange: (changes: Changes, name: string | null) => void }) {
   const [open, setOpen] = useState(false), { name, value } = filterWords(item, bar.noun, bar.called?.[item.key]), whole = filterWords(item, bar.noun, bar.called?.[item.key], true).value;
   return <span data-chip={item.name} data-left={why ? "" : undefined} className={styles.chip}>
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild><button type="button" className={styles.words} title={why ?? `${name} ${whole}`} aria-label={`${name} ${whole}. ${why ? `Not used here: ${why} ` : ""}Change this filter`}><i>{name}</i> <span>{value}</span></button></PopoverTrigger>
+      <PopoverTrigger asChild><button type="button" className={styles.words} title={why ?? `${name} ${whole}`} aria-label={`${name} ${whole}. ${why ? `Not used here: ${why} ` : ""}Change this filter`}><Words name={name} value={value} /></button></PopoverTrigger>
       <MenuPanel label={`Change: ${name}`} align="start" step={false} onBack={() => {}}><FilterEditor bar={bar} search={search} start={item} step={null} onStep={() => {}} onApply={(changes, next) => { setOpen(false); onChange(changes, next); }} /></MenuPanel>
     </Popover>
     <Away what={`${name} ${whole}`} onClick={onAway} />

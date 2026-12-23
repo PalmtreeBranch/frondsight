@@ -4,9 +4,10 @@
 .chip:hover { border-color: var(--border-strong); }
 .words { display: inline-flex; min-width: 0; align-items: center; gap: 5px; border: 0; border-radius: inherit; padding: 0 4px 0 12px; background: transparent; color: var(--foreground); font: inherit; font-size: var(--text-sm); text-align: left; }
 button.words { cursor: pointer; }
-.words i { flex: none; max-width: min(240px, 46vw); overflow: hidden; color: var(--text-secondary); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.words span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip[data-left] .words i, .chip[data-left] .words span { color: var(--text-muted); text-decoration: line-through; }
+.text { display: contents; }
+.text i { flex: none; max-width: 240px; overflow: hidden; color: var(--text-secondary); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.text span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip[data-left] :is(.text i, .text span) { color: var(--text-muted); text-decoration: line-through; }
 .away { display: inline-flex; width: 30px; flex: none; align-items: center; justify-content: center; border: 0; border-radius: inherit; padding: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
 .away:hover { color: var(--foreground); }
 
@@ -37,5 +38,9 @@ button.words { cursor: pointer; }
   .option { min-height: 44px; }
   /* The question mark stays beside a long filter. */
   .chip { max-width: min(420px, calc(100% - 52px)); min-height: 44px; }
+  /* There is no pointer to rest on it, so it takes a second line before anything is cut. */
+  .words { padding-block: 4px; }
+  .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .text :is(i, span) { white-space: normal; }
   .away { width: 44px; }
 }
