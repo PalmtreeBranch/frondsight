@@ -384,8 +384,9 @@ describe("the key", () => {
     expect(await stripeState("s1")).toMatchObject({ stage: null });
     await read(); expect(shop.asked).toHaveLength(1);
     shop.lists.set("/v1/invoices", []);
-    await connect();
-    expect(await stripeState("s1")).toMatchObject({ stage: "customers", counts: {} });
+    expect(await connectStripe("s1", KEY, quick)).toEqual({ others: 3, mixes: false }); expect(await stripeState("s1")).toMatchObject({ stage: null });
+    await connectStripe("s1", KEY, quick, "keep");
+    expect(await stripeState("s1")).toMatchObject({ stage: "customers", counts: {}, payments: 3 });
   });
 
   it("says what is wrong, never repeats the key, and works again by itself", async () => {

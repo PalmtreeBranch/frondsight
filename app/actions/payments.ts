@@ -8,6 +8,7 @@ import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret } from "@/lib/payments/connect.ts";
+import { oldIn } from "@/lib/payments/held.ts";
 import { areDifferent, countBoth, countOnce } from "@/lib/payments/twice.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
@@ -16,8 +17,9 @@ import { run, word } from "./run.ts";
 /** The Stripe account that belongs to a site: what its own customers pay. A service reads it in the background, and starts nothing here. */
 
 export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
-  await connectStripe(site.id, word(form.get("key"), 300));
+  const { site } = await openSite(siteId, "admin"), other = await connectStripe(site.id, word(form.get("key"), 300), undefined, oldIn(form.get("old")));
+  // The payments that are here belong to another account. Nothing has changed yet, and somebody says first what becomes of them.
+  if (other) return other;
   // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
   if (!hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));
   refresh();
@@ -48,7 +50,9 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
 /** The other companies that take payments, such as Polar or Paddle. All of them are read in the background. */
 export const linkProvider = async (siteId: string, provider: string, form: FormData) => run(async () => {
   const { member, site } = await openSite(siteId, "admin");
-  await connectProvider(site.id, provider, Object.fromEntries([...form].filter(([, value]) => typeof value === "string")), member.id, await requestOrigin()); refresh();
+  const other = await connectProvider(site.id, provider, Object.fromEntries([...form].filter(([, value]) => typeof value === "string")), member.id, await requestOrigin(), oldIn(form.get("old")));
+  if (other) return other;
+  refresh();
 });
 export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await askProviderSoon(site.id, provider); refresh(); });
 export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });

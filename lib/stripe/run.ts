@@ -2,6 +2,7 @@
  * Reads a whole Stripe account once, and from then on asks every half hour what is new. Everything is stored under the id that
  * Stripe gave it, so reading a thing twice changes nothing, and a read that was cut off goes on where it stopped.
  */
+import { tellOnce } from "../ads/broken.ts";
 import { gatherStatistics, one, sql, type Queryable } from "../core/db.ts";
 import { hosted, numberEnv } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
@@ -29,7 +30,7 @@ export interface Counts extends Partial<Record<Stage, number>> {
   /** Payments and refunds that found no room any more, by the list they stood in and the day they were made. */
   left?: Partial<Record<Stage | "news", Record<string, number>>>;
   /** While old bills are put together: when each plan was last changed, in seconds. */ changed?: Record<string, number>;
-  /** On a hosted install: how many turns in a row have failed, and that the news of the last turn were not finished. */ failed?: number; more?: boolean;
+  /** How many turns in a row have failed, which message was sent about that, and on a hosted install that the news of the last turn were not finished. */ failed?: number; told?: string; more?: boolean;
   /** When all of it was begun to be read once more, and when a right that the key did not have was tried last. In milliseconds. */ again?: number; tried?: number;
 }
 export interface Connection {
@@ -485,12 +486,12 @@ async function turn(siteId: string, { forMs = Infinity, client = (key, until) =>
   let reader: Reader | undefined;
   const finish = async (more: boolean): Promise<Round> => {
     reader?.leave(more);
-    await say(null, `(counts - '{failed,more}'::text[])${more ? ` || case when stage is null then '{"more": true}'::jsonb else '{}' end` : ""}`);
+    await say(null, `(counts - '{failed,more,told}'::text[])${more ? ` || case when stage is null then '{"more": true}'::jsonb else '{}' end` : ""}`);
     return { more };
   };
   try {
     const key = decrypt(link.key_enc);
-    if (!key) throw new StripeProblem(hosted() ? "The stored key cannot be read any more. Paste it again." : "The key cannot be read any more, because APP_SECRET is another one now. Paste it again.", 0);
+    if (!key) throw new StripeProblem(hosted() ? "The stored key cannot be read any more. Paste it again." : "The key cannot be read any more, because APP_SECRET is another one now. Paste it again.", 0, "unreadable");
     reader = new Reader(site, link, client(key, hosted() ? began + END : Infinity), began + Math.min(forMs, hosted() ? TURN : Infinity));
     return await finish(!(await reader.read()));
   } catch (error) {
@@ -501,7 +502,13 @@ async function turn(siteId: string, { forMs = Infinity, client = (key, until) =>
     reader?.leave(true);
     const help = supportEmail(), message = known ? error.message : hosted() ? `Something went wrong here while reading from Stripe, and not with your key.${help ? ` If it stays like this, write to ${help}.` : ""}` : "Something went wrong here while reading from Stripe. The log of the server says more.";
     if (!known) console.error(`[frondsight] ${siteId}: reading from Stripe failed:`, hosted() ? hide(error instanceof Error ? error.stack ?? error.message : String(error)) : error);
-    await say(message, hosted() ? `counts || jsonb_build_object('failed', ${reader?.moved ? 1 : "coalesce((counts ->> 'failed')::int, 0) + 1"})` : "counts");
+    const failed = reader?.moved ? 1 : (link.counts.failed ?? 0) + 1, { told: before } = link.counts;
+    await say(message, `counts || '{"failed": ${failed}}'`);
+    // Once can be a slip over there. From the second time on somebody has to hear that nothing comes in, because nobody looks at the settings every day.
+    if (known && error.lasting && failed > 1) {
+      const { told } = await tellOnce(site, before, { key: `broken ${link.connected_at.getTime()}`, subject: "Stripe can no longer be read", text: error.status === 401 ? "Stripe does not take this key any more. Nothing new comes in until you paste another one." : `Payments and subscriptions from Stripe no longer come in. ${message}`, go: "settings?tab=stripe", label: "Open the settings" });
+      if (told !== before) await sql("update frondsight.stripe_connections set counts = counts || jsonb_build_object('told', $3::text) where site_id = $1 and connected_at = $2", [siteId, link.connected_at, told]);
+    }
     return { error: message };
   }
 }

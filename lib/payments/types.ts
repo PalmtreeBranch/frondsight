@@ -238,6 +238,10 @@ export interface PaymentProvider {
   read(message: Message, link: Link): Told;
   /** Everything since a moment, page by page. `place` is what the last page gave, or null at the beginning. */
   list(link: Link, place: string | null, options?: Asking): Promise<Page>;
+  /** Whether this account has a payment that is here already, by its number over there and the time at which it was paid. For a new key, because no provider says whose it is in the same words every time. */
+  knows(link: Link, payment: { id: string; at: Date }, options?: { signal?: AbortSignal }): Promise<boolean>;
+  /** Every shop counts its orders from one, so the payments of two shops cannot stand side by side in one site. */
+  mixes?: boolean;
   hook: {
     /** What has to be ticked over there. */
     events: readonly string[];

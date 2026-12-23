@@ -6,7 +6,7 @@
 import { standardId, standardKey } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor, monthsBetween } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, lineFor, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Refund, type Told, type Why } from "./types.ts";
@@ -108,17 +108,17 @@ type Params = [name: string, value: string][];
 const iso = (at: number) => new Date(at).toISOString(), statuses: Params = [...PAID].map(status => ["status", String(status)]);
 const isLast = (said: any, page: number) => said.items.length < LIMIT || (minorOf(thing(said.pagination).max_page) ?? Infinity) <= page;
 
-/** `gone` is set in `place` when the version is unknown, so that every question after this one goes without it. */
+/** A list, or one thing out of it, such as "orders/<id>". `gone` is set in `place` when the version is unknown, so that every question after this one goes without it. */
 async function get(link: Pick<Link, "key" | "test">, path: string, params: Params, question: Question, place: { gone?: string } = {}): Promise<any> {
-  const address = `https://${link.test ? "sandbox-api" : "api"}.polar.sh/v1/${path}/?${new URLSearchParams(params)}`;
+  const [list, one] = path.split("/"), address = `https://${link.test ? "sandbox-api" : "api"}.polar.sh/v1/${path}${one ? "" : `/?${new URLSearchParams(params)}`}`;
   const call = () => ask({ name: "Polar", line: lineFor("polar", link.key), perMinute: 300, hosts: ["api.polar.sh", "sandbox-api.polar.sh"], headers: { authorization: `Bearer ${link.key}`, ...(place.gone === VERSION ? {} : { "polar-version": VERSION }) } }, address, question);
   let answer = await call();
   if (answer.status === 404 && place.gone !== VERSION && !answer.headers.get("polar-version")) { place.gone = VERSION; answer = await call(); }
   if (answer.status === 401) throw new PaymentProblem("key", "Polar does not know this token any more. It has expired, or was deleted over there. Make a new one with No expiration and paste it here.");
-  if (answer.status === 403) throw new PaymentProblem("rights", `The token may not read ${path}. Open it in Polar under Settings, Access Tokens, tick ${path}:read and save. The same token goes on.`);
-  if (!answer.ok) throw new PaymentProblem("strange", `Polar answered with ${answer.status}.`);
+  if (answer.status === 403) throw new PaymentProblem("rights", `The token may not read ${list}. Open it in Polar under Settings, Access Tokens, tick ${list}:read and save. The same token goes on.`);
+  if (!answer.ok) throw new PaymentProblem("strange", `Polar answered with ${answer.status}.`, null, answer.status);
   const said = jsonOf("Polar", answer);
-  if (!Array.isArray(said.items)) throw new PaymentProblem("strange", "Polar answered without the list it was asked for.");
+  if (!one && !Array.isArray(said.items)) throw new PaymentProblem("strange", "Polar answered without the list it was asked for.");
   return said;
 }
 
@@ -225,6 +225,7 @@ export const polar: PaymentProvider = {
     events: ["order.paid", "order.refunded", "refund.created", "refund.updated", "subscription.created", "subscription.updated", "subscription.migrated", "dispute.updated"],
     words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],
   },
+  knows: (link, { id }, { signal } = {}) => get(link, `orders/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   linkTo: (customer, { test }) => `${page(test)}/to/dashboard/customers/${encodeURIComponent(customer)}`,
   visitIn: object => { const { data, metadata, subscription } = thing(object); return visitFrom(thing(data).metadata, metadata, thing(subscription).metadata); },
 };

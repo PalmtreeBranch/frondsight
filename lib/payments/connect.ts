@@ -3,6 +3,7 @@ import { isPublic } from "../checks.ts";
 import { runSoon } from "../chores/soon.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
+import { forgetKept } from "../core/kept.ts";
 import { decrypt, encrypt, randomToken } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
@@ -10,9 +11,11 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
-import { customerOf } from "./common.ts";
+import { customerOf, numberOf } from "./common.ts";
+import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "./held.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
-import { LONE, OURS } from "./owner.ts";
+import { dropGuests, LONE, OURS } from "./owner.ts";
+import { takenOut } from "./twice.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
@@ -33,13 +36,16 @@ export function linkOf({ key_enc, secret_enc, settings, test }: Pick<Connection,
 /** Where a provider sends its messages. */
 export const hookAddress = (origin: string, siteId: string, provider: Other) => `${origin}/api/payments/${encodeURIComponent(siteId)}/${provider}`;
 
-/** Subscriptions go, because nobody would say any more when one ends. Payments stay, unless they were only for trying out. */
+/** Subscriptions go, because nobody would say any more when one ends. Payments stay, unless `all` is given: they were only for trying out, or somebody wants them out. */
 async function forget(db: Queryable, siteId: string, provider: Other, all: boolean) {
   const ids = (await db.query("select id from frondsight.subscriptions where site_id = $1 and source = $2", [siteId, provider])).rows.map(row => row.id as string);
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   if (!all) return;
   await dropEvents(db, "site_id = $1 and source = $2", [siteId, provider]);
-  tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and starts_with(customer_id, $2) returning ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")])).rows.reduce((sum, row) => sum + row.bytes, 0));
+  const { rows } = await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and starts_with(customer_id, $2) returning customer_id, ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")]);
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
+  await dropGuests(db, siteId, rows.map(row => row.customer_id));
+  await takenOut(db, siteId);
 }
 const known = (id: unknown): PaymentProvider => { const provider = providerBy(id); if (!provider) throw new Error("There is no payment provider by that name."); return provider; };
 /** How long somebody waits for the answer whether a key is good. */
@@ -51,8 +57,11 @@ async function unhook(provider: PaymentProvider, row: Connection | undefined) {
   if (link) await provider.hook.drop?.(link, row.counts.hook!).catch(() => {});
 }
 
-/** Tries a key and keeps it. What it brings in is read afterwards, by `readProviders`. `origin` is the address of this install. */
-export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string, origin: string): Promise<void> {
+/**
+ * Tries a key and keeps it. What it brings in is read afterwards, by `readProviders`. `origin` is the address of this install.
+ * When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer.
+ */
+export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string, origin: string, old?: Old): Promise<Others | undefined> {
   const provider = known(id), site = await siteById(siteId, true), typed = Object.fromEntries(provider.fields.map(({ name }) => [name, String(given[name] ?? "").trim().slice(0, 500)])), wrong = provider.wrong(typed);
   if (wrong) throw new Error(wrong);
   if (!site) throw new Error("This site no longer exists.");
@@ -62,12 +71,15 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
     if (no && no.reason !== "full") throw new Error(no.text);
     if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
   }
-  const end = AbortSignal.timeout(PATIENCE), checked = await provider.check(typed, { signal: end }).catch(error => { throw end.aborted ? new Error(`${provider.name} did not answer in time. Try again in a moment.`) : error; });
+  const end = AbortSignal.timeout(PATIENCE), late = (error: unknown): never => { throw end.aborted ? new Error(`${provider.name} did not answer in time. Try again in a moment.`) : error; }, checked = await provider.check(typed, { signal: end }).catch(late);
   const { link } = checked, before = await connection(site.id, provider.id);
   if (link.test && !before?.test && (before || await one("select 1 from frondsight.events where site_id = $1 and source = $2 limit 1", [site.id, provider.id])))
     throw new Error("This key is for a sandbox, and this site already has real payments. Add another site for trying things out, and paste it there.");
-  // A new key for the same shop goes on where the old one stopped. One for another shop starts at the beginning.
-  const same = !!before && !!checked.shop && before.counts.shop === checked.shop && before.test === link.test, out = isPublic(origin);
+  // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.
+  const held = await lastPaid(site.id, provider.id), named = !!before && !!checked.shop && before.counts.shop === checked.shop, ours = (!before || before.test === link.test) && (named || (held.length > 0 && await knowsOne(held, ({ key, at }) => provider.knows(link, { id: numberOf(provider.id, key), at }, { signal: end })).catch(late)));
+  const same = !!before && ours, others = held.length > 0 && !ours && !link.test && !before?.test, drop = others && old === "drop", out = isPublic(origin);
+  if (others && !old) return { others: await paidSoFar(site.id, provider.id), mixes: !!provider.mixes };
+  if (others && !drop && provider.mixes) throw new Error(`Every shop with ${provider.name} counts its orders from one, so the payments of two shops cannot stand side by side here. Take the old ones out, or add another site for this shop.`);
   await unhook(provider, before);
   let made: Made | undefined;
   // Payments are read with the key as well, so a web address that could not be made is no reason to refuse it.
@@ -77,7 +89,7 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
   const more = same && before.without.some(text => !checked.without.includes(text));
   await storing(site, async db => {
     const now = (await db.query("select * from frondsight.payment_connections where site_id = $1 and provider = $2 for update", [site.id, provider.id])).rows[0] as Connection | undefined;
-    if (now && !same) await forget(db, site.id, provider.id, now.test);
+    if (now ? !same : drop) await forget(db, site.id, provider.id, !!now?.test || drop);
     await db.query(
       `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()), null)
        on conflict (site_id, provider) do update set name = excluded.name, key_enc = excluded.key_enc, key_end = excluded.key_end, key_until = excluded.key_until, settings = excluded.settings, test = excluded.test, without = excluded.without, created_by = excluded.created_by,
@@ -85,6 +97,7 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
          ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}', again_at = null"}${more ? ", again_at = $13" : ""}`,
       [site.id, provider.id, checked.name, encrypt(link.key), link.key.slice(-4), checked.until, secret ? encrypt(secret) : null, JSON.stringify({ ...link.settings, ...made?.settings }), link.test, checked.without, JSON.stringify(counts), by, ...(more ? [new Date()] : [])]);
   }, { slow: true, together: true });
+  if (!same) forgetKept(site.id);
   await runSoon(PAYMENTS, site.id);
 }
 
@@ -97,6 +110,7 @@ export async function disconnectProvider(siteId: string, id: unknown): Promise<v
     const row = (await db.query("delete from frondsight.payment_connections where site_id = $1 and provider = $2 returning *", [site.id, provider.id])).rows[0] as Connection | undefined;
     if (row) await forget(db, site.id, provider.id, row.test);
   }, { slow: true, together: true });
+  forgetKept(site.id);
 }
 
 /** Has it asked as soon as somebody is free, also when it failed and should wait. */

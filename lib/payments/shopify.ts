@@ -8,7 +8,7 @@
  */
 import { sha256 } from "../core/secret.ts";
 import { signedBy } from "../core/signature.ts";
-import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, rest, sizeFor, type Question } from "./ask.ts";
+import { ask, askForLess, because, jsonOf, later, lineFor, PaymentProblem, rest, sizeFor, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, round, textOf, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
 import { keptPlace, reading } from "./reading.ts";
 import { nothing, type Asking, type Link, type Page, type PaymentProvider, type Reason, type Told } from "./types.ts";
@@ -91,7 +91,7 @@ async function graph(link: At, query: string, variables: Record<string, unknown>
     // It says no in three ways with the same status, so its own words have to say which one it is.
     if (answer.status === 403) throw new PaymentProblem("rights", `Shopify does not let the app in. When the app was paused, press Reactivate API access in its settings in the Dev Dashboard. When it has an IP allowlist, add our address there.${words ? ` Its words: ${words}` : ""}`);
     if (codes.has("THROTTLED")) {
-      if (attempt >= 8) throw new PaymentProblem("busy", "Shopify got too many questions at once. It goes on by itself in a few minutes.");
+      if (attempt >= 8) throw new PaymentProblem("busy", `Shopify got too many questions at once. ${question.soon ? later(true) : "It goes on by itself in a few minutes."}`);
       const { requestedQueryCost, throttleStatus } = thing(thing(said.extensions).cost), { currentlyAvailable, restoreRate } = thing(throttleStatus);
       await rest(Math.min(30_000, Math.max(1_000, (Number(requestedQueryCost) - Number(currentlyAvailable)) / Number(restoreRate) * 1000 || 0)), question.signal);
       continue;
@@ -203,6 +203,9 @@ export const shopify: PaymentProvider = {
     },
     async drop(link, id) { for (const one of id.split("-")) await graph(link, UNHOOK, { id: `gid://shopify/WebhookSubscription/${one}` }, { soon: true }); },
   },
+  // Without the right to all orders nobody can tell about one that is older than sixty days, and then nobody is asked about it either.
+  knows: async (link, { id, at }, { signal } = {}) => !!thing((await graph(link, "query FrondSightKnows($id: ID!) { node(id: $id) { id } }", { id: `gid://shopify/OrderTransaction/${id}` }, { signal, soon: true })).node).id
+    || (at.getTime() < Date.now() - 59 * DAY && !(await tokenFor(link, { signal, soon: true })).scopes.some(scope => /_all_orders$/.test(scope))),
   linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `https://${settings.shop}/admin/customers/${customer}` : null),
   visitIn: order => visitsOf(thing(order)),
 };

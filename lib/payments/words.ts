@@ -1,5 +1,6 @@
 /** What is said about payments in more than one place: in the settings, on the page about revenue, and to an assistant. */
-import { count, money } from "../format.ts";
+import { count, date, money } from "../format.ts";
+import type { Others } from "./held.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
 import type { Found, Sums } from "./twice.ts";
 
@@ -12,6 +13,15 @@ export const whose = (provider: Provider): string => { const name = PROVIDERS[pr
 export const sums = (amounts: Sums): string => and.format(Object.entries(amounts).filter(([, amount]) => amount >= .005).map(([currency, amount]) => money(amount, currency)));
 /** Where the shop tells of its own payments. */
 export const ownPlaces = (own: readonly string[]): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : "your server and your database");
+
+/** A key is for another account than the payments that are here. In the end stands what becomes of the subscriptions, whatever somebody answers. */
+export function otherWords(name: string, { others, mixes }: Others): { title: string; text: string } {
+  const one = others === 1, many = one ? "One payment" : `${count(others)} payments`;
+  if (mixes) return { title: "This key belongs to another shop", text: `${many} came from the former shop. Every shop counts its orders from one, so the payments of two shops cannot stand side by side here. Take the old ${one ? "one" : "ones"} out, or add another site for this shop.` };
+  return { title: "This key belongs to another account", text: `${many} came from the former ${name} account. Keep ${one ? "it" : "them"} if you have moved, so that revenue goes back to before the move. Take ${one ? "it out if it does" : "them out if they do"} not belong here. Subscriptions of the former account leave either way, because nobody would say any more when one ends.` };
+}
+/** When a key that works for a while only stops doing so. */
+export const endWords = (until: Date, timezone: string, now: Date): string => `The key ${until < now ? "ended" : "ends"} on ${date(until, timezone)}`;
 
 /** Payments that count twice, in two sentences. */
 export function twiceWords({ payments, own, providers, amounts }: Pick<Found, "payments" | "own" | "providers" | "amounts">): { title: string; text: string } {

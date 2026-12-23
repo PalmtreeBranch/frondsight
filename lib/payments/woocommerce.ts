@@ -186,6 +186,9 @@ export const woocommerce: PaymentProvider = {
     words: address => ["In WordPress, open WooCommerce, Settings, Advanced, Webhooks, and press Add webhook.", "Give it a name, set Status to Active and Topic to Order updated.", `Paste this address as the Delivery URL: ${address}`, "Paste the secret that stands here, leave the API version as it is, and press Save webhook."],
     greets: ({ body }) => /^webhook_id=\d{1,12}$/.test(body.trim()),
   },
+  // Another shop has an order with the same number, so it has to be paid at the same time as well.
+  knows: async (link, { id, at }, { signal } = {}) => (await listAt(link, "orders", [["include", id], ["_fields", "id,date_paid_gmt"]], { signal, soon: true })).some(order => idOf(thing(order).id) === id && Math.abs((timeOf(order.date_paid_gmt)?.getTime() ?? 0) - at.getTime()) < 60_000),
+  mixes: true,
   linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `${settings.shop}/wp-admin/user-edit.php?user_id=${customer}` : null),
   visitIn: object => visitFrom(visitsOf(thing(object))),
 };

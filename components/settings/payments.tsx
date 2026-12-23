@@ -1,10 +1,11 @@
 import { Section } from "@/components/app/ui";
 import { isPublic } from "@/lib/checks.ts";
 import type { Site } from "@/lib/core/sites.ts";
-import { ago, count, date } from "@/lib/format.ts";
+import { ago, count } from "@/lib/format.ts";
 import { PAYMENT_PROVIDERS, providerBy } from "@/lib/payments/all.ts";
 import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/connect.ts";
 import type { Other, PaymentProvider } from "@/lib/payments/types.ts";
+import { endWords } from "@/lib/payments/words.ts";
 import { stripeMinutes } from "@/lib/stripe/run.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { AddProvider, ProviderCard, type Guide, type ProviderRow } from "./payment-card";
@@ -31,7 +32,7 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     const provider = providerBy(state.provider)!, { hook } = provider, heard = state.messages ? `It works. The last message came ${ago(state.heard, now).toLowerCase()}.` : "Nothing has come yet. It speaks up with the next payment.";
     return {
       ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.again || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
-      until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? date(state.until, site.timezone) : null,
+      until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? endWords(state.until, site.timezone, new Date(now)) : null,
       alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id],
       hook: { state: state.hook, said: heard, steps: hook.words(hookAddress(origin, site.id, provider.id), state.test), events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin) },
     };

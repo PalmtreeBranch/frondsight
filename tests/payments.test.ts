@@ -423,7 +423,7 @@ describe("a webhook on a hosted install", () => {
     await fill("2026-12-20"); expect(await recordStripe(await site(), sale(7_000, "2026-12-21", "in_hook4"))).toBe("refused"); expect(await recordStripe(await site(), event("customer.updated", { id: "cus_hook9", object: "customer", metadata: { account_id: "globex" } }, "2026-12-21"))).toBe("linked");
     expect(await recordStripe(await site(), sale(6_000, "2026-12-01", "in_hook3"))).toBe("recorded"); expect((await stored()).customers).toHaveLength(2); expect((await stored()).events).toHaveLength(1); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 }); await counted();
     // Where a key is connected, the read says what is left out, and nobody says it twice.
-    await connect(); expect(await recordStripe(await site(), sale(5_000, "2026-11-26", "in_hook5"))).toBe("refused"); expect(await recordStripe(await site(), sale(5_000, "2026-12-21", "in_hook6"))).toBe("refused"); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 });
+    await connectStripe("s1", KEY, quick, "keep"); expect(await recordStripe(await site(), sale(5_000, "2026-11-26", "in_hook5"))).toBe("refused"); expect(await recordStripe(await site(), sale(5_000, "2026-12-21", "in_hook6"))).toBe("refused"); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 });
   });
   it("takes a hundred parts of a payment at most from somebody who signs their own, and the sum is right", async () => {
     const paid = sale(9_000, "2026-12-20"); paid.data.object.payments = { data: Array.from({ length: 5_000 }, (_, index) => ({ status: "paid", amount_paid: 1, status_transitions: { paid_at: seconds("2026-12-19") - index * 90 * 60 }, payment: { payment_intent: `pi_part${index}` } })) };

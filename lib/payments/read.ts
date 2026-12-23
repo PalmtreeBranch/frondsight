@@ -4,7 +4,6 @@ import { runSoon } from "../chores/soon.ts";
 import { sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
-import { dateTime } from "../format.ts";
 import { stripeMinutes } from "../stripe/run.ts";
 import { refusal } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
@@ -15,6 +14,7 @@ import { PAYMENTS } from "./names.ts";
 import { settleSources } from "./owner.ts";
 import { toldAll } from "./twice.ts";
 import type { Link, Message, PaymentProvider, Verified } from "./types.ts";
+import { endWords } from "./words.ts";
 
 const MINUTE = 60_000, DAY = 86_400_000;
 /** Another key was pasted in the meantime, or it was disconnected. What was read with the old one is not kept. */
@@ -90,12 +90,12 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
       await note(own, row, "error = $3, counts = counts || $4::jsonb", [problem, JSON.stringify({ failed, next: new Date(now.getTime() + wait * MINUTE).toISOString() } satisfies Counts)]).catch(gone => { if (!(gone instanceof Replaced)) throw gone; });
       again = Math.min(again, wait);
       if (error instanceof PaymentProblem && error.lasting && failed > 1) {
-        const { told: key } = await tellOnce(site, told[row.provider], { key: `broken ${row.connected_at.getTime()}`, subject: `${provider.name} can no longer be read`, text: `Payments and subscriptions from ${provider.name} no longer come in. ${error.message}`, go: "settings?tab=stripe", label: "Open the settings" });
+        const { told: key } = await tellOnce(site, told[row.provider], { key: `broken ${row.connected_at.getTime()}`, subject: `${provider.name} can no longer be read`, text: error.why === "key" ? `${provider.name} does not take this key any more. Nothing new comes in until you paste another one.` : `Payments and subscriptions from ${provider.name} no longer come in. ${error.message}`, go: "settings?tab=stripe", label: "Open the settings" });
         if (key) said[row.provider] = key;
       }
     }
     if (!problem && row.key_until && row.key_until.getTime() - now.getTime() < 14 * DAY) {
-      const { told: key } = await tellOnce(site, told[row.provider], { key: `ends ${row.key_until.getTime()}`, subject: `The key for ${provider.name} ends soon`, text: `The key for ${provider.name} works until ${dateTime(row.key_until, site.timezone)}. Make a new one and paste it in the settings, or payments no longer come in.`, go: "settings?tab=stripe", label: "Open the settings" });
+      const { told: key } = await tellOnce(site, told[row.provider], { key: `ends ${row.key_until.getTime()}`, subject: `The key for ${provider.name} ends soon`, text: `${endWords(row.key_until, site.timezone, now)}. Make a new one, and paste it under Use another key.`, go: "settings?tab=stripe", label: "Open the settings" });
       if (key) said[row.provider] = key;
     }
     if (problem && !said[row.provider] && told[row.provider]) said[row.provider] = told[row.provider];

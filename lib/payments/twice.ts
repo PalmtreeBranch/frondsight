@@ -132,7 +132,7 @@ function add(sums: Sums, list: [amount: number | null, currency: string | null][
 /** One step: a page of the shop's own payments. False when nothing is left to do. */
 async function step(site: Site, { state: known, once, reading }: Row, now: Date): Promise<boolean> {
   const state = known ?? {}, { scan: open, work: asked, later, ...said } = state, work = asked ?? (once && said.off && later ? "off" : undefined);
-  if (work === "back") { await save(site, state, async db => (await putBack(db, site.id) ? state : said)); return true; }
+  if (work === "back") { await save(site, state, async db => (await putBack(db, site.id) ? state : { ...said, ...(later ? { later } : {}) })); return true; }
   const whole = work === "off", off = once && !!state.off, scan: Scan = open?.whole === whole ? open : {
     whole, since: whole ? null : new Date(now.getTime() - BACK * DAY).toISOString(), after: null, told: await toldOf(site.id, now), used: [], at: now.toISOString(), days: BACK, payments: 0, amounts: {}, providers: [], own: [], some: [], alone: 0, aloneAmounts: {},
   };
@@ -198,6 +198,9 @@ export const areDifferent = async (site: Site) => say(site, null, { apart: (awai
 export const toldAll = (siteId: string) => sql(`insert into frondsight.chores as c (id, site_id, next_at) values ('${TWICE}', $1, now())
   on conflict (id, coalesce(site_id, '')) do update set next_at = now(), failed = 0, state = (c.state - 'scan') || jsonb_build_object('said', $2::text) || case when c.state ? 'off' then '{"later": true}'::jsonb else '{}' end`, [siteId, crypto.randomUUID()]);
 
+/** The payments of a provider were taken out. What was left out for their sake counts again, and what still counts twice after that is taken off anew. */
+export const takenOut = (db: Queryable, siteId: string) => db.query(`update frondsight.chores set next_at = now(), failed = 0, state = (state - array['scan', 'found']) || jsonb_build_object('said', $2::text) || case when state ? 'off' then '{"work": "back", "later": true}'::jsonb else '{}' end where id = '${TWICE}' and site_id = $1`, [siteId, crypto.randomUUID()]);
+
 export interface Example { at: Date; amount: number; currency: string; account: string | null; name: string; own: Mine["source"]; provider: string; theirName: string; theirAt: Date }
 /** What the page shows. */
 export interface Twice {
@@ -212,7 +215,7 @@ export async function twiceOf(siteId: string): Promise<Twice> {
   ]);
   const by = new Map(events.map(event => [event.id as string, event]));
   return {
-    once: row?.once ?? false, told: row?.told ?? [], working: state.work ?? null, out: n, found: state.found ?? null,
+    once: row?.once ?? false, told: row?.told ?? [], working: state.later && state.work ? "off" : state.work ?? null, out: n, found: state.found ?? null,
     some: some.flatMap(([mine, other]) => { const a = by.get(mine), b = by.get(other); return a && b ? [{ at: a.ts, amount: a.amount, currency: a.currency, account: a.account_id, name: a.name, own: a.source, provider: b.source, theirName: b.name, theirAt: b.ts }] : []; }),
   };
 }

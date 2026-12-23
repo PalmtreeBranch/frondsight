@@ -12,6 +12,7 @@ import { useAct } from "./act";
 import { ConfirmDialog } from "./confirm";
 import { LinkButton } from "./link-button";
 import { Notice } from "./notice";
+import { useKey } from "./other-account";
 import { useService, useToast } from "./providers";
 import { cx, Table, ui } from "./ui";
 import { useRefresh } from "./use-refresh";
@@ -20,12 +21,12 @@ export interface StripeRow { key: string; test: boolean; /** Still reading what 
 
 /** One page in Stripe, one field here. */
 export function ConnectStripe({ siteId, keyPage, rights, again, onDone }: { siteId: string; keyPage: string; rights: string[]; again?: boolean; onDone?: () => void }) {
-  const { busy, error, act } = useAct(), { hosted } = useService(), toast = useToast();
-  return <form className={cx(ui.card, ui.form)} onSubmit={event => {
-    event.preventDefault(); const form = event.currentTarget, data = new FormData(form);
+  const { hosted } = useService(), toast = useToast(), form = useRef<HTMLFormElement>(null);
+  const { busy, error, send, question } = useKey("Stripe", data => linkStripe(siteId, data), () => {
     // A service may have to wait until there is room, and the card says which it is.
-    act(() => linkStripe(siteId, data), () => { toast("Stripe is connected", hosted ? undefined : "Reading what happened so far."); form.reset(); if (onDone) onDone(); else document.getElementById("content")?.focus({ preventScroll: true }); });
-  }}>
+    toast("Stripe is connected", hosted ? undefined : "Reading what happened so far."); form.current?.reset(); if (onDone) onDone(); else document.getElementById("content")?.focus({ preventScroll: true });
+  });
+  return <>{question}<form ref={form} className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); send(new FormData(event.currentTarget)); }}>
     <ol className={ui.numbered}>
       <li><strong>Make a key that can only read</strong>
         <p className={ui.hint}>The page in Stripe opens with the permissions it needs already ticked. Change nothing, and press Create key.</p>
@@ -36,7 +37,7 @@ export function ConnectStripe({ siteId, keyPage, rights, again, onDone }: { site
     </ol>
     {error && <Alert tone="danger" title={error} />}
     <div className={ui.row}><Button type="submit" loading={busy}>{again ? "Use this key" : "Connect Stripe"}</Button>{again && <Button variant="ghost" disabled={busy} onClick={onDone}>Cancel</Button>}</div>
-  </form>;
+  </form></>;
 }
 
 /** How the connection is doing, and how far the first read has come. */

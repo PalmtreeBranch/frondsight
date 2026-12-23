@@ -1,13 +1,17 @@
 import { one, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
+import { forgetKept } from "../core/kept.ts";
 import { withLease } from "../core/lease.ts";
 import { encrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
-import { LONE, OURS } from "../payments/owner.ts";
+import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "../payments/held.ts";
+import { dropGuests, LONE, OURS } from "../payments/owner.ts";
+import { takenOut } from "../payments/twice.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
+import { listOf } from "./amounts.ts";
 import { RIGHTS, SPARE, stripeClient, StripeProblem, type StripeClient } from "./client.ts";
 import { STAGES, takeBack, type Connection, type Stage } from "./run.ts";
 
@@ -32,19 +36,25 @@ async function forget(db: Queryable, siteId: string, all: boolean) {
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   // Those that also stand in a database of yours count from there again, so all of its rows are looked at once more.
   await db.query("update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from frondsight.sources s where s.id = c.source_id and s.site_id = $1 and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name)", [siteId]);
-  if (all) tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and customer_id !~ '^(polar:|paddle:|dodo:|creem:|wc_|shopify_)' returning ${sizeOf("stripe_customers")} as bytes`, [siteId])).rows.reduce((sum, row) => sum + row.bytes, 0));
+  if (!all) return;
+  const { rows } = await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and customer_id !~ '^(polar:|paddle:|dodo:|creem:|wc_|shopify_)' returning customer_id, ${sizeOf("stripe_customers")} as bytes`, [siteId]);
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
+  await dropGuests(db, siteId, rows.map(row => row.customer_id));
+  await takenOut(db, siteId);
 }
 
 /** On a hosted install, whoever comes second is told so at once, instead of waiting for the first with a connection to the database in hand. */
-async function alone(siteId: string, work: () => Promise<void>): Promise<void> {
+async function alone<T>(siteId: string, work: () => Promise<T>): Promise<T> {
   if (!hosted()) return work();
-  if (!(await withLease(`stripe-key:${siteId}`, async () => { await work(); return true; }))) throw new Error("This connection to Stripe is being changed right now. Try again in a moment.");
+  const done = await withLease(`stripe-key:${siteId}`, async () => ({ said: await work() }));
+  if (!done) throw new Error("This connection to Stripe is being changed right now. Try again in a moment.");
+  return done.said;
 }
 /** How long somebody waits for the answer whether a key is good. */
 const PATIENCE = 20_000;
 
-/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. */
-export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient): Promise<void> {
+/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. */
+export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old): Promise<Others | undefined> {
   const key = given.trim(), wrong = notAReadingKey(key), site = wrong ? undefined : await siteById(siteId, true);
   if (wrong) throw new Error(wrong);
   if (!site) throw new Error("This site no longer exists.");
@@ -54,10 +64,19 @@ export async function connectStripe(siteId: string, given: string, client?: (key
     if (no && no.reason !== "full") throw new Error(no.text);
     if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
   }
-  await alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key)));
+  return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old));
 }
 
-async function connect(site: Site, key: string, stripe: StripeClient): Promise<void> {
+/** What a person reads when Stripe could not say something about a key. */
+const failed = (error: unknown) => (error instanceof Error ? new Error(hosted() && error instanceof StripeProblem && (!error.status || error.status === 429 || error.status >= 500) ? `${error.message} Try again in a moment.` : error.message) : error);
+/** Whether the account of a key has a payment that is here already. */
+async function knows(stripe: StripeClient, key: string): Promise<boolean> {
+  const [id] = key.slice(3).split("/"), [path, params] = id.startsWith("in_") ? [`/v1/invoices/${id}`] : id.startsWith("cs_") ? [`/v1/checkout/sessions/${id}`] : id.startsWith("pi_") ? ["/v1/charges", { payment_intent: id, limit: "1" }] : [`/v1/charges/${id}`];
+  try { const found = await stripe.get(path, params); return !params || listOf(found?.data).length > 0; }
+  catch (error) { if (error instanceof StripeProblem && (error.status === 404 || error.reason === "resource_missing")) return false; throw failed(error); }
+}
+
+async function connect(site: Site, key: string, stripe: StripeClient, old?: Old): Promise<Others | undefined> {
   const siteId = site.id, test = key.startsWith("rk_test_");
   const before = await one<Connection>("select * from frondsight.stripe_connections where site_id = $1", [siteId]);
   if (test && !before?.test && (before || await one("select 1 from frondsight.events where site_id = $1 and source = 'stripe' limit 1", [siteId])))
@@ -69,29 +88,32 @@ async function connect(site: Site, key: string, stripe: StripeClient): Promise<v
     if (result.status === "fulfilled") continue;
     const error = result.reason;
     if (error instanceof StripeProblem && error.status === 401) throw new Error("Stripe does not know this key. Check that you copied all of it.");
-    if (!(error instanceof StripeProblem) || error.status !== 403 || !error.reason) throw error instanceof Error ? new Error(hosted() && error instanceof StripeProblem && (!error.status || error.status === 429 || error.status >= 500) ? `${error.message} Try again in a moment.` : error.message) : error;
+    if (!(error instanceof StripeProblem) || error.status !== 403 || !error.reason) throw failed(error);
     missing.push(RIGHTS[index].id);
   }
   // A customer only tells what your own system wrote on it. Without that, the subscription or the checkout has to say whose it is. And without disputes, lost ones stay in the revenue.
   const needed = RIGHTS.filter(right => missing.includes(right.id) && !SPARE.includes(right.id)).map(right => right.name);
   if (needed.length) throw new Error(`The key may not read ${new Intl.ListFormat("en").format(needed)} yet. Open it in Stripe, set ${needed.length === 1 ? "that" : "those"} to Read, and connect again with the same key.`);
 
-  // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning.
-  const seen = before && !before.stage && before.test === test ? await one<{ key: string }>("select dedupe_key as key from frondsight.events where site_id = $1 and source = 'stripe' and starts_with(dedupe_key, 'st:in_') and dedupe_key not like '%/%' order by ts desc limit 1", [siteId]) : undefined;
-  const same = seen ? await stripe.get(`/v1/invoices/${seen.key.slice(3)}`).then(() => true, () => false) : false;
+  // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.
+  const held = await lastPaid(siteId, "stripe"), ours = (!before || before.test === test) && held.length > 0 && await knowsOne(held, ({ key }) => knows(stripe, key));
+  const same = !!before && ours, others = held.length > 0 && !ours && !test && !before?.test, drop = others && old === "drop";
+  if (others && !old) return { others: await paidSoFar(siteId, "stripe"), mixes: false };
   // What it could not read before is read now, and with that comes everything after it.
   const more = same && before!.without.some(right => !missing.includes(right));
   await storing(site, async db => {
     // Whoever reads or stores a payment holds this row first, and everything else after it. In another order they would wait for each other.
     const now = (await db.query("select * from frondsight.stripe_connections where site_id = $1 for update", [siteId])).rows[0] as Connection | undefined;
     if (now && !same) takeBack(db, now);
-    if (now?.test && !test) await forget(db, siteId, true);
+    // Nobody would say any more when a subscription of the former account ends. What a sandbox brought goes as a whole.
+    if (now ? !same : drop) await forget(db, siteId, !!now?.test || drop);
     await db.query(
       `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, null)
        on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
-         ${same ? `, counts = c.counts - '{failed,tried}'::text[]${more ? ", again_at = excluded.heard_at" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null"}`,
+         ${same ? `, counts = c.counts - '{failed,tried,told}'::text[]${more ? ", again_at = excluded.heard_at" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null"}`,
       [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now())]);
   }, { slow: true, together: true });
+  if (!same) forgetKept(siteId);
 }
 
 /** Payments stay, except the ones from a sandbox. */
@@ -102,6 +124,7 @@ export async function disconnectStripe(siteId: string): Promise<void> {
     // What was left out counts as refused until the same payments are read again, and that needs a key.
     if (link) { takeBack(db, link); await forget(db, siteId, link.test); }
   }, { slow: true, together: true }));
+  forgetKept(siteId);
 }
 
 export interface StripeState {
@@ -132,7 +155,7 @@ export async function stripeState(siteId: string): Promise<StripeState | undefin
          select currency, count(*) as n, count(*) filter (where ${LONE}) as alone from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = c.site_id and e.source = 'stripe' and e.revenue > 0 group by currency) x) p on true
      where c.site_id = $1`, [siteId]);
   if (!found) return undefined;
-  const { left, changed, failed, more, again, tried, ...counts } = found.counts, site = hosted() ? await siteById(siteId) : undefined, no = site && await refusal(site, "payments");
+  const { left, changed, failed, told, more, again, tried, ...counts } = found.counts, site = hosted() ? await siteById(siteId) : undefined, no = site && await refusal(site, "payments");
   // Why nothing is taken in is asked anew, so nobody reads that a month is full when it no longer is. Only what failed counts as a failure.
   return { ...found, counts, again: !!again && !!found.stage, error: no?.text ?? (site && !failed ? null : found.error), stopped: !!no, left: Object.values(left ?? {}).flatMap(days => Object.values(days ?? {})).reduce((sum, count) => sum + count, 0) };
 }

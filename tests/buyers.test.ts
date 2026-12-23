@@ -92,7 +92,7 @@ describe("a visit that a checkout names", () => {
   });
   it("counts on a form of one's own, where the shop wrote it on the payment", async () => {
     shop.add("/v1/charges", charge(4900, iso(0.01), { currency: "usd", metadata: LINE })); await connectStripe("s1", KEY, quick); await readStripe("s1", { client: quick });
-    expect(await accounts()).toMatchObject([{ id: "buyer_visit0001", channel: "Paid search" }]);
+    expect(await accounts()).toMatchObject([{ id: expect.stringMatching(/^buyer_[0-9a-f]{12}$/), channel: "Paid search" }]);
   });
   it("counts for a trial that costs nothing too, and the first payment weeks later has its source", async () => {
     const buyer = customer(iso(0.01)); await buys(session(iso(0.01), { customer: buyer.id, mode: "subscription", payment_status: "no_payment_required", ...{ metadata: LINE } }), "checkout.session.completed");

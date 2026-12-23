@@ -26,6 +26,8 @@ export function whoIs(customer: string): { provider: Other; id: string } | null 
 }
 /** The key of a payment, a refund or a subscription, under which it is stored once. */
 export const keyOf = (provider: Other, id: string) => `${MARKS[provider].payment}${id}`;
+/** And back: the number that a payment has over there. */
+export const numberOf = (provider: Other, key: string) => key.slice(MARKS[provider].payment.length);
 
 /** An id as a provider makes them: a uuid, `txn_01h…`, or a number. */
 export function idOf(value: unknown): string | null {

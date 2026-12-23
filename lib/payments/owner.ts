@@ -15,6 +15,7 @@
  * providers.
  */
 import { sql, type Queryable } from "../core/db.ts";
+import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { forget, goneAmong, type Gone } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
@@ -37,8 +38,8 @@ export interface Paid {
 }
 export interface Owner { account: string | null; user: string | null; visit: Visit | null; /** It says itself whose it is, by an id of the shop's own or by its visit. */ said: boolean }
 
-/** The account of a guest, of whom nothing is known but the visit. */
-const buyerOf = (visit: string) => `buyer_${visit.replace(/-/g, "").slice(0, 12)}`;
+/** The account of a guest, of whom nothing is known but the visit. Our script writes a visit in hexadecimal digits, and one that somebody else named gets the same form, because that is how such an account is recognised. */
+const buyerOf = (visit: string) => { const start = visit.replace(/-/g, "").slice(0, 12); return `buyer_${/^[0-9a-f]{12}$/.test(start) ? start : sha256(visit).slice(0, 12)}`; };
 /** An account that only stands in for the real one, as long as nobody knows that: the number of the customer at the provider, or the beginning of a visit. */
 export const standsIn = (account: string | null, customer: string | null): boolean => account === null || account === customer || /^buyer_[0-9a-f]{12}$/.test(account);
 
@@ -160,6 +161,22 @@ export async function tieGuest(db: Queryable, siteId: string, payment: string, k
   await touchAccount(db, siteId, { id: account, trusted: true });
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and id = any($2)", [siteId, rows.map(row => row.id), account]);
   await give(db, siteId, visit, account, null);
+}
+
+/**
+ * What is left of guests once their payments were taken out: accounts that only stood in for these customers, or for a visit.
+ * Those with nothing else to them go as well, and their visits are the ones of somebody unknown again.
+ */
+export async function dropGuests(db: Queryable, siteId: string, customers: string[]) {
+  const { rows } = await db.query(`select a.id from frondsight.accounts a where a.site_id = $1 and (a.id = any($2::text[]) or a.id ~ '^buyer_[0-9a-f]{12}$') and a.created_at is null and a.props = '{}'
+      and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id) and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.account_id = a.id) and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id)
+      and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = a.id) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.source <> 'browser')`, [siteId, customers]);
+  for (let at = 0; at < rows.length; at += 1_000) {
+    const ids = rows.slice(at, at + 1_000).map(row => row.id as string);
+    for (const table of ["events", "sessions"]) await db.query(`update frondsight.${table} set account_id = null where site_id = $1 and account_id = any($2)`, [siteId, ids]);
+    await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = any($2)", [siteId, ids]);
+    tallyRoom(db, -(await db.query(`delete from frondsight.accounts where site_id = $1 and id = any($2) returning ${sizeOf("accounts")} as bytes`, [siteId, ids])).rows.reduce((sum, row) => sum + row.bytes, 0));
+  }
 }
 
 /** Finds out about all of a page at once, and then about one after the other. */

@@ -111,7 +111,7 @@ interface Place {
 type Params = [name: string, value: string][];
 const iso = (at: number) => new Date(at).toISOString();
 const begin = (now: Date, last?: Place): Place => ({ list: "queue", page: 1, past: !last, began: now.toISOString(), last: last?.began, day: last?.day, daily: last?.day !== now.toISOString().slice(0, 10), many: last?.many });
-const HOSTS = ["api.creem.io", "test-api.creem.io"];
+const HOSTS = ["api.creem.io", "test-api.creem.io"], AROUND = 10 * 60_000;
 
 async function get(link: Pick<Link, "key" | "test">, path: string, params: Params, { fast = false, ...question }: Question & { fast?: boolean } = {}): Promise<any> {
   // It names no limit, and asks programs that watch a shop to be sparing. Confirming a message is not looking for anything.
@@ -228,6 +228,8 @@ export const creem: PaymentProvider = {
     async drop(link, id) { try { await get(link, `webhooks/${id}`, [], { method: "DELETE", soon: true }); } catch (error) { if (!(error instanceof PaymentProblem && error.status === 404)) throw error; } },
   },
   // Its documentation names no page for a customer.
+  // It answers no question about one payment. So the ones from around that time are looked through.
+  knows: async (link, { id, at }, { signal } = {}) => (await pageOf(link, "transactions/search", [["page_size", "100"], ["created_after", iso(at.getTime() - AROUND)], ["created_before", iso(at.getTime() + AROUND)], ["page_number", "1"]], { signal, soon: true })).items.some(item => idOf(thing(item).id) === id),
   linkTo: () => null,
   visitIn: said => { const object = thing(thing(said).object ?? said); return visitFrom(object.metadata, thing(object.subscription).metadata, thing(object.checkout).metadata); },
 };

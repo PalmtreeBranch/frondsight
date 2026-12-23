@@ -100,7 +100,7 @@ export class FakePolar extends FakeProvider {
   }
   override busy(): Reply { return { status: 429, body: { error: "RateLimitExceeded", detail: "Too many requests" }, headers: { "retry-after": "2" } }; }
   answer({ path, query, headers, test, ...ask }: Ask): Reply {
-    const list = /^\/v1\/(orders|subscriptions|refunds|disputes)(\/?)$/.exec(path), wanted = headers["polar-version"];
+    const list = /^\/v1\/(orders|subscriptions|refunds|disputes)(\/?)([\w-]*)$/.exec(path), wanted = headers["polar-version"];
     if (wanted && wanted !== this.version) return { status: 404, body: { detail: "Not Found" } };
     const version = { "polar-version": String(wanted ?? this.version) };
     if (list && !list[2]) return { status: 307, headers: { location: `${path}/` } };
@@ -109,6 +109,7 @@ export class FakePolar extends FakeProvider {
     if (!key || Boolean(key.test) !== test) return { status: 401, body: { error: "invalid_token", error_description: "The access token provided is expired, revoked, malformed, or invalid for other reasons." }, headers: version };
     if (!list) return { status: 404, body: { detail: "Not Found" }, headers: version };
     if (!key.rights?.includes(`${list[1]}:read`)) return { status: 403, body: { error: "insufficient_scope", error_description: `The request requires higher privileges than provided by the access token. Required scopes: ${list[1]}:read` }, headers: version };
+    if (list[3]) { const one = (this as unknown as Record<string, any[]>)[list[1]].find(({ id }) => id === list[3]); return one ? { body: one, headers: version } : { status: 404, body: { error: "ResourceNotFound", detail: "Not found" }, headers: version }; }
     const limit = Number(query.get("limit") ?? 10), page = Number(query.get("page") ?? 1), sorting = query.get("sorting") ?? "-created_at", after = query.get("created_after");
     if (limit > 100 || limit < 1 || page < 1) return { status: 422, body: { detail: [{ loc: ["query", "limit"], msg: "Input should be less than or equal to 100" }] }, headers: version };
     const among = (name: string, field = name) => { const values = query.getAll(name); return (item: any) => !values.length || values.includes(item[field]); }, status = among("status"), id = among("id"), subscription = among("subscription_id");
@@ -121,7 +122,7 @@ export class FakePolar extends FakeProvider {
 export class FakePaddle extends FakeProvider {
   readonly origins = ["https://api.paddle.com", "https://sandbox-api.paddle.com"];
   readonly key = ["pdl_live", `apikey_01${"a".repeat(24)}`, "B".repeat(22), "cc1"].join("_"); readonly testKey = this.key.replace("live", "sdbx");
-  transactions: any[] = []; subscriptions: any[] = []; adjustments: any[] = []; /** What the next bill of a subscription comes to, by its id. */ next = new Map<string, any>(); expires: string | null = null;
+  transactions: any[] = []; subscriptions: any[] = []; adjustments: any[] = []; /** What the next bill of a subscription comes to, by its id. */ next = new Map<string, any>(); expires: string | null = null; /** Whose account this is. */ account = "slr_01k1e8w9df9pz73s399svdkxtg";
   constructor(filled = true) {
     super();
     const rights = ["transaction.read", "subscription.read", "adjustment.read"];
@@ -148,7 +149,7 @@ export class FakePaddle extends FakeProvider {
   override busy() { return this.no(429, "too_many_requests"); }
   answer(ask: Ask): Reply {
     const { path, query, test } = ask, given = this.keyIn(ask), known = this.keys.get(given), key = known && Boolean(known.test) === test ? known : undefined, what = path.split("/")[1], one = path.split("/")[2];
-    if (path === "/") return { body: { data: { api: { name: "Paddle API", version: "1", environment: test ? "sandbox" : "production" }, caller: key ? { auth_type: "api_key", account: { id: "slr_01k1e8w9df9pz73s399svdkxtg", name: "Sam Miller" }, permissions: key.rights } : { auth_type: null, account: null, permissions: [] } }, meta: { request_id: "x" } } };
+    if (path === "/") return { body: { data: { api: { name: "Paddle API", version: "1", environment: test ? "sandbox" : "production" }, caller: key ? { auth_type: "api_key", account: { id: this.account, name: "Sam Miller" }, permissions: key.rights } : { auth_type: null, account: null, permissions: [] } }, meta: { request_id: "x" } } };
     if (!given) return this.no(403, "forbidden");
     if (!key) return this.no(403, "invalid_token");
     if (what === "api-keys") return { body: { data: { id: one, name: "FrondSight", status: "active", expires_at: this.expires, permissions: key.rights } } };
@@ -172,7 +173,7 @@ export class FakeDodo extends FakeProvider {
   readonly origins = ["https://live.dodopayments.com", "https://test.dodopayments.com"];
   readonly key = ["dodo_live", `AbCd1234EfGh5678.${"s".repeat(24)}`].join("_"); readonly testKey = this.key.replace("live", "test"); readonly oldKey = `Zz9.${"k".repeat(40)}`;
   payments: any[] = []; subscriptions: any[] = []; refunds: any[] = []; disputes: any[] = []; brands: any[] = [{ brand_id: "bus_P3SXLcppjXgagmHS", business_id: "bus_P3SXLcppjXgagmHS", name: "Acme", enabled: true, archived_at: null }];
-  /** False is how it was before December 2026: whatever is asked for, the newest come first. */ sorts: boolean | "no" = true; expires: string | null = null; scopes = ["payments:read", "subscriptions:read", "refunds:read", "disputes:read", "brands:read"];
+  /** False is how it was before December 2026: whatever is asked for, the newest come first. */ sorts: boolean | "no" = true; expires: string | null = null; scopes = ["payments:read", "subscriptions:read", "refunds:read", "disputes:read", "brands:read"]; /** Whose account this is. */ account = "bus_P3SXLcppjXgagmHS";
   /** What only a question about one of them tells. */ readonly more = new Map<string, any>();
   constructor(filled = true) {
     super();
@@ -200,7 +201,7 @@ export class FakeDodo extends FakeProvider {
     const { path, query, test } = ask, known = this.keys.get(this.keyIn(ask)), [, what, one] = path.split("/");
     if (!known || Boolean(known.test) !== test) return this.no(401, "UNAUTHORIZED");
     if (known.rights?.includes("elsewhere")) return this.no(403, "IP_ADDRESS_NOT_ALLOWED");
-    if (what === "me") return { body: { business_id: "bus_P3SXLcppjXgagmHS", business_name: "Acme", live_mode: !test, credential: { type: "api_key", id: "AbCd1234EfGh5678", name: "FrondSight", scopes: known.rights, allowed_cidrs: [], created_at: "2026-12-20T10:00:00Z", expires_at: this.expires, never_expires: !this.expires } } };
+    if (what === "me") return { body: { business_id: this.account, business_name: "Acme", live_mode: !test, credential: { type: "api_key", id: "AbCd1234EfGh5678", name: "FrondSight", scopes: known.rights, allowed_cidrs: [], created_at: "2026-12-20T10:00:00Z", expires_at: this.expires, never_expires: !this.expires } } };
     if (!known.rights?.includes(`${what}:read`)) return this.no(403, "INSUFFICIENT_PERMISSION", `This API key does not have the required permission. Required: ${what}:read. Scopes: [${known.rights}]`);
     const all = (this as unknown as Record<string, any[]>)[what], id = { payments: "payment_id", subscriptions: "subscription_id", refunds: "refund_id", disputes: "dispute_id", brands: "brand_id" }[what];
     if (!Array.isArray(all) || !id) return this.no(404, "NOT_FOUND");
@@ -393,6 +394,7 @@ export class FakeShopify extends FakeProvider {
     if (wanted.webhookSubscriptionDelete) { const index = this.hooks.findIndex(({ id }) => id === variables.id); if (index >= 0) this.hooks.splice(index, 1); return { body: { data: { webhookSubscriptionDelete: { deletedWebhookSubscriptionId: index >= 0 ? variables.id : null, userErrors: index >= 0 ? [] : [{ field: ["id"], message: "Webhook subscription does not exist" }] } }, extensions } }; }
     if (!this.scopes.includes("read_orders")) return this.no("Access denied for orders field. Required access: `read_orders` access scope.", "ACCESS_DENIED");
     if (!this.approved) return this.no("This app is not approved to access the Order object. See https://shopify.dev/docs/apps/launch/protected-customer-data for more details.", "ACCESS_DENIED");
+    if (wanted.node) return { body: { data: { node: this.orders.flatMap(({ transactions }) => transactions).some(({ id }: any) => id === variables.id) ? { id: variables.id } : null }, extensions } };
     if (first > this.most) return this.no("Internal error. Looks like something went wrong on our end.", "INTERNAL_SERVER_ERROR");
     const search = String(variables.since ?? ""), from = /updated_at:>='([^']+)'/.exec(search)?.[1], made = /created_at:>='([^']+)'/.exec(search.replace(/updated_at:\S+/, ""))?.[1], states = [...search.matchAll(/chargeback_status:(\w+)/g)].map(([, state]) => state.toUpperCase());
     const place = (order: any) => `${order.updatedAt} ${order.id}`, after = variables.after ? Buffer.from(variables.after, "base64").toString() : "", found = this.orders.filter(order => (!from || order.updatedAt >= from) && (!made || (order.createdAt ?? order.processedAt) >= made) && (!states.length || (order.disputes ?? []).some(({ status }: any) => states.includes(status))) && place(order) > after).sort((a, b) => (place(a) < place(b) ? -1 : 1)), nodes = found.slice(0, first);

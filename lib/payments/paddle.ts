@@ -6,7 +6,7 @@
 import { isFresh, signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told } from "./types.ts";
@@ -104,7 +104,7 @@ async function get(link: Pick<Link, "key" | "test">, path: string, params: Param
   // A key that is not known gets 403 here, and so does one that may not read something.
   if (answer.status === 403 && code === "forbidden") throw new PaymentProblem("rights", `The key may not read ${path.split("/")[0]}. Make a new one in Paddle that may read ${RIGHTS.join(", ")}, and paste it here.`);
   if (answer.status === 401 || answer.status === 403) throw new PaymentProblem("key", "Paddle does not know this key any more. It has expired, or was revoked over there. Make a new one without an expiry date and paste it here.");
-  throw new PaymentProblem("strange", `Paddle answered with ${answer.status}.`);
+  throw new PaymentProblem("strange", `Paddle answered with ${answer.status}.`, null, answer.status);
 }
 async function pageOf(link: Pick<Link, "key" | "test">, path: string, params: Params, question: Question): Promise<{ items: any[]; after: string | null }> {
   const said = await get(link, path, params, question), next = thing(thing(said.meta).pagination);
@@ -219,6 +219,7 @@ export const paddle: PaymentProvider = {
     events: ["transaction.completed", "subscription.created", "subscription.updated", "subscription.canceled", "subscription.imported", "adjustment.created", "adjustment.updated"],
     words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],
   },
+  knows: (link, { id }, { signal } = {}) => get(link, `transactions/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   linkTo: (customer, { test }) => `${page(test)}/customers-v2/${encodeURIComponent(customer)}`,
   visitIn: object => { const { data, custom_data, customData } = thing(object); return visitFrom(thing(data).custom_data, custom_data, customData); },
 };

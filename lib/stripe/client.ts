@@ -14,6 +14,8 @@ const MUCH = 32e6;
 export class StripeProblem extends Error {
   readonly status: number; /** The right that is missing, or what Stripe calls the problem. */ readonly reason: string | null; /** What one turn may take was used up before there was an answer. */ readonly late: boolean;
   constructor(message: string, status: number, reason: string | null = null, late = false) { super(message); this.name = "StripeProblem"; this.status = status; this.reason = reason; this.late = late; }
+  /** Whether a person has to do something before asking again is of any use. */
+  get lasting(): boolean { return this.status === 401 || this.status === 403 || this.reason === "unreadable"; }
 }
 
 /** Stripe repeats part of the key in some of its messages, and those are shown on a page and written to the log. */

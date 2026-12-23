@@ -9,7 +9,7 @@
 import { standardId, standardKey } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { monthsBetween } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, lineFor, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, round, textOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Brand, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told, type Why } from "./types.ts";
@@ -274,6 +274,7 @@ export const dodo: PaymentProvider = {
     words: (address, test = false) => [`Open app.dodopayments.com in ${test ? "Test Mode" : "Live Mode"}, go to Developer, Webhooks, and press Add endpoint.`, `Paste this address: ${address}`, "Choose the events that stand here. When none is chosen, all of them come, and that works too.", "Press Create endpoint. The signing secret stands on the tab Overview. Copy it and paste it here."],
   },
   // Its documentation names the page of a payment, and none for a customer.
+  knows: (link, { id }, { signal } = {}) => get(link, `payments/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   linkTo: () => null,
   visitIn: object => { const { data, metadata } = thing(object); return visitFrom(thing(data).metadata, metadata); },
 };
