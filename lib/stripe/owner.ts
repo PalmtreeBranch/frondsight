@@ -1,7 +1,7 @@
 import type { Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
-import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
+import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { cleanId } from "../ingest/privacy.ts";
 import { linkVisit, visitKey, visitOf } from "../ingest/visit.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
@@ -29,6 +29,7 @@ async function knownIn(db: Queryable, siteId: string, object: any): Promise<stri
 /** Everything of one account goes to another, because they turned out to be the same customer. */
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string) {
   if (from === to) return;
+  const source = await sourceOf(db, siteId, from);
   await touchAccount(db, siteId, { id: to, trusted: true });
   for (const table of ["events", "sessions", "leads", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
   const { rows: people } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.account_id = $2 returning ${grown("users", "u", "before.id = u.id")}`, [siteId, from, to]);
@@ -37,7 +38,7 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
   await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = $2", [siteId, from]);
   const { rows: gone } = await db.query(`delete from frondsight.accounts where site_id = $1 and id = $2 returning ${sizeOf("accounts")} as bytes`, [siteId, from]);
   tallyRoom(db, people.reduce((sum, row) => sum + row.grown, 0) - gone.reduce((sum, row) => sum + row.bytes, 0));
-  await attributeAccounts(db, siteId, to);
+  await inherit(db, siteId, to, source);
 }
 
 /**
@@ -98,10 +99,12 @@ export async function ownerOf(db: Queryable, site: Site, object: any, customer: 
   if (!accountId && payment) accountId = (await db.query("select account_id from frondsight.events where site_id = $1 and source = 'stripe' and props ->> 'payment' = $2 and account_id is not null limit 1", [site.id, payment])).rows[0]?.account_id ?? null;
   if (visit && !accountId) {
     // Someone who bought straight from a page, without an account in your product. The Stripe customer becomes the account.
-    accountId = (await visitOf(db, site.id, visit))?.accountId ?? customer ?? `buyer_${visit.replace(/-/g, "").slice(0, 12)}`;
-    await touchAccount(db, site.id, { id: accountId!, createdAt: at, first: at, trusted: true });
+    const known = (await visitOf(db, site.id, visit))?.accountId;
+    accountId = known ?? customer ?? `buyer_${visit.replace(/-/g, "").slice(0, 12)}`;
+    // Somebody who was signed in keeps the day on which their account began.
+    await touchAccount(db, site.id, { id: accountId!, createdAt: known ? null : at, first: at, trusted: true });
   }
-  if (visit && accountId) await linkVisit(db, site.id, visit, accountId);
+  if (visit && accountId) await linkVisit(db, site.id, visit, accountId, null, true);
   if ((sent || visit) && accountId && customer) await linkCustomer(db, site.id, customer, accountId, { corrected: object?.object === "customer" });
   return { accountId, named: Boolean((sent || visit) && accountId) };
 }

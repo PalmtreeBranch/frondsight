@@ -57,7 +57,7 @@ export async function tieCustomer(db: Queryable, siteId: string, customer: strin
 async function give(db: Queryable, siteId: string, visit: Visit, account: string, user: string | null) {
   if ((visit.accountId && visit.accountId !== account) || (visit.accountId === account && (visit.userId || !user))) return;
   await claimVisits(db, siteId, visit, user, account);
-  await attributeAccounts(db, siteId, account);
+  await attributeAccounts(db, siteId, account, { named: true });
   visit.accountId = account; visit.userId ??= user;
 }
 

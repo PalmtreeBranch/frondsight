@@ -6,7 +6,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
 import { dedupeId, tallyEvents, toCount } from "../ingest/event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest/identity.ts";
-import { LEAD, saveLead } from "../ingest/leads.ts";
+import { LEAD, saveLead, saysWhence } from "../ingest/leads.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
 import { storing } from "../usage/meter.ts";
@@ -197,17 +197,17 @@ async function syncLeads(reading: Reading, line: Line<"leads">) {
     const full = await fullDays(site, [...unique.values()].map(lead => lead.at));
     reading.news.leads += await page.store(async (db, leave) => {
       const ids = [...unique.keys()], leads = [...unique.values()], gone = await goneAmong(db, site.id, { lead: ids, account: leads.map(lead => lead.account), user: leads.map(lead => lead.user) });
-      const told = new Map((await db.query("select id, told from frondsight.leads where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.told as string | null])), accounts = new Set<string>();
+      const told = new Map((await db.query("select id, told from frondsight.leads where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.told as string | null])), accounts = new Map<string, boolean>();
       let saved = 0;
       for (const [id, lead] of unique) {
         const mark = markOf(lead), user = gone("user", lead.user) ? null : lead.user;
         if (told.get(id) === mark || gone("lead", id) || gone("account", lead.account) || (lead.user && !user && !lead.account)) continue;
         if (!told.has(id) && full.has(dayOf(lead.at))) { leave(lead.at, lead.id); continue; }
         const { accountId } = await saveLead(db, site, { id, source: "sync", at: lead.at, kind: lead.kind, status: lead.status, path: lead.path, props: lead.props, userId: user, accountId: lead.account, visit: lead.visit, attribution: lead.source, database: source.id, mark }, now);
-        if (accountId) accounts.add(accountId);
+        if (accountId) accounts.set(accountId, accounts.get(accountId) || saysWhence({ visit: lead.visit, attribution: lead.source }));
         saved++;
       }
-      for (const id of accounts) await attributeAccounts(db, site.id, id);
+      for (const [id, named] of accounts) await attributeAccounts(db, site.id, id, { named });
       return saved;
     });
   }

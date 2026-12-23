@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { event, session } from "./fake-stripe.ts";
 import { at, from, hostedOn, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { brought } from "../lib/chores/arrivals.ts";
+import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { attributeAccounts } from "../lib/ingest/identity.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
@@ -8,6 +10,8 @@ import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ing
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { moveAccount } from "../lib/stripe/owner.ts";
+import { recordStripe } from "../lib/stripe/record.ts";
 
 let back: (() => void) | undefined;
 beforeEach(reset);
@@ -225,5 +229,35 @@ describe("the credit of the whole day, without consent", () => {
     expect(await account("a1")).toMatchObject({ channel: "Paid search", attributed_by: "day", device: "Mobile" });
     await tieLead(site, id, "a2");
     expect(await account("a1")).toMatchObject({ channel: null, attributed_by: null, ...NOTHING }); expect(await account("a2")).toMatchObject({ channel: "Paid search", attributed_by: "day" });
+  });
+});
+
+describe("who buys without an account of yours", () => {
+  const AD = { u: "https://shop.example/pricing", us: "google", um: "cpc", uc: "spring" };
+  const bought = (site: Site, visit: string, customer: string | null, time: string) => { const when = `2026-12-01T${time}:00Z`; return recordStripe(site, event("checkout.session.completed", session(when, { amount_total: 4_900, customer, client_reference_id: `fs_visit_${visit}` }), when)); };
+
+  it("stands under the ad of the day, and the account that is named later takes that over", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await laptop("08:00", "$pageview", AD); await laptop("14:00", "$pageview", { k: "visit-01" });
+    await bought(site, "visit-01", "cus_1", "14:05");
+    expect(await account("cus_1")).toMatchObject({ channel: "Paid search", attributed_by: "day", device: "Desktop" });
+    // The visits are deleted one day, and then the customer turns out to have an account.
+    await sql("delete from frondsight.sessions"); await tx(db => moveAccount(db, "s1", "cus_1", "a1"));
+    expect(await account("cus_1")).toBeUndefined();
+    expect(await account("a1")).toMatchObject({ channel: "Paid search", utm_campaign: "spring", landing_path: "/pricing", attributed_by: "day", country: "SE", device: "Desktop" });
+  });
+
+  it("does not make an old customer look like a new one", async () => {
+    const site = await makeSite(), laptop = browser(site);
+    await recordIdentify(site, { accountId: "a1", accountCreatedAt: "2026-06-01T10:00:00Z" }, LATER);
+    // Somebody who has been a customer since June buys more, signed in, over a link for paying.
+    await laptop("14:00", "$pageview", { k: "visit-01", aid: "a1" }); await bought(site, "visit-01", "cus_1", "14:05");
+    expect(await account("a1")).toMatchObject({ created_at: at("2026-06-01T10:00:00Z"), channel: null });
+    // And another one without being signed in, who is recognised a week later.
+    await recordIdentify(site, { accountId: "a2", accountCreatedAt: "2026-06-01T10:00:00Z" }, LATER);
+    const phone = browser(site, { ip: "5.6.7.8", ua: PHONE });
+    await phone("08:00", "$pageview", AD); await phone("14:00", "$pageview", { k: "visit-02" }); await bought(site, "visit-02", "cus_2", "14:05");
+    await tx(db => moveAccount(db, "s1", "cus_2", "a2"));
+    expect(await account("a2")).toMatchObject({ created_at: at("2026-06-01T10:00:00Z"), channel: null, ...NOTHING });
   });
 });
