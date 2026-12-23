@@ -65,8 +65,9 @@ export async function signOutTo(next: string): Promise<Result> {
   return result;
 }
 
-export const askForSignup = async (form: FormData) => run(async () => { onlyHosted(); return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), headers: await headers() }, after) }; });
-export const askForReset = async (form: FormData) => run(async () => { onlyHosted(); return { email: askForPassword({ email: form.get("email"), headers: await headers() }, after) }; });
+type Asked = Result<{ email: string }>;
+export const askForSignup = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), headers: await headers() }, after) }; });
+export const askForReset = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askForPassword({ email: form.get("email"), headers: await headers() }, after) }; });
 export async function welcome(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";
   const result = await run(async () => {

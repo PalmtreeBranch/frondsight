@@ -1,0 +1,23 @@
+/* What the pages of an account need beyond ui.module.css. */
+
+/* An address in a sentence. It is as long as people make it, and breaks where it has to. */
+.who { font-weight: 500; overflow-wrap: anywhere; }
+/* It takes the focus for a screen reader, not for the eye. */
+.told { outline: 0 !important; }
+
+/* A box with links in what it says, which Arc's own label cannot have. */
+.agree { display: flex; align-items: flex-start; }
+.agree > :first-child { flex: none; margin-left: -10px; }
+.agree > label { padding-top: calc((var(--control-height-md) - var(--text-sm) * 1.45) / 2); font-size: var(--text-sm); cursor: pointer; }
+
+/* One of several ways to begin: a workspace that somebody asked them into, or one of their own. */
+.ways { min-width: 0; margin: 0; border: 0; padding: 0; }
+.ways > legend { padding: 0 0 6px; font-size: var(--text-sm); font-weight: 500; }
+.way { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 6px 8px 6px 16px; }
+.way + .way { border-top: 1px solid var(--border-subtle); }
+.way > label { display: flex; flex: 1 1 210px; min-width: 0; min-height: 44px; align-items: center; gap: 12px; cursor: pointer; }
+.way input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--control-on); }
+.way label > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+
+/* Arc leaves two pixels more under the name of a password than under any other, and that shows when they stand side by side. */
+.pair.pair label { margin-bottom: 6px; }
