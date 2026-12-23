@@ -26,7 +26,7 @@ import { countMatches, listRules, looksAtAccounts, waitingRules } from "./rules.
 
 /** What a summary is about. Both say the same things, the one about seven days and the other about a whole month. */
 export type Span = "week" | "month";
-export interface Summary { message: Message; /** The same for a program, without our wording. */ facts: Record<string, unknown> }
+export interface Summary { message: Message; /** The overview in the days it is about. */ path: string; /** The same for a program, without our wording. */ facts: Record<string, unknown> }
 
 const dayName = (at: Date, timeZone: string, year = false) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", ...(year ? { year: "numeric" } : {}) }).format(at);
 const monthName = (at: Date, timeZone: string, year = false) => new Intl.DateTimeFormat("en-GB", { timeZone, month: "long", ...(year ? { year: "numeric" } : {}) }).format(at);
@@ -162,6 +162,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
     came.truncated && `There were more ${nouns} than one report can follow, so what came of the visits counts the latest 50,000.`, missing.some(name => name !== "advice") && `There was too much to look through for ${listed(missing.filter(name => name !== "advice"))}, so that is missing here.`,
   ].filter(Boolean).join(" ");
   return {
+    path: withQuery(home, {}, period),
     message: {
       subject: `${site.name}, ${span === "week" ? `week of ${dayName(range.from, zone)}` : monthName(range.from, zone, true)}`, intro: span === "week" ? "What happened last week, Monday to Sunday." : `What happened in ${monthName(range.from, zone)}.`,
       lines, ...(footer ? { footer } : {}), ...(base ? { link: { label: "Open the overview", url: page("", period)! } } : {}),

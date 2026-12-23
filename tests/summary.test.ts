@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
+import { listSent } from "../lib/alerts/sent.ts";
 import { lastPeriod, summaryOf } from "../lib/alerts/summary.ts";
 import { sendWeeklyIfDue } from "../lib/alerts/weekly.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -173,6 +174,10 @@ describe("when they go out", () => {
     const now = at("2026-06-01T08:10:00Z"), done = await Promise.all([1, 2, 3].map(() => sendWeeklyIfDue(site, now))); expect(done.filter(Boolean).length).toBeGreaterThanOrEqual(1); expect((await rows()).map(row => row.key).sort()).toEqual(["month:2026-06-01", "week:2026-06-01"]);
     await sendDue(async () => {}); expect(slack.seen.map(message => message.text.split("\n")[0]).sort()).toEqual(["Shop, May 2026", "Shop, week of 25 May"]); expect(await sendWeeklyIfDue(await fresh(), at("2026-06-01T18:00:00Z"))).toBe(false);
     await come(at("2026-06-28T12:00:00Z"), 1); expect(await sendWeeklyIfDue(await fresh(), at("2026-07-01T08:00:00Z"))).toBe(true); expect((await rows()).at(-1)).toMatchObject({ kind: "monthly", key: "month:2026-07-01" });
+  });
+  it("stand in the list of what was sent with a way to the very days they are about", async () => {
+    const { site } = await shop({ timezone: "UTC", monthly_summary: true }); await come(at("2026-05-30T12:00:00Z"), 2); await sendWeeklyIfDue(site, at("2026-06-01T09:00:00Z")); await sendDue(async () => {});
+    expect((await listSent(site)).rows.map(({ kind, words }) => [kind, words?.path]).sort()).toEqual([["monthly", "/s1?range=custom&from=2026-05-01&to=2026-05-31"], ["weekly", "/s1?range=custom&from=2026-05-25&to=2026-05-31"]]);
   });
   it("is never for whoever did not ask, has no place, or never saw a visit", async () => {
     const { site } = await shop({ weekly_summary: false }); await come(noon(15), 1); expect(await sendWeeklyIfDue(site, MONDAY)).toBe(false);
