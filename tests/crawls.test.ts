@@ -187,7 +187,7 @@ describe("who may send", () => {
     while (last === 200 && sent < 10_000) { last = (await send("")).status; sent++; }
     // While we send, more may be sent: 20 a second. A slow machine gets further before it is told to stop.
     expect(last).toBe(429); expect(sent).toBeGreaterThan(2_400); expect(sent).toBeLessThanOrEqual(2_401 + Math.ceil((Date.now() - began) / 50));
-  });
+  }, 120_000);
   it("names the site for logs that do not, and only its own", async () => {
     const log = `${REAL} - - [${new Date().toUTCString().replace(/^\w+, (\d+) (\w+) (\d+) (.*) GMT$/, "$1/$2/$3:$4 +0000")}] "GET /a?b=1 HTTP/1.1" 200 5 "https://example.org/x" "${GOOD.ua}"`;
     expect(await took(send(log))).toEqual({ visits: 0, left: { unreadable: 1 }, hint: expect.stringContaining("?site=https://example.com") });

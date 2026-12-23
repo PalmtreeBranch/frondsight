@@ -121,6 +121,11 @@ describe("a connection that has rested", () => {
     // The clock was set back meanwhile.
     vi.mocked(Date.now).mockRestore(); await sql("select 7"); expect(said()).toEqual(["select 1", "select 7"]); expect(pool().totalCount).toBe(1);
   });
+  it("comes back into the pool or leaves it also when the question itself fails at once", async () => {
+    await ready(); await sql("select 1"); sleep(10_000); const real = pg.Client.prototype.query as (...args: unknown[]) => unknown;
+    vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: pg.Client, ...args: unknown[]) { if ((args[0] as { text?: string }).text === "select 1") throw new Error("Nobody can be asked."); return real.apply(this, args); } as never);
+    expect(await sql("select 2 as n")).toEqual([{ n: 2 }]); expect([pool().totalCount, pool().idleCount]).toEqual([1, 1]);
+  });
   it("says what is wrong when the database is not there at all any more", async () => {
     const to = await through("kept"); await ready(); await sql("select 1"); to.close(); sleep(10_000);
     const began = performance.now(); await expect(sql("select 2")).rejects.toThrow(/ECONNREFUSED/); await expect(tx(db => db.query("select 3"))).rejects.toThrow(/ECONNREFUSED/); expect(performance.now() - began).toBeLessThan(4_000);
