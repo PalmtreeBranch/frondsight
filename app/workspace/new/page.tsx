@@ -14,7 +14,7 @@ import { COUNTRIES } from "@/lib/accounts/countries.ts";
 import { newWorkspacePage } from "@/lib/accounts/signup.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { signupOpen, supportEmail } from "@/lib/operator.ts";
+import { signupReady, supportEmail } from "@/lib/operator.ts";
 
 export const dynamic = "force-dynamic";
 export const generateMetadata = (): Metadata => (hosted() ? { title: "New workspace" } : {});
@@ -26,7 +26,7 @@ export default async function NewWorkspace() {
     <div className={ui.notices}>{alone && <Notice title="You are in no workspace at the moment" action={<LinkButton href="/account" variant="secondary">Your account</LinkButton>}>Make one of your own here, or ask somebody to invite you to theirs.</Notice>}</div>
     <Page narrow title="New workspace" lead="For one company, with its sites, its people and its plan.">
       {invitations.length > 0 && <Section title="Open invitations"><Invitations invitations={invitations.map(invited)} /></Section>}
-      {signupOpen() ? <SendForm card action={makeWorkspace} submit="Create workspace"><CompanyFields countries={COUNTRIES} begins={begins} /></SendForm>
+      {signupReady() ? <SendForm card action={makeWorkspace} submit="Create workspace"><CompanyFields countries={COUNTRIES} begins={begins} /></SendForm>
         : <p className={ui.card}>You cannot make a workspace here yet.{support && <> Write to <Mailto address={support} />, and you hear when you can.</>}</p>}
     </Page>
   </Frame>;

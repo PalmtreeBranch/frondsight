@@ -68,9 +68,14 @@ export function hostedProblems(): string[] {
   look(isNone(process.env.BILLING_STRIPE_KEY) || /^[sr]k_\w+$/.test(key ?? ""), "Set BILLING_STRIPE_KEY to your secret or restricted Stripe key, which starts with sk_ or rk_, or to none for a service without plans.");
   look(!key || webhookSecret?.startsWith("whsec_"), "Set BILLING_STRIPE_WEBHOOK_SECRET to the signing secret of your webhook endpoint in Stripe, which starts with whsec_.");
   look(["managed", "automatic", "off"].includes((given(process.env.BILLING_TAX) ?? "managed").toLowerCase()), "BILLING_TAX has to be managed, automatic or off.");
+  look(["on", "off"].includes(signup()), "SIGNUP has to be on or off.");
   return problems;
 }
-export const signupOpen = () => hosted() && !hostedProblems().length;
+const signup = () => (given(process.env.SIGNUP) ?? "on").toLowerCase();
+/** Whether an account can be made at all, for whoever has a link. */
+export const signupReady = () => hosted() && !hostedProblems().length;
+/** Whether strangers can ask for such a link. With `SIGNUP=off` the operator keeps them out until everything has been tried, and lets in by hand whom they like. */
+export const signupOpen = () => signupReady() && signup() === "on";
 
 /** The operator's own Stripe account, where plans are paid. It has nothing to do with the Stripe that a customer connects to a site. */
 export function billingSettings(): { key?: string; webhookSecret?: string; tax: "managed" | "automatic" | "off"; address: string } {
