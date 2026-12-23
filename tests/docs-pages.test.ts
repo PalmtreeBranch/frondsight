@@ -13,7 +13,7 @@ import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
 import { placeOf } from "../lib/docs/places.ts";
-import { beside, chapters, fill, leads, library, markdown, OWN } from "../lib/docs/read.ts";
+import { beside, chapters, fill, leads, library, markdown, opening, OWN } from "../lib/docs/read.ts";
 import { sellingPrompt } from "../lib/install.ts";
 import { VERSION } from "../lib/version.ts";
 import config from "../next.config.ts";
@@ -56,6 +56,11 @@ describe("the files", () => {
     const all = [...library().all.values()];
     for (const { path, title, description } of all) { expect(title.length, path).toBeGreaterThan(2); expect(description.length, `${path}: ${description}`).toBeGreaterThanOrEqual(50); expect(description.length, `${path}: ${description}`).toBeLessThanOrEqual(160); expect(description, path).toMatch(/[.?]$/); }
     expect(new Set(all.map(one => one.title)).size).toBe(all.length); expect(new Set(all.map(one => one.description)).size).toBe(all.length);
+  });
+  it("are there wherever a page of the app or of the public site leads to them", () => {
+    const own = /^(app\/\(public\)\/docs|components\/public\/docs|lib\/docs)\//, files = ["app", "components", "lib"].flatMap(folder => readdirSync(new URL(`../${folder}`, import.meta.url), { recursive: true }).map(name => `${folder}/${name}`)).filter(file => /\.tsx?$/.test(file) && !own.test(file));
+    const links = files.flatMap(file => [...read(file).matchAll(/["'`]\/docs\/([\w/-]+(?:#[\w-]+)?)["'`]/g)].map(([, at]) => ({ file, at }))); expect(links.length).toBeGreaterThan(5);
+    for (const { file, at } of links) expect(opening(at), `${file} leads to /docs/${at}`).toBeDefined();
   });
   it("come along into a build and an image", async () => {
     expect(Object.values(config.outputFileTracingIncludes!).flat()).toEqual(expect.arrayContaining(["./docs/*.md", "./CHANGELOG.md"]));

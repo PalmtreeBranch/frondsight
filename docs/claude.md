@@ -1,15 +1,25 @@
-# Ask from Claude
+# Ask from Claude and other assistants
 
-FrondSight is an MCP server. Claude can run the same reports as the dashboard, try out funnels that are not saved, and answer questions such as "why do trials from Google stop after the first project?"
+FrondSight is an MCP server. Claude, ChatGPT, Codex, Cursor and others can run the same reports as the dashboard, try out funnels that are not saved, and answer questions such as "why do trials from Google stop after the first project?"
 
-It can only read. It cannot send, change or delete anything.
+They can only read. They cannot send, change or delete anything.
 
-## claude.ai and the Claude apps
+All of them take one address, that of your FrondSight with `/api/mcp` behind it:
 
-FrondSight has to be on a public https address on the usual port 443, because Claude connects from Anthropic's servers.
+```text
+https://analytics.example.com/api/mcp
+```
 
-1. Open [Connectors](https://claude.ai/customize/connectors) in Claude, select **Add**, then **Add custom connector**.
-2. Paste `https://analytics.example.com/api/mcp`, with your own address, and connect.
+The first time, your browser opens FrondSight. Sign in there and choose which sites the assistant may read.
+
+When you run FrondSight yourself, it has to be on a public https address and on the usual port 443, because Claude and ChatGPT on the web connect from servers of their own. A program on your computer also reaches a FrondSight on that computer, at `http://localhost:3000/api/mcp`.
+
+## Claude
+
+On claude.ai and in the Claude apps:
+
+1. Open [Connectors](https://claude.ai/customize/connectors), select **Add**, then **Add custom connector**.
+2. Paste the address and connect.
 3. Sign in to FrondSight and choose which sites Claude may read.
 
 On a Team or Enterprise plan, an owner first adds the connector in the organization's settings. After that everybody connects with their own account.
@@ -20,21 +30,89 @@ On a Team or Enterprise plan, an owner first adds the connector in the organizat
 claude mcp add --transport http frondsight https://analytics.example.com/api/mcp
 ```
 
-Then type `/mcp` in Claude Code, pick frondsight and sign in. A FrondSight on your own computer works as well, at `http://localhost:3000/api/mcp`.
+Then type `/mcp` in Claude Code, pick frondsight and sign in.
 
-## Other programs
+Tried on 23 December 2026 with version 2.1.
 
-Anything that speaks MCP over HTTP and signs in with OAuth uses the same address. For a program without sign-in, create a read key under **Settings → Claude** and send it as a header:
+## ChatGPT
+
+1. Open [Plugins](https://chatgpt.com/plugins) in a browser, press the plus and choose **Add custom MCP server**.
+2. Call it FrondSight, and paste the address as the **Server URL**.
+3. Choose **OAuth**, accept the warning about risks and press **Create as a plugin**.
+4. Install the plugin, sign in to FrondSight and choose which sites ChatGPT may read.
+
+Then type `@` in a conversation, pick FrondSight and ask.
+
+OpenAI offers this in ChatGPT Business, Enterprise and Edu. In a Business workspace only an owner or an admin can add the plugin.
+
+We have not tried this ourselves yet. Tell us if a step is wrong.
+
+## Codex
 
 ```bash
-claude mcp add --transport http frondsight https://analytics.example.com/api/mcp --header "Authorization: Bearer fs_read_..."
+codex mcp add frondsight --url https://analytics.example.com/api/mcp
 ```
 
-A read key opens one site. **Settings → Claude** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
+Your browser opens for the sign-in. After that, `/mcp` in Codex lists what it can ask.
+
+In the ChatGPT app for computers, and in the Codex extension of an editor, open the settings, then **MCP servers** and **Add server**. Choose **Streamable HTTP**, paste the address, save, restart and press **Authenticate**.
+
+The command was tried on 23 December 2026 with version 0.180, the settings were not.
+
+## Cursor
+
+Put this into the file `.cursor/mcp.json` in your home folder, or in a project if only that one should have it:
+
+```json
+{
+  "mcpServers": {
+    "frondsight": { "url": "https://analytics.example.com/api/mcp" }
+  }
+}
+```
+
+Cursor finds out by itself that it has to sign in, and opens your browser.
+
+We have not tried this ourselves yet. Tell us if a step is wrong.
+
+## Something else
+
+Whatever speaks MCP over HTTP and signs in with OAuth takes the address as it is.
+
+**It can only start programs on your computer.** `mcp-remote` stands in between then, and signs in for it. It runs with Node. Most of these programs have a file for it that looks like this:
+
+```json
+{
+  "mcpServers": {
+    "frondsight": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://analytics.example.com/api/mcp"]
+    }
+  }
+}
+```
+
+Tried on 23 December 2026 with version 0.19.
+
+**It cannot sign in.** Make a read key under **Settings → Claude**, and have it sent as the header `Authorization: Bearer fs_read_...`. A read key opens one site.
+
+```bash
+# Claude Code
+claude mcp add --transport http frondsight https://analytics.example.com/api/mcp \
+  --header "Authorization: Bearer fs_read_..."
+
+# Codex, which reads the key from a variable
+codex mcp add frondsight --url https://analytics.example.com/api/mcp \
+  --bearer-token-env-var FRONDSIGHT_READ_KEY
+```
 
 If signing in fails behind your own proxy, check that it lets paths under `/.well-known/` through.
 
-## What it can read
+## Who is connected
+
+**Settings → Claude** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
+
+## What they can read
 
 | Report | |
 | --- | --- |
@@ -53,7 +131,7 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 
-When something is wrong with the numbers for a while, the answer says so in a sentence, and Claude can pass it on.
+When something is wrong with the numbers for a while, the answer says so in a sentence, and the assistant can pass it on.
 
 ## The same reports over HTTP
 
