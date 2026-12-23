@@ -3,15 +3,15 @@
  * with a part of its hash, so a browser can keep the file for a year. Sizes are in pixels of the file.
  */
 export const pictures = {
-  sources: { width: 2194, height: 1440, light: "25719d91", dark: "f18e49e4" },
+  sources: { width: 2194, height: 1440, light: "3d7554aa", dark: "678abdd7" },
   channels: { width: 1506, height: 950, light: "5db3b4b5", dark: "1333c1e2" },
   funnel: { width: 1452, height: 744, light: "e90a4f83", dark: "46420adc" },
-  changes: { width: 1364, height: 656, light: "232df570", dark: "b02b286b" },
   sums: { width: 652, height: 662, light: "927454bd", dark: "5f87efc5" },
+  changes: { width: 1364, height: 656, light: "9f6a7ab2", dark: "9698931f" },
   "channels-phone": { width: 843, height: 1425, light: "a2ab1c5a", dark: "45a2ea71" },
   "funnel-phone": { width: 1044, height: 1365, light: "7c8c497d", dark: "60ffda2e" },
   instead: { width: 1044, height: 762, light: "b17d6d18", dark: "13afb700" },
-  "changes-phone": { width: 1044, height: 960, light: "cc7a53e3", dark: "7302aacd" },
+  "changes-phone": { width: 945, height: 960, light: "4bbb18fa", dark: "fa74643a" },
 };
 /** What a chat or a social network shows next to a link. */
 export const link = { file: "link.5f1714de.png", width: 1200, height: 630 };
