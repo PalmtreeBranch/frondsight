@@ -25,6 +25,7 @@ import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
+import type { Outside } from "../lib/core/outside.ts";
 import { hashPassword } from "../lib/core/secret.ts";
 import { forgetSite } from "../lib/core/sites.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -38,8 +39,10 @@ vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Reco
 
 /** Two workspaces with the same things in them. Ann runs the first, Vic may read it, and Bob runs the other. */
 let off = () => {}, ann: Browser, vic: Browser, bob: Browser, nobody: Browser, ours: Home, theirs: Home;
-beforeEach(reset);
-afterEach(() => { off(); off = () => {}; });
+/** Some of what is tried here would ask a server somewhere. Nobody answers there, so that no test calls a stranger. */
+const world = globalThis as unknown as { __frondsightOutside?: Outside };
+beforeEach(async () => { await reset(); world.__frondsightOutside = { instead: () => "http://127.0.0.1:9", wait: async () => {} }; });
+afterEach(() => { off(); off = () => {}; delete world.__frondsightOutside; });
 afterAll(stop);
 const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", onlyAdmin = "Only an admin can do this.";
 const JUNK = ["x", "", "x".repeat(10_000), "\0", NaN, undefined, null, {}, ["x"], 7] as string[];

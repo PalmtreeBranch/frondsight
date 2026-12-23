@@ -31,6 +31,7 @@ function KeyForm({ siteId, guide, again, onDone }: { siteId: string; guide: Guid
     <ol className={ui.numbered}>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
     {guide.page && <div className={ui.row}><LinkButton href={guide.page} external variant="secondary" size="md">Open {guide.name}</LinkButton></div>}
     {guide.fields.map(({ name, label, example, secret }) => (secret ? <PasswordField key={name} name={name} label={label} placeholder={example} autoComplete="off" description="It is stored encrypted, and not shown again." required /> : <Input key={name} name={name} label={label} placeholder={example} autoComplete="off" required />))}
+    {!again && <p className={ui.hint}>{`We have not tried this with a real ${guide.name} account yet. Compare the totals once everything is read, and write to us if they differ.`}</p>}
     {error && <Alert tone="danger" title={error} />}
     <div className={ui.row}><Button type="submit" loading={busy}>{again ? "Use this key" : `Connect ${guide.name}`}</Button>{again && <Button variant="ghost" disabled={busy} onClick={onDone}>Cancel</Button>}</div>
   </form>;
