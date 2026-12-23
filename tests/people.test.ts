@@ -383,7 +383,7 @@ describe("the people of a workspace", () => {
     // Anything but "admin" is the smaller one.
     expect(await changeRole(boss.id, workspace, lena.id, "owner" as Role)).toEqual({ role: "viewer", withdrawn: [] });
   });
-  it("lose what they had there when they are removed or leave, keep their account, and leave their keys behind", async () => {
+  it("lose what they had there when they are removed or leave, keep their account, and leave their keys behind to somebody who is still there", async () => {
     for (const how of ["removed", "left"]) {
       await reset();
       const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace), other = await workspaceIn("active", { name: "Other" }); await person("lena@example.com", "admin", other);
@@ -400,7 +400,7 @@ describe("the people of a workspace", () => {
       // Asked without `fresh`: a list that was remembered from before would write to somebody who has left.
       expect([(await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails, (await siteById("s3"))!.alert_emails]).toEqual([["boss@example.com"], [], ["lena@example.com", "boss@example.com"]]);
       expect(await sql("select member_id, workspace_id from frondsight.oauth_grants order by created_at")).toEqual([{ member_id: lena.id, workspace_id: other }, { member_id: boss.id, workspace_id: workspace }]);
-      expect(await keysOf(workspace)).toMatchObject([{ name: "Server", kind: "write", site: "Test", site_id: "s1", made_by: lena.id }]);
+      expect(await keysOf(workspace)).toMatchObject([{ name: "Server", kind: "write", site: "Test", site_id: "s1", made_by: boss.id }]);
       expect((await accountPage(lena.id)).workspaces).toMatchObject([{ name: "Other", role: "admin" }]);
       // Once more is no error for whoever removes, and one for whoever leaves.
       if (how === "removed") expect(await removePerson(boss.id, workspace, lena.id)).toEqual({ withdrawn: [] });
@@ -474,7 +474,7 @@ describe("messages about a site", () => {
   it("go to those who were chosen among the people of the workspace, and to each alone", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"], { name: "evil.example" }), out = await person("out@example.com", "admin", await workspaceIn("active", { name: "Other" })), [, lena, sam] = await peopleOf(workspace);
     // Whoever is not inside cannot be chosen, whatever the form sends.
-    const chosen = await tx(db => chosenReaders(db, workspace, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
+    const chosen = await tx(db => chosenReaders(db, site, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
     expect(chosen).toEqual(["boss@example.com", "lena@example.com"]);
     // Even one who got on the list some other way gets nothing.
     const list = { ...site, alert_emails: [...chosen, "out@example.com", "stranger@example.com"] };
@@ -490,7 +490,7 @@ describe("messages about a site", () => {
   });
   it("stop for somebody who leaves while the list is being saved", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"]), [, lena, sam] = await peopleOf(workspace), row = `frondsight.workspaces where id = '${workspace}'`, list = async () => (await siteById("s1", true))!.alert_emails;
-    const save = () => tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, workspace, [boss.id, lena.id, sam.id])]));
+    const save = () => tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, site, [boss.id, lena.id, sam.id])]));
     // Lena is first. Whoever saves the list waits until she is out, and no longer finds her.
     expect(await whileItWaits(save, row, `delete from frondsight.workspace_members where member_id = '${lena.id}'`)).toBe("done");
     expect(await list()).toEqual(["boss@example.com", "sam@example.com"]);

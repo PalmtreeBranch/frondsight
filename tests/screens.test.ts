@@ -158,7 +158,7 @@ describe("a new site", () => {
   });
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
     const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An editor or an admin has to add the first site."); await makeSite("shop");
-    const told = await show(vic, New); expect(words(told)).toContain("Only an editor or an admin can do this."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+    const told = await show(vic, New); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
   });
 });
 

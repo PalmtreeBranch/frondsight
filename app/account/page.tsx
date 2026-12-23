@@ -35,8 +35,8 @@ export default async function Account() {
       {invitations.length > 0 && <Section title="Open invitations"><Invitations invitations={invitations.map(invited)} /></Section>}
       <Section title="Email address" hint="You sign in with it, and our mails go there."><AddressForm email={email} /></Section>
       <Section title="Password" hint={<>You do not know the one you have now? <Link className={ui.link} href="/forgot">Get a link by email</Link></>}><PasswordForm email={email} /></Section>
-      <Section title="Workspaces" action={!alone && <LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, only_admin }) => <div key={id} className={ui.item}>
-        <div className={ui.itemText}><Link className={ui.rowLink} href={`/workspace/${id}`}>{name}</Link><span className={ui.hint}>{only_admin ? "You are the only admin. To leave, make somebody else an admin first, or delete the workspace." : ROLES[role].label}</span></div>
+      <Section title="Workspaces" action={!alone && <LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, all, sites, only_admin }) => <div key={id} className={ui.item}>
+        <div className={ui.itemText}><Link className={ui.rowLink} href={`/workspace/${id}`}>{name}</Link><span className={ui.hint}>{only_admin ? "You are the only admin. To leave, make somebody else an admin first, or delete the workspace." : all ? ROLES[role].label : `${ROLES[role].label}, ${sites ? `for ${several(sites, "site")}` : "no site left"}`}</span></div>
         {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} />}
       </div>)}</div> : <p className={ui.muted}>You are in no workspace.</p>}</Section>
       <Section title="Alerts and summaries" hint="The sites that send you alerts, or a summary of the week.">{messages.length ? <Messages sites={messages.map(({ site_id, site, workspace }) => ({ id: site_id, site, workspace }))} /> : <p className={ui.muted}>No site writes to you.</p>}</Section>
@@ -51,7 +51,7 @@ export default async function Account() {
 }
 
 /** Whoever gets the answers is named by the address they go to. What an app calls itself proves nothing. */
-function appRow({ id, name, redirect_uri, site, workspace, last_used_at }: MyApp, now: number) {
-  const { host, local } = receiver(redirect_uri);
-  return { id, title: local ? name || "An app on a computer" : host, detail: `Reads ${site ? `${site} in ${workspace}` : `every site of ${workspace}`}. Last used: ${ago(last_used_at, now).toLowerCase()}.${!local && name && name !== host ? ` Calls itself “${name}”.` : ""}` };
+function appRow({ id, name, redirect_uri, site, all, workspace, last_used_at }: MyApp, now: number) {
+  const { host, local } = receiver(redirect_uri), reads = site === "" ? `Reads nothing, because you are no longer in for its site in ${workspace}` : `Reads ${site === null ? `${all ? "every site" : "your sites"} of ${workspace}` : `${site} in ${workspace}`}`;
+  return { id, title: local ? name || "An app on a computer" : host, detail: `${reads}. Last used: ${ago(last_used_at, now).toLowerCase()}.${!local && name && name !== host ? ` Calls itself “${name}”.` : ""}` };
 }

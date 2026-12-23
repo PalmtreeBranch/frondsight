@@ -80,8 +80,8 @@ export async function withdraw(memberId: string, workspaceId: string, id: string
 
 /* Whoever was asked */
 
-/** Nobody is led into a workspace that is closed or suspended. Once a suspension is over, the invitation counts again. */
-const OPEN = "i.expires_at > now() and w.closed_at is null and w.suspended_at is null";
+/** Nobody is led into a workspace that is closed or suspended, or to sites that are all closed. Once a suspension is over, the invitation counts again. */
+const OPEN = "i.expires_at > now() and w.closed_at is null and w.suspended_at is null and (i.only_sites is null or exists (select 1 from frondsight.sites s where s.workspace_id = i.workspace_id and s.id = any(i.only_sites) and s.closed_at is null))";
 
 export interface Asked { id: string; workspace: string; role: Role; by: string; expires_at: Date }
 /** The invitations for an address, for somebody who has proven that it is theirs. */
@@ -109,9 +109,9 @@ const WHICH = "(i.token_hash = $1 or (i.id = $2 and i.email = $3))", values = (w
 /** Lets somebody in and ends the invitation with it, for one of two who press at the same moment. Whoever is inside already keeps their role. `who` runs once the workspace is held. */
 export async function goIn<T extends { id: string }>(db: Queryable, which: Which, who: () => Promise<T>): Promise<{ member: T; workspace: string }> {
   await db.query(`select 1 from frondsight.workspaces where id = (select i.workspace_id from frondsight.invitations i where ${WHICH}) for no key update`, values(which));
-  const member = await who(), [row] = (await db.query(`delete from frondsight.invitations i using frondsight.workspaces w where ${WHICH} and w.id = i.workspace_id and ${OPEN} returning i.workspace_id, i.role`, values(which))).rows;
+  const member = await who(), [row] = (await db.query(`delete from frondsight.invitations i using frondsight.workspaces w where ${WHICH} and w.id = i.workspace_id and ${OPEN} returning i.workspace_id, i.role, i.only_sites`, values(which))).rows;
   if (!row) throw dead("invitation");
-  await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, $3) on conflict do nothing", [row.workspace_id, member.id, row.role]);
+  await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role, only_sites) values ($1, $2, $3, $4) on conflict do nothing", [row.workspace_id, member.id, row.role, row.only_sites]);
   return { member, workspace: row.workspace_id };
 }
 

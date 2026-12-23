@@ -24,6 +24,7 @@ import * as care from "../app/actions/workspace.ts";
 import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
+import { ADDS } from "../lib/auth/rights.ts";
 import { can, onlyFor, type Right } from "../lib/auth/roles.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -66,11 +67,13 @@ async function service() {
   off = hostedOn(); ours = await fill("ours", await workspaceIn("active", { name: "Ours" }), "ann@example.com"); theirs = await fill("theirs", await workspaceIn("active", { name: "Theirs" }), "bob@example.com");
   [ann, eve, vic, bob, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("eve@example.com", "editor", ours.workspace)), signedIn(await makeMember("vic@example.com", "viewer", ours.workspace)), signedIn(theirs.admin), signedIn()]);
 }
-/** Every row that belongs to a workspace, whichever table it is in. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
+/** Pat looks after another site of the first workspace, and is in for that one alone. For the others he is a stranger. */
+async function beside(): Promise<Browser> { await makeSite("beside", { workspace_id: ours.workspace, name: "Beside", hostnames: ["beside.example.com"] }); return signedIn(await makeMember("pat@example.com", "editor", ours.workspace, ["beside"])); }
+/** Every row that belongs to a workspace, whichever table it is in, apart from what is Pat's to change. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
 async function everything({ workspace, id }: Home) {
   const write: (now: boolean) => Promise<void> = written; await write(true);
   const tables = await sql("select distinct table_name as name from information_schema.columns where table_schema = 'frondsight' and (column_name in ('site_id', 'workspace_id') or table_name = 'workspaces')"), found: Record<string, unknown> = {};
-  for (const { name } of tables) found[name] = await sql(`select r from (select to_jsonb(t) as r from frondsight.${name} t) x where r ->> 'site_id' = $1 or $2 in (r ->> 'workspace_id', r ->> 'id') order by r::text`, [id, workspace]);
+  for (const { name } of tables) found[name] = await sql(`select r from (select to_jsonb(t) as r from frondsight.${name} t) x where (r ->> 'site_id' = $1 or $2 in (r ->> 'workspace_id', r ->> 'id')) and r ->> 'id' is distinct from 'beside' order by r::text`, [id, workspace]);
   return found;
 }
 /** Changes how a workspace stands, and forgets what is remembered about it. */
@@ -126,9 +129,10 @@ describe("an action about a site", () => {
   it("is known to this test, whichever file it is in", () => {
     const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
-  it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
-    const before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
+  it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
+    const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
     for (const name of Object.keys(ACTIONS)) {
+      expect(await call(pat, name, "ours", ours), name).toEqual(refused(noSite));
       expect(await call(bob, name, "ours", ours), name).toEqual(refused(noSite)); expect(await call(bob, name, "none", ours), name).toEqual(refused(noSite));
       expect(await call(nobody, name, "ours", ours), name).toBe("/login"); if (name !== "previewRule") expect(await call(vic, name, "ours", ours), name).toEqual(only(neededFor(name)));
     }
@@ -160,8 +164,11 @@ describe("an action about a site", () => {
     expect(await ann.run(() => sites.saveSite("ours", form({ ...fields, retention_months: "6" })))).toEqual({ ok: true }); expect((await saved()).retention_months).toBe(6);
   });
   it("finds nothing of another site by its id", async () => {
-    const before = await everything(ours);
+    const pat = await beside(), before = await everything(ours);
     for (const name of Object.keys(ACTIONS)) { await call(bob, name, "theirs", ours); expect(await everything(ours), name).toEqual(before); }
+    // Not from a site of the same workspace either. There an editor gets as far as their role goes, and only what the workspace uses in all grows with it.
+    await sql("update frondsight.sites set retention_months = 12 where id = 'beside'"); forgetSite("beside");
+    for (const name of Object.keys(ACTIONS)) { const said = await call(pat, name, "beside", ours); expect({ ...(await everything(ours)), usage: before.usage }, name).toEqual(before); if (!can("editor", neededFor(name))) expect(said, name).toEqual(only(neededFor(name))); else expect(said.error ?? "", name).not.toMatch(/^Only |This site no longer/); }
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
     const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, key: ours.workspace, source: ours.workspace, link: ours.workspace };
@@ -201,14 +208,16 @@ describe("an action about a workspace", () => {
   const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })),
     deleteWorkspace: workspace => care.deleteWorkspace(workspace, "Ours", "x"), saveDetails: workspace => care.saveDetails(workspace, { company: "Taken", country: "Sweden", address: "", number: "" }), readAgreement: workspace => care.readAgreement(workspace, workspace), ...PLAN };
 
-  it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
-    const before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
+  it("does nothing for a stranger, a viewer, whoever is in for some sites, or somebody who is not signed in", async () => {
+    const pat = await beside(), before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
     for (const [name, act] of Object.entries(ACTS)) {
       for (const workspace of [ours.workspace, id, ...JUNK.filter(Boolean)]) expect(await bob.run(() => act(workspace, id)), name).toEqual(refused(noWorkspace));
       const right: Right = ["removeMember", "setRole"].includes(name) ? "people" : name === "createSite" ? "manage" : "plan";
       expect(await vic.run(() => act(ours.workspace, id)), name).toEqual(only(right)); expect(await nobody.run(() => act(ours.workspace, id)), name).toBe("/login");
       // An editor adds sites, and has no say about people and the plan.
       if (right !== "manage") expect(await eve.run(() => act(ours.workspace, id)), name).toEqual(only(right));
+      // Whoever would not see the new site does not add one.
+      expect(await pat.run(() => act(ours.workspace, id)), name).toEqual(right === "manage" ? refused(`${ADDS} Ask ann@example.com.`) : only(right));
     }
     // Somebody from another workspace is nobody here.
     for (const member of [id, ours.member, ...JUNK]) for (const act of [ACTS.removeMember, ACTS.setRole]) expect(await bob.run(() => act(theirs.workspace, member))).toEqual({ ok: true });
@@ -233,9 +242,10 @@ describe("a page", () => {
   const see = async (who: Browser, name: string, site: string, of: Home) => who.show((await pages[name].load()).default, { site, ...pages[name].params(of), ...await idOf(name, of) }), free = ["layout.tsx", "settings/page.tsx"];
   beforeEach(service);
 
-  it("is not there for a stranger, asks who is not signed in, and shows itself to a viewer", async () => {
-    expect(files.length).toBeGreaterThan(15);
+  it("is not there for a stranger or for whoever is in for another site, asks who is not signed in, and shows itself to a viewer", async () => {
+    const pat = await beside(); expect(files.length).toBeGreaterThan(15);
     for (const name of files) {
+      expect(await see(pat, name, "ours", ours), name).toBe(404);
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
       const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       // A page that is not for their role says so, and leads on. Every other one is there.
@@ -249,6 +259,15 @@ describe("a page", () => {
       const title = (who: Browser, site: string) => who.run(async () => (await generateMetadata({ params: Promise.resolve({ site, ...pages[name].params(ours) }) })).title);
       expect(await title(vic, "ours")).toMatch(/ ours$/); for (const [who, site] of [[bob, "ours"], [bob, "theirs"], [nobody, "ours"]] as const) expect(await title(who, site)).toMatch(/^(Funnel|Alert)$/);
     }
+  });
+  it("shows whoever is in for one site that site, and no trace of the others or of the people there", async () => {
+    const pat = await beside(); let there = 0;
+    for (const name of files) {
+      const shown = await see(pat, name, "beside", ours); if (shown === 404) { expect(name).toMatch(/\[(id|name)\]/); continue; } there++;
+      // The owner is whom to ask, and the only one of the others who is ever named.
+      expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown.replace(/Ask <a [^>]*>ann@example\.com<\/a>/g, "").match(/.{60}(\/ours|ann@|eve@|vic@|\/workspace\/|Add a site).{60}/)?.[0] ?? "", name).toBe(""); expect(text(shown), name).not.toMatch(/of the trial|Choose a plan/);
+    }
+    expect(there).toBeGreaterThan(15);
   });
   it("leads to the plan while the workspace is locked, apart from the settings", async () => {
     await lock(ours);
@@ -293,8 +312,10 @@ describe("a route of the dashboard", () => {
 
   it("answers whoever may see the site, and says to a stranger what it says about no site", async () => {
     expect(names.length).toBeGreaterThan(6);
+    const pat = await beside();
     for (const name of names) {
-      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
+      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(pat, name, "ours")), name).toEqual(no); expect((await said(await ask(pat, name, "beside"))).status, name).toBe(200);
+      expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
       expect(await said(await ask(nobody, name, "ours")), name).toEqual({ status: 401, body: JSON.stringify({ error: "Sign in again." }) }); expect((await said(await ask(vic, name, "ours"))).status, name).toBe(200);
     }
   });

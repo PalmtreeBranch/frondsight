@@ -7,16 +7,16 @@ import { SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { ui } from "./ui";
 import { usePolling } from "./use-polling";
-import { can, ROLES, type Role } from "@/lib/auth/roles.ts";
+import { ROLES, type Role } from "@/lib/auth/roles.ts";
 
 export interface ShellSite { id: string; name: string; detail?: string }
 
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
-export function AppShell({ sites, siteId, email, role, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: Role; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
+export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   const menu = [
     ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, onSelect: () => go("/sites") }] : []),
-    ...(can(role, "manage") && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go(place ? `/new?workspace=${place.id}` : "/new") }] : []),
+    ...(adds && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go(place ? `/new?workspace=${place.id}` : "/new") }] : []),
   ];
   return <MemberShell skip="Skip to the report" activeId={active}
     workspace={{

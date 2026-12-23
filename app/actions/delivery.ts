@@ -17,7 +17,7 @@ export const saveDelivery = async (siteId: string, form: FormData) => run(async 
   if (webhook && !validSlackWebhook(webhook)) throw new Error("A Slack webhook starts with https://hooks.slack.com/.");
   const typed = hosted() ? [] : word(form.get("emails"), 1000).split(/[\s,;]+/).filter(Boolean).map(checkEmail).slice(0, 20);
   await tx(async db => {
-    const emails = hosted() ? await chosenReaders(db, site.workspace_id, form.getAll("reader")) : typed;
+    const emails = hosted() ? await chosenReaders(db, site, form.getAll("reader")) : typed;
     await db.query("update frondsight.sites set alert_emails = $2, weekly_summary = $3, slack_webhook_enc = case when $4 then null else coalesce($5, slack_webhook_enc) end where id = $1", [site.id, emails, form.get("weekly_summary") === "on", clear, webhook ? encrypt(webhook) : null]);
   });
   forgetSite(site.id); refresh();

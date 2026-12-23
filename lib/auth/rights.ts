@@ -1,7 +1,7 @@
 import { isUuid, one, pool, sql, type Queryable } from "../core/db.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import type { Workspace } from "../workspace/workspaces.ts";
-import { onlyFor, type Right, type Role } from "./roles.ts";
+import { can, onlyFor, type Right, type Role } from "./roles.ts";
 import type { Member } from "./session.ts";
 
 /**
@@ -10,33 +10,64 @@ import type { Member } from "./session.ts";
  */
 
 export type { Role } from "./roles.ts";
-/** A member, with the role they have in the workspace at hand. */
-export interface Insider extends Member { role: Role }
+/** What somebody is in a workspace. `all`: they are in for every site of it, also for those to come. Otherwise nothing of the workspace itself is theirs to see or to change. */
+export interface Seat { role: Role; all: boolean }
+/** A member, with the place they have in the workspace at hand. */
+export interface Insider extends Member, Seat {}
 
-/** A site of one of their workspaces. The role comes first, so a stranger causes the same question for every id. */
-export async function siteFor(memberId: string, siteId: string, fresh = false): Promise<{ site: Site; role: Role } | undefined> {
+/**
+ * Whether a place in a workspace reaches a site. Every question that leads from somebody to a site has this in it, and always
+ * together with the workspace: `p` is the place and `s` the site. No list means every site, and an id in a list opens nothing by itself.
+ */
+export const REACHES = "(p.only_sites is null or s.id = any(p.only_sites))";
+
+/** A site of one of their workspaces. The place comes first, so a stranger causes the same question for every id. */
+export async function siteFor(memberId: string, siteId: string, fresh = false): Promise<(Seat & { site: Site }) | undefined> {
   if (typeof siteId !== "string") return undefined;
-  const place = await one<{ role: Role }>("select p.role from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = $1 and p.member_id = $2", [siteId, memberId]);
+  const place = await one<Seat>(`select p.role, p.only_sites is null as "all" from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = $1 and p.member_id = $2 and ${REACHES}`, [siteId, memberId]);
   const site = place && (await siteById(siteId, fresh));
-  return site && { site, role: place.role };
+  return site && { site, ...place };
 }
 
-export interface SiteEntry { id: string; name: string; hostnames: string[]; workspace_id: string; workspace: string; role: Role }
+export interface SiteEntry extends Seat { id: string; name: string; hostnames: string[]; workspace_id: string; workspace: string }
 /** All they may open, the oldest first. */
-export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.workspace_id, w.name as workspace, p.role from frondsight.workspace_members p
-  join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id where p.member_id = $1 and w.closed_at is null and s.closed_at is null order by s.created_at, s.id`, [memberId]);
+export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.workspace_id, w.name as workspace, p.role, p.only_sites is null as "all" from frondsight.workspace_members p
+  join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id where p.member_id = $1 and ${REACHES} and w.closed_at is null and s.closed_at is null order by s.created_at, s.id`, [memberId]);
 
-export async function workspaceFor(memberId: string, workspaceId: string): Promise<{ workspace: Workspace; role: Role } | undefined> {
+export async function workspaceFor(memberId: string, workspaceId: string): Promise<(Seat & { workspace: Workspace }) | undefined> {
   if (!isUuid(workspaceId)) return undefined;
-  const row = await one<Workspace & { role: Role }>("select w.*, p.role from frondsight.workspaces w join frondsight.workspace_members p on p.workspace_id = w.id where w.id = $1 and p.member_id = $2 and w.closed_at is null", [workspaceId, memberId]);
+  const row = await one<Workspace & Seat>(`select w.*, p.role, p.only_sites is null as "all" from frondsight.workspaces w join frondsight.workspace_members p on p.workspace_id = w.id where w.id = $1 and p.member_id = $2 and w.closed_at is null`, [workspaceId, memberId]);
   if (!row) return undefined;
-  const { role, ...workspace } = row;
-  return { workspace, role };
+  const { role, all, ...workspace } = row;
+  return { workspace, role, all };
 }
 
-/** All they are in, the oldest first. */
-export const workspacesFor = (memberId: string) => sql<Workspace & { role: Role; sites: number }>(`select w.*, p.role, (select count(*) from frondsight.sites s where s.workspace_id = w.id and s.closed_at is null) as sites
+/** All they are in, the oldest first, each with how many of its sites they may open. */
+export const workspacesFor = (memberId: string) => sql<Workspace & Seat & { sites: number }>(`select w.*, p.role, p.only_sites is null as "all", (select count(*) from frondsight.sites s where s.workspace_id = w.id and ${REACHES} and s.closed_at is null) as sites
   from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null order by w.created_at, w.id`, [memberId]);
+
+/**
+ * Takes sites that are about to be deleted out of every list, in the transaction that deletes them. A list with nothing left in
+ * it must never come to mean every site: somebody keeps the last id and sees no site, which an admin sees in the list of
+ * people, and an invitation, a key or a connected app ends. Holds the workspaces first, like every change to their people.
+ */
+export async function outOfLists(db: Queryable, sites: string[]): Promise<void> {
+  await db.query("select 1 from frondsight.workspaces where id in (select workspace_id from frondsight.sites where id = any($1)) order by id for no key update", [sites]);
+  const rest = (list: string) => `array(select id from unnest(${list}) as id where id <> all($1))`;
+  await db.query(`update frondsight.workspace_members set only_sites = coalesce(nullif(${rest("only_sites")}, '{}'), only_sites[1:1]) where only_sites && $1`, [sites]);
+  for (const [table, list] of [["invitations", "only_sites"], ["api_keys", "sites"], ["oauth_grants", "sites"]]) {
+    await db.query(`delete from frondsight.${table} where ${list} && $1 and ${list} <@ $1`, [sites]);
+    await db.query(`update frondsight.${table} set ${list} = ${rest(list)} where ${list} && $1`, [sites]);
+  }
+}
+
+/** Who adds a site is who runs sites, and is in for every one of them. Somebody who is in for some would not see the new one. */
+export const mayAddSite = ({ role, all }: Seat): boolean => all && can(role, "manage");
+export const ADDS = "Only an editor or an admin who is in for every site can add one.";
+
+/** Who may get something about a site: everybody who may open it, whoever is in longest first. Asked when something is sent, not when somebody was chosen, because a place can be gone since. */
+export const readersOf = async (siteId: string, db: Queryable = pool()): Promise<{ id: string; email: string }[]> => (await db.query(`select m.id, m.email from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id join frondsight.members m on m.id = p.member_id
+  where s.id = $1 and ${REACHES} order by p.created_at, m.email`, [siteId])).rows;
 
 /**
  * Whoever a workspace belongs to: the one who is written down, as long as they are an admin there, or else whoever has been an

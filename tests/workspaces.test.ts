@@ -228,8 +228,8 @@ describe("the people of a workspace", () => {
     expect([await people(one), await people(other)]).toEqual([["ann@example.com admin"], ["bo@example.com admin"]]); expect(await as.bo.run(() => openSite("s1")).catch(error => error.message)).toBe("This site no longer exists."); expect((await as.bo.run(() => openSite("s3"))).site.id).toBe("s3");
     expect((await Promise.all(["s1", "s2", "s3"].map(id => siteById(id)))).map(site => site!.alert_emails)).toEqual([["ann@example.com"], ["ann@example.com"], ["bo@example.com", "ann@example.com"]]);
     expect(await sql("select workspace_id from frondsight.oauth_grants")).toEqual([{ workspace_id: other }]); expect((await sql("select email from frondsight.invitations order by email")).map(row => row.email)).toEqual(["y@example.com", "z@example.com"]);
-    // A key belongs to the site. Whose it was is still known, because they still have an account.
-    expect((await siteForKey(key, "read"))?.id).toBe("s1"); expect(await sql("select created_by from frondsight.api_keys")).toEqual([{ created_by: bo.id }]);
+    // A key belongs to the site. It goes on in the name of whoever removed them, because a key does no more than its maker may.
+    expect((await siteForKey(key, "read"))?.id).toBe("s1"); expect(await sql("select created_by from frondsight.api_keys")).toEqual([{ created_by: ann.id }]);
   });
   it("lose the invitations they sent when they are no longer an admin, and keep their apps", async () => {
     const id = await workspaceIn("active"), { ann, bo, as } = await two(id); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: id }); await invite(id, bo.id, "x@example.com"); await invite(id, ann.id, "y@example.com");

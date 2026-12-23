@@ -32,10 +32,10 @@ export async function itemTitle(siteId: string, read: () => Promise<string | und
  */
 export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine" } = {}): Promise<{ member: Insider; site: Site; query: Query; range: Range }> {
   const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]);
-  const { site, role } = (await siteFor(member.id, id, true)) ?? notFound();
+  const { site, role, all } = (await siteFor(member.id, id, true)) ?? notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
-  return { member: { ...member, role }, site, query, range: await periodOf(site, timeOf(query)) };
+  return { member: { ...member, role, all }, site, query, range: await periodOf(site, timeOf(query)) };
 }
 
 export function rangeProps(range: Range, timezone: string) {

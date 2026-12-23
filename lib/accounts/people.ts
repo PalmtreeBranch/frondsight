@@ -1,5 +1,5 @@
 import { endSearch } from "../search/connection.ts";
-import { refusedText, sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
+import { mayAddSite, ownerOf, refusedText, sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
 import { can, isRole, type Right } from "../auth/roles.ts";
 import { isUuid, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
@@ -24,8 +24,8 @@ export const keysOf = (workspaceId: string) => sql<MadeKey>("select k.id, k.name
 export async function wayIn(memberId: string, workspaceId: string): Promise<string> {
   const found = await workspaceFor(memberId, workspaceId);
   if (!found) return "/";
-  const { workspace: { id }, role } = found, open = (await standing(id)).reports, site = open && (await sitesFor(memberId)).find(site => site.workspace_id === id);
-  return site ? `/${site.id}` : open && can(role, "manage") ? `/new?workspace=${id}` : `/workspace/${id}`;
+  const { workspace: { id } } = found, open = (await standing(id)).reports, site = open && (await sitesFor(memberId)).find(site => site.workspace_id === id);
+  return site ? `/${site.id}` : open && mayAddSite(found) ? `/new?workspace=${id}` : `/workspace/${id}`;
 }
 
 export interface Place { id: string; name: string; role: Role }
@@ -73,6 +73,8 @@ export async function changeRole(memberId: string, workspaceId: string, id: stri
 export const swapAddress = async (db: Queryable, workspaces: string[], email: string, next: string | null = null): Promise<string[]> => (await db.query(
   `update frondsight.sites set alert_emails = case when $3::text is null or $3 = any(alert_emails) then array_remove(alert_emails, $2) else array_replace(alert_emails, $2, $3) end
    where workspace_id = any($1::uuid[]) and $2 = any(alert_emails) returning id`, [workspaces, email, next])).rows.map(row => row.id);
+/** Keys ask each time what their maker may do, so those that go on working need one who is still there. */
+const handOver = (db: Queryable, workspaceId: string, from: string, to: string | undefined) => db.query("update frondsight.api_keys k set created_by = $3 where created_by = $2 and (workspace_id = $1 or site_id in (select id from frondsight.sites where workspace_id = $1))", [workspaceId, from, to ?? null]);
 /** Ends a place in a workspace, and with it the person's connections there. The invitations they sent end too, and one that is still open for their own address, which would be a way back in. */
 async function endPlace(db: Queryable, place: Place, person: { id: string; email: string }): Promise<{ withdrawn: string[]; sites: string[] }> {
   const withdrawn = (await db.query("delete from frondsight.invitations where workspace_id = $1 and (invited_by = $2 or email = $3) returning email", [place.id, person.id, person.email])).rows.map(row => row.email);
@@ -86,6 +88,7 @@ export async function removePerson(memberId: string, workspaceId: string, id: st
   const { withdrawn, sites } = await tx(async db => {
     const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id);
     if (person?.id === memberId) throw new Error("You cannot remove yourself.");
+    if (person) await handOver(db, place.id, person.id, memberId);
     if (person && hosted()) return endPlace(db, place, person);
     if (person) { await endSearch(db, { member: person.id }); await db.query("delete from frondsight.members where id = $1", [person.id]); }
     return { withdrawn: [], sites: [] };
@@ -102,7 +105,9 @@ export async function leave(memberId: string, workspaceId: string): Promise<{ wo
   const { name, sites } = await tx(async db => {
     const place = await hold(db, workspaceId, memberId), [me] = (await db.query(`select m.id, m.email, ${ONLY_ADMIN} as stays from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id = $2`, [place.id, memberId])).rows;
     if (me.stays) throw onlyAdmin([place.name]);
-    return { name: place.name, sites: (await endPlace(db, place, me)).sites };
+    const { sites } = await endPlace(db, place, me);
+    await handOver(db, place.id, me.id, (await ownerOf(place.id, db))?.id);
+    return { name: place.name, sites };
   });
   sites.forEach(forgetSite);
   return { workspace: name };

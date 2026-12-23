@@ -104,6 +104,9 @@ async function workspaces(words: string[], say: Say) {
   if (text) for (const { email } of await sql<{ email: string }>("select email from frondsight.members m where strpos(email, lower($1)) > 0 and not exists (select 1 from frondsight.workspace_members p where p.member_id = m.id) order by email", [text])) say(`${email} has an account and is in no workspace.`);
 }
 
+/** The names of the sites that somebody is in for, and empty when that is every one. */
+const theirSites = (row: string) => `(select string_agg(coalesce(s.name, 'a deleted site'), ', ' order by l.n) from unnest(${row}.only_sites) with ordinality as l(id, n) left join frondsight.sites s on s.id = l.id and s.workspace_id = ${row}.workspace_id) as sites`;
+
 async function workspace([id]: string[], say: Say) {
   const row = await find(id, true), now = Date.now(), { limit } = standsNow(row), use = await usageOf(row.id);
   const list = (title: string, rows: string[][]) => { if (!rows.length) return; say(""); say(title); for (const line of columns(rows.map(cells => cells.map(printable)), "  ")) say(line); };
@@ -115,8 +118,8 @@ async function workspace([id]: string[], say: Say) {
   if (agreement) say(`Agreement with ${[agreement.company, agreement.country, agreement.company_number].filter(Boolean).join(", ")}. Accepted by ${agreement.accepted_by} on ${day(agreement.accepted_at)}.`);
   if (row.customer_id) say(`Stripe: ${[row.customer_id, row.subscription_id, row.status].filter(Boolean).join(", ")}. Asked ${ago(row.checked_at, now).toLowerCase()}.`);
 
-  list("People", (await sql("select m.email, p.role, p.created_at from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email", [row.id])).map(person => [person.email, person.role, `since ${day(person.created_at)}`]));
-  list("Invited", (await sql("select i.email, i.role, i.expires_at, m.email as by from frondsight.invitations i join frondsight.members m on m.id = i.invited_by where i.workspace_id = $1 order by i.created_at", [row.id])).map(person => [person.email, person.role, `until ${day(person.expires_at)}`, `by ${person.by}`]));
+  list("People", (await sql(`select m.email, p.role, p.created_at, ${theirSites("p")} from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 order by p.created_at, m.email`, [row.id])).map(person => [person.email, person.role, `since ${day(person.created_at)}`, ...(person.sites ? [`only ${person.sites}`] : [])]));
+  list("Invited", (await sql(`select i.email, i.role, i.expires_at, m.email as by, ${theirSites("i")} from frondsight.invitations i join frondsight.members m on m.id = i.invited_by where i.workspace_id = $1 order by i.created_at`, [row.id])).map(person => [person.email, person.role, `until ${day(person.expires_at)}`, `by ${person.by}`, ...(person.sites ? [`only ${person.sites}`] : [])]));
 
   const sites = await sql("select s.id, s.name, s.closed_at, s.delete_after, last.ts from frondsight.sites s left join lateral (select e.ts from frondsight.events e where e.site_id = s.id order by e.ts desc limit 1) last on true where s.workspace_id = $1 order by s.created_at, s.id", [row.id]);
   const reads = await sql(`select site_id, 'Database ' || name as what, enabled, last_ok_at, last_error from frondsight.sources where site_id = any($1) union all select site_id, 'Stripe', true, ok_at, error from frondsight.stripe_connections where site_id = any($1) order by 1, 2`, [sites.map(site => site.id)]);
@@ -201,7 +204,7 @@ async function admin([id, address]: string[], say: Say, sure: boolean) {
   await tx(async db => {
     // The same order as everywhere: the workspace first, then its people.
     await db.query("select 1 from frondsight.workspaces where id = $1 for no key update", [id]);
-    await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin') on conflict (workspace_id, member_id) do update set role = 'admin'", [id, member.id]);
+    await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin') on conflict (workspace_id, member_id) do update set role = 'admin', only_sites = null", [id, member.id]);
   });
   say(`${email} is now an admin of ${row.name}${member.role ? "" : ", and was not in it before"}. Nobody was told by mail.`);
   const others = (await adminsOf(id)).filter(person => person.email !== email).map(person => person.email);

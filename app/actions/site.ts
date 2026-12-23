@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
 import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
-import { openSite, openWorkspace, refusedText, workspacesFor } from "@/lib/auth/access.ts";
+import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
@@ -45,8 +45,8 @@ function currency(value: unknown): string {
 /** Where a new site goes: into the workspace that was chosen, or into the only one where somebody may add a site. */
 async function placeFor(memberId: string, chosen: unknown): Promise<string> {
   if (chosen) return String(chosen);
-  const [first, second] = (await workspacesFor(memberId)).filter(place => can(place.role, "manage"));
-  if (!first) throw new Error("Only an editor or an admin who is in for every site can add one.");
+  const [first, second] = (await workspacesFor(memberId)).filter(mayAddSite);
+  if (!first) throw new Error(ADDS);
   if (second) throw new Error("Choose the workspace that the site belongs to.");
   return first.id;
 }
@@ -133,7 +133,7 @@ export async function deleteSite(id: string, typed: string) {
     if (word(typed, 100) !== site.name) throw new Error(`Write "${site.name}" to confirm.`);
     // A service keeps it for some days, in case it was a mistake.
     if (hosted()) return closeSite(site.id, member.email);
-    await tx(async db => { await endSearch(db, { sites: [site.id] }); await db.query("delete from frondsight.sites where id = $1", [site.id]); }); forgetSite(site.id);
+    await tx(async db => { await outOfLists(db, [site.id]); await endSearch(db, { sites: [site.id] }); await db.query("delete from frondsight.sites where id = $1", [site.id]); }); forgetSite(site.id);
   });
   if (result.ok) redirect("/");
   return result;

@@ -2,7 +2,7 @@ import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { lockedText, standing } from "../workspace/standing.ts";
 import { NOT_OFFERED, type Workspace } from "../workspace/workspaces.ts";
-import { refusedText, siteFor, workspaceFor, type Insider, type Role } from "./rights.ts";
+import { ADDS, refusedText, siteFor, whomToAsk, workspaceFor, type Insider, type Role } from "./rights.ts";
 import { can, type Right } from "./roles.ts";
 import { requireMember } from "./session.ts";
 
@@ -30,11 +30,13 @@ export async function openSite(siteId: string, needed?: Right, options?: { locke
   const member = await requireMember(), found = await siteFor(member.id, siteId, true);
   if (!found) throw new Error("This site no longer exists.");
   await enter(found.site.workspace_id, found.role, needed, options);
-  return { member: { ...member, role: found.role }, site: found.site };
+  return { member: { ...member, role: found.role, all: found.all }, site: found.site };
 }
 export async function openWorkspace(workspaceId: string, needed?: Right, options?: { locked?: "fine" }): Promise<{ member: Insider; workspace: Workspace }> {
   const member = await requireMember(), found = await workspaceFor(member.id, workspaceId);
   if (!found) throw new Error("This workspace no longer exists.");
   await enter(found.workspace.id, found.role, needed, options);
-  return { member: { ...member, role: found.role }, workspace: found.workspace };
+  // What is about the workspace itself is for those who are in for all of it. Below an admin, who always is, that is adding a site.
+  if (needed && !found.all) throw new Error(`${ADDS}${await whomToAsk(found.workspace.id)}`);
+  return { member: { ...member, role: found.role, all: found.all }, workspace: found.workspace };
 }

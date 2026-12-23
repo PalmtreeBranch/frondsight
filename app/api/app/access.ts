@@ -17,13 +17,13 @@ export async function forMember(params: Promise<{ site: string }>, work: (site: 
   if (!member) return json({ error: "Sign in again." }, 401);
   const found = await siteFor(member.id, (await params).site);
   if (!found) return json({ error: "This site no longer exists." }, 404);
-  const { site, role } = found;
+  const { site, role, all } = found;
   if (options.right && !can(role, options.right)) return json({ error: await refusedText(site.workspace_id, options.right) }, 403);
   try {
     const now = await standing(site.workspace_id);
     if (!now.reports && options.locked !== "fine") return json({ error: lockedText(now) }, 402);
     if (hosted() && !options.free && !limits.pages.allow(site.workspace_id)) throw new Busy();
-    const result = await work(site, { ...member, role });
+    const result = await work(site, { ...member, role, all });
     return result instanceof Response ? result : json(result);
   } catch (error) {
     if (isBusy(error)) return json({ error: error.message }, 503, { "retry-after": "10" });
