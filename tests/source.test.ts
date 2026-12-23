@@ -232,6 +232,8 @@ describe("a database that a customer gave the address of", () => {
     back(); expect((await syncSource(id)).error).toMatch(/^This database was connected by its address, and only a hosted install keeps those/);
     const { last_ok_at } = await row(id); expect(last_ok_at).toEqual(expect.any(Date));
     await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect(await row(id)).toMatchObject({ last_ok_at, wanted_at: null }); expect((await syncSource(id)).error).toBeUndefined();
+    // Whoever runs it can connect the same one twice, as ever.
+    await addSource("own", { name: "Twice", mapping, url_env: "SOURCE_CRM_URL" }); expect((await listSources("own")).map(source => source.name)).toEqual(["CRM", "Twice"]);
   });
 
   it("is connected to a site once, however it is written, and to another site as well", async () => {
