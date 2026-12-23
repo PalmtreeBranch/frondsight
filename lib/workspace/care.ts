@@ -98,6 +98,8 @@ async function tidy(now: Date): Promise<void> {
     ["delete from frondsight.trials where used_at < $1::timestamptz - $2::int * interval '1 month'", now, TRIALS_MONTHS],
     ["delete from frondsight.agreements where workspace_deleted_at < $1::timestamptz - $2::int * interval '1 year'", now, AGREEMENT_YEARS],
     ["delete from frondsight.operator_notes where sent_at < $1", later(now, -90)],
+    // What a process had claimed when it died, with the id of a customer in its name. Other rows in there are dates that somebody looks at.
+    ["delete from frondsight.leases where name ~ '^(billing|notice|rules|stripe|sync):' and until < $1", later(now, -1)],
     ["update frondsight.members m set alone_since = case when alone_since is null then $1::timestamptz end where (alone_since is null) <> exists (select 1 from frondsight.workspace_members p where p.member_id = m.id)", now],
   ];
   // A backup that is put back brings back what was deleted since, so this is known for as long as there is one.
