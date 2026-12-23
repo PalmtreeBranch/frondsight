@@ -157,10 +157,11 @@ To make them one, name the domains on the script tag, and use the same tag on al
 
 List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. The page also says when visitors agreed and your site has hosts that are not named. Your banner has to name all of these domains, because a yes on one of them holds on the others.
 
-When somebody who agreed clicks a link to another of these domains, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
+When somebody who agreed clicks a link to another of these domains, or sends a form there, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 
 - Put the script in the head of these pages, above the scripts of your app. Then the id is gone before the app reads its address. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
 - A site that sends no referrer cannot join them. The same goes for a link with `rel="noreferrer"`.
+- Link to the other domain itself. Where a link leads to a page of `www` that your server sends on to `app`, the script sees only the first address, and nothing goes along.
 - Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
 - Somebody who said no on the other domain, or whose browser sends Global Privacy Control, stays a stranger there. For that, call `frondsight("consent", false)` on every page while your banner says no.
 - Taking a yes back works on one host only, the one where it is done. So let your banner pass the answer on to all of these domains. While one of them still has the id, a link from there brings it back.

@@ -264,6 +264,11 @@ describe("one person on two hosts", () => {
     for (const to of ["https://example.org/", "https://blog.example.org/a"]) { const other = link(to); page.fire("auxclick", { ...other.event, button: 1 }); expect(other.a.href).toMatch(/#frondsight_id_s1_/); }
     for (const to of ["https://www.example.com/b", "https://badexample.com/", "https://example.com.evil.example/", "mailto:a@example.com"]) { const other = link(to); page.fire("click", other.event); expect(other.a.href).toBe(to); }
   });
+  it("goes along with a form that leads to the other host, and with no other form", () => {
+    const page = open("https://www.example.com/", { data: hosts, storage: agreed() }), sends = (action?: string) => { const form = el("form", action === undefined ? {} : { action }); page.fire("submit", { target: form }); return form; };
+    const form = sends("https://app.example.com/signup?plan=pro"); expect(form.getAttribute("action")).toMatch(new RegExp(`^https://app\\.example\\.com/signup\\?plan=pro#frondsight_id_s1_${id}_[0-9a-z]+$`)); page.pass(1_000); expect(form.getAttribute("action")).toBe("https://app.example.com/signup?plan=pro");
+    for (const to of [undefined, "", "/search", "https://www.example.com/search", "https://lists.example.net/join"]) expect(sends(to).getAttribute("action")).toBe(to ?? null);
+  });
   it("knows the domains however somebody writes them into the tag, and no name that is less than a domain", () => {
     const page = open("https://www.example.com/", { data: { hosts: " https://Example.com/shop, .example.org *.example.net åre.example com localhost" }, storage: agreed() }), goes = (to: string) => page.api("link", to) !== to;
     for (const to of ["https://app.example.com/", "https://example.org/", "https://a.example.net/", "https://xn--re-xia.example/", "https://blog.åre.example/"]) expect(goes(to), to).toBe(true); for (const to of ["https://other.com/", "http://localhost/", "https://example/"]) expect(goes(to), to).toBe(false);

@@ -109,16 +109,15 @@ export default function second(send: Send, data: Record<string, string | undefin
     return part && counted === false ? `${path}%23${scrub(part[1])}` : path;
   };
   if (hosts.length) {
-    const lend = (event: MouseEvent) => {
-      const target = event.target as Element, link = target.closest && target.closest("a[href]") as HTMLAnchorElement | null;
-      if (!link || event.button > 1) return;
-      const before = link.getAttribute("href")!, address = lent(link.href);
-      if (address === link.href) return;
-      link.href = address;
-      // Not at once, because some pages go there a moment later by themselves. A link that is copied afterwards has nothing in it.
-      setTimeout(() => { if (link.href === address) link.setAttribute("href", before); }, 1_000);
+    /** A link or a form has the id for one second. Not shorter, because some pages go there a moment later by themselves. A link that is copied afterwards has nothing in it. */
+    const lend = (from: Element | null, name: "href" | "action") => {
+      const before = from && from.getAttribute(name), there = before && tried(() => new URL(before, document.baseURI).href), address = there && lent(there);
+      if (!address || address === there) return;
+      from.setAttribute(name, address);
+      setTimeout(() => { if (from.getAttribute(name) === address) from.setAttribute(name, before); }, 1_000);
     };
-    addEventListener("click", lend, true); addEventListener("auxclick", lend, true);
+    const clicked = (event: MouseEvent) => { const target = event.target as Element; if (event.button < 2 && target.closest) lend(target.closest("a[href]"), "href"); };
+    addEventListener("click", clicked, true); addEventListener("auxclick", clicked, true); addEventListener("submit", event => lend(event.target as Element, "action"), true);
   }
 
   // What the marks of an ad say, for the ad accounts that take a file with them. It leaves the browser only after a yes.
