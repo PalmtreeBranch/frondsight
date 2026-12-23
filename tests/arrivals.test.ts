@@ -6,7 +6,8 @@ import { saveSite } from "../app/actions/site.ts";
 import { POST as openErase } from "../app/api/v1/erase/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { conversionFile } from "../lib/ads/conversions.ts";
-import { brought } from "../lib/chores/arrivals.ts";
+import { alone, brought } from "../lib/chores/arrivals.ts";
+import { runChores } from "../lib/chores/run.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
@@ -414,6 +415,85 @@ describe("who somebody is", () => {
     expect(await sql("select id, created_at, first_seen_at, channel, landing_path from frondsight.accounts order by id")).toEqual([
       { id: "u1", created_at: new Date(at), first_seen_at: new Date(at), channel: "Paid search", landing_path: "/ad" }, { id: "u2", created_at: null, first_seen_at: new Date(at), channel: null, landing_path: null }]);
     expect((await visits()).map(([, account]) => account)).toEqual(["u1", "u1", "u2"]);
+  });
+
+  describe("with a past from before users were accounts", () => {
+    /** As it was before: nothing that only names a user makes an account. */
+    const before = (id = "s1") => makeSite(id, { own_accounts: true });
+    const now = async (site: Site) => { await sql("update frondsight.sites set own_accounts = false where id = $1", [site.id]); return { ...site, own_accounts: false }; };
+    const work = (site: Site, state = {}, signal = new AbortController().signal) => alone.run(site, { state, now: new Date(), signal });
+
+    it("becomes one in the background, with all they did, their source and the day they began", async () => {
+      const old = await before(), laptop = browser(old), phone = browser(old, { ip: "5.6.7.8" });
+      await laptop("10:00", "$pageview", AD); await laptop("10:05", SIGNUP, { uid: "u1" });
+      await recordIdentify(old, { userId: "u1", userProps: { role: "owner" } }, LATER);
+      await recordServerEvents(old, [{ event: "project_created", userId: "u1", timestamp: "2026-12-01T11:00:00Z" }], LATER);
+      await recordLeads(old, [{ id: "demo", kind: "Demo request", userId: "u1", timestamp: "2026-12-01T12:00:00Z" }], LATER);
+      // One who was here and never signed up, one whose signup only the server told, and one whom somebody erased as an account.
+      await phone("10:00", "$pageview", { uid: "2" }); await recordServerEvents(old, [{ event: SIGNUP, userId: "u3", timestamp: "2026-12-02T08:00:00Z" }], LATER); await phone("15:00", "$pageview", { uid: "u4" });
+      await insert("erased", { site_id: "s1", kind: "account", hash: (await import("../lib/ingest/erase.ts")).mark("s1", "account", "u4") });
+      expect(await accounts()).toEqual([]);
+      const site = await now(old);
+      expect(await work(site)).toEqual({ state: { id: "" }, again: 1_440 });
+      expect(await sql("select id, is_user, created_at, first_seen_at, last_seen_at, channel, utm_campaign, props, trusted_keys from frondsight.accounts order by id")).toEqual([
+        { id: "2", is_user: true, created_at: null, first_seen_at: at("2026-12-01T10:00:00Z"), last_seen_at: at("2026-12-01T10:00:00Z"), channel: null, utm_campaign: null, props: {}, trusted_keys: [] },
+        { id: "u1", is_user: true, created_at: at("2026-12-01T10:05:00Z"), first_seen_at: at("2026-12-01T10:05:00Z"), last_seen_at: LATER, channel: "Paid search", utm_campaign: "spring", props: { role: "owner" }, trusted_keys: ["role"] },
+        { id: "u3", is_user: true, created_at: at("2026-12-02T08:00:00Z"), first_seen_at: at("2026-12-02T08:00:00Z"), last_seen_at: at("2026-12-02T08:00:00Z"), channel: null, utm_campaign: null, props: {}, trusted_keys: [] }]);
+      expect(await visits()).toEqual([["2", "2"], ["u1", "u1"], ["u4", null]]);
+      expect(await sql("select name, user_id, account_id from frondsight.events where name <> '$pageview' order by ts")).toEqual([
+        { name: SIGNUP, user_id: "u1", account_id: "u1" }, { name: "project_created", user_id: "u1", account_id: "u1" }, { name: "lead", user_id: "u1", account_id: "u1" }, { name: SIGNUP, user_id: "u3", account_id: "u3" }]);
+      expect(await sql("select id, account_id from frondsight.leads")).toEqual([{ id: "s:demo", account_id: "u1" }]);
+      expect(await sql("select id, account_id from frondsight.users order by id")).toEqual([{ id: "2", account_id: "2" }, { id: "u1", account_id: "u1" }, { id: "u3", account_id: "u3" }, { id: "u4", account_id: null }]);
+      const report = await sourceReport(site, resolveRange({ from: "2026-11-25", to: "2026-12-20" }, site.timezone, LATER), { by: "channel" });
+      expect(report.rows[0]).toMatchObject({ value: "Paid search", signups: 1 }); expect(report.totals.signups).toBe(2);
+      // Once more finds nothing to do, and changes nothing.
+      const all = () => sql("select * from frondsight.accounts order by id"), were = await all(); await work(site); expect(await all()).toEqual(were);
+    });
+
+    it("comes along at once when they come back first, also what only their server said", async () => {
+      const old = await before(); await recordServerEvents(old, [{ event: SIGNUP, userId: "u1", timestamp: "2026-12-01T09:00:00Z" }], LATER); await recordLeads(old, [{ id: "demo", kind: "Demo request", userId: "u1", timestamp: "2026-12-01T08:00:00Z", attribution: { utm_source: "google", utm_medium: "cpc" } }], LATER);
+      const site = await now(old); await browser(site)("10:00", "$pageview", { uid: "u1" });
+      expect(await account("u1")).toMatchObject({ is_user: true, created_at: at("2026-12-01T09:00:00Z"), channel: "Paid search", attributed_by: "lead" });
+      expect(await sql("select count(*)::int as n from frondsight.events where account_id is null")).toEqual([{ n: 0 }]); expect(await sql("select account_id from frondsight.leads")).toEqual([{ account_id: "u1" }]);
+    });
+
+    it("goes into the company that is named for them, and nobody becomes one where people share accounts", async () => {
+      const old = await before(); await browser(old)("10:00", SIGNUP, { uid: "u1" }); await browser(old, { ip: "5.6.7.8" })("10:00", SIGNUP, { uid: "u2" });
+      expect(await work(old)).toEqual({ state: { id: "" }, again: 1_440 }); expect(await accounts()).toEqual([]);
+      const site = await now(old); await work(site); await recordIdentify(site, { accountId: "acme", userId: "u1" }, LATER);
+      expect(await accounts()).toEqual(["acme", "u2 (user)"]); expect((await account("acme")).created_at).toEqual(at("2026-12-01T10:00:00Z"));
+    });
+
+    it("leaves the user with number 12 apart from the account with number 12, and joins the two where an id is no chance", async () => {
+      const site = await now(await before()), long = "018f3c1e-77aa"; for (const id of ["12", long]) { await insert("accounts", { site_id: "s1", id }); await insert("users", { site_id: "s1", id, first_seen_at: LATER, last_seen_at: LATER }); }
+      await work(site); expect(await sql("select id, account_id from frondsight.users order by id")).toEqual([{ id: long, account_id: long }, { id: "12", account_id: null }].sort((a, b) => (a.id < b.id ? -1 : 1)));
+      expect(await accounts()).toEqual([long, "12"].sort());
+      // An admin has said that each user is one.
+      await sql("update frondsight.sites set accounts_fixed = true"); await work(site); expect((await userOf("12")).account_id).toBe("12");
+    });
+
+    it("is done in pieces for whoever did a lot, stops when the time is up, and leaves what others did in the same visit to them", async () => {
+      const site = await now(await before()), day = "2026-11-01T09:00:00Z";
+      await sql("insert into frondsight.users (site_id, id, first_seen_at, last_seen_at) select 's1', id, $1, $1 from unnest(array['busy', 'other']) id", [day]);
+      await sql("insert into frondsight.sessions (id, site_id, visitor_id, user_id, started_at, last_at, entry_path, channel) select gen_random_uuid(), 's1', 'd' || n, 'busy', $1::timestamptz + n * interval '31 minutes', $1::timestamptz + n * interval '31 minutes', '/', 'Direct' from generate_series(1, 2300) n", [day]);
+      await sql("insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id) select 's1', started_at, 'opened', 'browser', visitor_id, id, case n when 1 then 'busy' when 2 then 'other' end from frondsight.sessions, generate_series(1, 3) n");
+      await sql("insert into frondsight.events (site_id, ts, name, source, user_id) select 's1', $1::timestamptz + n * interval '1 minute', 'called', 'server', 'busy' from generate_series(1, 9000) n", [day]);
+      const end = new AbortController(); end.abort(); expect(await work(site, { id: "a" }, end.signal)).toEqual({ state: { id: "a" }, again: 0 }); expect(await accounts()).toEqual([]);
+      expect(await work(site)).toEqual({ state: { id: "" }, again: 1_440 });
+      expect(await sql("select account_id, count(*)::int as n from frondsight.sessions group by 1")).toEqual([{ account_id: "busy", n: 2300 }]);
+      expect(await sql("select account_id, user_id, count(*)::int as n from frondsight.events group by 1, 2 order by 1, 2")).toEqual([{ account_id: "busy", user_id: "busy", n: 11_300 }, { account_id: "busy", user_id: null, n: 2300 }, { account_id: "other", user_id: "other", n: 2300 }]);
+      expect(await sql("select id, account_id from frondsight.users order by id")).toEqual([{ id: "busy", account_id: "busy" }, { id: "other", account_id: "other" }]);
+    });
+
+    it("is only looked for where there is somebody, and adds to the room that a customer fills", async () => {
+      back = hostedOn(); const [one, two, three] = [await before("s1"), await before("s2"), await makeSite("s3")];
+      for (const site of [one, two, three]) await browser(site)("10:00", SIGNUP, { uid: "u1" });
+      await now(one); await runChores("quick", { chores: [alone as never], fresh: true });
+      expect(await sql("select site_id from frondsight.chores where id = 'users'")).toEqual([{ site_id: "s1" }]);
+      await sql("update frondsight.chores set next_at = now()"); await runChores("quick", { chores: [alone as never], fresh: true });
+      expect(await sql("select site_id, id from frondsight.accounts order by 1")).toEqual([{ site_id: "s1", id: "u1" }, { site_id: "s3", id: "u1" }]);
+      await runChores("quick", { chores: [alone as never], fresh: true }); expect(await sql("select site_id from frondsight.chores where id = 'users'")).toEqual([]);
+    });
   });
 
   it("is told more about by a page, but nothing that is there is changed", async () => {

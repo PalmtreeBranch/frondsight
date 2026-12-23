@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { grown, tallyRoom } from "../usage/meter.ts";
+import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { BROUGHT, NO_SOURCE, ORIGIN, visitOrigin } from "./origin.ts";
 import type { Props } from "./privacy.ts";
 
@@ -111,20 +111,60 @@ export async function touchUser(db: Queryable, siteId: string, touch: UserTouch)
   if (rows[0]?.free && rows[0].account) await bring(db, siteId, touch.id, rows[0].account);
 }
 
-/** What somebody did before anybody had said which account they are in belongs to it as well. So the account is as old as that, and nobody who comes back looks new. */
+/**
+ * What somebody did before anybody had said which account they are in belongs to it as well, in their visits and on your server.
+ * So the account is as old as that, and nobody who comes back looks new. A visit from before can hold what somebody else did
+ * who signed in after them, and that is not theirs.
+ */
 async function bring(db: Queryable, siteId: string, userId: string, accountId: string) {
   const visits = (await db.query("update frondsight.sessions set account_id = $3 where site_id = $1 and user_id = $2 and account_id is null returning id", [siteId, userId, accountId])).rows.map(row => row.id as string);
-  if (visits.length) for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and session_id = any($2) and account_id is null`, [siteId, visits, accountId]);
-  await db.query(
-    `update frondsight.accounts a set first_seen_at = least(a.first_seen_at, u.first_seen_at),
-       created_at = least(a.created_at, (select min(e.ts) from frondsight.events e where e.site_id = $1 and e.session_id = any($2) and e.name = (select signup_event from frondsight.sites where id = $1)))
-     from frondsight.users u where a.site_id = $1 and a.id = $3 and u.site_id = $1 and u.id = $4`, [siteId, visits, accountId, userId]);
-  if (visits.length) await attributeAccounts(db, siteId, accountId);
+  const { rows: [{ began, leads }] } = await db.query(
+    `with moved as (update frondsight.events set account_id = $3 where site_id = $1 and id = any(array(select id from frondsight.events where site_id = $1 and user_id = $2 and account_id is null
+         union all select id from frondsight.events where site_id = $1 and session_id = any($4) and user_id is null and account_id is null)) returning name, ts, dedupe_key)
+     select min(ts) filter (where name = (select signup_event from frondsight.sites where id = $1)) as began, coalesce(array_agg(substr(dedupe_key, 3)) filter (where ${OF_LEAD}), '{}') as leads from moved`, [siteId, userId, accountId, visits]);
+  if (leads.length) await db.query("update frondsight.leads set account_id = $3 where site_id = $1 and id = any($2) and account_id is null", [siteId, leads, accountId]);
+  await db.query("update frondsight.accounts a set first_seen_at = least(a.first_seen_at, u.first_seen_at), created_at = least(a.created_at, $4::timestamptz) from frondsight.users u where a.site_id = $1 and a.id = $3 and u.site_id = $1 and u.id = $2", [siteId, userId, accountId, began]);
+  if (visits.length || began || leads.length) await attributeAccounts(db, siteId, accountId);
 }
+/** Every lead stands among the events too, under its own id. */
+const OF_LEAD = "name = 'lead' and starts_with(dedupe_key, 'l:')";
 /** Puts somebody who is in no account into this one. */
 export async function settle(db: Queryable, siteId: string, userId: string, accountId: string) {
   const { rows } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.id = $2 and u.account_id is null returning ${grown("users", "u", "before.id = u.id")}`, [siteId, userId, accountId]);
   if (rows.length) { tallyRoom(db, rows[0].grown); await bring(db, siteId, userId, accountId); }
+}
+
+/** How many people one step is about, and how much of what they did it takes at once, so that a visit of one of them hardly waits. */
+const STEP = { people: 200, visits: 1_000, events: 5_000 };
+/**
+ * Makes an account of each user from before that was done, where people do not share accounts: with all they did, and with the
+ * day they began when their signup is known. `after` is the user up to whom that is done. It gives back where it stands, and
+ * null once everybody had their turn. Who has a long past takes several steps, and is in no account until the last one.
+ */
+export async function eachAnAccount(db: Queryable, siteId: string, after: string, gone: (ids: string[]) => Promise<(id: string) => boolean>): Promise<string | null> {
+  const { rows } = await db.query(
+    `select u.id, a.id is null or a.is_user or s.accounts_fixed or length(a.id) >= ${UNIQUE_FROM} as theirs from frondsight.sites s join frondsight.users u on u.site_id = s.id left join frondsight.accounts a on a.site_id = u.site_id and a.id = u.id
+     where s.id = $1 and not s.own_accounts and u.account_id is null and u.id > $2 order by u.id limit ${STEP.people}`, [siteId, after]);
+  if (!rows.length) return null;
+  const erased = await gone(rows.map(row => row.id)), people = rows.filter(row => row.theirs && !erased(row.id)).map(row => row.id as string);
+  if (people.length) {
+    const { rows: made } = await db.query(
+      `insert into frondsight.accounts as a (site_id, id, is_user, props, trusted_keys, first_seen_at, last_seen_at) select u.site_id, u.id, true, u.props, array(select jsonb_object_keys(u.props)), u.first_seen_at, u.last_seen_at
+       from frondsight.users u where u.site_id = $1 and u.id = any($2) order by u.id on conflict do nothing returning ${sizeOf("accounts", "a")} as bytes`, [siteId, people]);
+    tallyRoom(db, made.reduce((sum, row) => sum + row.bytes, 0));
+    const visits = (await db.query(`update frondsight.sessions set account_id = user_id where site_id = $1 and id = any(array(select id from frondsight.sessions where site_id = $1 and user_id = any($2) and account_id is null limit ${STEP.visits})) returning id`, [siteId, people])).rows.map(row => row.id as string);
+    await db.query("update frondsight.events e set account_id = s.account_id from frondsight.sessions s where s.site_id = $1 and s.id = any($2) and e.site_id = $1 and e.session_id = s.id and e.account_id is null and e.user_id is null", [siteId, visits]);
+    const { rowCount } = await db.query(`update frondsight.events set account_id = user_id where site_id = $1 and id = any(array(select id from frondsight.events where site_id = $1 and user_id = any($2) and account_id is null limit ${STEP.events}))`, [siteId, people]);
+    if (visits.length === STEP.visits || rowCount === STEP.events) return after;
+    await db.query(`update frondsight.leads l set account_id = e.account_id from (select account_id, substr(dedupe_key, 3) as id from frondsight.events where site_id = $1 and account_id = any($2) and ${OF_LEAD}) e where l.site_id = $1 and l.id = e.id and l.account_id is null`, [siteId, people]);
+    const { rows: settled } = await db.query(`update frondsight.users u set account_id = u.id where u.site_id = $1 and u.id = any($2) and u.account_id is null returning ${grown("users", "u", "before.id = u.id")}`, [siteId, people]);
+    tallyRoom(db, settled.reduce((sum, row) => sum + row.grown, 0));
+    await db.query(
+      `update frondsight.accounts a set created_at = least(a.created_at, b.at), first_seen_at = least(a.first_seen_at, u.first_seen_at) from frondsight.users u left join lateral (select min(e.ts) as at from frondsight.events e
+         where e.site_id = $1 and e.account_id = u.id and e.name = (select signup_event from frondsight.sites where id = $1)) b on true where a.site_id = $1 and a.id = u.id and u.site_id = $1 and u.id = any($2)`, [siteId, people]);
+    await attributeAccounts(db, siteId, people);
+  }
+  return rows.at(-1)!.id;
 }
 
 /** What happened in one batch, gathered per account and per person so that each row is written once. */
