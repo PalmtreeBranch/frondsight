@@ -234,6 +234,12 @@ describe("the rate for a day", () => {
 
 describe("the chore", () => {
   const run = () => chore.run(null, { state: {}, now: at("2026-12-23T09:00:00Z"), signal: AbortSignal.timeout(20_000) });
+  it("calls whoever waits for the first rates, and nobody afterwards", async () => {
+    await bank([[FIRST, { USD: "1.1789" }], ...daysOf("2026-09-01", "2026-12-22")]); await makeSite("s1", { convert: true }); const put = () => sql("insert into frondsight.chores (id, site_id, next_at) values ('money', 's1', '2100-01-01') on conflict (id, coalesce(site_id, '')) do update set next_at = excluded.next_at");
+    const due = async () => (await sql("select next_at < '2100-01-01' as due from frondsight.chores where id = 'money'"))[0].due;
+    await put(); await run(); expect(await due()).toBe(true);
+    await put(); await run(); expect(await due()).toBe(false);
+  });
   it("asks nobody on an install of your own until somebody wants it", async () => {
     const seen = await bank([[FIRST, { USD: "1.1789" }], ...daysOf("2026-09-01", "2026-12-22")]);
     await makeSite("s1"); await run();
