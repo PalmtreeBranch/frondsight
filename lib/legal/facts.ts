@@ -48,14 +48,14 @@ export function facts() {
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
-    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner. Accounts, leads and subscriptions take from that room too.`),
+    size: withPlans(`Every event of a plan has room for ${EVENT_KB} kB, on average over the month. When yours are larger, the month is full sooner. Accounts, people, leads, subscriptions and ad spend take from that room too.`),
     slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one address."),
-    gaps: withPlans("When something was left out, your reports name the days."),
+    gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),
     room: "A workspace has room for 50 sites and 50 people.",
     people: "Everybody in a workspace sees all of its sites.",
 
     // Keeping, leaving and deleting.
-    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Payments, subscriptions, leads and accounts stay until you delete them.`,
+    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,
     ended: withPlans(`When a trial or a plan is over, the reports close. We go on collecting for ${many(COLLECT_DAYS, "day")} and keep your data for ${KEEP_DAYS}, so you can come back or take it with you.`),
     leave: paid ? `You can leave on any day. Cancel your plan, and your data can be downloaded for ${many(KEEP_DAYS, "day")} after it ends. Delete your workspace, and it goes sooner.` : "You can leave on any day. Download your data, and delete your workspace.",
     export: "An admin can download the data of a site on any day, one file for each kind of data, with every value as it is stored. FrondSight cannot read these files back in yet.",

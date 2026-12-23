@@ -58,7 +58,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
         part("kinds", "Categories of personal data processed",
           lines({
             Visits: "The time, the path of each page, the name of your site, the site a visitor came from, campaign tags and the kind of ad click, the country, the kind of device, the browser and the system. An id for the visitor that is new every day. An id that stays, only for visitors who agreed to it and when you tell us so. Which person and which account a visit belongs to, once your site says who is signed in.",
-            Events: "What you track: a name, an id, a time, a page, an amount with its currency, and up to 30 properties that you choose. The visit, the person and the account that it belongs to.",
+            Events: "What you track: a name, an id, a time, a page, an amount with its currency, and up to 30 properties that you choose. From its visit, the country, the kind of device and how the visitor found you. The visit, the person and the account that it belongs to.",
             Accounts: "The id that you give a customer, the properties that you send with it, when it was made, when it was seen first and last, how it found you (the site or the campaign, and the page where it arrived), and whether you leave it out of your reports.",
             People: "The id that you give a person, the account that they belong to, the properties that you send, and when they were seen first and last.",
             Leads: "An id, the kind, the time, the page, a status, properties that you choose, the site or the campaign that it came from, and the visit, the person and the account that it belongs to.",
@@ -79,7 +79,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "To show you how your sites and products are found, used and paid for. We use the data for nothing else. We do not tie it to the data of other customers, show nobody advertising because of it, and do not sell it."),
         part("duration", "Duration of the processing",
           "We handle data for as long as your workspace exists.",
-          `${f.history} Every event with an amount counts as a payment here. People who have not been seen for that long, and have no events left, are deleted too.`,
+          `${f.history} Every event with an amount counts as a payment here. People who have not been seen for that long, and have no events left, are deleted too. Ad spend, alerts and what you set up go when you delete them, and at the latest with the site.`,
           paid && `When a trial or a plan is over and no other one begins, we go on collecting for ${many(COLLECT_DAYS, "day")} and delete the workspace after ${KEEP_DAYS}.`,
           `${f.deleting} ${f.backups} When a workspace has been deleted, we confirm it to its admins by email.`,
           "The marks of what you erased stay until the site is deleted."),

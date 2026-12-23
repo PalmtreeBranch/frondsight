@@ -31,7 +31,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         "FrondSight counts the visits to your sites, ties them to your customers, and shows in its reports where customers come from, what they do and what they pay. What it can do is what you find in the app. We go on changing it, and now and then something goes away.",
         `Your workspace holds your sites and your people${paid ? ", and it has one plan" : ""}. ${f.room} Other things have limits too, such as databases, keys and alerts. The app tells you when you reach one.`,
         "We work to keep the service running, but we do not promise that it is there at every moment.",
-        `${f.blocked} Use the reports to make decisions, and not as your books.`,
+        `${f.blocked} As a guard against floods, what comes far too fast from one address, or for your whole workspace, is turned away. Use the reports to make decisions, and not as your books.`,
         "The code of FrondSight is public and has licences of its own. This contract does not change them."),
 
       part("team", "You and your team",
@@ -88,7 +88,8 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("moving", "Taking your data with you",
         `${f.export}${paid ? " That also works while the reports are closed." : ""} Do it before you delete a site or the workspace, because it is closed from then on.`,
-        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, people, accounts, leads, subscriptions, changes of subscriptions, Stripe customers, ad spend, campaign links, campaigns, channel rules, funnels, alerts, and the settings of the site. What is secret is left out, such as keys and the address of your database.",
+        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers in Stripe, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, how your own database is read, and the settings of the site.",
+        "Two things are not in them: what is secret, such as keys and the address of your database, and what only the service itself needs, such as how far a table was read, how many events were counted, and the marks of what you erased.",
         "Moving to another service costs nothing here, and you do not have to tell us before."),
 
       part("data", "Your data",
