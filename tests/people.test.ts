@@ -2,7 +2,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
-import { everything, inBetween, together, wherever } from "./races.ts";
+import { everything, inBetween, together, wherever, whileItWaits } from "./races.ts";
 import { accountPage, deleteAccount } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress } from "../lib/accounts/address.ts";
 import { accept, decline, invitationsFor, invite, inviteAgain, join, joinPage, openInvitations, withdraw } from "../lib/accounts/invitations.ts";
@@ -47,6 +47,23 @@ describe("an invitation", () => {
     expect((open.expires_at.getTime() - open.created_at.getTime()) / 86_400_000).toBeCloseTo(7, 5);
     expect(await sql("select token_hash, invited_by from frondsight.invitations")).toEqual([{ token_hash: sha256(token), invited_by: boss.id }]);
     expect(JSON.stringify(open)).not.toContain(token); expect(JSON.stringify(open)).not.toContain(sha256(token));
+  });
+  it("says who invites into what and what to do, and what a customer typed in it is nothing but text", async () => {
+    const { workspace, boss } = await team("active", `Pay” now, "Acme" <b>AB</b> evil.example 0800 123.456 ❤️`), shown = "Pay' now, 'Acme' <b>AB</b> evil.example 0800 123.456 ❤️";
+    await asked(boss, workspace, "new@example.com", "admin"); await asked(boss, workspace, "sam@example.com", "viewer");
+    const [admin, viewer] = box.letters, seen = (text: string) => text.replaceAll("\u200c", ""), [body, foot] = seen(admin.text).split("\n--\n");
+    expect([admin.headers.subject, admin.headers.from, admin.headers["reply-to"]]).toEqual(["You are invited to a workspace on FrondSight", "FrondSight <stats@example.com>", "support@example.com"]);
+    // The quotation marks around the name are the only ones, so the name cannot go on as a sentence of ours.
+    expect(body.startsWith(`boss@example.com invites you to the workspace “${shown}” on FrondSight, which shows how people use a website or an app.`)).toBe(true);
+    expect(body).toContain("- The link works once, for 7 days, and only for this address."); expect(body).toContain("- If you did not expect this, do nothing. You are not in the workspace until you accept.");
+    expect(foot).toContain("You get this because boss@example.com gave us your address to invite you. It is deleted at once when you decline, and after 7 days without an answer.");
+    expect([admin, viewer].map(letter => /- (As an? .+)/.exec(letter.text)![1])).toEqual(["As an admin you can read every report of the workspace, and change its sites, its people and its plan.", "As a viewer you can read every report of the workspace."]);
+    for (const { text, html } of [admin, viewer]) {
+      expect(html).toContain("&lt;b&gt;"); expect(html).not.toContain("<b>");
+      // No mail program finds an address or a number in it. The only links are ours.
+      expect(text + html).not.toMatch(/evil\.example|123\.456/);
+      expect([...text.matchAll(/https?:\/\/[^\s)]+/g), ...html.matchAll(/(?<=href=")[^"]*/g)].map(link => link[0].replace(/[\w-]{43}$/, "...")).sort()).toEqual(["https://stats.example.com/join?token=...", "https://stats.example.com/join?token=...", "https://stats.example.com/privacy", "https://stats.example.com/privacy"]);
+    }
   });
   it("looks the same to the admin whether there is an account or not, with the same mail and the same work", async () => {
     const { workspace, boss } = await team(), work = vi.spyOn(pool(), "query"), seen: unknown[] = [];
@@ -246,6 +263,8 @@ describe("sending an invitation", () => {
     await expect(invite(boss.id, workspace, { email: "c@example.com", role: "viewer" })).rejects.toThrow(FULL);
     await sql("update frondsight.invitations set expires_at = now()");
     await invite(boss.id, workspace, { email: "c@example.com", role: "viewer" });
+    // One that has run out holds no place any more.
+    await expect(invite(boss.id, workspace, { email: "b@example.com", role: "viewer" })).rejects.toThrow(FULL);
   });
   it("is counted by workspace, with fewer in a trial, and by address over all workspaces", async () => {
     const trial = await team("trial"), paid = await team("active", "Other", "other@example.com"), MANY = "This workspace has sent as many invitations as it can in a day. Try again tomorrow, or write to support@example.com.";
@@ -268,6 +287,21 @@ describe("sending an invitation", () => {
     const token = await asked(boss, workspace, "sam@example.com"), [open] = await openInvitations(workspace), answers = await together(accept(sam.id, { token }), withdraw(boss.id, workspace, open.id));
     expect(answers).toEqual((await roles(workspace)).sam ? ["done", "This invitation was answered or withdrawn in the meantime."] : [DEAD.invitation, "done"]);
     expect(await openInvitations(workspace)).toEqual([]);
+  });
+  it("is not touched while an admin changes something, so one that is sent again at that moment is not answered with the old link", async () => {
+    const { workspace, boss } = await team(), sam = await person("sam@example.com"), token = await asked(boss, workspace, "sam@example.com");
+    expect(await whileItWaits(() => accept(sam.id, { token }), `frondsight.workspaces where id = '${workspace}'`, "select 1 from frondsight.invitations for update nowait; update frondsight.invitations set token_hash = 'newer'")).toBe(DEAD.invitation);
+  });
+  it("still leads into the workspace while signing up is closed for strangers", async () => {
+    const { workspace, boss } = await team(), token = await asked(boss, workspace);
+    service({ OPERATOR_LAW: undefined });
+    expect((await join({ token, password: PASSWORD, headers })).workspace).toBe(workspace);
+  });
+  it("counts whoever tries one link after the other", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const press = () => join({ token: "x".repeat(43), password: PASSWORD, headers });
+    for (let n = 0; n < 40; n++) await expect(press()).rejects.toThrow(DEAD.invitation);
+    await expect(press()).rejects.toThrow("Too many tries. Wait a minute and try again.");
   });
 });
 
@@ -366,6 +400,12 @@ describe("the people of a workspace", () => {
     await askForAddress(c.id, { email: "next@example.com", password: PASSWORD }, later); await answered();
     expect(await together(deleteAccount(a.id, PASSWORD), deleteAccount(b.id, PASSWORD), confirmAddress(c.id, { token: linkTo("next@example.com"), headers }, later))).toEqual(["done", "done", "done"]);
     expect([await roles(one), await roles(two), (await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails]).toEqual([{ next: "admin" }, { next: "admin" }, ["next@example.com"], ["next@example.com"]]);
+  });
+  it("hold all their workspaces in the order of the ids, as everybody else does", async () => {
+    // The second one is younger and was stored first, so no other order looks like this one by chance.
+    const second = await workspaceIn("active", { id: "00000000-0000-4000-8000-000000000002", created_at: inDays(-1) }), first = await workspaceIn("active", { id: "00000000-0000-4000-8000-000000000001", created_at: inDays(-2) });
+    const sam = await person("sam@example.com", "viewer", second); await makeMember("sam@example.com", "viewer", first);
+    expect(await whileItWaits(() => deleteAccount(sam.id, PASSWORD), `frondsight.workspaces where id = '${first}'`, `select 1 from frondsight.workspaces where id = '${second}' for no key update nowait`)).toBe("done");
   });
   it("give their workspace another name, which has to be fit for a mail to strangers", async () => {
     const { workspace, boss } = await team();

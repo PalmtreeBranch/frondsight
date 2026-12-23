@@ -1,6 +1,6 @@
 import { expect, vi } from "vitest";
 import { sql } from "./helpers.ts";
-import { pool } from "../lib/core/db.ts";
+import { pool, tx } from "../lib/core/db.ts";
 
 /** What two people at the same moment, or a database that goes away in the middle, do to a transaction. */
 
@@ -67,4 +67,20 @@ export async function inBetween(work: () => Promise<unknown>, other: () => Promi
   const seen = watch(async () => { if (seen.opened === 2 && !done) { done = true; await other(); } });
   try { return await work().then(() => "done", (error: Error) => error.message); }
   finally { seen.stop(); expect(done).toBe(true); }
+}
+
+/**
+ * Lets `work` run into a row that somebody else holds, changes something while it waits there, and lets it go on. `row` finds
+ * the row, as in `select 1 from ${row}`. Gives "done" or the message, also when it never had to wait.
+ */
+export async function whileItWaits(work: () => Promise<unknown>, row: string, change: string): Promise<string> {
+  let over = false, answer = Promise.resolve("");
+  await tx(async db => {
+    await db.query(`select 1 from ${row} for update`);
+    answer = work().then(() => "done", (error: Error) => error.message).finally(() => { over = true; });
+    // Asked on another connection, because within one transaction the activity stays what it was when it was first asked for.
+    while (!over && !(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).length) await new Promise(resolve => setTimeout(resolve, 5));
+    await db.query(change);
+  });
+  return answer;
 }

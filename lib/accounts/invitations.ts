@@ -82,7 +82,7 @@ const OPEN = "i.expires_at > now() and w.closed_at is null and w.suspended_at is
 export interface Asked { id: string; workspace: string; role: Role; by: string; expires_at: Date }
 /** The invitations for an address, for somebody who has proven that it is theirs. */
 export const invitationsFor = (email: string) => sql<Asked>(`select i.id, w.name as workspace, i.role, m.email as by, i.expires_at from frondsight.invitations i join frondsight.workspaces w on w.id = i.workspace_id join frondsight.members m on m.id = i.invited_by
-  where i.email = $1 and ${OPEN} and not exists (select 1 from frondsight.workspace_members p join frondsight.members me on me.id = p.member_id where p.workspace_id = i.workspace_id and me.email = i.email) order by i.created_at, i.id`, [email]);
+  where i.email = $1 and ${OPEN} order by i.created_at, i.id`, [email]);
 
 export interface JoinPage {
   email: string; workspace: string; role: Role; by: string; expires_at: Date;

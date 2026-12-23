@@ -65,11 +65,9 @@ export async function signUp(given: { token: unknown; password: unknown; headers
   const { email } = page, password = checkPassword(given.password), party = given.invitation === undefined ? agreed(given, email, given.headers) : undefined, hash = await hashPassword(password);
   return tx(async db => {
     const become = async () => { const member = await newMember(db, email, hash); await takeLink(db, "signup", token); return member; };
-    let made: { member: Signed; workspace: string };
-    if (party) { const member = await become(); made = { member, workspace: await makeWorkspace(db, { memberId: member.id, email, party }) }; }
-    else made = await goIn(db, { id: isUuid(given.invitation) ? given.invitation : undefined, email }, become);
-    await db.query("delete from frondsight.mail_links where kind = 'signup' and email = $1", [email]);
-    return made;
+    if (!party) return goIn(db, { id: isUuid(given.invitation) ? given.invitation : undefined, email }, become);
+    const member = await become();
+    return { member, workspace: await makeWorkspace(db, { memberId: member.id, email, party }) };
   });
 }
 

@@ -47,11 +47,11 @@ export async function confirmAddress(memberId: string, given: { token: unknown; 
   const { email } = page, taken = () => new Error(`There is another account with ${email} already, so your address stays as it is. Sign in with that one, or delete it first.`);
   const { before, sites } = await tx(async db => {
     const { email: before, workspaces } = await holdMine(db, memberId);
-    // Two who want the same address wait for each other here, before either holds a link that the other one is about to delete.
+    // Two who want the same address wait for each other here. The link of the other one is void after that.
     await db.query("update frondsight.members set email = $2 where id = $1", [memberId, email]);
     await takeLink(db, "email", given.token as string);
-    // Every link of this account, wherever it went, and those of others who wanted the same address.
-    await db.query("delete from frondsight.mail_links where member_id = $1 or (kind = 'email' and email = $2)", [memberId, email]);
+    // Every link of this account, wherever it went.
+    await db.query("delete from frondsight.mail_links where member_id = $1", [memberId]);
     // A trial that was used stays used.
     await db.query("insert into frondsight.trials (address_hash, used_at) select $2, used_at from frondsight.trials where address_hash = $1 on conflict do nothing", [trialHash(before), trialHash(email)]);
     // Whoever is inside needs no invitation.

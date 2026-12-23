@@ -4,17 +4,19 @@ import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
-import { everything, together, wherever } from "./races.ts";
+import { everything, together, whileItWaits, wherever } from "./races.ts";
 import { accountPage, deleteAccount, stopMessages } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
+import { accept } from "../lib/accounts/invitations.ts";
 import { DEAD, resetLink } from "../lib/accounts/links.ts";
-import { changedMail } from "../lib/accounts/mails.ts";
+import { changedMail, mailFailed } from "../lib/accounts/mails.ts";
 import { askForPassword, newPassword, resetPage } from "../lib/accounts/password.ts";
 import { askToSignUp, beginsWith, newWorkspace, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
 import { workspacesFor } from "../lib/auth/rights.ts";
 import { pool } from "../lib/core/db.ts";
 import { hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { renderEmail } from "../lib/mail.ts";
 import { standing } from "../lib/workspace/standing.ts";
 import { NOT_OFFERED } from "../lib/workspace/workspaces.ts";
@@ -61,7 +63,9 @@ describe("asking for a link to sign up", () => {
     for (const email of ["known@example.com", "new@example.com"]) {
       for (let n = 0; n < 5; n++) askToSignUp({ email: n % 2 ? email : email.replace("@", `+${n}@`), headers: from(`10.0.0.${n}`) }, later);
       expect(() => askToSignUp({ email, headers: from("10.0.1.1") }, later)).toThrow(`Several mails to ${email} were asked for today. Look in the spam folder, try again tomorrow, or write to support@example.com.`);
-      expect(() => askForPassword({ email, headers: from("10.0.1.1") }, later)).toThrow(/Several mails to/);
+      // That keeps nobody from a new password, which is counted on its own.
+      for (let n = 0; n < 5; n++) expect(askForPassword({ email, headers: from(`10.0.2.${n}`) }, later)).toBe(email);
+      expect(() => askForPassword({ email, headers: from("10.0.1.1") }, later)).toThrow(/^Several mails to/);
     }
   });
   it("takes a few from one address in a minute", () => {
@@ -69,10 +73,22 @@ describe("asking for a link to sign up", () => {
     expect(() => askToSignUp({ email: "new@example.com", headers }, later)).toThrow("Too many tries. Wait a minute and try again.");
     expect(askToSignUp({ email: "new@example.com", headers: from("5.6.7.8") }, later)).toBe("new@example.com");
   });
-  it("is closed as long as a setting is missing, and says so without the details", () => {
+  it("is closed as long as a setting is missing, also for a link from before, and says so without the details", async () => {
+    const CLOSED = /^Signing up is not open yet\. Try again later, or write to support@example\.com\.$/, jo = await member(), token = await signupLink("new@example.com"), before = await everything();
     service({ OPERATOR_LAW: undefined });
-    expect(() => askToSignUp({ email: "new@example.com", headers }, later)).toThrow(/^Signing up is not open yet\. Try again later, or write to support@example\.com\.$/);
-    expect(waiting).toEqual([]);
+    expect(() => askToSignUp({ email: "new@example.com", headers }, later)).toThrow(CLOSED);
+    await expect(signUp({ token, password: PASSWORD, ...COMPANY, headers })).rejects.toThrow(CLOSED);
+    await expect(newWorkspace(jo.id, { ...COMPANY, headers })).rejects.toThrow(CLOSED);
+    expect([waiting, await everything()]).toEqual([[], before]);
+    service();
+    await signUp({ token, password: PASSWORD, ...COMPANY, headers });
+  });
+  it("waits for everybody when far too many ask at once, and people with an account still get back in", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (let n = 0; n < 599; n++) limits.mailAll.allow("all");
+    askToSignUp({ email: "a@example.com", headers }, later);
+    expect(() => askToSignUp({ email: "b@example.com", headers: from("5.6.7.8") }, later)).toThrow("Many people are signing up right now. Try again in an hour, or write to support@example.com.");
+    expect(askForPassword({ email: "b@example.com", headers }, later)).toBe("b@example.com");
   });
   it("tells the operator when a mail does not go out, and not whom it was for", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -84,6 +100,12 @@ describe("asking for a link to sign up", () => {
     expect(notes.map(note => note.key)).toEqual(["mail", "mail refused"]);
     expect(notes[0].text).toMatch(/^A mail could not be sent\. .*ECONNREFUSED/);
     expect(JSON.stringify(notes)).not.toMatch(/new@|example\.com/);
+    // Real mail servers quote the address in their answer, each in its own way.
+    for (const answer of ["550 5.1.1 <new+a@example.com>: Recipient address rejected: User unknown in virtual mailbox table", "550 5.1.10 RecipientNotFound; Recipient new@example.com not found by address lookup", "554 (new@example.com), see \"mailto:new@example.com\""]) {
+      await mailFailed(Object.assign(new Error(`Can't send mail - all recipients were rejected: ${answer}`), { rejected: ["new@example.com"] }));
+      const [note] = await sql("select text from frondsight.operator_notes where key = 'mail refused'");
+      expect(note.text).toContain("(an address)"); expect(note.text).not.toMatch(/new|example\.com/);
+    }
   });
 });
 
@@ -135,6 +157,8 @@ describe("the link for signing up", () => {
     expect(await everything()).toEqual(before);
   });
   it("counts whoever presses again and again", async () => {
+    // The clock stands still, or a slow computer would earn another try on the way.
+    vi.useFakeTimers({ toFake: ["Date"] });
     for (let n = 0; n < 40; n++) await expect(signUp({ token: "x".repeat(43), password: PASSWORD, headers })).rejects.toThrow(DEAD.signup);
     await expect(signUp({ token: "x".repeat(43), password: PASSWORD, headers })).rejects.toThrow("Too many tries.");
   });
@@ -302,6 +326,13 @@ describe("another address", () => {
     await expect(confirm(lena.id, linkTo("third@example.com"))).rejects.toThrow("There is another account with third@example.com already, so your address stays as it is. Sign in with that one, or delete it first.");
     expect(await everything()).toEqual(before);
   });
+  it("keeps the invitation that waits for it when the old one is taken out of the workspace just then", async () => {
+    const boss = await makeMember("boss@example.com"), jo = await member("jo@example.com", "viewer", boss.workspace);
+    await insert("invitations", { workspace_id: boss.workspace, email: "new@example.com", role: "viewer", token_hash: "a", invited_by: boss.id, expires_at: inDays(7) });
+    await ask(jo.id, "new@example.com");
+    expect(await whileItWaits(() => confirmAddress(jo.id, { token: linkTo("new@example.com"), headers }, later), `frondsight.workspaces where id = '${boss.workspace}'`, `delete from frondsight.workspace_members where member_id = '${jo.id}'`)).toBe("done");
+    expect((await accountPage(jo.id)).invitations).toHaveLength(1);
+  });
   it("cannot be used to write to one stranger after the other", async () => {
     const jo = await member();
     for (let n = 0; n < 5; n++) await askForAddress(jo.id, { email: `n${n}@example.com`, password: PASSWORD }, later);
@@ -370,6 +401,24 @@ describe("deleting an account", () => {
     const jo = await member(), sam = await member("sam@example.com", "admin", jo.workspace);
     expect((await together(deleteAccount(jo.id, PASSWORD), deleteAccount(sam.id, PASSWORD))).sort()).toEqual(["You are the only admin of “Acme”. Make somebody else an admin there, or delete the workspace first.", "done"]);
     expect(await count("workspace_members", "role = 'admin'")).toBe(1);
+  });
+  it("makes everything wait that the same person does in another tab, which then says to sign in again", async () => {
+    const token = "x".repeat(43), tabs: ((id: string, invitation: string) => Promise<unknown>)[] = [
+      id => newWorkspace(id, { ...COMPANY, headers }), (id, invitation) => accept(id, { id: invitation }), id => accept(id, { token }),
+      id => confirmAddress(id, { token: linkTo("new@example.com"), headers }, later), id => deleteAccount(id, PASSWORD),
+    ];
+    for (const press of tabs) {
+      await reset();
+      const boss = await makeMember("boss@example.com"), jo = await member("jo@example.com", "viewer", null), asked = await insert("invitations", { workspace_id: boss.workspace, email: "jo@example.com", role: "admin", token_hash: sha256(token), invited_by: boss.id, expires_at: inDays(7) });
+      await askForAddress(jo.id, { email: "new@example.com", password: PASSWORD }, later); await answered();
+      expect(await whileItWaits(() => press(jo.id, asked.id), `frondsight.members where id = '${jo.id}'`, `delete from frondsight.members where id = '${jo.id}'`)).toBe("Sign in again.");
+      expect([await count("members"), await count("workspaces"), await count("workspace_members")]).toEqual([1, 1, 1]);
+    }
+  });
+  it("never leaves a workspace behind that was made in another tab", async () => {
+    const jo = await member("jo@example.com", "viewer", null), answers = await together(newWorkspace(jo.id, { ...COMPANY, headers }), deleteAccount(jo.id, PASSWORD));
+    expect([["done", "You are the only admin of “Acme AB”. Make somebody else an admin there, or delete the workspace first."], ["Sign in again.", "done"]]).toContainEqual(answers);
+    expect(await count("workspaces", "not exists (select 1 from frondsight.workspace_members p where p.workspace_id = workspaces.id)")).toBe(0);
   });
 });
 

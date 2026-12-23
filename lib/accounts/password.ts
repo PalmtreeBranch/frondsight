@@ -14,7 +14,7 @@ export function askForPassword(given: { email: unknown; headers: Headers }, late
   mustBeHosted(); mustSend();
   const email = checkEmail(given.email);
   if (!limits.signupAddress.allow(network(given.headers))) throw new Error(TOO_MANY);
-  countMail(email);
+  countMail(email, "password");
   afterAnswer(later, async () => { const url = await resetLink(email); if (url) await sendMail(email, resetMail(url)); });
   return email;
 }

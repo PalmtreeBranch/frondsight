@@ -48,9 +48,12 @@ export interface Found { email: string; /** Whose account it is about. Empty for
 const LIVE = "l.token_hash = $1 and l.kind = $2 and l.expires_at > now() and (l.kind <> 'reset' or l.email = (select m.email from frondsight.members m where m.id = l.member_id))";
 /** What a link is about, without using it up. */
 export const lookAt = async (kind: Kind, token: unknown): Promise<Found | undefined> => (hosted() && isToken(token) ? one<Found>(`select l.email, l.member_id from frondsight.mail_links l where ${LIVE}`, [sha256(token), kind]) : undefined);
-/** Uses a link up, for one of two who press at the same moment. The other one reads that it is gone. */
-export async function takeLink(db: Queryable, kind: Kind, token: string): Promise<Found> {
-  const [link] = (await db.query(`delete from frondsight.mail_links l where ${LIVE} returning l.email, l.member_id`, [sha256(token), kind])).rows;
+/**
+ * Uses a link up, for one of two who press at the same moment, and voids the others of its kind for that address. The other one
+ * reads that it is gone. Call it after the statement that lets one of two go first, or each holds the link that the other voids.
+ */
+export async function takeLink(db: Queryable, kind: Kind, token: string): Promise<void> {
+  const [link] = (await db.query(`delete from frondsight.mail_links l where ${LIVE} returning l.email`, [sha256(token), kind])).rows;
   if (!link) throw dead(kind);
-  return link;
+  await db.query("delete from frondsight.mail_links where kind = $1 and email = $2", [kind, link.email]);
 }

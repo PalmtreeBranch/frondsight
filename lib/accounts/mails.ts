@@ -66,8 +66,12 @@ export const invitationMail = (given: { by: string; workspace: string; role: Rol
 
 /** Refuses in time, for everybody alike, while no mail can leave at all. */
 export function mustSend(): void { if (!mailReady() || !publicUrl()) throw new Error(`We cannot send mail right now. ${orWrite("Try again later")}`); }
-/** Counts a mail that a stranger can make us write, whether one goes out or not. So this too reads the same for every address. */
-export function countMail(email: string): void { if (!limits.mailTo.allow(mailKey(email))) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
+/**
+ * Counts a mail that a stranger can make us write, whether one goes out or not. So this too reads the same for every address.
+ * Links for a new password have a count of their own. Otherwise whoever asks for other mails to an address, again and again,
+ * would keep its owner from ever getting back in.
+ */
+export function countMail(email: string, about: "password" | "" = ""): void { if (!limits.mailTo.allow(`${about} ${mailKey(email)}`)) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
 
 /** Whether the mail server is there and turned this one address away. */
 export const refused = (error: unknown) => !!(error as { rejected?: unknown[] } | null)?.rejected?.length;
