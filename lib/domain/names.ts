@@ -128,15 +128,18 @@ async function first(db: Queryable, mine: NameRow, others: NameRow[], goal: stri
   return before && !before.gone_at && !before.closed && before.workspace_id !== mine.workspace_id ? [{ site: before.site_id, key: `name:${before.name}:moved:${now.toISOString().slice(0, 10)}`, ...movedOf(before, goal) }] : [];
 }
 
-/** The page of this install that shows the names of a site. */
-export const pageOf = (siteId: string) => `/${encodeURIComponent(siteId)}/settings?tab=domain`;
+/** What became of a name goes to whoever gets the messages of the site, and to its admins when nobody does, because from then on visits can be missing. */
+export async function tell(siteId: string, about: (site: Site) => Omit<News, "site">): Promise<void> {
+  const site = await siteById(siteId);
+  if (site) await raise(site, "broken", { ...about(site), path: `/${encodeURIComponent(siteId)}/settings?tab=domain`, orAdmins: true });
+}
 /** Looks where a name leads, and writes down what follows from it. */
 export async function look(siteId: string, name: string, limit?: number, now = new Date()): Promise<void> {
   const goal = target();
   if (!goal) return;
   const seen = await lookAt(name, goal, limit), news = await tx(db => settle(db, siteId, goal, name, seen, now));
   forgetAllowed();
-  for (const { site: id, ...about } of news) { const site = await siteById(id); if (site) await raise(site, "broken", { ...about, path: pageOf(id) }); }
+  for (const { site, ...about } of news) await tell(site, () => about);
 }
 
 /** The address that the tag of a site loads the script from: a name of its own once that works, or ours. */

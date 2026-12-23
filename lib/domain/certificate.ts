@@ -1,13 +1,11 @@
 import { connect } from "node:tls";
-import { raise } from "../alerts/raise.ts";
 import { tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
-import { siteById } from "../core/sites.ts";
 import { standing } from "../workspace/standing.ts";
 import { forgetAllowed } from "./allowed.ts";
 import { tried } from "./look.ts";
 import { ownHost, target } from "./name.ts";
-import { after, DAY, HOUR, look, MINUTE, nameOf, pageOf, put, type NameRow } from "./names.ts";
+import { after, DAY, HOUR, look, MINUTE, nameOf, put, tell, type NameRow } from "./names.ts";
 import { bareOf, endingOf } from "./say.ts";
 
 /**
@@ -70,7 +68,7 @@ export async function certify(siteId: string, name: string, limit: number): Prom
   if (found.state === "ready") {
     await put(row, { certificate_until: found.until, waits: null, misses: 0, ...(has ? {} : { try_at: after(now, DAY) }) });
     // Caddy begins a month before the end, so by now something is in its way.
-    if (found.until.getTime() - began < 7 * DAY) { const site = await siteById(siteId); if (site) await raise(site, "broken", { key: `name:${name}:ends:${found.until.toISOString().slice(0, 10)}`, ...endingOf(row, found.until, goal), path: pageOf(siteId) }); }
+    if (found.until.getTime() - began < 7 * DAY) await tell(siteId, () => ({ key: `name:${name}:ends:${found.until.toISOString().slice(0, 10)}`, ...endingOf(row, found.until, goal) }));
     return;
   }
   if (has) {
@@ -87,7 +85,7 @@ export async function certify(siteId: string, name: string, limit: number): Prom
   await put(row, { certificate_until: null, asked_at: now, waits: "rest", misses: row.misses + 1, try_at: again });
   forgetAllowed();
   // Visits came through it, so by now some are missing.
-  if (row.seen_at) { const site = await siteById(siteId); if (site) await raise(site, "broken", { key: `name:${name}:bare:${now.toISOString().slice(0, 10)}`, ...bareOf(row, again, site.timezone), path: pageOf(siteId) }); }
+  if (row.seen_at) await tell(siteId, site => ({ key: `name:${name}:bare:${now.toISOString().slice(0, 10)}`, ...bareOf(row, again, site.timezone) }));
 }
 
 /** Everything that can be done for a name right now. */

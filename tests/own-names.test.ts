@@ -419,6 +419,10 @@ describe("A name that was ready", () => {
     await earlier(3 * DAY); await look(site.id, "stats.acme.com"); expect(await isAllowed("stats.acme.com")).toBe(false); expect((await nameOf(site.id, "stats.acme.com"))!.again!.getTime() - Date.now()).toBeGreaterThan(20 * HOUR);
     lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready"); expect(await tagOrigin(site.id, OURS)).toBe("https://stats.acme.com"); expect(await letters()).toHaveLength(1);
   });
+  it("is told to the admins where nobody gets the messages of the site any more, because visits are missing", async () => {
+    const site = await customer("a", { alert_emails: [] }); await makeMember("viewer@example.com", "viewer", site.workspace_id); await ready(site); dns.set("stats.acme.com"); await look(site.id, "stats.acme.com"); await earlier(11 * MINUTE); await look(site.id, "stats.acme.com");
+    expect((await letters()).map(({ to, headers, text }) => [to, headers.subject, text.includes("has no other place for its messages, so this went to the admins.")])).toEqual([[["a@example.com"], "stats.acme.com does not lead to FrondSight any more", true]]);
+  });
   it("is not given up because name servers are silent, until that has lasted for two days", async () => {
     const site = await customer("a"); await ready(site); dns.set("stats.acme.com", { silent: true });
     await look(site.id, "stats.acme.com", 200); await earlier(47 * HOUR); await look(site.id, "stats.acme.com", 200); expect((await view(site))!).toMatchObject({ stage: "ready", warning: "The name servers of acme.com did not answer. We ask again by ourselves." }); expect(await letters()).toHaveLength(0);

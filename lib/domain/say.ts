@@ -56,7 +56,7 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
   if (until) {
     const warning = error === "caa" ? `${against} Without it the certificate ends on ${day(until)}, and then the script cannot load any more.` : error ? against : until.getTime() - now.getTime() < SOON ? `The certificate ends on ${day(until)}, and a new one has not come yet. We ask for it every day.` : "";
     // Before anybody has to hear of a bad look, there is a second one.
-    const says = error && error !== "caa" ? `${name} worked until now, and our last look went wrong. That can be chance, so we look again in ten minutes.`
+    const says = error && error !== "caa" ? `${name} worked until now, and our last look went wrong. That can be chance, so we look again soon.`
       : !row.seen_at ? warning ? `${name} works. Leave the old tag on your site until this is solved.` : `${name} is ready. Replace the tag on your site, and visits arrive through it.`
       : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`;
     return view("ready", says, warning);
