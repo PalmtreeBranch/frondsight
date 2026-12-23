@@ -257,7 +257,8 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
-  signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
+  signals: ["dpa", "how your database and your payment providers are read", "site_id kind detail last_at"],
+  skipped: ["dpa", "Domains that send something and are not on your list, and the names of properties that were left out, with how often that happened on a day", "site_id day why hits"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
   // What we know about our own customers and their people.
   sent: ["dpa", "The words of a message to a channel, a program or a device, until it has arrived", "id site_id rule_id kind key place account_id event_id about at delivered_at attempts try_at last_error"],
@@ -286,7 +287,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates skipped source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
 
@@ -384,6 +385,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c726e2a1de226e748ceacde304b554862c97502ac403fdd51e5621d517054cad");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("4b7c5577feca2d605790c456dafae3e837b43e6a32b25820b7643d0a7586c0f1");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

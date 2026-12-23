@@ -123,7 +123,6 @@ export const acceptHost = async (id: string, host: string) => run(async () => {
   const { site } = await openSite(id, "admin"), [name] = hostnames(host);
   if (!name) throw new Error("Choose a domain.");
   await sql("update frondsight.sites set hostnames = array_append(hostnames, $2) where id = $1 and not ($2 = any(hostnames)) and cardinality(hostnames) between 1 and 19", [site.id, name]);
-  await sql("delete from frondsight.signals where site_id = $1 and kind = 'host' and detail = $2", [site.id, String(host)]);
   forgetSite(site.id); refresh();
 });
 export const hideSetup = async (id: string, hidden: boolean) => run(async () => { const { site } = await openSite(id, "admin"); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [site.id, hidden === true]); forgetSite(site.id); refresh(); });

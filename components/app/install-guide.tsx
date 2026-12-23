@@ -9,6 +9,7 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Select } from "@/components/arc/select/select";
 import { StatusDot } from "@/components/arc/status-dot/status-dot";
+import { several } from "@/lib/format.ts";
 import { assistantPrompt, EXTRAS, GUIDES, type Extras } from "@/lib/install.ts";
 import type { SetupState } from "@/lib/setup-steps.ts";
 import { useAct } from "./act";
@@ -35,12 +36,13 @@ export function InstallGuide({ siteId, origin, noun, signup }: InstallProps) {
 }
 
 /** Visits that were turned away because their domain is not on the list, with the way to let them in. */
-export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: string[]; editable: boolean }) {
-  const { busy, error, act } = useAct(), toast = useToast();
+export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: SetupState["refused"]; editable: boolean }) {
+  const { busy, error, act } = useAct(), toast = useToast(), most = hosts.slice(0, 5), more = hosts.length - most.length;
   if (!hosts.length) return null;
-  return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0]} are not counted` : "Visits on some domains are not counted"}>
+  return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
     {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? "If it is yours, let it in." : "An admin can let them in."}
-    {editable && <div className={ui.row} style={{ marginTop: 10 }}>{hosts.map(host => <Button key={host} variant="secondary" size="sm" disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>Count {host}</Button>)}</div>}
+    <p>Turned away in the last seven days: {hosts.length === 1 ? several(hosts[0].hits, "time") : `${most.map(({ name, hits }) => `${name} ${several(hits, "time")}`).join(", ")}${more ? `, and ${several(more, "other")}` : ""}`}.</p>
+    {editable && <div className={ui.row} style={{ marginTop: 10 }}>{most.map(({ name: host }) => <Button key={host} variant="secondary" size="sm" disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>Count {host}</Button>)}</div>}
     {error && <p>{error}</p>}
   </Alert>;
 }

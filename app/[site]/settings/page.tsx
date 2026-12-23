@@ -44,7 +44,7 @@ import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
-import { signals } from "@/lib/ingest/signals.ts";
+import { notStored, type NotStored } from "@/lib/ingest/skipped.ts";
 import { known } from "@/lib/query/known.ts";
 import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
@@ -113,11 +113,22 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
   </>;
 }
 
+/** What the guard took out of messages in the last week, with what to send instead. */
+function Dropped({ items }: { items: NotStored["dropped"] }) {
+  const ids = items.filter(({ name }) => name === "userId" || name === "accountId"), others = items.filter(({ name }) => !["userId", "accountId", "visit"].includes(name)), most = others.slice(0, 8), more = others.length - most.length;
+  return <>
+    {ids.length > 0 && <Alert tone="warning" title="Some people are not recognised">In the last seven days your pages sent {ids.map(({ name, hits }) => `${name === "userId" ? "a" : "an"} ${name} ${several(hits, "time")}`).join(" and ")} that looks like an email address, a phone number or a secret, or is too long. Send the id from your own database instead.</Alert>}
+    {others.length > 0 && <Alert tone="info" title="Some properties are not stored">Left out in the last seven days, because they can name a person or are too long: {most.map(({ name, hits }) => `${name} ${several(hits, "time")}`).join(", ")}{more > 0 && `, and ${several(more, "other")}`}. Send something that tells groups apart instead, such as a plan or a number.</Alert>}
+  </>;
+}
+
 async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
+  const [seen, { refused, dropped }] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), notStored(siteId)]);
+  const unknown = dropped.find(({ name }) => name === "visit");
   return <>
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
-      {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
+      {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused} editable={editable} />}
+      <Dropped items={dropped} />
       <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}
       <p className={ui.hint}>To leave your own visits out, open your site once with <span className={ui.code}>?frondsight=ignore</span> after the address, in every browser you use. <span className={ui.code}>?frondsight=count</span> brings them back.</p></Section>
     {editable && <Section title="Through your own site" hint="Many ad blockers stop a script that comes from another domain. When your own site passes it on, the visits that are missing today are counted.">
@@ -125,6 +136,7 @@ async function Install({ siteId, stopped, origin, signup, noun, keys, editable }
     <Section title={`Tell it who the ${noun} is`} hint="Use the ids from your own database. Never send names, emails or phone numbers."><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("track", "report_exported", { format: "pdf" });`} /><CodeBlock language="js" filename="On sign-out" code={`frondsight("reset");`} /></Section>
     <Section title="Leads" hint="A form that is sent, a demo that is booked, a phone number that is tapped."><p>Mark those places with one attribute, and see which visits bring them and which of them become customers. <Link className={ui.link} href={`/${siteId}/leads?view=setup`}>Get the tag</Link></p></Section>
     <Section title="From your server" hint="The most reliable way to record what matters: no ad blocker or closed tab can lose it."><Keys siteId={siteId} keys={keys} kind="write" origin={origin} editable={editable} />
+      {unknown && <Alert tone="info" title="Some visits were not found">{several(unknown.hits, "time")} in the last seven days your server named a visit that is not here. Pass on what the script has in <span className={ui.code}>frondsight.visit</span>, as it is. A visit is also missing when a blocker stopped the script, or when it is left out.</Alert>}
       <CodeBlock language="js" filename="analytics.mjs" code={`// Copy ${origin}/sdk/frondsight.mjs into your project\nimport { createFrondSight } from "./frondsight.mjs";\n\nexport const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key: process.env.FRONDSIGHT_WRITE_KEY });\n\nanalytics.track("${signup}", { accountId: org.id, userId: user.id });\nawait analytics.flush(); // before a serverless function returns`} /></Section>
   </>;
 }

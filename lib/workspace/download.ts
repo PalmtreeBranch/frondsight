@@ -52,7 +52,7 @@ const files: Record<string, File> = {
   notes: { title: "Notes", holds: "What happened on a day: your own notes, releases and mentions.", by: ["id"], columns: "id day at kind body link word key source_id link_id made_by hidden created_at" },
   note_sources: { title: "Where notes come from", holds: "What you connected for them. Not its secrets.", by: ["id"], columns: "id kind settings enabled last_at asked_at ok_at error created_at" },
   crawls: { title: "Bots", holds: "Which pages bots fetched, by the hour, and older ones by the month.", by: ["span", "hour", "bot", "proof", "path", "status"], at: "hour", columns: "span hour bot proof path status hits" },
-  skipped: { title: "Visits left out", holds: "How many there were on a day, and why. Nothing else is known about them.", by: ["day", "why"], columns: "day why hits" },
+  skipped: { title: "What was left out", holds: "How much there was on a day, and why: your exclusions, a domain that is not on your list, or a property that can name a person. Nothing else is known about it.", by: ["day", "why"], columns: "day why hits" },
   imports: { title: "Imports", holds: "What you brought along from another tool, and the days that it covers.", by: ["id"], columns: "id source first_day last_day days timezone rows ready pieces error created_at" },
   imported: { title: "Imported figures", holds: "The sums from those files, by day.", by: ["kind", "day", "id"], columns: `id import_id day kind value rest ${CAME} visitors visits pageviews bounces seconds events` },
   databases: { title: "Your own database", holds: "Which tables are read, and what their columns mean. Not its address.", from: "sources", by: ["created_at", "id"], columns: "id name mapping enabled created_at" },
