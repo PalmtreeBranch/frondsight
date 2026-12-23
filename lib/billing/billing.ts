@@ -248,7 +248,7 @@ export async function startCheckout(workspaceId: string, planId: PlanId, interva
   const plan = chosen(planId, interval);
   return alone(workspaceId, async () => {
     const workspace = await usable(workspaceId);
-    if (!limits.checkout.allow(workspaceId)) throw new Error("A lot of purchases were begun for this workspace today. Wait an hour, then try again.");
+    if (!limits.checkout.allow(workspaceId)) throw new Error("A lot of purchases were begun for this workspace today. Wait two hours, then try again.");
     // First nobody can pay any more, and then we look whether somebody has. The other way round, somebody could pay in between.
     await endCheckout(workspaceId);
     const found = await look(workspaceId);

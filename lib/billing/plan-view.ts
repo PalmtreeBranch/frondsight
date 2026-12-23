@@ -17,7 +17,7 @@ import { stripe } from "./stripe.ts";
  * here is what happens. Whatever a page shows, the engine refuses on its own what cannot be done.
  */
 export interface Step {
-  /** `stopPlan` stands behind "cancel" and "end", `resumePlan` behind "keep", `goToPortal` behind "portal". "write" is a mail to the operator. */
+  /** `cancelPlan` stands behind "cancel" and "end", `keepPlan` behind "keep", `openPortal` behind "portal". "write" is a mail to the operator. */
   does: "cancel" | "keep" | "end" | "portal" | "write"; label: string;
   /** What follows from it, to read before it is done. */ asks?: string;
 }
@@ -92,7 +92,7 @@ export function viewOf(row: WorkspaceRow | undefined, months: { month: string; e
     : owes(paid) ? `A payment for ${thePlan(row.plan)} is still open.${locked ? "" : " When it is paid, the plan goes on."}`
     : ends ? `${it} was cancelled and ends on ${day(ends)}${waits ? ", before anything is charged" : ""}.${hidden ? "" : ` Until then everything stays as it is.${then(ends, true)}`}`
     : `${it} is paid ${row.interval ? `by the ${row.interval}` : "at Stripe"}. ${waits ? `The first payment is on ${day(end)}, and nothing is charged before` : `It renews on ${day(end)}`}.`;
-  const begun = !paid && row.checkout_id && !locked ? "A purchase was begun and is not paid yet. Choosing a plan again starts over." : null;
+  const begun = !paid && row.checkout_id && !locked ? "A purchase was begun, and no payment has arrived yet. If somebody has paid, look again in a minute. Choosing a plan again starts over." : null;
   const kept = keptText(now, at);
   const words: Record<Exclude<State, "closed">, () => [title: string, ...facts: (string | null)[]]> = {
     open: () => [OPEN.title, ...(bill ? ["Everything is open here.", bill] : OPEN.facts)],
@@ -141,13 +141,13 @@ export async function planBanner(workspaceId: string, role: Role): Promise<Banne
   return forRole(viewOf(row, months, billingReady()), role).banner;
 }
 
-/** What a change of plan costs, for the dialog that asks before anything happens. */
-export function changeInWords(change: Change, interval: Interval): string[] {
-  const { currency, due, dueTax, credit, then, thenTax, from, warning, converted } = change, much = (cents: number) => amount(cents, currency), tax = (cents: number) => (cents > 0 ? `, including ${much(cents)} of tax` : "");
+/** What a change to this plan leads to, for the dialog that asks before anything happens. */
+export function changeInWords(change: Change, planId: PlanId, interval: Interval): string[] {
+  const { currency, due, dueTax, credit, then, thenTax, from, warning, converted } = change, { name, events } = planById(planId)!, much = (cents: number) => amount(cents, currency), tax = (cents: number) => (cents > 0 ? `, including ${much(cents)} of tax` : "");
   return [
-    due > 0 ? `${much(due)} is charged now${credit ? `, after ${much(credit)} of credit` : tax(dueTax)}. What is left of the plan you have is taken off already.`
+    due > 0 ? `${much(due)} is charged now${credit ? `, after ${much(credit)} of credit` : tax(dueTax)}. The unused part of your current plan is already taken off.`
       : due < 0 ? `Nothing is charged now. ${much(-due)} of what you have paid is left over, and the next payments use it up.` : `Nothing is charged now${credit ? `, because ${much(credit)} of credit pays for it` : ""}.`,
-    `${from ? `From ${day(from)} it costs` : "After that it costs"} ${much(then)} a ${interval}${tax(thenTax)}.`, ...(converted ? [converted] : []), ...(warning ? [warning] : []),
+    `${name} starts ${due > 0 ? "as soon as that is paid" : "right away"}, with ${count(events)} events a month. ${from ? `From ${day(from)} it costs` : "After that it costs"} ${much(then)} a ${interval}${tax(thenTax)}.`, ...(converted ? [converted] : []), ...(warning ? [warning] : []),
   ];
 }
 
