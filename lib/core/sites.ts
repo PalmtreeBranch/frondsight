@@ -14,13 +14,15 @@ export interface Site {
   /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
+  /** What the alerts of the site wait for, see lib/alerts/queue.ts. */ awaited: string[];
 }
 
 /**
  * The one way to read a site. A closed one, and every one of a closed workspace, is no longer there for anybody, so visits,
  * keys, connections, reads and alerts all end with it. With many customers nobody can switch the guard for visitors' data off.
  */
-const SITE = () => `select s.*, ${hosted() ? "true as privacy_guard, " : ""}(select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules
+const SITE = () => `select s.*, ${hosted() ? "true as privacy_guard, " : ""}(select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules,
+    array(select distinct a.name from frondsight.alert_rules r, unnest(r.awaits) as a (name) where r.site_id = s.id and r.enabled) as awaited
   from frondsight.sites s join frondsight.workspaces w on w.id = s.workspace_id where s.closed_at is null and w.closed_at is null`;
 
 // Pages and the API are built as two programs in one process, each with its own copy of this file. A change made on a page

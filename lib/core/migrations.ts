@@ -1010,4 +1010,29 @@ alter table frondsight.imports add column days datemultirange, add column rows i
 alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
+  {
+    id: "015_alerts",
+    sql: /* sql */ `
+-- What a rule waits for, so that whoever stores an event sees at once whether anybody wants to hear of it: names of events, pages, and $payment for whatever has an amount.
+alter table frondsight.alert_rules add column awaits text[] not null default '{}';
+create index alert_rules_site on frondsight.alert_rules (site_id);
+-- An event that is written anew has a new number, and by its key it is still the same. told: the rules that have spoken about it. A row stays for two days after it was looked at, so nobody hears of anything twice.
+alter table frondsight.alert_queue add column key text, add column told uuid[] not null default '{}', add column done_at timestamptz;
+create unique index alert_queue_key on frondsight.alert_queue (site_id, key);
+create index alert_queue_open on frondsight.alert_queue (site_id, id) where done_at is null;
+create index alert_queue_event on frondsight.alert_queue (event_id);
+-- rule: what the rule was called when it was sent. events: how many happenings one message is about.
+alter table frondsight.sent add column rule text, add column events integer not null default 1;
+create index sent_rule on frondsight.sent (rule_id, at) where rule_id is not null;
+-- A program can want to hear when an account is erased.
+alter table frondsight.hooks add column erased boolean not null default false;
+-- Who gets the numbers of the day before every morning, about which sites, and at what hour of their own.
+create table frondsight.mornings (
+  member_id uuid primary key references frondsight.members(id) on delete cascade,
+  hour smallint not null check (hour between 0 and 23), timezone text not null, sites text[] not null check (cardinality(sites) > 0),
+  way text not null check (way in ('mail', 'phone')), next_at timestamptz not null
+);
+create index mornings_next on frondsight.mornings (next_at);
+`,
+  },
 ];
