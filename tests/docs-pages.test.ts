@@ -140,6 +140,16 @@ describe("the pages", () => {
     for (const one of chapters()) expect(words(await open(`/docs/${one.path}`, stranger)).includes("Only for an install of your own."), one.path).toBe(one.group === OWN);
     expect(words(await open("/docs", stranger)).match(/Only for an install of your own\./g)).toHaveLength(1);
   });
+  it("tell search engines what they are and where they stand, on a service", async () => {
+    const known = (html: string) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(match => JSON.parse(match[1])), stranger = await signedIn();
+    off = hostedOn();
+    for (const [path, one] of library().all) {
+      const [data, ...more] = known(await open(`/docs/${path}`, stranger)), [article, way] = data["@graph"], address = (at: string) => `https://stats.example.com/docs${at && `/${at}`}`; expect(more, path).toEqual([]);
+      expect(article, path).toMatchObject({ "@type": "TechArticle", headline: one.title, description: one.description, url: address(path) });
+      expect(way.itemListElement.map((entry: any) => entry.item), path).toEqual(["", ...(one.above ? [one.above] : []), path].map(address)); expect(way.itemListElement.map((entry: any) => entry.position), path).toEqual(way.itemListElement.map((_: unknown, i: number) => i + 1));
+    }
+    off(); off = () => {}; await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]);
+  }, 60_000);
   it("may be listed once strangers can sign up", async () => {
     const robots = async () => (await generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })).robots;
     off = hostedOn(); expect(await robots()).toEqual({ index: true, follow: true }); off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); expect(await robots()).toBeUndefined(); off(); off = () => {}; expect(await robots()).toBeUndefined();

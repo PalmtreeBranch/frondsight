@@ -3,11 +3,14 @@ import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import { ui } from "@/components/app/ui";
 import { signInPath } from "@/lib/auth/rules.ts";
+import { hosted, publicUrl } from "@/lib/core/env.ts";
 import { plain, type Block } from "@/lib/docs/markdown.ts";
 import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
 import { tryingOf, type Trying } from "@/lib/docs/trying.ts";
+import { operator } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
+import { Structured } from "../structured";
 import { Blocks, Say, type Around } from "./blocks";
 import styles from "./docs.module.css";
 import { noteOf, partsOf, wayOut } from "./frame";
@@ -55,7 +58,18 @@ export async function DocsPage({ path, children }: { path: string; children?: Re
       </footer>
     </article>
     {contents && <nav className={styles.aside} aria-label="On this page"><p>On this page</p>{contents}</nav>}
+    <Known one={one} chapter={chapter} />
   </>;
+}
+
+/** What search engines may show of a page: its title, whose it is and what it stands below. There is nothing in it that the page does not say. */
+function Known({ one, chapter }: { one: Sheet; chapter?: Sheet }) {
+  const address = publicUrl(), who = operator(); if (!hosted() || !address) return null;
+  const at = (path: string) => `${address}/docs/${path}`, way = [{ name: "Docs", item: `${address}/docs` }, ...[chapter, one].flatMap(sheet => (sheet ? [{ name: sheet.name, item: at(sheet.path) }] : []))];
+  return <Structured data={{ "@graph": [
+    { "@type": "TechArticle", headline: one.title, description: one.description, url: at(one.path), inLanguage: "en", publisher: who ? { "@type": "Organization", name: who.name, url: address } : undefined },
+    { "@type": "BreadcrumbList", itemListElement: way.map((entry, i) => ({ "@type": "ListItem", position: i + 1, ...entry })) },
+  ] }} />;
 }
 
 const TRY: Block = { kind: "heading", level: 2, id: "try-it", words: ["Try it"] };
