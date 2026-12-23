@@ -5,6 +5,7 @@ import { at, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, w
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { pool } from "../lib/core/db.ts";
 import { withLease } from "../lib/core/lease.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { tellOperator } from "../lib/operator-notes.ts";
 import { careForWorkspaces } from "../lib/workspace/care.ts";
 import { closeOver, closeSite, closeWorkspace, LONG, removeClosed, reopenSite, reopenWorkspace } from "../lib/workspace/close.ts";
@@ -425,6 +426,11 @@ describe("what is due", () => {
     // Somebody else became an admin. It is not lost.
     await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
   });
+  it("waits with the one message that nobody took, and with no other to the same people", async () => {
+    const id = await workspaceIn("trial", { trial_ends_at: after(2) }); await join(id); box.refuse = () => true; await care(); box.refuse = () => false;
+    await insert("usage", { workspace_id: id, day: day(NOW), events: 800_000 }); await care(after(1 / 288)); expect(mail()).toEqual(['jo@example.com: "Acme" has used 80% of its events for this month']);
+    await care(after(1.1 / 24)); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" ends on 7 March 2027']);
+  });
   it("stops as well when the mail server refuses us as the sender, because that is about every message", async () => {
     const server = await strict(/^MAIL/i);
     for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); await care(); server.close();
@@ -488,6 +494,27 @@ describe("the end of a workspace", () => {
   });
 });
 
+describe("a workspace with which something goes wrong", () => {
+  /** Whichever is first, because they have another order in every round. */
+  const unlucky = () => { let first = ""; return (id: string) => { if ((first ||= id) === id) throw new Error("Something is wrong with this one."); }; };
+  it("keeps no other from its end", async () => {
+    const look = unlucky(); for (let i = 0; i < 3; i++) stripe.plans.set(await workspaceIn("past_due", old, { past_due_since: before(20) }), { status: "past_due", past_due_since: before(20) });
+    stripe.before = async (what, id) => { if (what !== "repair") look(id); }; await care(); expect(await count("workspaces", "ended_at is not null")).toBe(2);
+  });
+  it("keeps no other from its message", async () => {
+    const look = unlucky(), real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>; for (let i = 0; i < 3; i++) await join(await workspaceIn("trial", { trial_ends_at: after(2) }), `person-${i}@example.com`);
+    vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).endsWith("where w.id = $1 and w.closed_at is null")) look((args[1] as string[])[0]); return real(...args); }) as never); await care(); expect(mail()).toHaveLength(2);
+  });
+  it("keeps no other from its message, also when only its own address is refused", async () => {
+    let dead = ""; box.refuse = address => (dead ||= address) === address; for (let i = 0; i < 3; i++) await join(await workspaceIn("trial", { trial_ends_at: after(2) }), `person-${i}@example.com`);
+    await care(); expect(mail()).toHaveLength(2);
+  });
+  it("keeps no other from being closed when its time is over", async () => {
+    const look = unlucky(); for (let i = 0; i < 3; i++) await insert("notices", { workspace_id: await workspaceIn("ended", { ...old, ended_at: before(60) }), kind: "deleting", period: day(before(60)), sent_at: before(14) });
+    stripe.before = async (what, id) => { if (what === "checkout") look(id); }; await care(); expect(await sql("select closed_at from frondsight.workspaces")).toEqual([{ closed_at: null }]);
+  });
+});
+
 describe("closing by a person", () => {
   const closed = (id: string) => sql("select closed_at, delete_after from frondsight.workspaces where id = $1", [id]).then(([row]) => row);
   it("ends an open checkout, cancels the plan, closes, and tells every admin who it was", async () => {
@@ -501,6 +528,13 @@ describe("closing by a person", () => {
     const id = await workspaceIn("past_due", old); stripe.plans.set(id, { status: "past_due", past_due_since: before(3) }); await closeWorkspace(id); expect(stripe.told).toEqual(["checkout", "cancel", "end"]); expect((await row(id)).status).toBe("canceled");
   });
   it("says nothing of a plan that there never was", async () => { const id = await workspaceIn("trial"); await join(id); await closeWorkspace(id); expect(box.letters[0].text).toContain('We deleted the workspace "Acme"'); expect(box.letters[0].text).not.toContain("Its plan"); });
+  it("closes every site at once, stops what is read for each of them, and opens all of them again", async () => {
+    const id = await workspaceIn("ended"), sites = ["s1", "s2", "s3"], there = async () => (await Promise.all(sites.map(site => siteById(site)))).filter(Boolean).length, reads = () => sql("select s.version, c.connected_at from frondsight.sources s join frondsight.stripe_connections c using (site_id) order by site_id");
+    for (const site of sites) { await makeSite(site, { workspace_id: id }); await insert("sources", { site_id: site, name: "x", url_env: "SOURCE_X_URL", mapping: "{}" }); await insert("stripe_connections", { site_id: site, key_enc: "x", key_end: "x", heard_at: NOW }); }
+    const before = await reads(); expect(await there()).toBe(3); await closeWorkspace(id); expect(await there()).toBe(0);
+    expect((await reads()).map((read, i) => [read.version - before[i].version, read.connected_at > before[i].connected_at])).toEqual(sites.map(() => [1, true]));
+    await reopenWorkspace(id); expect(await there()).toBe(3);
+  });
   it("closes nothing while Stripe cannot be reached, whichever step it is, and can then be done again", async () => {
     for (const step of ["checkout", "cancel", "end"]) {
       const id = await workspaceIn("past_due", old); stripe.plans.set(id, { status: "past_due", past_due_since: before(3) }); stripe.before = async what => { if (what === step) throw new Error("Stripe does not answer right now. Try again in a few minutes."); };
@@ -616,7 +650,8 @@ describe("deleting", () => {
     await removeClosed(inDays(7.01)); expect(await sql("select id, delete_after from frondsight.sites")).toEqual([{ id: bad, delete_after: expect.any(Date) }]); expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("canceling statement due to lock timeout");
   });
   it("does nothing before Stripe has ended the plan, and goes on with the others", async () => {
-    const stuck = await full(), fine = await full(); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
+    // They go by their ids, so the one that cannot go is the first of the two.
+    const [stuck, fine] = [await full(), await full()].sort((a, b) => (a.workspace < b.workspace ? -1 : 1)); stripe.before = async (what, id) => { if (what === "end" && id === stuck.workspace) throw new Error("Stripe does not answer right now."); }; const there = await all(stuck.sites);
     await care(); expect(await traces(fine.ids)).toEqual([]); expect(await all(stuck.sites)).toEqual({ ...there, sites: expect.anything(), sources: expect.anything(), stripe_connections: expect.anything() }); expect(await count("events")).toBe(2);
     expect(await count("workspaces", `id = '${stuck.workspace}' and delete_after <= '${NOW.toISOString()}'`)).toBe(1);
     // After a day somebody has to look.
@@ -715,21 +750,23 @@ describe("deleting", () => {
 });
 
 describe("what is old", () => {
+  /** As a process holds something, however that looks. */
+  const holder = async () => (await withLease("x", () => sql("select holder from frondsight.leases where name = 'x'")))![0].holder as string;
   it("goes when its time is over, and not before", async () => {
     const member = (await makeMember("jo@example.com", "admin", await workspaceIn("open"))).id, id = (await sql("select id from frondsight.workspaces"))[0].id, year = (n: number, days = 0) => { const at = after(days); at.setUTCFullYear(at.getUTCFullYear() - n); return at; };
     for (const [name, days] of [["gone", -0.01], ["stays", 0.01]] as const) {
       await insert("mail_links", { kind: "reset", email: name, member_id: member, token_hash: name, expires_at: after(days) }); await insert("invitations", { workspace_id: id, email: name, role: "viewer", token_hash: name, invited_by: member, expires_at: after(days) });
       await insert("trials", { address_hash: name, used_at: year(2, days) }); await insert("operator_notes", { key: name, text: "x", noted_at: before(500), sent_at: after(days - 90) }); await insert("removed", { kind: "site", id: name, at: after(days - 42) });
-      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); for (const what of ["billing", "source"]) await insert("leases", { name: `${what}:${name}`, holder: "x", until: after(days - 1) });
+      await insert("agreements", { workspace_id: id, company: name, country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30), workspace_deleted_at: year(10, days) }); for (const what of ["billing", "stripe-key"]) await insert("leases", { name: `${what}:${name}`, holder: await holder(), until: after(days - 1) });
     }
     // An agreement of a workspace that is still there, however old, and dates that others keep in the same table.
-    await insert("agreements", { workspace_id: id, company: "runs", country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30) }); for (const name of ["backup", "round:ticks"]) await insert("leases", { name, holder: "x", until: before(400) });
+    await insert("agreements", { workspace_id: id, company: "runs", country: "Sweden", accepted_by: "Jo", terms: "x", dpa: "x", accepted_at: year(30) }); for (const [name, holder] of [["backup", "full"], ["round:care", "0f1e2d3c4b5a"]]) await insert("leases", { name, holder, until: before(400) });
     await care(); const kept = async (table: string, column: string) => (await sql(`select ${column} as name from frondsight.${table} order by 1`)).map(row => row.name);
     for (const [table, column] of [["mail_links", "email"], ["invitations", "email"], ["trials", "address_hash"], ["operator_notes", "key"], ["removed", "id"]]) expect(await kept(table, column), table).toEqual(["stays"]);
-    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:ticks", "source:stays"]);
+    expect(await kept("agreements", "company")).toEqual(["runs", "stays"]); expect(await kept("leases", "name")).toEqual(["backup", "billing:stays", "care:watch", "round:care", "stripe-key:stays"]);
   });
   it("goes also when something before it cannot", async () => {
-    await insert("trials", { address_hash: "x", used_at: before(900) }); await insert("leases", { name: "billing:x", holder: "x", until: before(9) }); const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>;
+    await insert("trials", { address_hash: "x", used_at: before(900) }); await insert("leases", { name: "billing:x", holder: await holder(), until: before(9) }); const real = pool().query.bind(pool()) as (...args: unknown[]) => Promise<unknown>;
     vi.spyOn(pool(), "query").mockImplementation((async (...args: unknown[]) => { if (String(args[0]).startsWith("delete from frondsight.trials")) throw new Error("canceling statement due to lock timeout"); return real(...args); }) as never);
     await care(); expect([await count("trials"), await count("leases", "name = 'billing:x'")]).toEqual([1, 0]);
   });
