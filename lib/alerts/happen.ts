@@ -14,14 +14,16 @@ import { sayHappened, type Head } from "./words.ts";
  * that writes the messages down, so nobody hears of one twice. Sending is another step, see due.ts.
  */
 type HappensRule = Omit<Head, "kind" | "config"> & Happens & { created_at: Date };
-type Row = { id: number; account_id: string | null; ts: Date };
+type Row = { id: number; account_id: string | null; ts: Date; dedupe_key: string | null };
 const AT_ONCE = 500;
+/** What a subscription tells stands there once for each of them, also when its dates are put right later and the event is another one. */
+const keyOf = (rule: HappensRule, { id, dedupe_key }: Row) => (rule.kind === "trial" && dedupe_key ? `${rule.config.what}:${dedupe_key.replace(/@[^@]*$/, "")}` : `e:${id}`);
 
 const pieceOf = (site: Site, rule: HappensRule, key: string, it: Happening): Piece => ({ key, said: sayHappened(site, rule, it), account: it.account_id, event: it.id || null });
 
 /** What a rule has to say about these events. Returns those that it is about. */
 async function tell(db: Queryable, site: Site, rule: HappensRule, target: Target, asked: number[]): Promise<{ matched: number[]; messages: number }> {
-  const params = new Params(), text = happenedSql(params, site, rule, "e.id, e.account_id, e.ts", params => `e.id = any(${params.add(asked)}::bigint[]) and ${isNews(params, rule.created_at)}`);
+  const params = new Params(), text = happenedSql(params, site, rule, "e.id, e.account_id, e.ts, e.dedupe_key", params => `e.id = any(${params.add(asked)}::bigint[]) and ${isNews(params, rule.created_at)}`);
   let found = (await db.query(`${text} order by e.ts, e.id`, params.values)).rows as unknown as Row[], messages = 0;
   const matched = found.map(row => row.id);
   if (rule.kind === "event" && rule.config.once) {
@@ -40,7 +42,7 @@ async function tell(db: Queryable, site: Site, rule: HappensRule, target: Target
   }
   if (found.length) {
     const first = found.slice(0, 2), known = await about(db, site.id, first.map(row => row.id));
-    messages = await put(db, site, rule, first.flatMap(({ id }) => { const it = known.get(id); return it ? [pieceOf(site, rule, `e:${id}`, it)] : []; }), target, { total: found.length });
+    messages = await put(db, site, rule, first.flatMap(row => { const it = known.get(row.id); return it ? [pieceOf(site, rule, keyOf(rule, row), it)] : []; }), target, { total: found.length });
   }
   return { matched, messages };
 }
