@@ -190,7 +190,9 @@ curl https://analytics.example.com/api/v1/erase \
   -d '{"accountId":"org_1"}'
 ```
 
-Send `accountId` for an account and everybody in it, or `userId` for one person. [What happens then](privacy.md#delete-someone).
+Send `accountId` for an account and everybody in it, `userId` for one person, or `visitorId` for [a visitor who agreed to be recognised](privacy.md#a-visitor-who-agreed). One id at a time. [What happens then](privacy.md#delete-someone).
+
+The answer is `{"ok":true,"found":true,"eventsDeleted":12}`, for a visitor with `visitsDeleted` too. `found` is false when nothing was stored under that id.
 
 ## Read the numbers
 

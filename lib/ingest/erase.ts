@@ -1,9 +1,9 @@
 import { sha256 } from "../core/secret.ts";
 import { tx, type Queryable } from "../core/db.ts";
 
-type Kind = "account" | "user" | "customer" | "lead";
+export type Kind = "account" | "user" | "customer" | "lead" | "visitor";
 /** What is left of an erased id: enough to recognise it when it is sent again, and nothing that says whose it was. */
-const mark = (siteId: string, kind: Kind, id: string) => sha256(`${siteId}:${kind}:${id}`);
+export const mark = (siteId: string, kind: Kind, id: string) => sha256(`${siteId}:${kind}:${id}`);
 
 export type Gone = (kind: Kind, id: string | null | undefined) => boolean;
 
@@ -69,5 +69,37 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
     await dropLeads(db, siteId, "user_id = $2", [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
     return { found: true, events: paid + (events.rowCount ?? 0) };
+  }, { slow: true });
+}
+
+/** The id of a day, which our reports write like this. The one that stays has the letter p in front. */
+const OF_A_DAY = /^d[\w-]{21}$/, TAKE = "Take the one that the script keeps in the browser of somebody who agreed, as frondsight_id.";
+/** What somebody sent as the id of a visitor, or what is wrong with it. */
+export function visitorNamed(value: unknown): { id: string } | { error: string } {
+  const id = typeof value === "string" ? value.trim() : "";
+  if (OF_A_DAY.test(id)) return { error: `This id lasts one day and can belong to several people. ${TAKE}` };
+  return /^[A-Za-z0-9-]{16,41}$/.test(id) ? { id } : { error: `This is not the id of a visitor. ${TAKE}` };
+}
+
+/** What was seen of a visitor: all that their browser sent, and what names nobody else. The event of a lead goes and stays with the lead, which a page and a server can have told of together. */
+export const SEEN = "(source = 'browser' or (account_id is null and user_id is null))";
+export const SEEN_EVENTS = `${SEEN} and not (dedupe_key is not null and starts_with(dedupe_key, 'l:') and exists (select 1 from frondsight.leads l where l.site_id = t.site_id and l.id = substr(t.dedupe_key, 3) and not (l.source = 'browser' or (l.account_id is null and l.user_id is null))))`;
+/**
+ * A visitor who agreed to be recognised, by the id in their browser, with or without the p. What your server, your database or
+ * a payment company said about an account or a user stays with these, and leads to no visit any more.
+ */
+export async function eraseVisitor(siteId: string, given: string): Promise<Erased & { visits: number }> {
+  return tx(async db => {
+    const ids = [`p${given}`, ...(given.startsWith("p") ? [given] : [])], own = "from frondsight.$ where site_id = $1 and visitor_id = any($2)";
+    const found: string[] = (await db.query(`${["sessions", "events", "leads"].map(table => `select visitor_id ${own.replace("$", table)}`).join(" union ")} order by 1`, [siteId, ids])).rows.map(row => row.visitor_id);
+    if (!found.length) return { ...NOTHING, visits: 0 };
+    // Whatever their browser sends now waits until this is through, and then finds the mark.
+    for (const id of found) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId}:${id}`]);
+    await forget(db, siteId, "visitor", found);
+    await dropLeads(db, siteId, `visitor_id = any($2) and ${SEEN}`, [found]);
+    const events = await db.query(`delete ${own.replace("$", "events t")} and ${SEEN_EVENTS}`, [siteId, found]);
+    for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = null, session_id = null where site_id = $1 and visitor_id = any($2)`, [siteId, found]);
+    const visits = await db.query(`delete ${own.replace("$", "sessions")}`, [siteId, found]);
+    return { found: true, events: events.rowCount ?? 0, visits: visits.rowCount ?? 0 };
   }, { slow: true });
 }

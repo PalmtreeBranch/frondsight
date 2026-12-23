@@ -37,12 +37,13 @@ let warned = false;
 /** Visitors whose address was said by the server of a customer, which passes their visits on. See `lib/through/path.ts`. */
 const behind = new WeakMap<Headers, string>();
 /**
- * What is known of a visitor behind such a server: the name of the browser and the address, and nothing else that it sent along.
+ * What is known of a visitor behind such a server: the name of the browser, whether it asks not to be recognised, and the address,
+ * and nothing else that it sent along.
  * Without an address the visitor is somebody at an address that nobody has, so at least no country is made up for them.
  */
 export function visitorBehind(headers: Headers, address: string | null | undefined): { headers: Headers; address: string | null } {
-  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null, browser = headers.get("user-agent");
-  if (browser) clean.set("user-agent", browser);
+  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null;
+  for (const name of ["user-agent", "sec-gpc"]) { const said = headers.get(name); if (said) clean.set(name, said); }
   behind.set(clean, known ?? "0.0.0.0");
   return { headers: clean, address: known };
 }

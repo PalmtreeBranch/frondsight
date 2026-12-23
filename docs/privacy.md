@@ -10,7 +10,7 @@ FrondSight works with ids instead of people.
 
 **Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording.
 
-**The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does.
+**The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does. The server heeds that signal too, whatever id comes along.
 
 **The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone.
 
@@ -36,10 +36,30 @@ Account and user ids are still personal data under GDPR when you can connect the
 
 Open the account and choose **Erase all data** under **Actions**, or call [the erase address](server.md#erase) from your own deletion flow. The account, its people, their visits, events, leads and payments are removed for good.
 
-A hash of each erased id is kept, so that a row your database still has, or a tab that is still open, cannot bring the account back. Nothing else is kept. If you erased the wrong one and want it to count again, remove the hashes, which lifts the block for everybody erased on that site:
+A hash of each erased id is kept, so that a row your database still has, or a tab that is still open, cannot bring the account back. Nothing else is kept.
+
+### A visitor who agreed
+
+Whoever [agreed to be recognised](tracking.md#returning-visitors) has an id in their browser, and can have everything erased that was seen under it. Only their browser knows the id, so a page of yours reads it, your server sends it on, and then the page takes the yes back:
+
+```js
+const id = localStorage.getItem("frondsight_id");
+if (id) {
+  await fetch("/forget-me", { method: "POST", body: id }); // your server calls /api/v1/erase with {"visitorId": id}
+  frondsight("consent", false);
+}
+```
+
+Their visits go, with all that their browser sent and what your server said about a visit alone. What your server or a payment provider said about an account or a person stays, without its tie to the visit: these have ids of their own to be erased by. An account keeps where it came from. A browser that still has the id afterwards counts as a stranger, by the day.
+
+Everybody else has no id that lasts. Their visits cannot be found, and after two days nobody can say any more whose they were.
+
+### What was erased by mistake
+
+What was deleted stays deleted, except for what your own database still has. If you erased the wrong one and want it to count again, remove the hashes, which lifts the block for everybody erased on that site:
 
 ```sql
 delete from frondsight.erased where site_id = 'your-site-id';
 ```
 
-What was deleted stays deleted, except for what your own database still has. To read that again from the start, disconnect the database under **Settings → Database** and connect it once more.
+To read the rows of your database again from the start, disconnect it under **Settings → Database** and connect it once more.

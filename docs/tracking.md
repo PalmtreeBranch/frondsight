@@ -127,6 +127,8 @@ Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_sour
 
 Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
 
+Where a no means that the script is not loaded at all, remove the id yourself: `localStorage.removeItem("frondsight_id")`. That ends the recognising, and what was counted before stays. To have that deleted too, [erase the visitor](privacy.md#a-visitor-who-agreed) first.
+
 ## Leave your own visits out
 
 Open your site once with `?frondsight=ignore` after the address, in every browser you use. `?frondsight=count` brings them back.

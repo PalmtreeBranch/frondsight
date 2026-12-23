@@ -3,10 +3,13 @@ import { form, signedIn } from "./signed-in.ts";
 import { event, session } from "./fake-stripe.ts";
 import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { saveSite } from "../app/actions/site.ts";
+import { POST as openErase } from "../app/api/v1/erase/route.ts";
+import { createKey } from "../lib/auth/keys.ts";
 import { brought } from "../lib/chores/arrivals.ts";
 import { tx } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
-import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
+import { visitorBehind } from "../lib/ingest/client.ts";
+import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { attributeAccounts } from "../lib/ingest/identity.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
@@ -581,5 +584,64 @@ describe("signing out", () => {
     // One of them signs out, and that is not the one who was active last.
     await office("10:10", "$reset", { uid: "u1", aid: "a1" }); expect(await visits("user_id, ended")).toEqual([{ user_id: "u1", ended: true }, { user_id: "u2", ended: false }]);
     await office("10:11", "$pageview", { uid: "u2", aid: "a1" }); expect(await visits("user_id, pageviews")).toEqual([{ user_id: "u1", pageviews: 4 }, { user_id: "u2", pageviews: 5 }]);
+  });
+});
+
+describe("a visitor who agreed to be recognised", () => {
+  const VID = "7b9d3c52-1111-4222-8333-abcdefabcdef", ID = `p${VID}`, agreed = (more: Record<string, unknown> = {}) => ({ vid: VID, ...more });
+  const visitors = async () => (await sql("select visitor_id, pageviews from frondsight.sessions order by started_at")).map(row => [row.visitor_id.startsWith("d") ? "day" : row.visitor_id, row.pageviews]);
+  const left = async () => (await Promise.all(["sessions", "events", "leads"].map(table => sql(`select count(*)::int as n from frondsight.${table} t where t::text like '%' || $1 || '%'`, [VID])))).map(([row]) => row.n);
+  it("is counted by the day as soon as the browser asks not to be, whatever a page sends", async () => {
+    const site = await makeSite(), page = { n: "$pageview", u: "https://shop.example/", vid: VID }, asks = from("1.2.3.4"); asks.set("sec-gpc", "1");
+    await recordBrowserHit(site, page, from("1.2.3.4"), at("2026-12-01T10:00:00Z")); await recordBrowserHit(site, page, asks, at("2026-12-01T10:01:00Z")); await recordBrowserHit(site, page, asks, at("2026-12-01T10:02:00Z"));
+    expect(await visitors()).toEqual([[ID, 1], ["day", 2]]);
+    // The server of a customer that passes visits on leaves everything else out, but not this.
+    await recordBrowserHit(site, page, visitorBehind(asks, "5.6.7.8").headers, at("2026-12-01T10:03:00Z")); expect(await visitors()).toEqual([[ID, 1], ["day", 2], ["day", 1]]);
+  });
+  it("can be erased by the id in the browser, with all that names nobody else", async () => {
+    const site = await makeSite(), visitor = browser(site), other = browser(site, { ip: "9.9.9.9" });
+    await visitor("10:00", "$pageview", agreed({ k: "first-visit", us: "news" })); await visitor("10:01", "lead", agreed({ p: { kind: "Demo" } })); await visitor("10:02", "plan_chosen", agreed()); await visitor("2026-12-10T10:00:00", "$pageview", agreed());
+    const asked = { event: "asked", visit: "fs_visit_first-visit", id: 1, timestamp: "2026-12-01T10:03:00Z" }, called = { event: "lead", visit: "fs_visit_first-visit", id: 2, timestamp: "2026-12-01T10:03:00Z", props: { kind: "Call" } };
+    await recordServerEvents(site, [asked, called], LATER); await other("10:00", "$pageview", { vid: "another-visitor-1234" }); expect(await left()).toEqual([2, 6, 2]);
+    expect(await eraseVisitor("s1", VID)).toEqual({ found: true, visits: 2, events: 6 }); expect(await left()).toEqual([0, 0, 0]); expect(await visitors()).toEqual([["panother-visitor-1234", 1]]);
+    // It is not brought back by a server that sends it again, and nothing of the id itself is kept.
+    expect(await recordServerEvents(site, [called, asked], LATER)).toMatchObject({ accepted: 0, erased: 1, unknownVisits: 1 }); expect(JSON.stringify(await sql("select * from frondsight.erased"))).not.toContain(VID);
+    expect(await eraseVisitor("s1", VID)).toEqual({ found: false, visits: 0, events: 0 });
+  });
+  it("takes nothing along that your server said about an account, but its tie to the visit", async () => {
+    const site = await makeSite(), visitor = browser(site), tied = "select name, source, account_id, revenue::float8 as revenue, visitor_id, session_id from frondsight.events order by name";
+    await visitor("10:00", "$pageview", agreed({ k: "first-visit", us: "news" })); await visitor("10:01", "$identify", agreed({ uid: "u1", aid: "a1" })); await visitor("10:02", "lead", agreed({ p: { kind: "Call" } })); await visitor("10:03", "lead", agreed({ p: { kind: "Demo" } }));
+    // What a page and a server said of one lead is one lead.
+    await recordServerEvents(site, [{ event: "paid", accountId: "a1", revenue: 90, visit: "fs_visit_first-visit", id: 3, timestamp: "2026-12-01T10:03:00Z" }, { event: "lead", accountId: "a1", visit: "fs_visit_first-visit", id: 4, timestamp: "2026-12-01T10:04:00Z", props: { kind: "Call" } }], LATER);
+    expect(await left()).toEqual([1, 4, 2]); const before = await account(); expect(before.utm_source).toBe("news");
+    expect(await eraseVisitor("s1", ID)).toEqual({ found: true, visits: 1, events: 2 }); expect(await left()).toEqual([0, 0, 0]); expect(await account()).toEqual(before);
+    expect(await sql(tied)).toEqual([{ name: "lead", source: "browser", account_id: "a1", revenue: null, visitor_id: null, session_id: null }, { name: "paid", source: "server", account_id: "a1", revenue: 90, visitor_id: null, session_id: null }]);
+    expect(await sql("select id, account_id, visitor_id, session_id from frondsight.leads")).toEqual([{ id: "s:4", account_id: "a1", visitor_id: null, session_id: null }]);
+  });
+  it("is erased by a server with a key, which has to say which of them", async () => {
+    const site = await makeSite(), key = await createKey("s1", "server", "write"), read = await createKey("s1", "reader", "read"); await browser(site)("10:00", "$pageview", agreed());
+    const send = async (body: unknown, by = key) => { const answer = await openErase(new Request("http://localhost/api/v1/erase", { method: "POST", headers: { authorization: `Bearer ${by}`, "content-type": "application/json" }, body: JSON.stringify(body) })); return [answer.status, await answer.json()]; };
+    const day = (await sql("select 'd' || repeat('a', 21) as id"))[0].id, take = "Take the one that the script keeps in the browser of somebody who agreed, as frondsight_id.";
+    expect(await send({ visitorId: day })).toEqual([400, { error: `This id lasts one day and can belong to several people. ${take}` }]);
+    for (const id of ["anna", 7, {}, [VID], "x".repeat(60), `${VID}'`]) expect(await send({ visitorId: id }), String(id)).toEqual([400, { error: `This is not the id of a visitor. ${take}` }]);
+    expect(await send({ visitorId: VID, userId: "u1" })).toEqual([400, { error: "Send one id at a time." }]); expect(await send({ visitorId: "" })).toEqual([400, { error: "Send accountId, userId or visitorId." }]);
+    expect((await send({ visitorId: VID }, read))[0]).toBe(401); expect(await left()).toEqual([1, 1, 0]); expect(await sql("select 1 from frondsight.erased")).toEqual([]);
+    expect(await send({ visitor_id: ID })).toEqual([200, { ok: true, found: true, eventsDeleted: 1, visitsDeleted: 1 }]); expect(await send({ visitorId: VID })).toEqual([200, { ok: true, found: false, eventsDeleted: 0, visitsDeleted: 0 }]);
+  });
+  it("is a stranger from then on, also where the id is still in the browser", async () => {
+    const site = await makeSite(), visitor = browser(site);
+    await visitor("10:00", "$pageview", agreed()); await eraseVisitor("s1", ID);
+    await visitor("10:01", "$pageview", agreed()); await visitor("10:02", "$ping", agreed()); await visitor("10:03", "$pageview", agreed({ uid: "u1" })); await visitor("10:04", "$reset", agreed()); await visitor("10:05", "$pageview", agreed());
+    expect(await visitors()).toEqual([["day", 2], ["day", 1]]); expect(await left()).toEqual([0, 0, 0]);
+    expect((await sql("select user_id, ended from frondsight.sessions order by started_at"))).toEqual([{ user_id: "u1", ended: true }, { user_id: null, ended: false }]);
+  });
+  it("does not come back with what arrives while the erasing goes on", async () => {
+    const site = await makeSite(), visitor = browser(site); await visitor("10:00", "$pageview", agreed());
+    await Promise.all([...Array.from({ length: 8 }, (_, i) => visitor(`10:0${i + 1}`, "$pageview", agreed())), eraseVisitor("s1", VID), ...Array.from({ length: 8 }, (_, i) => visitor(`10:1${i + 1}`, "$pageview", agreed()))]);
+    expect(await left()).toEqual([0, 0, 0]);
+  });
+  it("is not mixed up with somebody else by a slip, and nothing is blocked by one", async () => {
+    const site = await makeSite(), visitor = browser(site); await visitor("10:00", "$pageview", agreed());
+    expect(await eraseVisitor("s1", "7b9d3c52-1111-4222-8333-abcdefabcdee")).toMatchObject({ found: false }); expect(await sql("select * from frondsight.erased")).toEqual([]); await makeSite("s2"); expect(await eraseVisitor("s2", VID)).toMatchObject({ found: false }); expect(await visitors()).toEqual([[ID, 1]]);
   });
 });

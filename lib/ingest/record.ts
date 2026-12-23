@@ -11,14 +11,14 @@ import { classify, passedThrough, ruleFor } from "./channel.ts";
 import { placeFor } from "../places/lookup.ts";
 import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
-import { goneAmong } from "./erase.ts";
+import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
 import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
 import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
-import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds } from "./privacy.ts";
+import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
@@ -29,7 +29,7 @@ import { claimVisits, goOn, visitKey, visitOf, visitsOf } from "./visit.ts";
 const SESSION_GAP = "30 minutes";
 /** What brought a visit. */
 const CAME = ["referrer_host", "utm_source", "utm_medium", "utm_campaign", "click_id"] as const, COLUMNS = `id, visitor_id, user_id, account_id, ${CAME.join(", ")}, ended`;
-const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3`, LAST = "order by last_at desc limit 1";
+const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3`, /** One message can end a visit and begin the next. */ LAST = "order by last_at desc, started_at desc limit 1";
 /** The last visit under these ids. */
 const RUNNING = `select ${COLUMNS} ${VISITS} ${LAST}`;
 /** Whether a visit is that of the user or the account who is signed in, $4 and $5. */
@@ -38,6 +38,9 @@ const THEIRS = "coalesce(user_id = $4, account_id = $5, false) and (account_id <
 const SIGNED_IN = `select v.*, to_jsonb(o) as own, ${KNOWN} from (values (1)) as one (n) ${looking("$4")}
        left join lateral (select ${COLUMNS}, ${THEIRS} as theirs ${VISITS} ${LAST}) v on true
        left join lateral (select ${COLUMNS} ${VISITS} and ${THEIRS} and not v.theirs ${LAST}) o on true`;
+/** Whoever had themselves erased can still have the id in their browser. The column is there for ids that stay, and is asked for under the lock that erasing takes too. */
+const ERASED = (hash: string) => `exists (select 1 from frondsight.erased where site_id = $1 and hash = ${hash}) as erased`;
+const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${RUNNING}) v on true`, SIGNED_IN_ERASED = SIGNED_IN.replace(" from (values", `, ${ERASED("$6")} from (values`);
 /** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing. */
 const SIGN_OUT = `update frondsight.sessions set ended = true, last_at = greatest(last_at, $3) where site_id = $1 and id = (
        select id ${VISITS} and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
@@ -144,10 +147,20 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   if (hosted() && (await patient(() => leftOut(site, name, address, now)))) return "ok";
   if (isEvent(name) || isIdentify) for (const what of [...about.why?.keys() ?? [], ...person.why?.keys() ?? [], ...(user.rejected ? ["userId"] : []), ...(account.rejected ? ["accountId"] : [])]) skip(site.id, `property:${what}`, now);
 
-  const path = scrubPath(hit.u!), { props } = about, sentUser = user.id, sentAccount = account.id;
+  // Whoever asks not to be recognised, or was erased, is counted by the day like any stranger, also when the script or a program of somebody else sends an id.
+  const store = (persistent: string | null) => storeHit(site, hit, headers, { name, hostname, ua, address, props: about.props, own: person.props, user: user.id, account: account.id, persistent }, now, patient);
+  const lasting = headers.get("sec-gpc") === "1" ? null : lastingId(hit.vid);
+  if (!(await store(lasting))) await store(null);
+  return "ok";
+}
+
+interface Checked { name: string; hostname: string; ua: string; address: string; props: Props; /** What an `identify` says about the person, next to what it says about the account. */ own: Props; user: string | null; account: string | null; persistent: string | null }
+/** False when nothing was stored, because the visitor with this id was erased. */
+async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, hostname, ua, address, props, own, user: sentUser, account: sentAccount, persistent }: Checked, now: Date, patient: Patience): Promise<boolean> {
+  const path = scrubPath(hit.u!), isIdentify = name === "$identify";
   // Whoever tries again has to know later whether it is stored already.
   const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : patient === once ? null : `b:${randomUUID()}`;
-  const persistent = lastingId(hit.vid), daily = persistent && hit.vn !== 1 ? null : await patient(() => visitorIds(site.id, address, ua, now.getTime()));
+  const daily = persistent && hit.vn !== 1 ? null : await patient(() => visitorIds(site.id, address, ua, now.getTime()));
   if (daily && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
   const visitorId = persistent ?? daily!.today;
   // The same visit can stand under another id: yesterday's just after midnight, or today's when the visitor just agreed to a lasting one.
@@ -163,27 +176,36 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const place = placeFor(headers, address), country = place.country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
 
-  await patient(again => storing(site, async db => {
+  return patient(again => storing(site, async (db): Promise<boolean> => {
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
-    if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return;
+    if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return true;
     // Two beacons from one page can arrive together; without the lock each would open a session.
     const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
-    if (name === "$reset") { await alone(); await db.query(SIGN_OUT, [site.id, known, now, userId, named]); return; }
+    if (name === "$reset") {
+      await alone();
+      if (persistent && (await goneAmong(db, site.id, { visitor: [persistent] }))("visitor", persistent)) return false;
+      await db.query(SIGN_OUT, [site.id, known, now, userId, named]); return true;
+    }
     const campaign = await campaignOf(db, site.id, cleanCampaign(given.uc), cleanCampaignId(given.ui));
     const autoChannel = classify({ referrerHost: outside, source: utm.source, medium: utm.medium, campaign: campaign.name, clickId });
     const channel = ruleFor(site.channel_rules, { utm_source: utm.source, utm_medium: utm.medium, utm_campaign: campaign.name, referrer_host: outside, landing_path: path }) ?? autoChannel;
 
     await alone();
-    const signedIn = userId || named, found = (await db.query(signedIn ? SIGNED_IN : RUNNING, [site.id, known, now, ...(signedIn ? [userId, named] : [])])).rows[0];
+    const signedIn = userId || named, statement = persistent ? (signedIn ? SIGNED_IN_ERASED : RUNNING_ERASED) : signedIn ? SIGNED_IN : RUNNING;
+    const found = (await db.query(statement, [site.id, known, now, ...(signedIn ? [userId, named] : []), ...(persistent ? [mark(site.id, "visitor", persistent)] : [])])).rows[0];
+    if (found?.erased) return false;
     const isOther = (visit: Running, account: string | null) => !!((account && visit.account_id && visit.account_id !== account) || (userId && visit.user_id && visit.user_id !== userId));
     let running: Running | undefined = found?.id ? found : undefined;
     // A colleague can have the same id for the day. Each of them goes on with a visit of their own.
     if (found?.own && isOther(running!, named)) running = found.own;
     // Whoever signed out left the visit behind. What follows is another one, until the same person signs in again.
     else if (running?.ended && !found.theirs) running = undefined;
-    else if (running && hit.end === 1 && !signedIn && (running.user_id || running.account_id)) { await db.query(SIGN_OUT, [site.id, [running.visitor_id], now, running.user_id, running.account_id]); running = undefined; }
+    else if (running && hit.end === 1 && !signedIn && (running.user_id || running.account_id)) {
+      // It ended a moment before this page, or two visits would be the last one.
+      await db.query(SIGN_OUT, [site.id, [running.visitor_id], new Date(now.getTime() - 1), running.user_id, running.account_id]); running = undefined;
+    }
     // Many pages say "reset" at every load, and a moment later who is there. So whoever signs in again without having come from anywhere goes on where they were.
     else if (found?.own?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, found.own.id); running = found.own; }
 
@@ -206,7 +228,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     // The event comes first, because its key says whether the same beacon was here before. Then everything about it was stored with the first one.
     if (isEvent(name) && name !== LEAD && !(await insertEvent(db, {
       siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: session ? null : channel, country, device, props, dedupe,
-    }))) { if (again) await tallyStored(db, site.id, dedupe!, now); return; }
+    }))) { if (again) await tallyStored(db, site.id, dedupe!, now); return true; }
 
     if (session && session.visitor_id !== visitorId) {
       // The visit moves to the new id, so it stays one visit and one visitor from here on.
@@ -216,7 +238,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.
       if (session) await db.query("update frondsight.sessions set last_at = greatest(last_at, $3) where site_id = $1 and id = $2", [site.id, session.id, now]);
-      return;
+      return true;
     }
 
     const isPage = name === "$pageview";
@@ -237,14 +259,14 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 
     if (userId || accountId) {
-      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? person.props : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
-      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: person.props, trusted: false });
+      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? own : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
+      if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: own, trusted: false });
       if (!session?.account_id || !session.user_id) await claimVisits(db, site.id, { sessionId, visitorId }, userId, accountId);
     }
     if (accountId && name === site.signup_event) await markCreated(db, site.id, accountId, now);
     if (accountId && (!session?.account_id || name === site.signup_event)) await attributeAccounts(db, site.id, accountId);
+    return true;
   }));
-  return "ok";
 }
 
 export interface ServerEvent extends NamesIds {
@@ -298,14 +320,15 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
   let news = false;
   if (checked.length) Object.assign(result, await storing(site, async db => {
     let accepted = 0, duplicates = 0, erased = 0, unknownVisits = 0;
-    const who = await sortOut(db, site, checked.map(event => ({ account: event.accountId, user: event.userId })));
+    const isLead = (event: StoredEvent) => event.name === LEAD && event.revenue === null;
+    const who = await sortOut(db, site, checked.map(event => ({ account: event.accountId, user: event.userId })), { leads: checked.flatMap(event => (isLead(event) ? event.dedupe ?? [] : [])) });
     const visits = await visitsOf(db, site.id, [...new Set(checked.flatMap(event => event.visit || []))]);
     const touches = new Touches(), created = new Map<string, Date>(), credits: [key: string, account: string | null, user: string | null, named: boolean][] = [], leads = new Map<string, boolean>(), strange: ServerResult["errors"] = [];
     // What is stored already needs no room, such as when a server sends again because it never heard the answer.
     const refused: ServerResult["errors"] = [], ids = [...full.keys()].flatMap(event => event.dedupe ?? []), stored = new Set(ids.length ? (await db.query("select dedupe_key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, ids])).rows.map(row => row.dedupe_key) : []);
     for (const event of checked) {
-      const sent = event.accountId ?? event.userId, visit = event.visit ? visits.get(event.visit) : undefined, lead = event.name === LEAD && event.revenue === null;
-      if (who.erased(event.accountId, event.userId)) { erased++; continue; }
+      const sent = event.accountId ?? event.userId, visit = event.visit ? visits.get(event.visit) : undefined, lead = isLead(event);
+      if (who.erased(event.accountId, event.userId) || (lead && who.gone("lead", event.dedupe))) { erased++; continue; }
       const userId = (sent ? !who.gone("user", event.userId) && event.userId : visit?.userId) || null;
       let accountId = who.of(event.accountId, sent ? userId : null, accountFrom(visit, userId));
       if (event.visit !== null && !visit) unknownVisits++;
