@@ -13,6 +13,7 @@ import { Offer, Start } from "./offer";
 import { TITLE } from "./pages.ts";
 import { Picture } from "./picture";
 import { alert, monday, way } from "./pictures.ts";
+import { Structured } from "./structured";
 
 const WHAT = "FrondSight is analytics for software that is sold by subscription. It follows a visitor from the ad or search that brought them, through signup, to the invoices they pay.";
 /** Its last annex lists the companies that handle data, so where a sentence about them names it, the name leads there. */
@@ -115,10 +116,9 @@ export function FrontPage() {
 function StructuredData() {
   const who = operator(), url = publicUrl() || undefined;
   const data = {
-    "@context": "https://schema.org", "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
+    "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
     provider: who ? { "@type": "Organization", name: who.name, address: who.address, email: who.email, vatID: who.vat } : undefined,
     offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
   };
-  // Settings could hold a "<", which would end the element.
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replaceAll("<", "\\u003c") }} />;
+  return <Structured data={data} />;
 }
