@@ -85,7 +85,7 @@ describe("the page of a workspace", () => {
         expect(LOCKED.includes(state), state).toBe(/reports are closed|reports and events wait/i.test(read)); expect(shell.activeId).toBe("");
       }
       // Whoever only reads has no use for that tab, also when they know its address.
-      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Your role: Viewer Sees every report and changes nothing\. Only an admin sees who else is in this workspace, and can change that\. Ask ann@example\.com\./);
+      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Your role: Viewer Sees every report and changes nothing\. Only an admin sees the list of people here, and can change it\. Ask ann@example\.com\./);
     }
   });
   it("tells how it goes on where there is no site", async () => {

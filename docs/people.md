@@ -21,7 +21,7 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | Let somebody in, change what they may do, remove them | | | Yes |
 | The plan of a service, and how long visits are kept | | | Yes |
 
-Nobody is shown a button that they may not press. Where somebody needs more, the page names the owner, whom they can ask.
+Where somebody may not do something, the button is not there, or the page says that an admin has to do it. It names the owner, whom they can ask.
 
 ## All sites, or some of them
 

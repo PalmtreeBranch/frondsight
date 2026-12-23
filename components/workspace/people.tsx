@@ -17,7 +17,7 @@ import type { TabProps } from "./tab.ts";
 export async function PeopleSection({ workspace: { id, name }, member, standing, query }: TabProps) {
   const parting = await partingFrom(member.id, id);
   if (!can(member.role, "people")) return <Section title="People"><div className={ui.group}><div className={ui.item}>
-    <div className={ui.itemText}><strong>Your role: {ROLES[member.role].label}</strong><span className={ui.hint}>{ROLES[member.role].hint} Only an admin sees who else is in this workspace, and can change that. <AskAdmin workspace={id} /></span></div><LeaveButton id={id} name={name} parting={parting} />
+    <div className={ui.itemText}><strong>Your role: {ROLES[member.role].label}</strong><span className={ui.hint}>{ROLES[member.role].hint} Only an admin sees the list of people here, and can change it. <AskAdmin workspace={id} /></span></div><LeaveButton id={id} name={name} parting={parting} />
   </div></div></Section>;
 
   const [roster, invitations] = await Promise.all([rosterOf(id, true), openInvitations(id)]), first = roster.sites.find(site => site.id === text(query.invite))?.id, opens = text(query.opens);
