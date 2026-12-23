@@ -36,6 +36,8 @@ export async function POST(request: Request) {
   await readFound();
   let longer = false;
   const work = (most: number) => async () => {
+    // Whoever gave up while this waited in line sends the same once more.
+    if (request.signal.aborted) return json({ error: "You left before it was your turn. Nothing of the body was counted." }, 503, later);
     const taken = await takeVisits(site, held.bytes, { most, address: address?.origin });
     // It was packed so well that it looked like a small one.
     if (taken === "large" && most < LINES) { longer = true; return json({}); }

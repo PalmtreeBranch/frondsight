@@ -248,6 +248,11 @@ describe("how much may come", () => {
     expect(codes.filter(code => code === 200).length).toBeGreaterThanOrEqual(1); expect(new Set(codes)).toEqual(new Set([200, 503]));
     expect(answers.find(answer => answer.status === 503)!.headers.get("retry-after")).toBe("5");
   });
+  it("is not counted for a sender who gave up while it waited, because the same comes once more", async () => {
+    const sender = new AbortController(), request = new Request("http://localhost/api/v1/crawls", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(line()), signal: sender.signal });
+    sender.abort(); expect((await POST(request)).status).toBe(503);
+    await settle(); expect(await rows()).toEqual([]);
+  });
 });
 
 describe("the names of addresses", () => {
