@@ -1,0 +1,153 @@
+/**
+ * The page of every report and of every address that takes data, as Markdown. The settings come from the list of reports, the
+ * sentences from `answers.ts` and `sending.ts`, and the answers from the made-up site, so nothing here can fall behind.
+ */
+import { reports, type Report } from "../reports/registry.ts";
+import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
+import given from "./examples.json" with { type: "json" };
+import { TAKES } from "./sending.ts";
+import { tidy } from "./tidy.ts";
+
+const ADDRESS = "https://analytics.example.com", EXAMPLES = given as unknown as Record<string, { ask: Record<string, string>; answer: unknown }>;
+/** Under which heading the addresses that take data stand in the list. */
+export const SEND = "Send data";
+export interface ReferenceSheet { path: string; name: string; about: string; part: string; description: string; source: string; text: string }
+
+const code = (word: string) => `\`${word}\``, codes = (words: readonly string[]) => words.map(code).join(", ");
+/** The sentences of a report were written for assistants, who know its fields and settings. Here a name of one looks like a name, and what is only meant for them is left out. */
+function marked(text: string, names: readonly string[]): string {
+  return text.replace(" Start here.", "").replace(", so say it that way", "").split(/("[^"\s]+"|\{[^{}]*\}|\[\{.*?\}\])/).map((part, i) => {
+    if (i % 2) return code(part.replace(/^"(.*)"$/, "$1"));
+    return part.replace(/\b(?:page|event|channel)=(?:\/[\w/]*)?/g, said => code(`filter.${said}`)).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code).replace(/(?<![`\w.])(?<!\b(?:the|an?|what|which) )([a-z]\w*)(?= (?:is|says|holds|means|lists|counts|sums|marks|has)\b)|(?<=\bvalue of )[a-z]\w*/g, word => (names.includes(word) ? code(word) : word));
+  }).join("");
+}
+const namesIn = (fields: Fields): string[] => Object.entries(fields).flatMap(([name, { of }]) => [name, ...(of ? namesIn(of) : [])]);
+
+/** What stands in brackets behind a field. */
+const kindOf = ({ kind, each, empty, sometimes, needed }: Field) => [each ? `list of ${{ number: "numbers", text: "texts", day: "days", moment: "moments" }[each as string] ?? each}` : kind, ...(empty ? ["or null"] : [])].join(" ") + (needed ? ", needed" : sometimes ? ", not always there" : "");
+/** Every field with its sentence, and those inside of it below. What was told before in another group only says where, so that a page does not say everything three times. */
+function told(fields: Fields, inset = "", seen: { where: string; of: Fields }[] = [{ where: "", of: fields }]): string[] {
+  return Object.entries(fields).flatMap(([name, field]) => {
+    const line = `${inset}- ${code(name)} (${kindOf(field)}): ${field.says}`, { of } = field; if (!of) return [line];
+    let own = Object.keys(of); const known: string[] = [];
+    for (;;) {
+      const twin = seen.map(one => ({ where: one.where, same: own.filter(key => one.of[key] === of[key]) })).reduce((best, one) => (one.same.length > best.same.length ? one : best), { where: "", same: [] as string[] });
+      if (twin.same.length < 4) break;
+      own = own.filter(key => !twin.same.includes(key)); const where = twin.where ? `in ${code(twin.where)}` : "above";
+      known.push(`${inset}  - ${!own.length && !known.length ? `The same fields as ${where}` : `${codes(twin.same)}: as ${where}`}.`);
+    }
+    seen.push({ where: name, of });
+    return [line, ...told(Object.fromEntries(own.map(key => [key, of[key]])), `${inset}  `, seen), ...known];
+  });
+}
+
+interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { properties: Record<string, Schema> } }
+/** Settings that many reports share, in words for a person. */
+const COMMON: Record<string, (schema: Schema) => string> = {
+  range: ({ enum: all }) => `${codes(all!)}. Left out, it is the last 30 days. [What each one means](../reports.md#periods).`,
+  from: () => "The first day, such as `2026-12-01`. It goes together with `to`, and `range` is passed over then.", to: () => "The last day. It is counted too.",
+  versus: () => "What the period is held against: `before` for the one right before it, which is also the default, `year` for the same days a year earlier, or `none`.",
+  per: ({ enum: all }) => `How much time one entry of \`series\` stands for: ${codes(all!)}. Left out, it is what fits the period.`,
+  credit: ({ enum: all }) => `[Which visit gets the credit](../attribution.md#which-visit-gets-the-credit) when several led to one signup or payment: ${codes(all!)}. Left out, it is \`first\`.`,
+  goal: () => "The name of an event. Everybody who did it is counted beside signups and payments, as `goals`.",
+};
+const NARROW = "Only visits that match, such as `filter.channel=Email` or `filter.country=SE`. [All names, and how to leave something out](../reports.md#filters).";
+function settingOf(name: string, schema: Schema, names: string[]): [string, string] {
+  if (name === "filters") return ["filter.<name>", NARROW];
+  if (COMMON[name] && (!schema.enum || schema.enum.length > 2)) return [name, COMMON[name](schema)];
+  const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = "" } = schema, said = marked(description, names);
+  if (type === "array" && items) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
+  // Some descriptions name their values themselves.
+  const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
+  return [name, [values, said].filter(Boolean).join(" ")];
+}
+function settings(report: Report): string {
+  const needed = new Set(report.input.required ?? []), names = [...namesIn(ANSWERS[report.name].answer), ...Object.keys(report.input.properties)], rows = Object.entries(report.input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
+  if (!rows.length) return "This report has no settings.";
+  return ["| Setting | |", "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
+}
+
+/** How to ask, on a command line and in JavaScript. Several settings stand one by one, so that each of them can be seen and changed. */
+export function askedWith(name: string, ask: Record<string, string>): { curl: string; js: string } {
+  const address = `${ADDRESS}/api/v1/reports/${name}`, given = Object.entries(ask), plainly = given.length < 2 && given.every(([, value]) => encodeURIComponent(value) === value), key = '-H "Authorization: Bearer $FRONDSIGHT_READ_KEY"', header = "headers: { Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}` }";
+  const whole = `${address}${given.map(([key, value]) => `?${key}=${value}`)}`;
+  return plainly ? { curl: `curl "${whole}" \\\n  ${key}`, js: `const url = "${whole}";\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();` } : {
+    curl: [`curl -G ${address}`, key, ...given.map(([key, value]) => (/^[\w.:/-]+$/.test(value) ? `-d ${key}=${value}` : `--data-urlencode '${key}=${value.replaceAll("'", "'\\''")}'`))].join(" \\\n  "),
+    js: `const settings = new URLSearchParams(${tidy(Object.fromEntries(given), 88, 0, 37).replace(/"([A-Za-z_]\w*)": /g, "$1: ")});\nconst url = \`${address}?\${settings}\`;\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();`,
+  };
+}
+const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
+
+function pageOf(report: Report): ReferenceSheet {
+  const { name, title } = report, { about, part, more, answer, list } = ANSWERS[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
+  const text = `# ${title}: ${code(name)}
+
+${marked(report.description, [...namesIn(answer), ...Object.keys(report.input.properties)])}
+
+${more}
+
+## Ask
+
+${block("bash", curl)}
+
+${block("js", js)}
+${name === "run_funnel" ? `\nSteps of your own go along as a list, written as JSON:\n\n${block("bash", askedWith(name, { steps: '[{"page":"/pricing"},{"event":"signup_completed"}]', counts: "mixed" }).curl)}\n` : ""}
+[The API](../api.md) says where the key comes from, what an error means and how often you may ask.
+
+## Settings
+
+${settings(report)}
+
+## Answer
+
+This is what a made-up site answers. Long lists are cut short here.
+
+${block("json", tidy(example))}
+
+## Fields
+
+${list ? "The answer is a list. Each entry has these fields.\n\n" : ""}${told(answer).join("\n")}
+`;
+  return { path: `api/${name}`, name: title, about, part, description: `${about} Its settings, every field and an example.`, source: "lib/docs/answers.ts", text };
+}
+
+function pageTo(name: string): ReferenceSheet {
+  const { title, about, says, more, key, much, body, several, query, send, answer, given: example, errors } = TAKES[name], address = `${ADDRESS}/api/v1/${name}`;
+  const text = `# ${title}: ${code(name)}
+
+${says}
+
+${more}
+
+## Send
+
+${block("bash", `curl ${address} \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '${tidy(send)}'`)}
+
+${block("js", `const response = await fetch("${address}", {\n  method: "POST",\n  headers: { Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`, "Content-Type": "application/json" },\n  body: JSON.stringify(${tidy(send, 88, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}
+
+**Key.** ${key} [Where to make one](../api.md#get-a-key).
+
+**Limits.** ${much}
+
+## What to send
+
+${several ? `One of these, a list of them, or \`{"${several}": [...]}\`.\n\n` : ""}${told(body).join("\n")}
+${query ? `\nIn the address, behind a question mark:\n\n${told(query).join("\n")}\n` : ""}
+## Answer
+
+${block("json", tidy(example))}
+
+${told(answer).join("\n")}
+
+[What an error means](../api.md#when-something-goes-wrong) is the same for every address.${(errors ?? []).map(([status, means]) => ` This one also knows ${status}: ${means.charAt(0).toLowerCase()}${means.slice(1)}`).join("")}
+`;
+  return { path: `api/${name}`, name: title, about, part: SEND, description: `${about} What to send, what the answer says, and an example.`, source: "lib/docs/sending.ts", text };
+}
+
+/** All pages in the order of the list. */
+export function referenceSheets(): ReferenceSheet[] {
+  const known = reports.filter(({ name }) => name in ANSWERS && name in EXAMPLES);
+  return [...PARTS.flatMap(part => known.filter(({ name }) => ANSWERS[name].part === part).map(pageOf)), ...Object.keys(TAKES).map(pageTo)];
+}
+/** The same as a list, for a page that stands alone. */
+export const REFERENCE_LINES = () => { const sheets = referenceSheets(); return [...PARTS, SEND].map(part => `### ${part}\n\n${sheets.filter(one => one.part === part).map(one => `- [${one.name}](${one.path}.md): ${one.about}`).join("\n")}`).join("\n\n"); };

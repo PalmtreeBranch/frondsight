@@ -37,7 +37,7 @@ describe("settings", () => {
     const code = [...files("lib"), ...files("app"), "proxy.ts", "scripts/start.mjs", "scripts/smoke.ts"].map(read).join("\n");
     const used = new Set([...code.matchAll(/(?:process\.env\.|numberEnv\(")([A-Z][A-Z_]+)/g)].map(match => match[1]));
     // The last one points the tests at a made-up Stripe.
-    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "STRIPE_API_URL", "CALL_INSTEAD"];
+    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "FRONDSIGHT_READ_KEY", "STRIPE_API_URL", "CALL_INSTEAD"];
     expect([...used].filter(name => !listed.includes(name) && !given.includes(name))).toEqual([]);
     expect(listed.filter(name => !used.has(name) && !ofCompose.includes(name))).toEqual([]);
     for (const name of ofCompose.slice(1, 3)) expect(read("docker-compose.yml")).toContain(`\${${name}`);

@@ -34,12 +34,7 @@ A read key opens one site. **Settings → Claude** lists every app and key that 
 
 If signing in fails behind your own proxy, check that it lets paths under `/.well-known/` through.
 
-## The same reports over HTTP
-
-```bash
-curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&range=90d&filter.country=SE" \
-  -H "Authorization: Bearer fs_read_..."
-```
+## What it can read
 
 | Report | |
 | --- | --- |
@@ -58,6 +53,15 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 
-`range` is `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `12m`, `week`, `month`, `year` or `all`, or give `from` and `to` as days. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `hour`, `day` and `month` work the same way. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Written twice, it takes either value. `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. Ask for a name that does not exist, and the answer lists all reports with their settings.
+When something is wrong with the numbers for a while, the answer says so in a sentence, and Claude can pass it on.
 
-When something is wrong with the numbers for a while, the answer says so in a sentence. `gap` names the days from which [a service](server.md#on-a-service) turned something away, and `sorting` says that older visits are still being sorted by new channel rules. In `get_alerts`, an alert that cannot be trusted right now has `waits`. A report that had to wait for too long answers with 503. Ask again after the seconds in `retry-after`.
+## The same reports over HTTP
+
+A program of yours can ask for each of these reports too, with a read key from **Settings → Claude**:
+
+```bash
+curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&range=90d&filter.country=SE" \
+  -H "Authorization: Bearer fs_read_..."
+```
+
+[The API](api.md) has every setting and every field, with examples.

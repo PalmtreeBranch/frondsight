@@ -43,7 +43,8 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 ## Programs
 
-- [Ask from Claude](claude.md): The same reports for assistants that speak MCP, and over HTTP.
+- [Ask from Claude](claude.md): The same reports for Claude and other assistants that speak MCP.
+- [The API](api.md): Every report, and every address that takes data, with settings, fields and examples.
 
 ## Run it yourself
 

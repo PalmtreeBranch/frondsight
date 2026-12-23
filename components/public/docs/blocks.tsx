@@ -23,7 +23,14 @@ export function Say({ words, around }: { words: Words; around: Around }): ReactN
 
 /** Lines to copy. The box scrolls by itself, by keyboard too, and the page stays as wide as the screen. */
 export function Code({ code, language, about }: { code: string; language: string; about: string }) {
-  return <figure className={styles.code}><pre tabIndex={0} role="group" aria-label={about}><code>{paint(code, language)}</code></pre><Copy value={code} /></figure>;
+  return <figure className={styles.code} data-language={language}><pre tabIndex={0} role="group" aria-label={about}><code>{paint(code, language)}</code></pre><Copy value={code} /></figure>;
+}
+
+/** The name of a field, what kind it is and what it says, as the pages of the API write it: `name` (kind): sentence. */
+function fieldIn([first]: Block[]): { name: string; kind: string; words: Words } | undefined {
+  if (first?.kind !== "text") return undefined;
+  const [name, said, ...rest] = first.words, told = typeof said === "string" ? /^ \(([^()]+)\): /.exec(said) : null;
+  return typeof name === "object" && "code" in name && told ? { name: name.code, kind: told[1], words: [(said as string).slice(told[0].length), ...rest] } : undefined;
 }
 
 /** Guides give a file its name in bold right above its lines. The two belong together, as do a sentence and the list or table it leads to. */
@@ -36,6 +43,9 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
     }
     if (block.kind === "text") return <p key={i}><Say words={block.words} around={around} /></p>;
     if (block.kind === "code") return <Code key={i} code={fill(block.code, around.filling)} language={block.language} about={`${said}, lines to copy`} />;
+    if (block.kind === "list" && block.items.every(fieldIn)) return <ul key={i} className={styles.fields}>{block.items.map((item, i) => {
+      const { name, kind, words } = fieldIn(item)!; return <li key={i}><code>{name}</code> <span>{kind}</span><p><Say words={words} around={around} /></p>{item.length > 1 && <Blocks blocks={item.slice(1)} around={around} about={said} />}</li>;
+    })}</ul>;
     if (block.kind === "list") {
       const List = block.first === undefined ? "ul" : "ol";
       return <List key={i} start={block.first === 1 ? undefined : block.first} className={block.boxes ? styles.boxes : undefined}>{block.items.map((item, i) => <li key={i}>{item.length === 1 && item[0].kind === "text" ? <Say words={item[0].words} around={around} /> : <Blocks blocks={item} around={around} about={said} />}</li>)}</List>;

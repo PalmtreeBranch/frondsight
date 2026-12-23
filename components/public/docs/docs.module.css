@@ -37,6 +37,7 @@
 .side ul ul { margin: 2px 0 6px; padding-left: 12px; border-left: 1px solid var(--border); }
 .side ul a, .aside a, .fold a { display: block; padding-block: 5px; color: var(--text-secondary); line-height: 1.4; text-decoration: none; }
 .side ul a:hover, .aside a:hover, .fold a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.side li > span { display: block; padding-block: 8px 2px; color: var(--foreground); }
 .side ul a[aria-current] { color: var(--foreground); font-weight: 500; }
 .fold a { padding-block: 9px; }
 
@@ -88,9 +89,22 @@
 .text thead th { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
 .text tbody tr:last-child :is(th, td) { border-bottom: 0; }
 
+/* The fields of an answer, with what is inside of one below it. */
+.text .fields { gap: 0; padding: 0; list-style: none; }
+.fields > li { padding-block: 9px; border-bottom: 1px solid var(--border-subtle); }
+.fields > li:last-child { border-bottom: 0; }
+.text .fields > li > code { padding: 0; background: none; font-weight: 500; }
+.fields > li > span { margin-left: 4px; color: var(--text-secondary); font-size: var(--text-sm); }
+.text .fields > li > p { margin: 0; font-size: var(--text-sm); line-height: 1.55; }
+.text .fields .fields { margin: 8px 0 0; padding-left: 16px; border-left: 1px solid var(--border); }
+.text .fields ul:not(.fields) { margin-top: 8px; padding-left: 16px; border-left: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); list-style: none; }
+/* An answer can be long, and its fields are what most people came for. */
+.code[data-language="json"] pre { max-height: min(70dvh, 34rem); overflow-y: auto; }
+
 /* The pages that belong to a chapter. */
 .text > .below { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 10px 24px; padding: 0; list-style: none; }
-.below:has(p) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 18px 32px; }
+.text > .below:has(p) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 18px 32px; }
+.below code { margin-left: 4px; color: var(--text-secondary); }
 .below p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 
 /* Whose site the lines are for. */
@@ -138,7 +152,7 @@
   .side .fold { display: none; }
   /* Only the chapters scroll, so what was found is not cut off, and the field stays where it is. */
   .side { position: sticky; top: 24px; align-self: start; z-index: 2; }
-  .tree { display: block; max-height: calc(100dvh - 48px - 64px); margin-top: 20px; overflow-y: auto; overscroll-behavior-y: contain; font-size: var(--text-sm); }
+  .tree { position: relative; display: block; max-height: calc(100dvh - 48px - 64px); margin-top: 20px; overflow-y: auto; overscroll-behavior-y: contain; font-size: var(--text-sm); }
 }
 @media (min-width: 1160px) {
   .docs { grid-template-columns: 232px minmax(0, 1fr) 208px; }
@@ -152,7 +166,7 @@
   .docs, .home, .news { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
   .side, .aside, .text > .fold, .foot, .copy, .choice { display: none; }
   .text { max-width: none; }
-  .code pre { white-space: pre-wrap; }
+  .code pre, .code[data-language="json"] pre { max-height: none; white-space: pre-wrap; }
   .text > :is(h2, h3, h4), .text > p:has(+ :is(ul, ol, figure, div)) { break-after: avoid; }
   .text :is(tr, figure) { break-inside: avoid; }
 }

@@ -8,11 +8,12 @@ import { join } from "node:path";
 import { REPOSITORY } from "../repository.ts";
 import { GUIDE_LINES, guideSheets } from "./install.ts";
 import { parse, plain, type Block, type Words } from "./markdown.ts";
+import { REFERENCE_LINES, referenceSheets } from "./reference.ts";
 
 export interface Sheet {
   /** Below `/docs/`, and the name of its file without the end. */ path: string; /** Its first line. */ title: string; /** How the list of all chapters calls it, and what it says about it. */ name: string; about: string;
   /** For search engines: its first sentences. */ description: string; blocks: Block[]; text: string;
-  /** The heading it stands below. */ group: string; /** The chapter it belongs to, for one that is made from the code. */ above?: string; /** What is made from the code and belongs to it. */ below: Sheet[]; /** The file in the repository that says what stands here. */ source: string;
+  /** The heading it stands below. */ group: string; /** The chapter it belongs to, for one that is made from the code. */ above?: string; /** What is made from the code and belongs to it, and under which heading it stands there. */ below: Sheet[]; part?: string; /** The file in the repository that says what stands here. */ source: string;
 }
 export interface Group { title: string; note: string; sheets: Sheet[] }
 export interface Library { intro: Words[]; groups: Group[]; /** Every page by its address. */ all: Map<string, Sheet>; /** What the reader of Markdown did not know, by file. */ strange: string[] }
@@ -50,6 +51,7 @@ function load(): Library {
   }
   const made = (above: string, sheets: (group: string) => Sheet[]) => { const chapter = all.get(above); if (chapter) for (const one of sheets(chapter.group)) { one.above = above; chapter.below.push(one); all.set(one.path, one); } };
   made("install", group => guideSheets().map(({ path, text, ...rest }) => sheet(path, text, { group, ...rest }, strange)));
+  made("api", group => referenceSheets().map(({ path, text, ...rest }) => sheet(path, text, { group, ...rest }, strange)));
   return { intro, groups, all, strange };
 }
 const holder = globalThis as unknown as { __frondsightDocs?: Library };
@@ -78,10 +80,13 @@ export interface Filling { address?: string; site?: string }
 /** The address of this install and the id of a site in place of the made-up ones. In `s|address|...|` the made-up one is what `sed` looks for. */
 export const fill = (text: string, { address, site }: Filling) => { const filled = address ? text.replace(/(?<!s\|)https:\/\/analytics\.example\.com/g, address) : text; return site ? filled.replaceAll("your-site-id", site) : filled; };
 
+/** What a page of the documentation shows below a chapter, as lines of its text. */
+const LISTS: Record<string, () => string> = { install: GUIDE_LINES, api: REFERENCE_LINES };
 /** A page as Markdown for programs, whose links work from its own address. */
 export function markdown(one: Sheet, filling: Filling): string {
   const text = one.text.replace(/\]\((\.\.\/[^)\s]+)\)/g, (link, to: string) => { const there = leads(to, one.path); return there.startsWith("/docs") ? link : `](${there.startsWith("/") ? `${filling.address ?? ""}${there}` : there})`; });
-  return fill(one.path === "install" ? `${text.trimEnd()}\n\n${GUIDE_LINES()}\n` : text, one.group === OWN ? {} : filling);
+  const lists = LISTS[one.path];
+  return fill(lists ? `${text.trimEnd()}\n\n${lists()}\n` : text, one.group === OWN ? {} : filling);
 }
 /** The list of all chapters, the same way. */
 export function contents(filling: Filling): string { return fill(read("docs", "README.md"), filling); }

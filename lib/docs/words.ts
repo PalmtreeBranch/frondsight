@@ -5,7 +5,7 @@
 export const WORDS: [says: string, means: string][] = [
   ["mrr, arr, monthly recurring revenue, churn, churned", "recurring revenue"], ["ltv, lifetime value, arpu", "paying customer"], ["roas, roi, cac, cost per acquisition", "return ad spend"],
   ["cookie banner, cookie, cookies, consent banner, opt in", "consent"], ["gdpr, dsgvo, ccpa, eprivacy, data protection, personal data", "privacy"], ["dnt, do not track, global privacy control, gpc", "privacy control"],
-  ["utm, utms, utm tags, utm parameters", "campaign tags"], ["goal, goals, conversion, conversions, kpi", "event"], ["conversion rate, drop off, dropoff", "funnel"], ["chargeback, chargebacks, money back", "refund"],
+  ["utm, utms, utm tags, utm parameters, utm_source, utm_medium, utm_campaign, utm_content, utm_term", "campaign tags"], ["swagger, api reference, api docs", "api"], ["goal, goals, conversion, conversions, kpi", "event"], ["conversion rate, drop off, dropoff", "funnel"], ["chargeback, chargebacks, money back", "refund"],
   ["realtime, real time, right now, online visitors", "live"], ["globe, 3d globe", "live globe"], ["tv, wallboard, kiosk", "full screen"], ["embed, badge, counter, iframe", "widgets"],
   ["snippet, tag, pixel, tracking code, javascript tag, script tag", "script"], ["adblock, ad blocker, adblocker, ad blockers, blocked, brave, ublock", "blockers"], ["proxy, first party, custom domain, cname, subdomain", "through your own"], ["hash routing, hash router, single page app, spa", "data-hash"],
   ["exclude, internal traffic, own visits, ignore me, my own visits, leave out, filter myself", "leave your own visits out"], ["staging, localhost, development, test environment", "localhost"], ["csp, content security policy", "content security policy"],

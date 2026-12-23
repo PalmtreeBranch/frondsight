@@ -34,7 +34,7 @@ The filters and the period stand in the address of the page. Bookmark it, or sen
 | `page.has=/blog` | that saw a page with `/blog` in its address |
 | `page.hasnt=/docs` | that saw no such page |
 
-The names are `channel`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `entry`, `exit`, `page`, `event`, `country`, `region`, `city`, `device`, `browser` and `os`. The [API](claude.md#the-same-reports-over-http) takes the same ones.
+The names are `channel`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `entry`, `exit`, `page`, `event`, `country`, `region`, `city`, `device`, `browser` and `os`. [The API](api.md#ask-for-a-report) takes the same ones.
 
 ## Lists
 

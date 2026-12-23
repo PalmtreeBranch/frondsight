@@ -3,10 +3,11 @@
  * each field has to have its sentence, and each sentence its field.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { odd, paths } from "./docs-fits.ts";
 import { reset, stop } from "./helpers.ts";
 import { sql } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
-import { ANSWERS, type Field, type Fields } from "../lib/docs/answers.ts";
+import { ANSWERS } from "../lib/docs/answers.ts";
 import examples from "../lib/docs/examples.json" with { type: "json" };
 import { reportByName, reports } from "../lib/reports/registry.ts";
 import { ids, prepared, shortened } from "../scripts/api-docs.ts";
@@ -39,6 +40,8 @@ async function lived(): Promise<void> {
   await sql("update frondsight.funnels set steps = jsonb_set(steps, '{0,filters}', '[{\"key\":\"plan\",\"op\":\"is_not\",\"value\":\"Free\"}]') where site_id = 'demo' and position = 1");
   // Whoever makes the call has a company, and the others have none. The channel says the same.
   await sql("update frondsight.accounts a set props = a.props || jsonb_build_object('company', x.made), channel = case when x.made then 'Partner' else 'Fair' end from (select id, exists (select 1 from frondsight.events e where e.site_id = 'demo' and e.account_id = b.id and e.name = 'first_real_call') as made from frondsight.accounts b where site_id = 'demo') x where a.site_id = 'demo' and a.id = x.id");
+  // Right after they sign up, those who will make it read something, and those who will not leave something out.
+  await sql("insert into frondsight.events (site_id, ts, name, source, account_id) select e.site_id, e.ts + interval '1 second', case when a.props ? 'company' and a.props->>'company' = 'true' then 'guide_read' else 'guide_closed' end, 'server', a.id from frondsight.events e join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = 'demo' and e.name = 'signup_completed'");
   await sql("insert into frondsight.subscriptions (site_id, id, source, customer_id, status, currency, monthly, started_at, ended_at) select 'demo', 'other-' || n, 'stripe', 'cus_other' || n, case when n < 3 then 'active' else 'ended' end, case when n < 3 then 'USD' else 'EUR' end, 10, now() - interval '9 days', case when n < 3 then null else now() - interval '8 days' end from generate_series(1, 40) n");
   await sql("insert into frondsight.subscription_changes (site_id, subscription_id, at, monthly, how) select site_id, id, started_at, 10, 'start' from frondsight.subscriptions where site_id = 'demo' and ended_at is not null and id like 'other-%' union all select site_id, id, ended_at, 0, 'seen' from frondsight.subscriptions where site_id = 'demo' and id like 'other-%' and ended_at is not null");
   await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, pageviews, entry_path, exit_path, channel, referrer_host, country) select gen_random_uuid(), 'demo', 'crowd-' || n, $1, $1, 1, '/', '/', 'Referral', 'news.ycombinator.com', 'US' from generate_series(1, 900) n", [`${day}T11:00:00Z`]);
@@ -47,31 +50,7 @@ async function lived(): Promise<void> {
   await sql("insert into frondsight.notes (site_id, at, kind, body, link, word, source_id, made_by) values ('demo', $1, 'mention', 'Somebody wrote about us', 'https://bsky.app/profile/example.com/post/1', 'demo', $2, 'source')", [`${day}T10:00:00Z`, id]);
 }
 
-/** Goes through an answer with what is said about it. `seen` collects the paths that had something in them. */
-function odd(value: any, fields: Fields, path: string, seen: Set<string>): string[] {
-  const out: string[] = [];
-  for (const name of Object.keys(value)) if (!(name in fields)) out.push(`${path}.${name} has no sentence: ${JSON.stringify(value[name])?.slice(0, 80)}`);
-  for (const [name, field] of Object.entries(fields)) {
-    const here = `${path}.${name}`, one = value[name];
-    if (one === undefined) { if (!field.sometimes) out.push(`${here} is not there`); continue; }
-    if (one === null) { if (!field.empty) out.push(`${here} is null`); continue; }
-    seen.add(here); out.push(...wrong(one, field, here, seen));
-  }
-  return out;
-}
-const PLAIN: Record<string, (value: unknown) => boolean> = {
-  number: value => typeof value === "number", text: value => typeof value === "string" && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z$/.test(value), "true or false": value => typeof value === "boolean",
-  moment: value => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(value), day: value => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value),
-};
-function wrong(value: any, field: Field, here: string, seen: Set<string>): string[] {
-  if (field.kind === "object") return value && typeof value === "object" && !Array.isArray(value) ? (field.of ? odd(value, field.of, here, seen) : []) : [`${here} is no object`];
-  if (field.kind !== "list") return PLAIN[field.kind](value) ? [] : [`${here} is not a ${field.kind}: ${JSON.stringify(value).slice(0, 60)}`];
-  if (!Array.isArray(value)) return [`${here} is no list`];
-  return value.flatMap(one => (one === null ? (field.holes ? [] : [`${here} has a null in it`]) : field.of ? odd(one, field.of, here, seen) : PLAIN[field.each!](one) ? [] : [`${here} holds something that is not a ${field.each}: ${JSON.stringify(one).slice(0, 60)}`]));
-}
 const every = (answer: any, name: string, seen: Set<string>) => [...new Set(ANSWERS[name].list ? (answer as any[]).flatMap(one => odd(one, ANSWERS[name].answer, name, seen)) : odd(answer, ANSWERS[name].answer, name, seen))];
-const paths = (fields: Fields, path: string): string[] => Object.entries(fields).flatMap(([name, field]) => [`${path}.${name}`, ...(field.of ? paths(field.of, `${path}.${name}`) : [])]);
-
 let known: Record<string, string>;
 beforeAll(async () => { await reset(); await prepared(); known = await ids(); [known.left] = (await sql("select id from frondsight.accounts where site_id = 'demo' and id <> $1 order by id desc limit 1", [known.account])).map(row => row.id); await lived(); }, 60_000);
 afterAll(stop);

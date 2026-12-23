@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ui } from "@/components/app/ui";
 import { plain, type Block } from "@/lib/docs/markdown.ts";
 import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
@@ -8,7 +8,7 @@ import { REPOSITORY } from "@/lib/repository.ts";
 import { publicMetadata } from "../metadata.ts";
 import { Blocks, Say, type Around } from "./blocks";
 import styles from "./docs.module.css";
-import { noteOf, wayOut } from "./frame";
+import { noteOf, partsOf, wayOut } from "./frame";
 import { reading, type Reading } from "./reading.ts";
 import { Search } from "./search";
 
@@ -31,7 +31,10 @@ export async function DocsPage({ path, children }: { path: string; children?: Re
       </header>
       {contents && <details className={styles.fold}><summary>On this page</summary>{contents}</details>}
       <Blocks blocks={one.blocks} around={own} about={one.title} />
-      {one.below.length > 0 && <ul className={styles.below}>{one.below.map(inner => <li key={inner.path}><a className={ui.link} href={now.way(`/docs/${inner.path}`)}>{inner.name}</a>{inner.about && <p>{inner.about}</p>}</li>)}</ul>}
+      {partsOf(one.below).map(([part, sheets]) => <Fragment key={part}>
+        {part && <h3 id={`list-${idOf(part)}`}><a href={`#list-${idOf(part)}`}>{part}</a></h3>}
+        <ul className={styles.below}>{sheets.map(inner => <li key={inner.path}><a className={ui.link} href={now.way(`/docs/${inner.path}`)}>{inner.name}</a>{part && <> <code>{inner.path.split("/").at(-1)}</code></>}{inner.about && <p>{inner.about}</p>}</li>)}</ul>
+      </Fragment>)}
       {children}
       <footer className={styles.foot}>
         {(before || after) && <nav aria-label="Before and after">

@@ -19,26 +19,30 @@ export const LONGEST = 200; const MOST = 24;
 const TITLE = 9, NAME = 6, HEADING = 5, TERM = 3, normal = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** Words, and names such as `data-payments`, `frondsight.visit` and `/api/v1/events` as one word. */
 const NAMES = /[\p{L}\p{N}]+(?:[-_./:][\p{L}\p{N}]+)*/gu, namesIn = (text: string) => normal(text).match(NAMES) ?? [], partsOf = (name: string) => name.split(/[-_./:]/);
+/** What stands before a colon belongs to the sentence after it, when it is only a name. */
+const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).reduce<string[]>((lines, part) => { const last = lines.at(-1); if (last && last.length < 70 && last.endsWith(":")) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); return lines; }, []);
 /** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last. */
-const linesOf = (blocks: Block[]): string[] => blocks.flatMap(block => (block.kind === "text" ? plain(block.words).split(/(?<=[.?:]) (?=[\p{Lu}`"])/u) : block.kind === "list" ? block.items.flatMap(linesOf) : block.kind === "table" ? [...block.rows, block.head].map(row => row.map(plain).filter(Boolean).join(", ")) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
-/** What is explained beside it: the first cell of a row, and bold words that a paragraph or a point begins with. */
+const linesOf = (blocks: Block[]): string[] => blocks.flatMap(block => (block.kind === "text" ? sentences(plain(block.words)) : block.kind === "list" ? block.items.flatMap(linesOf) : block.kind === "table" ? [...block.rows, block.head].map(row => row.map(plain).filter(Boolean).join(", ")) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
+/** What is explained beside it: the first cell of a row, and what a paragraph or a point begins with, in bold or as the name of a field. */
 const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
   if (block.kind === "table") return block.rows.map(row => plain(row[0] ?? []));
-  if (block.kind === "list") return block.items.flatMap(item => termsOf(item.slice(0, 1)));
-  const first = block.kind === "text" ? block.words[0] : ""; return typeof first === "object" && "strong" in first ? [plain(first.strong)] : [];
+  if (block.kind === "list") return block.items.flatMap(item => [...termsOf(item.slice(0, 1)), ...termsOf(item.slice(1).filter(({ kind }) => kind === "list"))]);
+  const first = block.kind === "text" ? block.words[0] : ""; return typeof first !== "object" ? [] : "strong" in first ? [plain(first.strong)] : "code" in first ? [first.code] : [];
 }).filter(term => term && term.length <= 60);
 
 function build(): Index {
   const places: Place[] = [], words: Index["words"] = new Map();
   const count = (text: string, at: number, weight: number, whole = false) => { for (const name of namesIn(text)) for (const word of new Set([name, ...(whole ? [] : partsOf(name))])) { let where = words.get(word); if (!where) words.set(word, (where = new Map())); const now = where.get(at) ?? 0; where.set(at, weight > now ? weight : now + weight * .1); } };
   for (const sheet of library().all.values()) {
-    // The guides for all platforms say the same below their first part, and one of them is enough to find it.
-    const guide = sheet.above === "install", worth = guide ? .6 : sheet.group === OWN ? .8 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
+    // The guides for all platforms say the same below their first part, and one of them is enough to find it. The pages of the
+    // API are for whoever looks for a report or a field by its name. A chapter answers everybody else.
+    const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .8 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
     for (const block of sheet.blocks) if (block.kind === "heading") parts.push({ heading: block, blocks: [] }); else parts.at(-1)!.blocks.push(block);
     for (const { heading, blocks } of guide ? parts.slice(0, 1) : parts) {
       const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), at = places.push({ sheet, id: heading?.id, heading: said, first: said ?? `${sheet.title} ${names} ${sheet.about}`, lines }) - 1;
       count(sheet.title, at, (said ? 2 : TITLE) * worth); count(names, at, (said ? 1.5 : NAME) * worth); if (said) count(said, at, HEADING * worth); else count(sheet.about, at, 2 * worth);
-      for (const term of termsOf(blocks)) count(term, at, TERM * worth, true);
+      // The more words it has, the less it is about one of them.
+      for (const term of termsOf(blocks)) count(term, at, (sheet.above === "api" ? TERM / 2 : TERM) * worth / Math.max(1, namesIn(term).length / 2), true);
       for (const line of lines) count(line, at, worth);
     }
   }

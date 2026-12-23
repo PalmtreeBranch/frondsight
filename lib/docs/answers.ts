@@ -7,7 +7,7 @@ export type Kind = "number" | "text" | "moment" | "day" | "true or false" | "obj
 export interface Field {
   kind: Kind; says: string;
   /** What an object holds, or each entry of a list. */ of?: Fields; /** What a list of plain values holds. */ each?: Kind;
-  /** It can be null. */ empty?: true; /** Entries of a list can be null. */ holes?: true; /** It is not always there. */ sometimes?: true;
+  /** It can be null. */ empty?: true; /** Entries of a list can be null. */ holes?: true; /** It is not always there. */ sometimes?: true; /** A request does not work without it. */ needed?: true;
 }
 export type Fields = { [name: string]: Field };
 export interface Answered {
@@ -21,12 +21,12 @@ export const PARTS = ["Visitors", "Customers and money", "What people do", "Acco
 export type Part = (typeof PARTS)[number];
 
 const field = (kind: Kind) => (says: string): Field => ({ kind, says });
-const number = field("number"), text = field("text"), moment = field("moment"), day = field("day"), yes = field("true or false"), free = field("object");
-const group = (says: string, of: Fields): Field => ({ kind: "object", says, of });
-const list = (says: string, of: Fields | Kind): Field => ({ kind: "list", says, ...(typeof of === "string" ? { each: of } : { of }) });
-const maybe = (one: Field): Field => ({ ...one, empty: true });
+export const number = field("number"), text = field("text"), moment = field("moment"), day = field("day"), yes = field("true or false"), free = field("object");
+export const group = (says: string, of: Fields): Field => ({ kind: "object", says, of });
+export const list = (says: string, of: Fields | Kind): Field => ({ kind: "list", says, ...(typeof of === "string" ? { each: of } : { of }) });
+export const maybe = (one: Field): Field => ({ ...one, empty: true });
 const holes = (one: Field): Field => ({ ...one, holes: true });
-const sometimes = (one: Field): Field => ({ ...one, sometimes: true });
+export const sometimes = (one: Field): Field => ({ ...one, sometimes: true });
 
 const GAP: Fields = {
   gap: sometimes(text("From which days of the period something is missing. Only on a service, after a full month or a day with too much at once.")),
@@ -59,7 +59,7 @@ const PRODUCT: Fields = {
 };
 const MORE_THAN_READ = "True when the period held more than one question reads, so the figures are too low. Ask for a shorter one.";
 const OPEN: Fields = { open: text("The page in FrondSight that shows the same.") };
-const COST = maybe(number("What the ads cost. Null where no cost is known."));
+const COST = maybe(number("What the ads cost. 0 for a row that no cost was sent for. Null when none was sent for the whole period, or when the rows stand for something without costs, such as a country."));
 const AT = text("When this point begins, in the time zone of the site, such as `2026-12-01T00:00`.");
 const PER = text("How much time one entry of `series` stands for: `hour`, `day`, `week` or `month`.");
 
