@@ -1,0 +1,8 @@
+/* What a service adds to the pages for somebody who is not inside. The rest of them is in ui.module.css. */
+.home { --focus-outline: var(--brand-field-ink); position: relative; width: fit-content; text-decoration: none; }
+.side { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 20px; padding: 0 20px 20px; color: var(--text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.foot a { display: inline-flex; min-height: 32px; align-items: center; text-decoration: none; }
+.foot a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .foot a { min-height: 44px; } .home::after { position: absolute; inset: -10px 0; content: ""; } }
+@media (max-width: 640px) { .foot > span { flex-basis: 100%; text-align: center; } }

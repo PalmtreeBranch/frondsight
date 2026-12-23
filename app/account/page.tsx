@@ -1,0 +1,54 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Fragment } from "react";
+import { AddressForm } from "@/components/account/address";
+import { DeleteAccount } from "@/components/account/delete-account";
+import { Invitations } from "@/components/account/invitations";
+import { LeaveButton } from "@/components/account/leave";
+import { Messages } from "@/components/account/messages";
+import { invited } from "@/components/account/words.ts";
+import { ConnectedApps } from "@/components/app/connected-apps";
+import { Frame } from "@/components/app/frame";
+import { LinkButton } from "@/components/app/link-button";
+import { Notice } from "@/components/app/notice";
+import { cx, Page, Section, ui } from "@/components/app/ui";
+import { PasswordForm } from "@/components/settings/password";
+import { accountPage, type MyApp } from "@/lib/accounts/account.ts";
+import { receiver } from "@/lib/auth/oauth.ts";
+import { requireMember } from "@/lib/auth/session.ts";
+import { ALONE_DAYS } from "@/lib/billing/plans.ts";
+import { hosted } from "@/lib/core/env.ts";
+import { ago, date, several } from "@/lib/format.ts";
+
+export const dynamic = "force-dynamic";
+export const generateMetadata = (): Metadata => (hosted() ? { title: "Your account" } : {});
+/** What belongs to a person and to no workspace. Everything that we send them, and everything that acts in their name, can be ended here. */
+export default async function Account() {
+  if (!hosted()) notFound();
+  const member = await requireMember(), { email, workspaces, invitations, messages, apps, alone } = await accountPage(member.id), stuck = workspaces.filter(workspace => workspace.only_admin), now = Date.now();
+  return <Frame member={member}>
+    <div className={ui.notices}>{alone && <Notice tone="warning" title="You are in no workspace at the moment" action={<LinkButton href="/workspace/new">New workspace</LinkButton>}>If that stays so, your account is deleted {alone.until ? `on ${date(alone.until, "UTC")}` : `after ${several(ALONE_DAYS, "day")}`}. Make a workspace of your own, or ask somebody to invite you.</Notice>}</div>
+    <Page narrow title="Your account" lead={email}>
+      {invitations.length > 0 && <Section title="Open invitations"><Invitations invitations={invitations.map(invited)} /></Section>}
+      <Section title="Email address" hint="You sign in with it, and our mails go there."><AddressForm email={email} /></Section>
+      <Section title="Password" hint={<>You do not know the one you have now? <Link className={ui.link} href="/forgot">Get a link by email</Link></>}><PasswordForm email={email} /></Section>
+      <Section title="Workspaces" action={<LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, only_admin }) => <div key={id} className={ui.item}>
+        <div className={ui.itemText}><Link className={ui.rowLink} href={`/workspace/${id}`}>{name}</Link><span className={ui.hint}>{only_admin ? "You are the only admin. To leave, make somebody else an admin first, or delete the workspace." : role === "admin" ? "Admin" : "Viewer"}</span></div>
+        {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} />}
+      </div>)}</div> : <p className={ui.muted}>You are in no workspace.</p>}</Section>
+      <Section title="Alerts and summaries" hint="The sites that send you alerts, or a summary of the week.">{messages.length ? <Messages sites={messages.map(({ site_id, site, workspace }) => ({ id: site_id, site, workspace }))} /> : <p className={ui.muted}>No site writes to you.</p>}</Section>
+      <Section title="Connected apps" hint="They read reports in your name.">{apps.length ? <ConnectedApps apps={apps.map(app => appRow(app, now))} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
+      <Section title="Delete your account"><div className={cx(ui.card, ui.form)}>
+        <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made go on working until an admin deletes them. If you accepted the terms for a workspace, that agreement keeps your address.</p>
+        {stuck.length ? <p>You are the only admin of {stuck.map(({ id, name }, i) => <Fragment key={id}>{i > 0 && (i === stuck.length - 1 ? " and " : ", ")}<Link className={ui.link} href={`/workspace/${id}?tab=people`}>{name}</Link></Fragment>)}. Make somebody else an admin there first, or delete the workspace.</p> : <div><DeleteAccount email={email} /></div>}
+      </div></Section>
+    </Page>
+  </Frame>;
+}
+
+/** Whoever gets the answers is named by the address they go to. What an app calls itself proves nothing. */
+function appRow({ id, name, redirect_uri, site, workspace, last_used_at }: MyApp, now: number) {
+  const { host, local } = receiver(redirect_uri);
+  return { id, title: local ? name || "An app on a computer" : host, detail: `Reads ${site ? `${site} in ${workspace}` : `every site of ${workspace}`}. Last used: ${ago(last_used_at, now).toLowerCase()}.${!local && name && name !== host ? ` Calls itself “${name}”.` : ""}` };
+}

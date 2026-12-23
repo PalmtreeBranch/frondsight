@@ -6,8 +6,8 @@ import Toast from "@/components/arc/toast/toast";
 import { setTheme } from "./theme.ts";
 import { ui } from "./ui";
 
-/** What kind of install this is, for whatever runs in a browser, where `hosted()` is always false. `support` is whom to write to on a service. */
-export interface Service { hosted: boolean; support: string | null }
+/** What kind of install this is, for whatever runs in a browser, where `hosted()` is always false. On a service `support` is whom to write to, and `operator` who runs it. */
+export interface Service { hosted: boolean; support: string | null; operator?: string | null }
 const ServiceContext = createContext<Service>({ hosted: false, support: null });
 export const useService = () => useContext(ServiceContext);
 

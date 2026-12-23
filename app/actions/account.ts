@@ -26,7 +26,8 @@ export const changePassword = async (form: FormData) => run(async () => {
 
 export const changeAddress = async (form: FormData) => run(async () => { onlyHosted(); const me = await requireMember(); return { email: await askForAddress(me.id, { email: form.get("email"), password: form.get("current") }, after) }; });
 export const confirmNewAddress = async (token: string) => run(async () => { onlyHosted(); const me = await requireMember(); return confirmAddress(me.id, { token, headers: await headers() }, after); });
-export const acceptInvitation = async (which: { token: string } | { id: string }) => run(async () => { onlyHosted(); const me = await requireMember(), { workspace } = await accept(me.id, which); refresh(); return { to: await wayIn(me.id, workspace) }; });
+/** No refresh(): the page leads on to `to`, and would show an invitation that is gone until then. */
+export const acceptInvitation = async (which: { token: string } | { id: string }) => run(async () => { onlyHosted(); const me = await requireMember(), { workspace } = await accept(me.id, which); return { to: await wayIn(me.id, workspace) }; });
 export const declineInvitation = async (which: { token: string } | { id: string }) => run(async () => { onlyHosted(); const me = await requireMember(); await decline(me.id, which); refresh(); });
 export const stopMessages = async (siteId: string) => run(async () => { onlyHosted(); const me = await requireMember(); await mine.stopMessages(me.id, siteId); refresh(); });
 export async function makeWorkspace(_: Result | null, form: FormData): Promise<Result> {

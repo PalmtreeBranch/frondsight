@@ -21,14 +21,14 @@ const who = (someone: Browser) => someone.run(async () => (await currentMember()
 
 it("goes from signing up to deleting the account", async () => {
   const jo = await signedIn(), phone = await signedIn();
-  expect(await jo.run(() => auth.askForSignup(form({ email: " Jo@example.com " })))).toEqual({ ok: true, email: "jo@example.com" });
+  expect(await jo.run(() => auth.askForSignup(null, form({ email: " Jo@example.com " })))).toEqual({ ok: true, email: "jo@example.com" });
   expect(await jo.run(() => auth.welcome(null, form({ token: token("jo@example.com"), password: "short", company: "Acme AB", country: "Sweden", accepts: "on" })))).toEqual(refused("Use at least 10 characters for the password."));
   expect(await jo.run(() => auth.welcome(null, form({ token: token("jo@example.com"), password: PASSWORD, company: "Acme AB", country: "Sweden" })))).toEqual(refused("Tick the box to accept the terms and the data processing agreement."));
   const to = await jo.run(() => auth.welcome(null, form({ token: token("jo@example.com"), password: PASSWORD, company: "Acme AB", country: "Sweden", accepts: "on" })));
   const [{ id: workspace }] = await sql("select id from frondsight.workspaces");
   expect([to, await who(jo)]).toEqual([`/new?workspace=${workspace}`, "jo@example.com"]);
   // Forgotten, and set anew on the phone: the first browser is signed out.
-  await phone.run(() => auth.askForReset(form({ email: "jo@example.com" })));
+  await phone.run(() => auth.askForReset(null, form({ email: "jo@example.com" })));
   expect(await phone.run(() => auth.reset(null, form({ token: token("jo@example.com"), password: "another long password" })))).toBe("/");
   expect([await who(phone), await who(jo)]).toEqual(["jo@example.com", undefined]);
   // Somebody is invited, comes in, is made an admin.
@@ -81,6 +81,6 @@ it("lets somebody with an account in with the link, from the list, or says no", 
 it("is not there on an install for one team, whatever is posted", async () => {
   const workspace = await workspaceIn("active"), boss = await signedIn(await makeMember("boss@example.com", "admin", workspace)); off(); off = () => {};
   const f = form({ email: "x@example.com", token: "x".repeat(43), password: PASSWORD, current: PASSWORD, company: "A", country: "B", accepts: "on" }), NO = refused("This install does not offer that.");
-  for (const act of [() => auth.askForSignup(f), () => auth.askForReset(f), () => auth.welcome(null, f), () => auth.reset(null, f), () => auth.joinWorkspace(null, f), () => auth.declineWithLink({ token: "x".repeat(43) }), () => auth.signOutTo("/join"), () => account.changeAddress(f), () => account.confirmNewAddress("x"), () => account.acceptInvitation({ id: "x" }), () => account.declineInvitation({ id: "x" }),
+  for (const act of [() => auth.askForSignup(null, f), () => auth.askForReset(null, f), () => auth.welcome(null, f), () => auth.reset(null, f), () => auth.joinWorkspace(null, f), () => auth.declineWithLink({ token: "x".repeat(43) }), () => auth.signOutTo("/join"), () => account.changeAddress(f), () => account.confirmNewAddress("x"), () => account.acceptInvitation({ id: "x" }), () => account.declineInvitation({ id: "x" }),
     () => account.stopMessages("s1"), () => account.makeWorkspace(null, f), () => account.deleteAccount(null, f), () => people.invite(workspace, f), () => people.resendInvitation(workspace, "x"), () => people.withdrawInvitation(workspace, "x"), () => people.renameWorkspace(workspace, "x"), () => people.leaveWorkspace(workspace)]) expect(await boss.run(act)).toEqual(NO);
 });
