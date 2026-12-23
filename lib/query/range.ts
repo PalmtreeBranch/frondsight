@@ -32,11 +32,14 @@ const offsetAt = (at: Date, timeZone: string) => {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at.getTime() / 1000) * 1000;
 };
 
-/** Midnight of a local calendar date, correct across daylight saving changes. */
+/**
+ * The moment at which a day begins on the clocks of a place. That is midnight, and the first of the two where they go back to
+ * it. Where they jump over midnight, as they do in Chile, the day begins with the jump.
+ */
 export function localMidnight(year: number, month: number, day: number, timeZone: string): Date {
-  const guess = Date.UTC(year, month - 1, day);
-  const first = new Date(guess - offsetAt(new Date(guess), timeZone));
-  return new Date(guess - offsetAt(first, timeZone));
+  const guess = Date.UTC(year, month - 1, day), [before, after] = [-DAY, DAY].map(far => offsetAt(new Date(guess + far), timeZone));
+  const at = (offset: number) => new Date(guess - offset), real = (offset: number) => offsetAt(at(offset), timeZone) === offset;
+  return at(before === after || real(before) || !real(after) ? before : after);
 }
 
 export const localDate = (at: Date, timeZone: string) => { const p = parts(at, timeZone); return { year: p.year, month: p.month, day: p.day, hour: p.hour, weekday: new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay() }; };

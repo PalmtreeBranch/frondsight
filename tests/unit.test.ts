@@ -7,7 +7,7 @@ import { countryOfZone } from "../lib/places/names.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
 import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { before, beside, localMidnight, resolveRange, slotsOf } from "../lib/query/range.ts";
+import { before, beside, isoDate, localMidnight, resolveRange, slotsOf } from "../lib/query/range.ts";
 import { narrow } from "../lib/narrow.ts";
 import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
@@ -91,6 +91,17 @@ describe("ranges", () => {
     expect(localMidnight(2026, 3, 29, "Europe/Stockholm").toISOString()).toBe("2026-03-28T23:00:00.000Z");
     expect(localMidnight(2026, 3, 30, "Europe/Stockholm").toISOString()).toBe("2026-03-29T22:00:00.000Z");
     expect(localMidnight(2026, 10, 26, "Europe/Stockholm").toISOString()).toBe("2026-10-25T23:00:00.000Z");
+  });
+  it("begins a day with its first moment where the clocks change at midnight", () => {
+    // Over midnight they jump from 0:00 to 1:00, and there is no midnight. An hour before it is still the evening of the day before.
+    for (const [day, zone, begins] of [["2026-09-06", "America/Santiago", "2026-09-06T04:00"], ["2026-03-08", "America/Havana", "2026-03-08T05:00"], ["2026-03-29", "Atlantic/Azores", "2026-03-29T01:00"], ["2026-04-24", "Africa/Cairo", "2026-04-23T22:00"], ["2026-03-29", "Asia/Beirut", "2026-03-28T22:00"],
+      // They go back from 1:00 to 0:00, and there are two. Or from 0:00 to 23:00, and the day before is the longer one.
+      ["2026-11-01", "America/Havana", "2026-11-01T04:00"], ["2021-10-29", "Asia/Amman", "2021-10-28T21:00"], ["2026-04-05", "America/Santiago", "2026-04-05T04:00"], ["2026-10-25", "Asia/Beirut", "2026-10-24T22:00"]] as const) {
+      const [year, month, date] = day.split("-").map(Number), start = localMidnight(year, month, date, zone);
+      expect([start.toISOString().slice(0, 16), isoDate(start, zone), isoDate(new Date(start.getTime() - 1), zone) < day], `${day} in ${zone}`).toEqual([begins, day, true]);
+    }
+    const chile = resolveRange({ from: "2026-09-04", to: "2026-09-07" }, "America/Santiago", new Date("2026-12-23T09:00:00Z"));
+    expect(slotsOf({ ...chile, bucket: "day" }, "America/Santiago").map(slot => slot.at)).toEqual(["2026-09-04T00:00", "2026-09-05T00:00", "2026-09-06T01:00", "2026-09-07T00:00"]);
   });
   it("compares a running period with the same stretch before it", () => {
     const range = resolveRange({ range: "7d" }, "Europe/Stockholm", new Date("2026-12-22T09:00:00Z"));

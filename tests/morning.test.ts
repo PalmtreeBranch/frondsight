@@ -53,6 +53,11 @@ describe("the hour", () => {
     const first = next(2, "Europe/Stockholm", "2026-10-24T12:00:00Z")[1]; expect(next(2, "Europe/Stockholm", `${first}:00Z`)[1]).toBe("2026-10-26T01:00");
     expect(next(8, "Pacific/Auckland", "2026-12-16T07:00:00Z")).toEqual(["2026-12-15T19:00", "2026-12-16T19:00"]); expect(next(7, "Asia/Kathmandu", "2026-12-16T07:00:00Z")).toEqual(["2026-12-16T01:15", "2026-12-17T01:15"]);
   });
+  it("is one o'clock where a day has no midnight, so that no day goes untold", () => {
+    // At 23:00 the evening before, the last whole day would be the one that was told the day before.
+    expect(next(0, "America/Santiago", "2026-09-05T12:00:00Z")).toEqual(["2026-09-05T04:00", "2026-09-06T04:00"]); expect(next(0, "America/Santiago", "2026-09-06T12:00:00Z")).toEqual(["2026-09-06T04:00", "2026-09-07T03:00"]);
+    expect(next(0, "America/Havana", "2026-03-07T12:00:00Z")).toEqual(["2026-03-07T05:00", "2026-03-08T05:00"]);
+  });
   it("is found for every hour of a year in places where the clocks do odd things", () => {
     for (const [zone, hour] of [["America/Santiago", 0], ["Africa/Cairo", 0], ["Australia/Lord_Howe", 2], ["Asia/Beirut", 23], ["America/St_Johns", 1]] as const) {
       let now = new Date("2026-01-01T00:00:00Z"), times = 0;
