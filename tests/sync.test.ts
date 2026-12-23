@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { admin, makeSite, own, reset, sql, stop } from "./helpers.ts";
+import { admin, from, makeSite, own, reset, sql, stop } from "./helpers.ts";
 import { checkSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
+import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { syncSource } from "../lib/sync/run.ts";
 
 /** Looks like the user that FrondSight makes for itself. */
@@ -108,4 +109,28 @@ it("respects an account you excluded by hand, and reports a broken source withou
   expect(broken.error).toBeTruthy();
   expect(broken.error).not.toContain("hunter2");
   expect((await syncSource(id)).error).toBeUndefined();
+});
+
+it("tells a table of people from a table of companies", async () => {
+  await admin(`create table shop.users (id int primary key, plan text, created_at timestamptz); create table shop.companies (id int primary key, plan text, created_at timestamptz); create table shop.steps (id int primary key, company int, person int, at timestamptz);
+    insert into shop.users values (12, 'pro', now()), (13, 'free', now()); insert into shop.companies values (12, 'team', now()), (40, 'team', now()); insert into shop.steps values (1, 40, 13, now())`);
+  const url = process.env.SOURCE_TEST_URL; process.env.SOURCE_TEST_URL = process.env.TEST_DATABASE_URL;
+  try {
+    const site = await makeSite(), page = (uid: string, ip: string) => recordBrowserHit(site, { n: "$pageview", u: "https://shop.example/", us: "google", um: "cpc", uid }, from(ip));
+    const connect = async (name: string, streams: object) => (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', $1, 'SOURCE_TEST_URL', $2) returning id", [name, JSON.stringify(parseMapping(streams))]))[0].id as string;
+    const accounts = () => sql("select id, props ->> 'plan' as plan, is_user, channel from frondsight.accounts order by id"), read = async (id: string) => { expect((await syncSource(id)).error).toBeUndefined(); return (await sql("select own_accounts from frondsight.sites"))[0].own_accounts; };
+    // The visitor was here before the database was connected, and somebody else comes after it.
+    await page("12", "1.1.1.1");
+    expect(await read(await connect("People", { accounts: [{ name: "people", table: "shop.users", id: "id", account: "id", created_at: "created_at", props: { plan: "plan" } }] }))).toBe(false);
+    await page("13", "2.2.2.2");
+    expect(await accounts()).toEqual([{ id: "12", plan: "pro", is_user: true, channel: "Paid search" }, { id: "13", plan: "free", is_user: true, channel: "Paid search" }]);
+    // A table of companies says that people share accounts. The company with number 12 is not the user with number 12.
+    expect(await read(await connect("Companies", { accounts: [{ name: "companies", table: "shop.companies", id: "id", account: "id", created_at: "created_at", props: { plan: "plan" } }] }))).toBe(true);
+    expect(await accounts()).toEqual([{ id: "12", plan: "team", is_user: false, channel: null }, { id: "13", plan: "free", is_user: true, channel: "Paid search" }, { id: "40", plan: "team", is_user: false, channel: null }]);
+    expect(await sql("select user_id, account_id from frondsight.sessions order by user_id")).toEqual([{ user_id: "12", account_id: null }, { user_id: "13", account_id: "13" }]);
+    // And a table that knows both says who is in which.
+    await read(await connect("Steps", { events: [{ name: "steps", table: "shop.steps", id: "id", event: "step", time: "at", account: "company", user: "person" }] }));
+    expect(await accounts()).toEqual([{ id: "12", plan: "team", is_user: false, channel: null }, { id: "40", plan: "team", is_user: false, channel: "Paid search" }]);
+    expect(await sql("select user_id, account_id from frondsight.sessions order by user_id")).toEqual([{ user_id: "12", account_id: null }, { user_id: "13", account_id: "40" }]);
+  } finally { process.env.SOURCE_TEST_URL = url; await admin("drop table shop.users, shop.companies, shop.steps"); }
 });
