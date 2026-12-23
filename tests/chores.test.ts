@@ -5,7 +5,7 @@ import { runChores, type Lane } from "../lib/chores/run.ts";
 import { choreRow, failingChores, runSoon } from "../lib/chores/soon.ts";
 import { tidy } from "../lib/chores/tidy.ts";
 import type { Chore } from "../lib/chores/types.ts";
-import { hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { ASK_ALONE, hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 
 const ALL = "select id from frondsight.sites", wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), times = { round: 1_500, chore: 120, grace: 80 };
 /** One that does nothing but note down for whom it ran. */
@@ -22,6 +22,7 @@ afterEach(() => { back?.(); back = undefined; });
 afterAll(stop);
 
 describe("every one of them", () => {
+  it("is kept from asking a real server in the tests by its right name", () => { const ids = CHORES.map(({ id }) => id); for (const id of ASK_ALONE) expect(ids).toContain(id); });
   it("has a name of its own, and stands in the runbook when it is for the whole install", () => {
     const names = CHORES.map(chore => chore.id), runbook = readFileSync(new URL("../docs/service.md", import.meta.url), "utf8");
     expect(new Set(names).size).toBe(names.length); for (const { id, sites } of CHORES) { expect(id).toMatch(/^[a-z-]+$/); if (!sites) expect(runbook, `The message about "${id}" says that docs/service.md tells what it does.`).toContain(`| \`${id}\` | `); }

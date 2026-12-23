@@ -112,4 +112,5 @@ export const stop = () => pool().end();
 export { sql };
 
 /** No test may ask a real server. The lists of bots, and on a service the rates of the bank, are read without any setting, so both have to wait here. After `reset()`. */
-export const keepInside = () => sql("insert into frondsight.chores (id, next_at) values ('bots', '2100-01-01'), ('rates', '2100-01-01')");
+export const ASK_ALONE = ["bot-lists", "rates"];
+export const keepInside = () => sql("insert into frondsight.chores (id, next_at) select id, '2100-01-01' from unnest($1::text[]) id", [ASK_ALONE]);
