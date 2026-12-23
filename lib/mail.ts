@@ -27,8 +27,10 @@ function ending({ why, stop }: Mail): { text: string[]; html: string } {
 
 /** The parts of a message: whatever stands under one heading, or under none. */
 function partsOf(lines: Line[]): Line[][] { const parts: Line[][] = []; for (const line of lines) if (line.head || !parts.length) parts.push([line]); else parts.at(-1)!.push(line); return parts; }
+/** What stands above a part in plain text, unless its first line begins with that anyway. */
+const titleOf = ([{ head, text }]: Line[]): string[] => (head?.[0] && !text.startsWith(head[0]) ? [head[0]] : []);
 const MUTED = "color:#666";
-/** A table where a part has columns, and a list where it has none. Beside a number stands the one before it, a little quieter. */
+/** A table where the first line of a part has columns, and a list where it has none. Beside a number stands the one before it, a little quieter. */
 function partHtml(part: Line[]): string {
   const [name = "", ...columns] = part[0].head ?? [], said = ({ text, url }: Line) => (url ? `<a href="${html(url)}" style="color:#1a1a1a">${html(text)}</a>` : html(text));
   if (!part[0].rows) {
@@ -39,12 +41,14 @@ function partHtml(part: Line[]): string {
   const cell = (tag: "th" | "td", text: string, i: number, look: string) => `<${tag}${tag === "th" ? ' scope="col"' : ""} align="${i ? "right" : "left"}"${i ? ' width="22%"' : ""} style="padding:6px 0${i ? " 6px 12px;white-space:nowrap" : name ? ";word-break:break-word" : ""}${look}">${html(text)}</${tag}>`;
   const head = [name, ...columns].map((text, i) => cell("th", text, i, i ? `;font-weight:400;font-size:13px;${MUTED}` : ";font-weight:500")).join("");
   const rows = part.flatMap(line => line.rows ?? []).map(({ cells }) => `<tr>${cells.map((text, i) => cell("td", text, i, `;border-top:1px solid #e6e6e6${name || !i ? "" : i === 1 ? ";font-weight:500" : `;${MUTED}`}`)).join("")}</tr>`).join("");
-  return `<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 20px;font-size:15px;line-height:1.5;color:#1a1a1a;font-variant-numeric:tabular-nums"><tr>${head}</tr>${rows}</table>`;
+  // What stands in no row says something about all of them, so it comes below the table.
+  const below = part.filter(line => !line.rows).map(said);
+  return `<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 ${below.length ? 8 : 20}px;font-size:15px;line-height:1.5;color:#1a1a1a;font-variant-numeric:tabular-nums"><tr>${head}</tr>${rows}</table>${below.length ? `<p style="margin:0 0 24px;color:#555">${below.join("<br>")}</p>` : ""}`;
 }
 
 export function renderEmail(message: Mail) {
   const end = ending(message), parts = partsOf(message.lines);
-  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && (part.length > 1 || parts[i - 1].length > 1) ? [""] : []), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n");
+  const text = [message.body ? asText(message.body) : message.intro, "", ...parts.flatMap((part, i) => [...(i && (part.length > 1 || titleOf(part).length || parts[i - 1].length > 1) ? [""] : []), ...titleOf(part), ...part.map(line => `- ${line.text}${line.url ? ` (${line.url})` : ""}`)]), ...(message.footer ? ["", message.footer] : []), ...(message.link ? ["", `${message.link.label}: ${message.link.url}`] : []), ...end.text].join("\n");
   const body = `<div style="font-family:Inter,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">
 <p style="font-size:18px;font-weight:500;margin:0 0 8px">${html(message.subject)}</p><p style="margin:0 0 16px;color:#555">${message.body ? asHtml(message.body) : html(message.intro).replace(/\n/g, "<br>")}</p>
 ${parts.map(partHtml).join("\n")}

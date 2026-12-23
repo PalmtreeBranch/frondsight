@@ -1,3 +1,4 @@
+import { hosted } from "../core/env.ts";
 import { siteById } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { escapeHtml } from "./fill.ts";
@@ -21,7 +22,13 @@ export async function answerStop(request: Request): Promise<Response> {
   const asked = new URL(request.url).searchParams, token = asked.get("t"), stop = readStop(token);
   if (!stop) return page(400, "This link does not work", "Open the whole link from the mail. If it still does not work, ask somebody who can change the settings of the site to take you off the list.");
   if (!limits.link.allow(`${stop.site} ${stop.kind} ${stop.hash}`)) return page(429, "Too many tries", "Wait a minute, then open the link again.");
-  const site = await siteById(stop.site), what = `${STOPPABLE[stop.kind]}${site ? ` for ${site.name}` : ""}`, to = `?t=${encodeURIComponent(token!)}`, again = { label: "Send them again", to: `${to}&again=1`, quiet: true };
+  const to = `?t=${encodeURIComponent(token!)}`, again = { label: "Send them again", to: `${to}&again=1`, quiet: true };
+  if (stop.kind === "morning") {
+    if (request.method === "POST") await setStop(stop, true);
+    if (await isStopped(stop)) return page(200, "Stopped", "This address no longer gets the numbers of every morning.", undefined, `You can switch them on again ${hosted() ? "in your account" : "in the settings of a site, under Team"}.`);
+    return page(200, "Stop these mails", "Press the button, and this address no longer gets the numbers of every morning.", { label: "Stop these mails", to }, "Nothing changes before you press the button.");
+  }
+  const site = await siteById(stop.site), what = `${STOPPABLE[stop.kind]}${site ? ` for ${site.name}` : ""}`;
   if (request.method === "POST") {
     const stopped = !asked.has("again");
     await setStop(stop, stopped);

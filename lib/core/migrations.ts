@@ -1034,7 +1034,7 @@ alter table frondsight.hooks add column erased boolean not null default false;
 create table frondsight.mornings (
   member_id uuid primary key references frondsight.members(id) on delete cascade,
   hour smallint not null check (hour between 0 and 23), timezone text not null, sites text[] not null check (cardinality(sites) > 0),
-  way text not null check (way in ('mail', 'phone')), next_at timestamptz not null
+  way text not null check (way in ('mail', 'phone')), next_at timestamptz not null, sent_at timestamptz, last_error text
 );
 create index mornings_next on frondsight.mornings (next_at);
 `,

@@ -47,7 +47,7 @@ describe("a mail about a site", () => {
     expect(box.letters.map(letter => [letter.to, letter.headers.to]).sort()).toEqual(["jo@example.com", "lena@example.com"].map(address => [[address], address]));
     for (const { to, headers, text, html } of box.letters) {
       expect(JSON.stringify([headers, text, html])).not.toContain(to[0] === "jo@example.com" ? "lena@example.com" : "jo@example.com");
-      expect(text).toContain("42 visits"); expect(text).toContain("You can take it off in your account (https://stats.example.com/account).");
+      expect(text).toContain("42 visits"); expect(text).toContain("You can stop these mails in your account (https://stats.example.com/account).");
       expect(plain(text)).toContain("You get this because your address is on the list for messages about evil.example."); expect(text + html).not.toContain("evil.example");
     }
   });

@@ -1,4 +1,4 @@
-import { aimEvent, mainResult, resultsOf } from "../aim.ts";
+import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { count, duration, money, percent, several } from "../format.ts";
@@ -11,11 +11,12 @@ import { askOne } from "../query/ask.ts";
 import { sourceReport, spendIn, UNKNOWN } from "../query/attribution.ts";
 import { NONE } from "../query/filters.ts";
 import { listFunnels, runBefore, runFunnel, type Funnel, type FunnelResult } from "../query/funnels.ts";
-import { listRows, outcomes, type Figure as Brings, type ListRow } from "../query/outcomes.ts";
+import { listRows, outcomes, type Figure as Brings, type ListRow, type Outcome } from "../query/outcomes.ts";
 import { periodOf } from "../query/period.ts";
 import { before, isoDate, localDate, resolveRange, type Range } from "../query/range.ts";
 import { recurringTotals } from "../query/recurring.ts";
 import { breakdown, webOverview, type WebTotals } from "../query/web.ts";
+import type { SetupState } from "../setup-steps.ts";
 import { setupState } from "../setup.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
@@ -37,9 +38,26 @@ export function lastPeriod(span: Span, timeZone: string, now = new Date()): Rang
 }
 
 /** Reports give up on a site with far too much to look through. The summary then goes without that part, and says so. */
-const tooMuch = (error: unknown) => error instanceof Error && (/^There was too much to look through/.test(error.message) || (error as Error & { code?: string }).code === "57014");
+export const tooMuch = (error: unknown) => error instanceof Error && (/^There was too much to look through/.test(error.message) || (error as Error & { code?: string }).code === "57014");
 
-interface Figure { key: string; label: string; /** Null where nobody knows, such as a share of no visitors at all. */ now: number | null; before: number | null; write: (value: number) => string; /** The number in a sentence. */ say: (value: string, n: number) => string; /** What stands behind it where there is no table. */ more?: string }
+export interface Figure { key: string; label: string; /** Null where nobody knows, such as a share of no visitors at all. */ now: number | null; before: number | null; write: (value: number) => string; /** The number in a sentence. */ say: (value: string, n: number) => string; /** What stands behind it where there is no table. */ more?: string }
+/**
+ * What came of the visits of one time beside another, as the overview shows it, in the words of a message. What is nothing both
+ * times is left out, unless it is what the site is set to.
+ */
+export async function broughtBy(site: Site, has: SetupState, goal: string | null, now: Outcome, then: Outcome): Promise<{ results: Result[]; main: Brings | null; figures: Figure[] }> {
+  const nouns = plural(site.account_noun), noun = (n: number) => (n === 1 ? site.account_noun : nouns), results = resultsOf(has, nouns, goal), main = mainResult(results, site.aim);
+  // Where no account says when it began, nobody knows how many are new, and a zero would be a guess.
+  const born = now.signups || then.signups || (has.account && !!(await askOne(site.id, "select 1 from frondsight.accounts where site_id = $1 and created_at is not null limit 1", [site.id])));
+  const words = (key: Brings, label: string): Pick<Figure, "write" | "say"> | null => {
+    if (key === "goals") return { write: count, say: value => `${label}: ${value}` };
+    if (key === "leads") return { write: count, say: (value, n) => `${value} ${n === 1 ? "lead" : "leads"}` };
+    if (key === "signups") return born ? { write: count, say: (value, n) => `${value} new ${noun(n)}` } : null;
+    if (key === "customers") return { write: count, say: (value, n) => `${value} new paying ${noun(n)}` };
+    return key === "revenue" ? { write: value => money(Math.round(value), site.currency), say: value => `${value} in revenue` } : null;
+  };
+  return { results, main, figures: results.flatMap(({ key, label }) => { const said = words(key, label); return said && (now[key] || then[key] || main === key) ? [{ key, label, now: now[key], before: then[key], ...said }] : []; }) };
+}
 /** What the overview and the page about sources show in lists, in the words of a mail. */
 const LISTS = [["channel", "Channels"], ["referrer", "Referring sites"], ["utm_campaign", "Campaigns"], ["page", "Pages"], ["country", "Countries"]] as const;
 /** So many rows are looked at for the best three, and for the advice. */
@@ -60,7 +78,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
     setupState(site), periodOf(site, { range: "all" }, now).then(all => all.from), webOverview(site, range), outcomes(site, range, { by: [...LISTS.map(([key]) => key), "entry"], goal }), outcomes(site, was, { goal }),
     productTotals(site, range.from, range.to), productTotals(site, was.from, was.to),
   ]);
-  const seen = has.visit || has.past, results = resultsOf(has, nouns, goal), main = mainResult(results, site.aim), complete = begun <= range.from, comparable = begun <= was.from;
+  const seen = has.visit || has.past, { results, main, figures: brought } = await broughtBy(site, has, goal, came.totals, past.totals), complete = begun <= range.from, comparable = begun <= was.from;
   const rate = (amount: number, { visitors, imported }: Pick<WebTotals, "visitors" | "imported">, most = Infinity) => { const share = visitors > imported ? amount / (visitors - imported) : null; return share === null || share < 0 || share > most ? null : share; };
   const best = (key: "channel", figure: Brings) => [...came.by.get(key)!].filter(([value, row]) => value !== UNKNOWN && value !== NONE && row[figure] >= 1).sort((a, b) => b[1][figure] - a[1][figure] || (a[0] < b[0] ? -1 : 1))[0];
 
@@ -73,17 +91,9 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
     add({ key: "bounceRate", label: "Bounce rate", now: visits(web.totals, web.totals.bounceRate), before: visits(web.previous, web.previous.bounceRate), write: percent, say: value => `${value} left at once` });
     add({ key: "duration", label: "Visit time", now: visits(web.totals, web.totals.duration), before: visits(web.previous, web.previous.duration), write: duration, say: value => `${value} on the site at a time` });
   }
-  // Where no account says when it began, nobody knows how many are new, and a zero would be a guess.
-  const born = came.totals.signups || past.totals.signups || (has.account && !!(await askOne(site.id, "select 1 from frondsight.accounts where site_id = $1 and created_at is not null limit 1", [site.id])));
-  for (const { key, label } of results) {
-    const at = { key, label, now: came.totals[key], before: past.totals[key] }, top = key === "leads" || (key === "revenue" && seen && main !== key) ? best("channel", key) : undefined, more = top && `Most came from ${top[0]} (${key === "revenue" ? whole(top[1].revenue) : count(top[1].leads)})`;
-    if (either(key)) {
-      if (key === "goals") add({ ...at, say: value => `${label}: ${value}` });
-      if (key === "leads") add({ ...at, more, say: (value, n) => `${value} ${n === 1 ? "lead" : "leads"}` });
-      if (key === "signups" && born) add({ ...at, say: (value, n) => `${value} new ${n === 1 ? site.account_noun : nouns}` });
-      if (key === "customers") add({ ...at, say: (value, n) => `${value} new paying ${n === 1 ? site.account_noun : nouns}` });
-      if (key === "revenue") add({ ...at, more, write: whole, say: value => `${value} in revenue` });
-    }
+  for (const { key } of results) {
+    const figure = brought.find(one => one.key === key), top = key === "leads" || (key === "revenue" && seen && main !== key) ? best("channel", key) : undefined;
+    if (figure) figures.push({ ...figure, ...(top && { more: `Most came from ${top[0]} (${figure.write(top[1][key as Brings])})` }) });
     if (key === "signups" && (product.active || once.active)) add({ key: "active", label: `Active ${nouns}`, now: product.active, before: once.active, say: (value, n) => `${value} active ${n === 1 ? site.account_noun : nouns}` });
   }
   if (seen && results.length) {

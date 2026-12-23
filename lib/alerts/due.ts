@@ -7,7 +7,7 @@ import { sendBefore, sendToHook, type Delivered } from "../hooks/hooks.ts";
 import { nextTry } from "../hooks/outcome.ts";
 import type { Note } from "../hooks/shapes.ts";
 import { limits } from "../ingest/ratelimit.ts";
-import { mailReady, sendMail } from "../mail.ts";
+import { mailReady, sendMail, type Mail } from "../mail.ts";
 import { placesCredit } from "../places/credit.ts";
 import { tellPhones } from "../push/devices.ts";
 import { standing } from "../workspace/standing.ts";
@@ -136,10 +136,14 @@ async function byMail(site: Site, whom: string, note: Note, about: string): Prom
   if (!person) return { state: "refused", why: other ? "This address was taken off the list." : "This person may not see the site any more." };
   const [address] = await stillWant(site.id, kind, [person]);
   if (!address) return { state: "refused", why: `${person} stopped ${STOPPABLE[kind]}.` };
+  if (hosted() && mailReady() && !limits.alertMail.allow(site.workspace_id)) return { state: "later", why: "This workspace has sent as many messages by mail as it can in a day.", wait: 3_600_000 };
+  const why = `You get this because your address is on the list for messages about ${plain(site.name)}. You can stop these mails in your account (${publicUrl()}/account).`;
+  return mailOnce(address, { ...note, why, stop: stopLink(site.id, kind, address) });
+}
+/** One mail to one address, once, and how it went. */
+export async function mailOnce(address: string, mail: Mail): Promise<Delivered> {
   if (!mailReady()) return hosted() ? { state: "later", why: "Mail cannot be sent right now.", wait: 60_000 } : { state: "refused", why: "Email needs SMTP_URL and MAIL_FROM on the server." };
-  if (hosted() && !limits.alertMail.allow(site.workspace_id)) return { state: "later", why: "This workspace has sent as many messages by mail as it can in a day.", wait: 3_600_000 };
-  const why = `You get this because your address is on the list for messages about ${plain(site.name)}. You can take it off in your account (${publicUrl()}/account).`;
-  try { await sendMail(address, { ...note, why, stop: stopLink(site.id, kind, address) }); return { state: "sent" }; }
+  try { await sendMail(address, mail); return { state: "sent" }; }
   catch (error) {
     if (hosted()) await mailFailed(error);
     // On an install of one's own whoever reads this is the one who can do something about the server.

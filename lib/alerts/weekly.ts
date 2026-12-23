@@ -21,12 +21,12 @@ const SPANS = {
 /** They are worked out from five in the morning on, so those of everybody are ready when they go out at eight. */
 const BEGIN = 5, OUT = 8;
 /** After so many days in which nothing came in, a summary only says that it is the last. */
-const NOTHING = 28;
+export const NOTHING = 28;
 
 export const weeklyMessage = async (site: Site, now = new Date()): Promise<Message> => (await summaryOf(site, "week", now)).message;
 
 /** When a site last heard anything from its pages or its product. */
-const lastSign = async (siteId: string): Promise<Date | null> => (await askOne<{ at: Date | null }>(siteId, "select greatest((select max(started_at) from frondsight.sessions where site_id = $1), (select max(ts) from frondsight.events where site_id = $1 and ts <= now())) as at", [siteId]))!.at;
+export const lastSign = async (siteId: string): Promise<Date | null> => (await askOne<{ at: Date | null }>(siteId, "select greatest((select max(started_at) from frondsight.sessions where site_id = $1), (select max(ts) from frondsight.events where site_id = $1 and ts <= now())) as at", [siteId]))!.at;
 const lastOne = (site: Site): Message => ({
   subject: `${site.name}: the last summary for now`, intro: "Nothing has come in for four weeks, so the summaries stop here. They start again by themselves with the next visit or event.",
   lines: [{ text: "Does this surprise you? Check that the script is still on your pages.", url: publicUrl() ? `${publicUrl()}/${encodeURIComponent(site.id)}/settings?tab=install` : undefined }],
