@@ -16,7 +16,7 @@ beforeAll(reset); afterEach(() => { off(); off = () => {}; }); afterAll(stop);
 
 /** The way through next.config.ts: which file answers for an address. */
 async function open(address: string, browser: Browser): Promise<Response | string | number> {
-  const { rewrites } = config as { rewrites: () => Promise<{ source: string; destination: string }[]> }, { source } = (await rewrites()).find(({ destination }) => destination.startsWith("/docs/text/"))!; expect(source).toBe("/docs/:page(.+)\\.md");
+  const { rewrites } = config as { rewrites: () => Promise<object> }, rules: { source: string; destination: string }[] = Object.values(await rewrites()).flat(), { source } = rules.find(({ destination }) => destination.startsWith("/docs/text/"))!; expect(source).toBe("/docs/:page(.+)\\.md");
   const page = /^\/docs\/(.+)\.md$/.exec(address.split("?")[0])![1]; browser.headers.set("x-path", address);
   return browser.ask(text as any, address, { path: page.split("/") } as any);
 }
