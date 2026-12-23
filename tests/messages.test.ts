@@ -68,7 +68,7 @@ describe("where messages go besides Slack and mail", () => {
   it("is enough when nothing else is set up", async () => {
     const { discord } = await shop([]); await wentQuiet("acme"); const site = (await siteById("s1", true))!, places = async () => { const { places, none } = placesFor(await waysOf(site)); return none ?? places.map(way => way.name); }; expect(await places()).toEqual(["Team", "Robot"]);
     expect(await evaluateAlerts(site)).toMatchObject({ delivered: 1 }); await sendDue(async () => {}); expect(discord.seen).toHaveLength(1); expect(box.letters).toEqual([]);
-    await sql("update frondsight.hooks set enabled = false"); expect(await places()).toBe('"Team" is switched off under Settings, Notifications.');
+    await sql("update frondsight.hooks set enabled = false"); expect(await places()).toBe('"Team" is switched off under Settings, Notifications.'); await sql("update frondsight.hooks set enabled = true, last_at = null"); expect(await places()).toBe('"Team" has not taken a test yet. Send one under Settings, Notifications.');
   });
   it("sends the summary of a week to chats and programs, and wakes no phone for it", async () => {
     const { site, jo, discord, program } = await shop(), browser = push.browser(); await addDevice(jo.id, { address: browser.address, userAgent: UA });

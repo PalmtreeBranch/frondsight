@@ -45,8 +45,8 @@ it("sends one happening to five places, and goes on where one of them was busy",
   expect([box.letters.length, box.letters[0].headers.subject, box.letters[0].headers["list-unsubscribe-post"]]).toEqual([1, "acct_7 pays EUR 49.00", "List-Unsubscribe=One-Click"]);
   // A tap on one of five payments leads to that one, so they stand beside each other. The same one tried again does not.
   for (const n of [2, 3]) await insert("sent", { site_id: "s1", rule_id: rule, kind: "payment", key: `e${n}`, place: `phone:${jo.id}`, about: JSON.stringify({ ...about, amount: `EUR ${n}.00` }) });
-  browser.shown.length = 0; await sendDue(async () => {});
-  expect(browser.shown.map(message => [message.title, message.tag])).toEqual([["Somebody pays EUR 2.00", "s1 e2"], ["Somebody pays EUR 3.00", "s1 e3"]]);
+  browser.shown.length = 0; await say("{{account}} pays {{amount}}", "On {{plan}}: {{account}}"); await sendDue(async () => {});
+  expect(browser.shown.map(message => [message.title, message.body, message.tag])).toEqual([2, 3].map(n => [`Somebody pays EUR ${n}.00`, "On Growth: somebody", `s1 e${n}`]));
   // A rule that was deleted holds nobody up, and a site that was closed neither.
   await insert("sent", { site_id: "s1", kind: "payment", key: "e4", place: `phone:${jo.id}`, about: JSON.stringify(about) });
   await makeSite("s2"); await insert("sent", { site_id: "s2", kind: "payment", key: "e1", place: `mail:${jo.id}`, about: "{}" }); await sql("update frondsight.sites set closed_at = now() where id = 's2'"); forgetSite("s2");

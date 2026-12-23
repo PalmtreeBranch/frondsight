@@ -8,6 +8,7 @@ import { forgetSite, type Site } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { addDevice } from "../lib/push/devices.ts";
 import { pushKey } from "../lib/push/send.ts";
+import { closeSite, removeClosed } from "../lib/workspace/close.ts";
 import { plain } from "./chat-services.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, UA, workspaceIn } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
@@ -143,6 +144,10 @@ describe("who gets it", () => {
     // A workspace whose reports are closed says nothing for the time being.
     await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [mine]); (globalThis as any).__frondsightStandings?.clear(); expect(await again()).toEqual([]); expect(await morningOf(jo.id)).toBeDefined();
     await sql("update frondsight.workspaces set suspended_at = null where id = $1", [mine]); (globalThis as any).__frondsightStandings?.clear(); await sql("delete from frondsight.workspace_members"); expect(await again()).toEqual([]); expect(await morningOf(jo.id)).toBeUndefined();
+  });
+  it("loses a site that is deleted for good, and ends with the last one", async () => {
+    const { workspace_id } = await makeSite("s1"); await makeSite("s2", { workspace_id }); const { id } = await wants("jo@example.com", ["s1", "s2"]), kept = async () => (await sql("select sites from frondsight.mornings where member_id = $1", [id])).map(row => row.sites), month = new Date(Date.now() + 31 * 86_400_000);
+    await closeSite("s1"); expect(await kept()).toEqual([["s1", "s2"]]); await removeClosed(month); expect(await kept()).toEqual([["s2"]]); await closeSite("s2"); await removeClosed(month); expect(await kept()).toEqual([]);
   });
   it("can choose only what they may see, and an hour that a clock has", async () => {
     await makeSite("s1"); await makeSite("s2"); const { id } = await wants("jo@example.com", ["s1"]), first = await morningOf(id), save = (over: Record<string, unknown>) => saveMorning(id, { hour: "7", timezone: "Europe/Stockholm", sites: ["s1"], way: "mail", ...over }).then(() => "saved", (error: Error) => error.message);
