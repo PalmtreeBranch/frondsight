@@ -385,6 +385,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("4b7c5577feca2d605790c456dafae3e837b43e6a32b25820b7643d0a7586c0f1");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("a6fdb157f7926c82c6331ec40f72649091ab065afce90116eeba24cf86c56d60");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

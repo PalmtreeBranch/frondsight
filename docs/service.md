@@ -150,7 +150,6 @@ What to do afterwards:
 - `./service.sh billing check` asks Stripe about every plan that is here.
 - Addresses of databases and Stripe keys that customers changed in these hours are the old ones again. Their sources page says so when one does not work.
 - Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A weekly summary can go out a second time.
-- If you have [erased a visitor](#erasing-a-visitor) by hand since that moment, do it again.
 
 A restore that was interrupted, by a lost connection or because the server went down, goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service, also not a restart of the server.
 
@@ -305,7 +304,7 @@ Reports get slow before anything else does, because the events of all customers 
 | What is known about them, as a person with an account | The page of their account shows most of it. `workspaces <email>` names the workspaces they are in, and `workspace <id>` their role and the agreement they accepted. Send it to that same address, within a month. |
 | Somebody who is no customer asks about their visits to a customer's site | Write to the admins of that workspace, and tell whoever asked to turn to them. Do not answer in their place, because the agreement promises that. |
 | One of their customers erased | An admin can do it on the page of the workspace, with the id of the user or the account. |
-| A visitor erased, with an id from the browser | See [below](#erasing-a-visitor). |
+| A visitor of theirs erased | The same, with the id that the visitor's browser has once they agreed to be recognised. Nobody else can be found. |
 | A new password | The sign-in page sends a link. If no mail arrives, `link <email>` prints one that works for an hour. Send it to that same address and to no other. |
 | They have lost their mailbox | Another admin can invite the new address. If there is none, and only after you are sure who it is: they make an account with the new address, and `admin <id> <email>` gives it the workspace. |
 | The only admin has left the company | The same. The company has to ask, not the person who wants to get in. |
@@ -319,22 +318,6 @@ Write in short words what you did and when. A list of who asked for what, and ho
 In the Dashboard, open the subscription, cancel it, and choose the refund in the same step. A refund alone leaves the plan running, a yearly one for up to a year. A plan that was cancelled alone pays nothing back.
 
 When Stripe writes that a buyer wants their data deleted, Stripe has ended the plan by itself. The workspace is still here, and its data goes 60 days after the end of the plan. If they want it sooner, `close <id>`.
-
-### Erasing a visitor
-
-A visitor who said yes to being recognised has a lasting id in the browser, and may ask your customer to erase it. The customer sends you the id and the site:
-
-```bash
-docker compose exec -u postgres db psql -d frondsight
-```
-
-```sql
-delete from frondsight.events where site_id = '<site>' and visitor_id = 'p' || '<id>';
-delete from frondsight.leads where site_id = '<site>' and visitor_id = 'p' || '<id>';
-delete from frondsight.sessions where site_id = '<site>' and visitor_id = 'p' || '<id>';
-```
-
-Keep the id and the day on a list for as long as `BACKUP_DAYS` says. After a restore to an earlier moment, it has to be done again.
 
 ## A breach
 
@@ -393,7 +376,6 @@ These can come later:
 - What the Digital Services Act of the European Union asks of a service of this kind and size.
 - Handing the contract to another company, events that nobody can help, and a price that stays while a plan runs. The terms say nothing about the first two.
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
-- Whether it is fast enough that a visitor with a lasting id is [erased by hand](#erasing-a-visitor).
 - What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
 
 To change the words, change the files in `lib/legal`, and the date `CHANGED` in `lib/legal/texts.ts`. A test then names the new hash that has to go into `tests/legal.test.ts`. Tell all customers with `announce` at least 30 days before, and put the new version live on the day that you named, not earlier.

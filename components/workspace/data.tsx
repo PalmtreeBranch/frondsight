@@ -37,7 +37,7 @@ export async function DataSection({ workspace, member, standing }: TabProps) {
     {goes && <Notice tone="warning" title={`Everything here is deleted on ${moment(goes)}`}>Download what you want to keep before then.{standing.state !== "suspended" ? <> To keep all of it, <Link className={ui.link} href="?tab=plan">choose a plan</Link>.</> : support && <> To sort it out, write to <Mailto address={support} />.</>}</Notice>}
     {sites.length ? <>
       <Section title="Download" hint={claims.export}><Downloads sites={sites} files={FILES} everything={EVERYTHING} /></Section>
-      <Section title="Erase a customer or a person" hint={claims.erase}><Erase sites={sites} /></Section>
+      <Section title="Erase a customer, a person or a visitor" hint={claims.erase}><Erase sites={sites} /></Section>
     </> : <Section title="Download"><p>This workspace has no site, so there is nothing to download or to erase.</p></Section>}
     <Section title="The agreement" hint="Who it is with, and what was accepted.">
       <div className={cx(ui.card, ui.stack)}>

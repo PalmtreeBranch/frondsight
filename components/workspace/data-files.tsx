@@ -40,22 +40,28 @@ export function Downloads({ sites, files, everything }: { sites: Place[]; files:
   </div>;
 }
 
+type Who = "account" | "user" | "visitor";
+const erasing = (kind: Who, id: string, site: Place): { title: string; description: string } => {
+  if (kind === "visitor") return { title: `Erase the visitor "${id}"?`, description: `Everything that was seen of this visitor is removed from ${site.name} for good: visits, events and leads. What your server or a payment provider said about a ${site.noun} stays there. This browser counts as a stranger from now on.` };
+  if (kind === "user") return { title: `Erase the person "${id}"?`, description: `Everything that is stored about this person is removed from ${site.name} for good: events, visits and leads. The ${site.noun} stays. Nothing new is recorded about this person either, also when your app or your database sends it again.` };
+  return { title: `Erase the ${site.noun} "${id}"?`, description: `Everything that is stored about this ${site.noun} and the people in it is removed from ${site.name} for good: events, visits, leads, payments and subscriptions. Nothing new is recorded about them either, also when your app, your database or Stripe sends it again.` };
+};
+
 /** What is typed stays when nothing was found, because it is most often a slip. The field takes the focus back either way: for another try, or for the next one. */
 export function Erase({ sites }: { sites: Place[] }) {
-  const [site, choice] = useSite(sites), [kind, setKind] = useState<"account" | "user">("account"), [id, setId] = useState(""), [open, setOpen] = useState(false), [asked, ask] = useState(""), { busy, error, setError, act } = useAct(), toast = useToast(), field = useRef<HTMLInputElement>(null), { noun } = site;
+  const [site, choice] = useSite(sites), [kind, setKind] = useState<Who>("account"), [id, setId] = useState(""), [open, setOpen] = useState(false), [asked, ask] = useState(""), { busy, error, setError, act } = useAct(), toast = useToast(), field = useRef<HTMLInputElement>(null), { noun } = site;
   const erase = () => act(() => erasePerson(site.id, kind, asked), ({ events }) => { setOpen(false); setId(""); toast(`Erased "${asked}"`, `${several(events, "event")} went with it.`); });
   return <>
     <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); if (id.trim()) { ask(id.trim()); setOpen(true); } }}>
       {choice}
       <div className={ui.fields}>
-        <Select label="Who" value={kind} onValueChange={value => setKind(value as "account" | "user")} options={[{ value: "account", label: `One ${noun} and everybody in it` }, { value: "user", label: "One person" }]} />
-        <Input ref={field} label="Id" value={id} onChange={event => setId(event.target.value)} description="The one that your own app sends." maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} required />
+        <Select label="Who" value={kind} onValueChange={value => setKind(value as Who)} options={[{ value: "account", label: `One ${noun} and everybody in it` }, { value: "user", label: "One person" }, { value: "visitor", label: "One visitor who agreed" }]} />
+        <Input ref={field} label="Id" value={id} onChange={event => setId(event.target.value)} description={kind === "visitor" ? "The one in their browser, stored as frondsight_id." : "The one that your own app sends."} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} required />
       </div>
       <div><Button type="submit" variant="secondary">Erase</Button></div>
     </form>
     <Dialog open={open} onOpenChange={next => { if (busy) return; setOpen(next); setError(undefined); }}>
-      <DialogContent title={kind === "account" ? `Erase the ${noun} "${asked}"?` : `Erase the person "${asked}"?`} onCloseAutoFocus={event => { event.preventDefault(); field.current?.focus(); }} description={kind === "account" ? `Everything that is stored about this ${noun} and the people in it is removed from ${site.name} for good: events, visits, leads, payments and subscriptions. Nothing new is recorded about them either, also when your app, your database or Stripe sends it again.`
-        : `Everything that is stored about this person is removed from ${site.name} for good: events, visits and leads. The ${noun} stays. Nothing new is recorded about this person either, also when your app or your database sends it again.`}>
+      <DialogContent {...erasing(kind, asked, site)} onCloseAutoFocus={event => { event.preventDefault(); field.current?.focus(); }}>
         <div className={ui.form}>{error && <Alert tone="danger" title={error} />}
           <div className={ui.row}><Button variant="danger" loading={busy} onClick={erase}>Erase for good</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
         </div>

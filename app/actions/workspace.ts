@@ -2,7 +2,7 @@
 import { refresh } from "next/cache";
 import { onlyHosted, openSite, openWorkspace } from "@/lib/auth/access.ts";
 import { confirmPassword } from "@/lib/auth/password.ts";
-import { eraseAccount, eraseUser } from "@/lib/ingest/erase.ts";
+import { eraseAccount, eraseUser, eraseVisitor, visitorNamed } from "@/lib/ingest/erase.ts";
 import { cleanId } from "@/lib/ingest/privacy.ts";
 import { closeSite, closeWorkspace } from "@/lib/workspace/close.ts";
 import { acceptedTexts, saveCompany } from "@/lib/workspace/company.ts";
@@ -24,10 +24,16 @@ export const askDownload = async (siteId: string, table: string, from?: string, 
   mayDownload(site, word(table, 40), { from: word(from, 10), to: word(to, 10) });
 });
 
-/** One customer with everybody in it, or one person, by the id that the customer's own app gave them. */
-export const erasePerson = async (siteId: string, kind: "account" | "user", id: string) => run(async () => {
+/** One customer with everybody in it, or one person, by the id that the customer's own app gave them. Or a visitor, by the id in their browser. */
+export const erasePerson = async (siteId: string, kind: "account" | "user" | "visitor", id: string) => run(async () => {
   const { site } = await atSite(siteId), given = cleanId(word(id, 200), false).id;
   if (!given) throw new Error("Write the id, the way your app sends it.");
+  if (kind === "visitor") {
+    const named = visitorNamed(given); if ("error" in named) throw new Error(named.error);
+    const { found, events } = await eraseVisitor(site.id, named.id);
+    if (!found) throw new Error(`There is no visitor with the id "${named.id}" on ${site.name}. It stands in their browser as frondsight_id.`);
+    return { events };
+  }
   const { found, events } = await (kind === "account" ? eraseAccount : eraseUser)(site.id, given);
   if (!found) throw new Error(`There is no ${kind === "account" ? site.account_noun : "person"} with the id "${given}" on ${site.name}. Write it the way your app sends it.`);
   return { events };

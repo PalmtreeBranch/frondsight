@@ -63,7 +63,7 @@ export function facts() {
     export: "An admin can download the data of a site on any day, one file for each kind of data, with every value as it is stored. FrondSight cannot read these files back in yet.",
     deleting: `A site or a workspace that you delete is closed at once, and its data is deleted ${many(CLOSE_DAYS, "day")} later. Until then we can bring it back.`,
     backups: who ? `What is deleted is ${goneAfter(who.backupDays)}.` : "",
-    erase: `You can erase one customer or one person by their id. What you erase can no longer be read here${who ? `, and it is ${goneAfter(who.backupDays)}` : ""}.`,
+    erase: `You can erase one customer, one person or one visitor by their id. What you erase can no longer be read here${who ? `, and it is ${goneAfter(who.backupDays)}` : ""}.`,
 
     changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
