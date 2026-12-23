@@ -164,6 +164,12 @@ describe("looking after connections", () => {
     await makeSite(); const me = await person(), you = await person("sam@example.com", "viewer"), first = await connect(me, null), theirs = await connect(you, null, first.id), second = await connect(me, "s1", first.id);
     expect(await readerFor(bearer(first.tokens.access_token))).toBeUndefined(); expect(await readerFor(bearer(theirs.tokens.access_token))).toBeDefined(); expect(await readerFor(bearer(second.tokens.access_token))).toBeDefined();
   });
+  it("lets the same app read two sites, each by a connection of its own", async () => {
+    await makeSite("s1"); await makeSite("s2"); const me = await person(), one = await connect(me, "s1"), two = await connect(me, "s2", one.id), open = async (...all: { tokens: Tokens }[]) => Promise.all(all.map(async ({ tokens }) => !!(await readerFor(bearer(tokens.access_token)))));
+    expect(await open(one, two)).toEqual([true, true]); const again = await connect(me, "s1", one.id); expect(await open(one, two, again)).toEqual([false, true, true]);
+    // Whoever lets it read everything needs the others no more, and whoever then chooses one site does not leave the rest open.
+    const all = await connect(me, null, one.id); expect(await open(two, again, all)).toEqual([false, false, true]); const less = await connect(me, "s2", one.id); expect(await open(all, less)).toEqual([false, true]);
+  });
   it("lists what can read a site now", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(); await connect(me, "s1"); await connect(me, "s2"); await connect(me, null);
     await letIn({ app: await app(), name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, await every());

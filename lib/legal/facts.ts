@@ -82,7 +82,7 @@ export function facts() {
     pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
 
     // What reaches you without looking.
-    alerts: "Say once what counts as stuck and what as quiet, and FrondSight tells you in Slack or by email when an account gets there. You are told once, and not again every morning.",
+    alerts: "Say once what counts as stuck and what as quiet, and FrondSight tells you by email, in a chat or on your phone when an account gets there. You are told once, and not again every morning.",
     summary: "Switch on the summary, and on Mondays you get the week in a few sentences.",
 
     // Where the numbers come from.

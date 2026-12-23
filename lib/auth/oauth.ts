@@ -144,8 +144,8 @@ export async function tokensForCode(given: { code: string; app: string; redirect
     // A code works once. When it comes a second time something is wrong, so what it opened is closed.
     if (grant.turn > 0) { await close(db, grant.id); return; }
     if (grant.late) return;
-    // Connecting the same app again takes the place of the earlier connection to this workspace.
-    await db.query("delete from frondsight.oauth_grants where client_id = $1 and member_id = $2 and workspace_id = $3 and id <> $4", [grant.client_id, grant.member_id, grant.workspace_id, grant.id]);
+    // Connecting the same app again takes the place of the earlier connection. Two for one site each can stand side by side, but none that reaches further than what was chosen now.
+    await db.query("delete from frondsight.oauth_grants where client_id = $1 and member_id = $2 and workspace_id = $3 and id <> $4 and (site_id is null or $5::text is null or site_id = $5)", [grant.client_id, grant.member_id, grant.workspace_id, grant.id, grant.site_id]);
     return handOut(db, grant, 1);
   });
   if (!tokens) throw new Refusal("invalid_grant", "The code is wrong, has been used, or is older than five minutes. Connect again.");

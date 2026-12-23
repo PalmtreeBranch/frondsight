@@ -22,6 +22,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - FrondSight can say how likely each account is to pay, learned from what your own customers did before they paid. It says how good that is, and gives no figure when it is no better than chance. Switch it on in Settings.
 - A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
 - Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
+- Connecting the same assistant for a second site no longer ends its connection to the first one.
 - A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
 - A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
 - The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.
