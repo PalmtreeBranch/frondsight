@@ -21,6 +21,10 @@
 .links a:hover, .links a[aria-current] { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
 
 @media (pointer: coarse) { .links a, .imprint a { min-height: 44px; } }
+/* The way back into the app has a longer name than the one to sign in. The prices stand in the footer too. */
+@media (max-width: 25rem) { .inside a[href="/pricing"] { display: none; } }
+/* Very large letters on a small phone. */
+@media (max-width: 12rem) { .links { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 40rem) { .bar { min-height: 60px; } .spare { display: none !important; } .bottom { grid-template-columns: minmax(0, 1fr); } .links { justify-content: start; } }
 
 /* On paper: black on white whichever theme is on, without what only a screen can use. */

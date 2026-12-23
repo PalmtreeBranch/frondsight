@@ -7,6 +7,7 @@ import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 import styles from "./offer.module.css";
 import page from "./page.module.css";
+import { signedIn } from "./signed-in.ts";
 
 export const REPOSITORY = "https://github.com/PalmtreeBranch/frondsight";
 
@@ -23,8 +24,9 @@ export function Offer({ heading: Heading, id, title, lead, more }: { heading: "h
 }
 
 /** The way in, and what trying it costs. While something is still missing it says so, because a button that leads to an error is worse. `beside` the prices, or below a heading that says there are none, it does not name them again. */
-export function Start({ beside }: { beside?: boolean }) {
+export async function Start({ beside }: { beside?: boolean }) {
   const { trial, price } = facts(), email = supportEmail(), note = [trial, beside ? "" : price].filter(Boolean).join(" ");
+  if (await signedIn()) return <div className={styles.start}><LinkButton plain size="md" href="/">Open FrondSight</LinkButton></div>;
   if (!signupOpen()) return <p className={styles.note}>You cannot sign up here yet.{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
   return <div className={styles.start}>
     <LinkButton plain size="md" href="/signup">{trial ? "Start a free trial" : "Create an account"}</LinkButton>
