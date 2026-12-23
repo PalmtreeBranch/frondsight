@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
-import { facts } from "@/lib/legal/facts.ts";
+import { facts, word } from "@/lib/legal/facts.ts";
 import { billingReady, operator } from "@/lib/operator.ts";
+import { MODELS } from "@/lib/query/attribution-math.ts";
 import { PublicFrame } from "./frame";
 import page from "./page.module.css";
 import styles from "./front-page.module.css";
@@ -35,7 +36,7 @@ export function FrontPage() {
           <h2 id="found"><span>They find you.</span> You see which places bring customers, and not just visitors</h2>
           <div className={cx(page.text, styles.text)}>
             <p>One line for each channel, campaign or link: visitors, leads, signups, new customers and revenue. Add what your ads cost, and you see what came back.</p>
-            <p>A customer can come by several ways before they pay. So you choose which visit gets the credit, and see the same money in six ways next to each other.</p>
+            <p>A customer can come by several ways before they pay. So you choose which visit gets the credit, and see the same money in {word(Object.keys(MODELS).length)} ways next to each other.</p>
           </div>
           <figure className={styles.wide}>
             <div className={styles.window}><Picture name="sources" narrow={{ "channels-phone": "40rem", channels: "72rem" }} alt="A table in FrondSight with one line for each channel, such as organic search, AI assistants and paid search, and the revenue that each of them brought." /></div>
