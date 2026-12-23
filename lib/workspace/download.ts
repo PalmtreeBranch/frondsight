@@ -67,7 +67,7 @@ export const EVERYTHING = "everything";
 /** As YYYY-MM-DD, both included, in the time zone of the site. An empty one leaves that side open. */
 export interface Days { from?: string | null; to?: string | null }
 type Place = Pick<Site, "id" | "workspace_id" | "name" | "timezone">;
-export interface Download { name: string; type: string; /** In bytes, when that is known before the end. */ size?: number; stream: ReadableStream<Uint8Array> }
+export interface Download { name: string; type: string; stream: ReadableStream<Uint8Array> }
 
 const ROWS = 5_000, FEW = 100, PAGE = 4_000_000, PIECE = 65_536;
 /**
@@ -166,7 +166,7 @@ export async function download(memberId: string, site: Place, table: string, day
 
   type To = ReadableStreamDefaultController<Uint8Array>;
   const wait = (browser: To) => { timer = setTimeout(() => { end(); browser.error(new Error("The browser has taken nothing for too long.")); }, patience); timer.unref(); };
-  return { name: named(site, all ? "" : table, wanted, all ? "zip" : "jsonl"), type: all ? "application/zip" : "application/x-ndjson; charset=utf-8", size: step.last ? step.bytes.length : undefined, stream: new ReadableStream<Uint8Array>({
+  return { name: named(site, all ? "" : table, wanted, all ? "zip" : "jsonl"), type: all ? "application/zip" : "application/x-ndjson; charset=utf-8", stream: new ReadableStream<Uint8Array>({
     start: wait, cancel: end,
     async pull(browser) {
       clearTimeout(timer);

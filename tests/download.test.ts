@@ -75,9 +75,8 @@ describe("a file", () => {
     expect(await name("events", { from: "2026-01-01", to: "" })).toBe(`kase-sohne-gmbh-events-2026-01-01-to-${today}.jsonl`); expect(await name("events", { from: null, to: "2027-01-31" })).toBe("kase-sohne-gmbh-events-to-2027-01-31.jsonl"); expect(await name("links", { from: "2027-01-01", to: "2027-01-31" })).toBe(`kase-sohne-gmbh-links-${today}.jsonl`);
     site.name = "日本"; expect(await name("links")).toBe(`${site.id}-links-${today}.jsonl`); site.name = "a\r\nSet-Cookie: x=\"1\"; ../../etc/".repeat(9); expect(await name("links")).toMatch(/^[a-z0-9-]+\.jsonl$/);
   });
-  it("knows its size when all of it is there at once", async () => {
-    const { site, me } = await shop(); const empty = await download(me, site, "events"); expect(empty.size).toBe(0); expect(await text(empty.stream)).toBe(""); await insert("accounts", { site_id: site.id, id: "日本 🎉" }); const small = await download(me, site, "accounts"); expect(small.size).toBe(new TextEncoder().encode(await text(small.stream)).length);
-    await events(site, 5_000); const large = await download(me, site, "events"); expect(large.size).toBeUndefined(); expect(rows(await text(large.stream))).toHaveLength(5_000);
+  it("is whole when it is empty, and when it ends with a full page", async () => {
+    const { site, me } = await shop(), get = async () => text((await download(me, site, "events")).stream); expect(await get()).toBe(""); await events(site, 5_000); expect(rows(await get())).toHaveLength(5_000);
   });
   it("is one of those that there are", async () => {
     const { site, me } = await shop(); for (const table of ["", "members", "api_keys", "events; drop table x", "constructor", "__proto__", "alert_rules"]) await expect(download(me, site, table), table).rejects.toThrow("There is no such file."); mayDownload(site, "events");
@@ -261,7 +260,7 @@ describe("everything in one archive", () => {
     const { site, me } = await shop({ timezone: "Europe/Stockholm" }); await fill(site); await events(site, 6_000); vi.spyOn(Date, "now").mockReturnValue(Date.now());
     for (const days of [{}, { from: "2027-03-02", to: "" }, { from: "2027-03-01", to: "2027-03-01" }]) {
       const alone: Record<string, string> = {}; for (const { table } of FILES) { const file = await download(me, site, table, days); alone[file.name] = await text(file.stream); limits.download.allow(site.workspace_id, -1); }
-      const file = await download(me, site, EVERYTHING, days), today = new Date().toLocaleDateString("sv-SE", { timeZone: site.timezone }); expect([file.name, file.type, file.size]).toEqual([`acme-${days.from ? `${days.from}-to-` : ""}${days.to || today}.zip`, "application/zip", undefined]);
+      const file = await download(me, site, EVERYTHING, days), today = new Date().toLocaleDateString("sv-SE", { timeZone: site.timezone }); expect([file.name, file.type]).toEqual([`acme-${days.from ? `${days.from}-to-` : ""}${days.to || today}.zip`, "application/zip"]);
       const files = unpack(await whole(file.stream)); expect(Object.keys(files)).toEqual(Object.keys(alone)); expect(files).toEqual(alone); limits.download.allow(site.workspace_id, -1);
     }
     for (let i = 0; i < 29; i++) limits.download.allow(site.workspace_id); await whole((await download(me, site, EVERYTHING)).stream); expect(() => mayDownload(site, EVERYTHING)).toThrow("in the last hour");

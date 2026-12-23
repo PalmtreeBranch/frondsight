@@ -1,11 +1,17 @@
+import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { signedIn } from "./signed-in.ts";
-import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { signedIn, type Browser } from "./signed-in.ts";
+import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { setPassword } from "../lib/auth/password.ts";
 import { legalTexts } from "../lib/legal/texts.ts";
 import { askDownload, deleteWorkspace, erasePerson, readAgreement, removeSite, saveDetails } from "../app/actions/workspace.ts";
 import { GET } from "../app/api/app/[site]/download/route.ts";
+import WorkspacePage from "../app/workspace/[id]/page.tsx";
+import { Providers } from "../components/app/providers.tsx";
+import { forgetStanding, type State } from "../lib/workspace/standing.ts";
+
+vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => createElement("div", null, children), useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
 
 let box: Mailbox, off = () => {};
 beforeAll(async () => { box = await openMailbox(); });
@@ -20,6 +26,34 @@ const people = async (state: "active" | "ended" = "active") => {
 };
 const no = (error: string) => ({ ok: false, error }), ONLY = no("Only an admin can do this."), GONE = no("This workspace no longer exists."), NO_SITE = no("This site no longer exists.");
 const file = (table: string, more = "") => `/api/app/s1/download?table=${table}${more}`, said = async (answer: Response) => [answer.status, answer.headers.get("content-type")?.startsWith("application/json") ? (await answer.json()).error : await answer.text()];
+
+/** The words on the Data tab, as this one sees them. */
+const tab = async (who: Browser, id: string) => { forgetStanding(id); return String(await who.show(props => createElement(Providers, { service: { hosted: true, support: "support@example.com" }, children: createElement(WorkspacePage as ComponentType<any>, props) }), { id }, { tab: "data" })).replace(/<(script|style)[^>]*>.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replace(/\s+/g, " ").replace(/ ([.,])/g, "$1"); };
+
+it("has all of it on its page in every state, for admins", async () => {
+  for (const state of ["open", "trial", "active", "past_due", "ended", "new", "suspended"] satisfies State[]) {
+    const id = await workspaceIn(state), ann = await signedIn(await makeMember(`ann@${state}.example.com`, "admin", id)), vic = await signedIn(await makeMember(`vic@${state}.example.com`, "viewer", id)), bare = await tab(ann, id);
+    expect(bare, state).toContain("This workspace has no site, so there is nothing to download or to erase."); expect(bare).toContain("Nobody has accepted the terms and the data processing agreement for this workspace yet."); expect(bare).toContain("The whole workspace"); expect(bare).not.toContain("Download everything");
+    await makeSite(`${state}-1`, { workspace_id: id, name: "Shop", account_noun: "venue" }); await makeSite(`${state}-2`, { workspace_id: id, name: "Blog" }); await makeSite(`${state}-3`, { workspace_id: id, name: "Closed", closed_at: new Date() }); await ann.run(() => saveDetails(id, { company: "Acme AB", country: "Sweden", address: "", number: "" }));
+    const full = await tab(ann, id); for (const words of ["Download everything", "One venue and everybody in it", "Acme AB", "Not given", `by ann@${state}.example.com`, "Blog", "The whole workspace", "7 days later", "at most 35 days"]) expect(full, state).toContain(words); expect(full).not.toContain("Closed"); expect(full).not.toContain("accepted before");
+    // The reason of a suspension is a note of the operator.
+    expect(full).not.toContain("Test"); expect(full.includes("Everything here is deleted on")).toBe(["ended", "new"].includes(state)); expect(await tab(vic, id), state).not.toMatch(/Download everything|Acme AB|The whole workspace/);
+  }
+});
+it("names the moment when everything goes, as the mail about it does", async () => {
+  const { id, ann } = await people("ended"), change = (columns: string, values: unknown[] = []) => sql(`update frondsight.workspaces set ${columns} where id = $1`, [id, ...values]);
+  const goes = async () => { const said = await tab(ann, id), [, date, time] = /Everything here is deleted on (\d+ \w+ \d{4}) at (\d\d:\d\d) UTC/.exec(said) ?? []; return [Math.round((Date.parse(`${date} ${time} UTC`) - Date.now()) / 86_400_000), said.includes("To keep all of it, choose a plan.")]; };
+  await change("ended_at = $2", [inDays(-10)]); expect(await goes()).toEqual([50, true]);
+  // The mail goes out a week before. Until it is sent nothing is deleted, and a late one moves the day.
+  const ended = inDays(-59); await change("ended_at = $2", [ended]); expect(await goes()).toEqual([7, true]);
+  await insert("notices", { workspace_id: id, kind: "deleting", period: ended.toISOString().slice(0, 10), sent_at: inDays(-3) }); expect(await goes()).toEqual([4, true]);
+  // One of an earlier end says nothing about this one, and under a suspension a plan would not help.
+  await change("ended_at = $2, suspended_at = now()", [inDays(-58)]); expect(await goes()).toEqual([7, false]);
+});
+it("keeps what was accepted before next to what counts now", async () => {
+  const { id, ann } = await people(), save = (company: string) => ann.run(() => saveDetails(id, { company, country: "Sweden", address: "", number: "" })); await save("Old AB"); await sql("update frondsight.agreements set accepted_at = '2026-02-03T04:05:06Z'"); await save("New AB");
+  const [now, before] = (await tab(ann, id)).split("What was accepted before"); expect(now).toContain("New AB"); expect(now).not.toContain("Old AB"); expect(before).toContain("Old AB, Sweden"); expect(before).toContain("3 February 2026 at 04:05 UTC, by ann@example.com");
+});
 
 for (const state of ["active", "ended"] as const) it(`hands out files to admins, and to nobody else (${state})`, async () => {
   const { ann, vic, eve, nobody } = await people(state); await sql("insert into frondsight.events (site_id, ts, name, source) select 's1', now() - n * interval '1 minute', 'pageview', 'browser' from generate_series(1, 7000) n");
