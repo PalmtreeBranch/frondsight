@@ -14,7 +14,7 @@ import { dropOldAnswers, LINES } from "../lib/search/answers.ts";
 import { beginSignIn, checkSearch, connectionOf, connectSearchKey, disconnectSearch, endSearch, finishSignIn, mayShow, openSearch, returnAddress, revokePending, searchProperties, searchState, setDoors, setProperty, type Who } from "../lib/search/connection.ts";
 import { COUNTRIES } from "../lib/search/countries.ts";
 import { askable } from "../lib/search/filters.ts";
-import { googleDay, readServiceKey, SearchProblem } from "../lib/search/google.ts";
+import { googleDay, inTurn, readServiceKey, SearchProblem } from "../lib/search/google.ts";
 import { chooseProperty, pagesPattern, propertyOf, textPattern, usable, wholeSite } from "../lib/search/property.ts";
 import { addUpLines, guessFor, searchReport, type SearchAsk } from "../lib/search/terms.ts";
 import { fromGoogle, searchWorth, shareOut, withWorth } from "../lib/search/worth.ts";
@@ -395,6 +395,17 @@ describe("answers that are kept", () => {
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(google.now).toBe(1); expect(pool().totalCount - pool().idleCount).toBe(0);
     await asked; expect(google.most).toBe(1);
+  });
+  it("lets go of whoever leaves, and answers the others", async () => {
+    google.instead.push({ path: /query$/, give: { wait: 300 } });
+    const leaving = new AbortController(), range = resolveRange({ range: "30d" }, site.timezone, NOW), gone = searchReport(site, range, { now: NOW, signal: leaving.signal }).then(() => "stayed", error => (error as Error).message), stays = report();
+    await new Promise(resolve => setTimeout(resolve, 100)); const at = performance.now(); leaving.abort(new Error("closed the tab"));
+    expect(await gone).toBe("closed the tab"); expect(performance.now() - at).toBeLessThan(100); expect((await stays).total.clicks).toBe(100); expect(google.asked).toHaveLength(3);
+  });
+  it("says so when too many wait, and blames neither Google nor the connection", async () => {
+    const slow = inTurn("s1", () => new Promise(resolve => setTimeout(resolve, 200))), line = Array.from({ length: 100 }, () => inTurn("s1", async () => 0));
+    expect(await why(report())).toBe("full"); expect((await connectionOf("s1"))!.settings.wait).toBeUndefined();
+    await Promise.all([slow, ...line]); expect((await report()).total.clicks).toBe(100);
   });
   it("asks for four sites at once, and no more", async () => {
     const sites = await Promise.all(Array.from({ length: 7 }, (_, i) => makeSite(`t${i}`, { hostnames: ["example.com"] })));

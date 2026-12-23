@@ -55,6 +55,11 @@ async function keep(connection: Connection, question: string, lines: Line[], at:
   } catch (error) { if ((error as { code?: string }).code !== "23503") throw error; }
 }
 
+/** Whoever leaves stops waiting. The call goes on, because others can be waiting for the same answer, and it is kept for the next one. */
+const unless = <T>(work: Promise<T>, signal?: AbortSignal): Promise<T> => (signal ? Promise.race([work, new Promise<never>((_, stop) => {
+  if (signal.aborted) stop(signal.reason); else signal.addEventListener("abort", () => stop(signal.reason), { once: true });
+})]) : work);
+
 /** The answer to a question about the property of a connection: a kept one of the last hours, or a new one from Google. Throws a `SearchProblem` when there is neither. */
 export async function answerTo(connection: Connection, question: Question, signal?: AbortSignal): Promise<Said> {
   const siteId = connection.site_id, siteUrl = connection.settings.property!, closed = closedFor(connection), asked = { ...question, rowLimit: Math.min(question.rowLimit, LINES) }, name = sha256(JSON.stringify([VERSION, siteUrl, asked]));
@@ -62,20 +67,20 @@ export async function answerTo(connection: Connection, question: Question, signa
   if (there) return { lines: there.answer, at: there.at, late: Date.now() - there.at.getTime() > FRESH * 3_600_000 };
   if (closed) throw closed;
   // Whoever asks for the same while Google is being asked waits for that answer.
-  const said = await kept<Got>(siteId, `google search ${name}`, 0, async () => {
+  const said = await unless(kept<Got>(siteId, `google search ${name}`, 0, async () => {
     try {
-      const lines = tidy(await withAccess(connection, access => askGoogle(access, siteUrl, asked, signal), signal), question.dimensions), at = new Date();
+      const lines = tidy(await withAccess(connection, access => askGoogle(access, siteUrl, asked)), question.dimensions), at = new Date();
       await keep(connection, name, lines, at);
       await note(connection, null, at);
       return { lines, at, late: false };
     } catch (error) {
       if (!isSearchProblem(error)) throw error;
       await note(connection, error);
-      const old = error.why === "busy" || error.why === "later" ? await keptAnswer(siteId, name, OLDEST) : undefined;
+      const old = error.why === "busy" || error.why === "later" || error.why === "full" ? await keptAnswer(siteId, name, OLDEST) : undefined;
       if (!old) return { lines: null, why: error.why, text: error.message, link: error.link };
       return { lines: old.answer, at: old.at, late: true };
     }
-  });
+  }), signal);
   if (said.lines === null) throw new SearchProblem(said.why, said.text, said.link);
   return { lines: said.lines, at: new Date(said.at), late: said.late };
 }

@@ -108,6 +108,8 @@ async function save(siteId: string, { kind, secret, ends, member }: { kind: "per
 const forGood = (why: SearchWhy) => why === "ended" || why === "key";
 /** Writes down how a call went, for the page and for the next call. A connection that was made anew meanwhile stays as it is. */
 export async function note(connection: Pick<Connection, "site_id" | "secret_enc" | "settings">, problem: SearchProblem | null, now = new Date()) {
+  // Our own line was too long. That says nothing about Google or this connection.
+  if (problem?.why === "full") return;
   const mine = "site_id = $1 and service = $2 and secret_enc = $3", ids = [connection.site_id, SERVICE, connection.secret_enc];
   if (!problem) {
     delete connection.settings.wait;

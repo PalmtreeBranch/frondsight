@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, sign, type KeyObject } from "node:crypto";
-import { Gate } from "../core/gate.ts";
+import { Gate, isBusy } from "../core/gate.ts";
 import { callOut, OutsideProblem, type Answer } from "../core/outside.ts";
 import { VERSION } from "../version.ts";
 import type { GoogleGroup, SearchDimension } from "./filters.ts";
@@ -30,6 +30,7 @@ export const SEARCH_SAID = {
   off: "The Search Console API is switched off in the Google Cloud project that this connection uses. Whoever has that project can switch it on. It takes a few minutes to count.",
   busy: "Google wants no more questions for now, so the next one has to wait.",
   later: "Google does not answer right now. It will be asked again soon.",
+  full: "Too many questions to Google are waiting right now. Try again in a moment.",
   install: "Google does not know this FrondSight. Whoever runs it has to look at GOOGLE_SEARCH_CLIENT_ID and GOOGLE_SEARCH_CLIENT_SECRET.",
   clock: "The clock of this server is wrong, so Google does not accept what it signs. Whoever runs FrondSight has to set it.",
   wrong: "Google did not understand the question. That is a mistake in FrondSight, so please report it.",
@@ -45,7 +46,10 @@ export const isSearchProblem = (error: unknown): error is SearchProblem => (erro
 
 /** Google is asked by four at once in all, and one for a site. Nobody holds a connection to the database meanwhile. */
 const holder = globalThis as unknown as { __frondsightGoogle?: Gate };
-export const inTurn = <T>(siteId: string, work: () => Promise<T>): Promise<T> => (holder.__frondsightGoogle ??= new Gate({ each: 1, all: 4, line: 100, patience: 60_000 })).run(siteId, work);
+export async function inTurn<T>(siteId: string, work: () => Promise<T>): Promise<T> {
+  try { return await (holder.__frondsightGoogle ??= new Gate({ each: 1, all: 4, line: 100, patience: 60_000 })).run(siteId, work); }
+  catch (error) { throw isBusy(error) ? new SearchProblem("full") : error; }
+}
 
 const read = (answer: Answer): any => { try { return answer.json(); } catch { return null; } };
 async function call(address: string, options: { method?: "POST"; headers?: Record<string, string>; body?: string; most?: number; tries?: number; signal?: AbortSignal }): Promise<Answer> {
