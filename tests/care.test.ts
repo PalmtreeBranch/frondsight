@@ -417,6 +417,10 @@ describe("the end of a workspace", () => {
     await care(); expect(mail()).toEqual(['other@example.com: The trial of "Acme" has ended']); expect([(await row(id)).ended_at, (await row(other)).ended_at]).toEqual([null, NOW]);
     stripe.plans.set(id, { status: "past_due", past_due_since: before(20) }); stripe.before = async () => {}; await care(after(1 / 288)); expect(mail()).toEqual(['jo@example.com: The plan of "Acme" has ended']);
   });
+  it("waits when Stripe knows nothing of the plan, because it may still ask for money somewhere", async () => {
+    // Billing has told the operator then, and leaves the plan as it is.
+    const id = await workspaceIn("past_due", old, { past_due_since: before(20) }); await join(id); await care(); expect(stripe.told).toEqual(["refresh", "end"]); expect(mail()).toEqual([]); expect(await row(id)).toMatchObject({ status: "past_due", ended_at: null });
+  });
   it("comes for a plan with an open payment also beside a free one, and locks nobody out", async () => {
     const id = await workspaceIn("past_due", { ...old, gift_plan: "scale", gift_until: null }, { past_due_since: before(15) }); await join(id); stripe.plans.set(id, { status: "past_due", past_due_since: before(15) });
     await care(); expect(stripe.told).toEqual(["refresh", "end"]); expect(await row(id)).toMatchObject({ status: "canceled", ended_at: null }); expect(mail()).toEqual([]);
