@@ -79,8 +79,8 @@ export const GUIDES: Guide[] = [
 ];
 
 /** Everything a coding assistant needs to know to put FrondSight into a project, with the rules about personal data. */
-export function assistantPrompt({ origin, siteId, noun, signup, extras }: { origin: string; siteId: string; noun: string; signup: string; extras: Extras }): string {
-  return `Add FrondSight, our self-hosted analytics, to this project.
+export function assistantPrompt({ origin, siteId, noun, signup, extras, hosted }: { origin: string; siteId: string; noun: string; signup: string; extras: Extras; /** Somebody else runs it, so it is not a server of theirs. */ hosted?: boolean }): string {
+  return `Add FrondSight, our ${hosted ? "" : "self-hosted "}analytics, to this project.
 
 1. Put these two tags in the head of every page, in the place this framework uses for that:
 

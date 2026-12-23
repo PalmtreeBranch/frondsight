@@ -8,8 +8,11 @@ import "@/components/arc/foundation.css";
 import "./theme.css";
 import "./globals.css";
 import { Providers } from "@/components/app/providers";
+import { hosted } from "@/lib/core/env.ts";
+import { supportEmail } from "@/lib/operator.ts";
 
-export const metadata: Metadata = { title: { default: "FrondSight", template: "%s · FrondSight" }, description: "Product analytics that you host yourself.", robots: { index: false, follow: false } };
+// Asked for each request, because an install may be built without HOSTED and run with it.
+export const generateMetadata = (): Metadata => ({ title: { default: "FrondSight", template: "%s · FrondSight" }, description: hosted() ? "Analytics for software that is sold by subscription." : "Product analytics that you host yourself.", robots: { index: false, follow: false } });
 export const viewport: Viewport = { width: "device-width", initialScale: 1, colorScheme: "light dark" };
 
 // Sets the theme before the first paint, so a dark page never flashes white.
@@ -19,6 +22,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return <html lang="en" data-accent="palm" suppressHydrationWarning>
     <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: theme }} /></head>
-    <body><Providers>{children}</Providers></body>
+    <body><Providers service={{ hosted: hosted(), support: supportEmail() ?? null }}>{children}</Providers></body>
   </html>;
 }

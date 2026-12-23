@@ -7,6 +7,7 @@ import type { Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
+import { whereToTurn } from "@/lib/operator.ts";
 import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
@@ -116,6 +117,6 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
     if (isBusy(error)) throw error;
     if (error instanceof Missing) return json({ error: error.message }, 404);
     if (error !== request.signal.reason) console.error("[frondsight] export failed:", error);
-    return json({ error: "The table could not be made. The server log has the details." }, 500);
+    return json({ error: `The table could not be made. ${whereToTurn()}` }, 500);
   }
 });

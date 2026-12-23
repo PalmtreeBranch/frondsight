@@ -4,6 +4,7 @@ import { cx, Section, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
 import type { Insider } from "@/lib/auth/rights.ts";
+import { hosted } from "@/lib/core/env.ts";
 import { decrypt } from "@/lib/core/secret.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
@@ -57,7 +58,7 @@ async function Webhook({ site, origin, now, connected }: { site: Site; origin: s
 /** Whether the webhook has been heard from. A test payment that is left out on purpose should not look like a broken connection. */
 async function heardFrom(siteId: string, saved: string | null, now: number) {
   if (!saved) return null;
-  if (!decrypt(saved)) return <Alert tone="danger" title="The saved secret cannot be read any more">APP_SECRET on the server is not the one it was saved with. Until you paste the signing secret again, payments are turned away.</Alert>;
+  if (!decrypt(saved)) return <Alert tone="danger" title="The saved secret cannot be read any more">{!hosted() && "APP_SECRET on the server is not the one it was saved with. "}Until you paste the signing secret again, payments are turned away.</Alert>;
   const [[live], [test], [thin]] = await Promise.all([signals(siteId, "stripe_live"), signals(siteId, "stripe_test"), signals(siteId, "stripe_thin")]);
   if (thin && ![live, test].some(other => other && other.last_at > thin.last_at)) return <Alert tone="danger" title="Stripe sends a format without amounts">The endpoint in Stripe has the payload format Thin, so no payment is counted. Make a new one with Snapshot and paste its signing secret here.</Alert>;
   return <>

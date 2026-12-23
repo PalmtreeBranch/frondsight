@@ -19,6 +19,11 @@ const known = (value: string | undefined) => (isNone(value) ? undefined : given(
 export function supportEmail(): string | undefined {
   try { return hosted() ? checkEmail(process.env.SUPPORT_EMAIL) : undefined; } catch { return undefined; }
 }
+/** What follows a sentence about something that went wrong here: where the reason stands, or on a service whom to write to. */
+export function whereToTurn(): string {
+  const support = supportEmail();
+  return hosted() ? `Try again in a moment.${support ? ` If it happens again, write to ${support}.` : ""}` : "The server log has the details.";
+}
 const days = (value: string | undefined) => (/^\d{1,4}$/.test(given(value) ?? "") ? Number(value) : undefined);
 /** Name | Country | What for | Basis, with ";" between them. Nothing when one of them is written another way. */
 function companies(value: string | undefined): Subprocessor[] | undefined {

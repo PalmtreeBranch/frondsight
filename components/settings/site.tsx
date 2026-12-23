@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { deleteSite, saveSite } from "@/app/actions/site";
 import { useAct } from "@/components/app/act";
+import { useService } from "@/components/app/providers";
 import { ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -9,6 +10,7 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/arc/dialog/di
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
+import { CLOSE_DAYS } from "@/lib/billing/plans.ts";
 import { SaveForm } from "./save-form";
 
 export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null; short_days: number }
@@ -34,8 +36,9 @@ export function SiteForm({ site, events, most }: { site: SiteValues; events: str
 }
 
 export function DeleteSite({ siteId, name }: { siteId: string; name: string }) {
-  const [typed, setTyped] = useState(""), { busy, error, act } = useAct();
-  return <Dialog><DialogTrigger asChild><Button variant="danger" size="sm">Delete site</Button></DialogTrigger><DialogContent title={`Delete ${name}?`} description="Every event, funnel, alert and key of this site is removed for good.">
+  const [typed, setTyped] = useState(""), { busy, error, act } = useAct(), { hosted, support } = useService();
+  const goes = hosted ? `It closes at once: nobody can open it, and nothing is taken in any more. ${CLOSE_DAYS} days later every event, funnel, alert and key of this site is deleted.${support ? ` Until then you can write to ${support} to get it back.` : ""}` : "Every event, funnel, alert and key of this site is removed for good.";
+  return <Dialog><DialogTrigger asChild><Button variant="danger" size="sm">Delete site</Button></DialogTrigger><DialogContent title={`Delete ${name}?`} description={goes}>
     <form className={ui.form} onSubmit={event => { event.preventDefault(); act(() => deleteSite(siteId, typed)); }}>
       <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />{error && <Alert tone="danger" title={error} />}
       <div><Button type="submit" variant="danger" loading={busy} disabled={typed.trim() !== name}>Delete this site</Button></div>

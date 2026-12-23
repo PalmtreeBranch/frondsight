@@ -3,9 +3,10 @@ import { randomToken, sha256 } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 
 export type KeyKind = "write" | "read";
-export interface ApiKey { id: string; site_id: string; name: string; kind: KeyKind; prefix: string; created_at: Date; last_used_at: Date | null }
+export interface ApiKey { id: string; site_id: string; name: string; kind: KeyKind; prefix: string; created_at: Date; last_used_at: Date | null; /** Who made it. Empty for a key from before this was kept, and when their account is gone. */ created_by: string | null; /** Their address, as long as they are in the workspace. What it is after that is nobody's business here. */ maker: string | null }
 
-export const listKeys = (siteId: string) => sql<ApiKey>("select id, site_id, name, kind, prefix, created_at, last_used_at from frondsight.api_keys where site_id = $1 order by created_at desc", [siteId]);
+export const listKeys = (siteId: string) => sql<ApiKey>(`select k.id, k.site_id, k.name, k.kind, k.prefix, k.created_at, k.last_used_at, k.created_by, m.email as maker from frondsight.api_keys k join frondsight.sites s on s.id = k.site_id
+  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = k.created_by left join frondsight.members m on m.id = p.member_id where k.site_id = $1 order by k.created_at desc`, [siteId]);
 
 /** The key is shown once. Only its hash is stored. `by` is the member who made it: keys go on working when somebody leaves, so it has to be known which ones were theirs. */
 export async function createKey(siteId: string, name: string, kind: KeyKind, by?: string, db?: Queryable): Promise<string> {

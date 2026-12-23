@@ -1,5 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { isUuid } from "@/lib/core/db.ts";
+import { whereToTurn } from "@/lib/operator.ts";
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -15,6 +16,6 @@ export async function run<T extends object>(work: () => Promise<T | void>): Prom
     unstable_rethrow(error);
     if (error instanceof Error && !(error instanceof TypeError) && !("severity" in error) && !("code" in error)) return { ok: false, error: error.message };
     console.error("[frondsight] action failed:", error);
-    return { ok: false, error: "That did not work. The server log has the details." };
+    return { ok: false, error: `That did not work. ${whereToTurn()}` };
   }
 }
