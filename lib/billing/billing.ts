@@ -105,13 +105,15 @@ async function look(workspaceId: string, ended?: string): Promise<Found | undefi
   return { row, all, counts };
 }
 
+/** What can still be paid. After the last try Stripe writes an invoice off, if its settings say so, and takes the money for it all the same. Asked in this order, one that is written off right now is not missed. */
+const payable = async (of: { customer: string } | { subscription: string }): Promise<any[]> => [...await stripe.all("/v1/invoices", { ...of, status: "open" }), ...await stripe.all("/v1/invoices", { ...of, status: "uncollectible" })];
 /** Voids an invoice that nobody has to pay any more, and says whether somebody has paid it. A person has to look at one that Stripe does not void. */
 async function voided(id: string): Promise<{ paid: boolean }> {
   try { await stripe.post(`/v1/invoices/${id}/void`); return { paid: false }; }
   catch (error) {
     if (!(error instanceof StripeError) || canPass(error)) throw error;
     const { status } = await stripe.get(`/v1/invoices/${id}`);
-    if (status === "open") await tellOperator(`billing invoice ${id}`, `Nobody has to pay invoice ${id} any more, but Stripe does not void it. Do it by hand, or it can still be paid. ${error.message}`);
+    if (!["paid", "void"].includes(status)) await tellOperator(`billing invoice ${id}`, `Nobody has to pay invoice ${id} any more, but Stripe does not void it. Do it by hand, or it can still be paid. ${error.message}`);
     return { paid: status === "paid" };
   }
 }
@@ -119,7 +121,7 @@ async function voided(id: string): Promise<{ paid: boolean }> {
 async function voidLeftovers({ row, all }: Found): Promise<void> {
   if (!all.some(isOver)) return;
   try {
-    for (const invoice of await stripe.all("/v1/invoices", { customer: row.customer_id!, status: "open" }))
+    for (const invoice of await payable({ customer: row.customer_id! }))
       if (all.some(sub => sub.id === invoice.parent?.subscription_details?.subscription && isOver(sub))) await voided(invoice.id);
   } catch (error) { console.error(`[frondsight] could not void what is open for ${row.customer_id}:`, error instanceof Error ? printable(error.message) : error); }
 }
@@ -409,7 +411,7 @@ export async function changePlan(workspaceId: string, planId: PlanId, interval: 
  * paid after it when Stripe refuses to void.
  */
 async function endNow(sub: any, whatever = false): Promise<boolean> {
-  const open = await stripe.all("/v1/invoices", { subscription: sub.id, status: "open" });
+  const open = await payable({ subscription: sub.id });
   if (!whatever && runs(await stripe.get(`/v1/subscriptions/${sub.id}`).catch(nothing))) return false;
   for (const invoice of open) if ((await voided(invoice.id)).paid && !whatever) return false;
   try { await stripe.delete(`/v1/subscriptions/${sub.id}`).catch(nothing); }

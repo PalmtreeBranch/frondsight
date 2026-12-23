@@ -13,6 +13,8 @@
  *   What Managed Payments refuses: /payments/managed-payments/update-checkout.
  * - statuses: /billing/subscriptions/overview. The most recent invoice that is not void decides, so paying or voiding it can
  *   make an overdue subscription active again. A canceled one stays canceled, and its open invoices can still be paid by hand.
+ * - an invoice that is written off: /invoicing/integration/workflow-transitions, /changelog/endive/2026-09-30. After the last try,
+ *   if the Dashboard says so. It still counts as not paid, and it can be paid and voided like an open one.
  * - cancelling: /billing/subscriptions/cancel, /billing/subscriptions/billing-mode/compare. With flexible billing the portal sets
  *   `cancel_at` and leaves `cancel_at_period_end` false.
  * - changing a price: /billing/subscriptions/prorations, /billing/subscriptions/billing-cycle, /changelog/endive/2026-09-30.
@@ -32,6 +34,8 @@ import type { AddressInfo } from "node:net";
 const VERSION = "2026-09-30.endive", HOUR = 3_600, DAY = 86_400;
 /** Stripe charges nothing below this. It is carried over to the next invoice. */
 const LEAST = 50;
+/** An invoice in one of these can still be paid, and voided. */
+const PAYABLE = ["open", "uncollectible"];
 const seconds = () => Math.floor(Date.now() / 1000);
 
 let counter = 0;
@@ -131,14 +135,14 @@ export class FakeBilling {
   }
   /** What the bank of a customer says from now on. */
   card(customer: string, card: Card) { this.cards.set(customer, card); }
-  /** Somebody pays an open invoice with a card that works, on the page of the invoice or in the portal. */
-  payInvoice(invoice: string) { const found = get(this.invoices, "invoice", idIn(invoice)); if (found.status !== "open") throw new Error(`This invoice is ${found.status}.`); this.cards.delete(found.customer); this.settled(found); }
+  /** Somebody pays an invoice with a card that works, on the page of the invoice or in the portal. */
+  payInvoice(invoice: string) { const found = get(this.invoices, "invoice", idIn(invoice)); if (!PAYABLE.includes(found.status)) throw new Error(`This invoice is ${found.status}.`); this.cards.delete(found.customer); this.settled(found); }
   portalCancel(subscription: string) { const sub = this.subscriptions.get(subscription); if (sub.status === "past_due") throw new Error("The portal cannot cancel a subscription that is overdue."); Object.assign(sub, { cancel_at: ends(sub), canceled_at: seconds() }); this.emit("customer.subscription.updated", sub); }
   portalKeep(subscription: string) { const sub = this.subscriptions.get(subscription); Object.assign(sub, { cancel_at: null, cancel_at_period_end: false, canceled_at: null }); this.emit("customer.subscription.updated", sub); }
   /** Stripe tries the open invoice once more. */
   retry(subscription: string) { for (const invoice of this.openOf(subscription)) this.collect(invoice); }
-  /** Stripe has tried often enough and does what is set in the Dashboard. The invoice stays open. */
-  giveUp(subscription: string, to: "canceled" | "unpaid" = "canceled") { const sub = this.subscriptions.get(subscription); if (to === "canceled") this.end(sub); else { sub.status = to; this.emit("customer.subscription.updated", sub); } }
+  /** Stripe has tried often enough and does what is set in the Dashboard. The invoice stays open, or is written off. */
+  giveUp(subscription: string, to: "canceled" | "unpaid" = "canceled", left: "open" | "uncollectible" = "open") { const sub = this.subscriptions.get(subscription); for (const invoice of this.openOf(subscription)) invoice.status = left; if (to === "canceled") this.end(sub); else { sub.status = to; this.emit("customer.subscription.updated", sub); } }
   /** Without `traces` it is as after a request to delete somebody's data: Stripe does not know them any more. */
   deleteCustomer(id: string, traces = true) {
     for (const sub of this.subscriptions.values()) if (sub.customer === id && alive(sub)) this.end(sub);
@@ -225,13 +229,13 @@ export class FakeBilling {
   /** The most recent invoice that is not void decides whether a subscription is overdue. */
   private judge(sub: any) {
     if (!["active", "past_due", "unpaid"].includes(sub.status)) return;
-    const newest = [...this.invoices.values()].filter(invoice => invoice.parent.subscription_details.subscription === sub.id && invoice.status !== "void" && !this.waiting.has(invoice.id)).at(-1), status = newest?.status === "open" ? (sub.status === "unpaid" ? "unpaid" : "past_due") : "active";
+    const newest = [...this.invoices.values()].filter(invoice => invoice.parent.subscription_details.subscription === sub.id && invoice.status !== "void" && !this.waiting.has(invoice.id)).at(-1), status = PAYABLE.includes(newest?.status) ? (sub.status === "unpaid" ? "unpaid" : "past_due") : "active";
     if (status !== sub.status) { sub.status = status; this.emit("customer.subscription.updated", sub); }
   }
   /** Stripe voids an invoice, or we do. */
   private void(id: string) {
     const invoice = get(this.invoices, "invoice", id), sub = this.subscriptions.get(invoice.parent.subscription_details.subscription);
-    if (invoice.status !== "open") throw new Refusal(400, `You can only void an invoice that is open. This one is ${invoice.status}.`, undefined, undefined, true);
+    if (!PAYABLE.includes(invoice.status)) throw new Refusal(400, `You can only void an invoice that is open or uncollectible. This one is ${invoice.status}.`, undefined, undefined, true);
     invoice.status = "void"; this.customers.get(invoice.customer).balance += invoice.starting_balance - invoice.ending_balance;
     if (this.waiting.delete(id)) { sub.pending_update = null; this.emit("customer.subscription.updated", sub); } else this.judge(sub);
     return invoice;
@@ -450,7 +454,7 @@ export class FakeBilling {
       if (act === "pay" && session.status === "open") { this.pay(id); return go(session.success_url); }
       return session.status === "open" ? show(`Checkout of ${this.prices.get(session.wants.price).lookup_key}`, [["Pay", "?do=pay"], ["Back", session.cancel_url]]) : show(`This checkout is ${session.status}`, []);
     }
-    if (page === "invoice" && this.invoices.has(id)) { if (act === "pay") this.payInvoice(id); return show(`This invoice is ${this.invoices.get(id).status}`, this.invoices.get(id).status === "open" ? [["Pay", "?do=pay"]] : []); }
+    if (page === "invoice" && this.invoices.has(id)) { if (act === "pay") this.payInvoice(id); return show(`This invoice is ${this.invoices.get(id).status}`, PAYABLE.includes(this.invoices.get(id).status) ? [["Pay", "?do=pay"]] : []); }
     if (page === "portal" && this.customers.has(id)) {
       const sub = [...this.subscriptions.values()].findLast(item => item.customer === id), to = (what: string) => `?do=${what}&back=${encodeURIComponent(back)}`;
       if (sub && act === "cancel") this.portalCancel(sub.id); if (sub && act === "keep") this.portalKeep(sub.id); if (sub && act === "pay") for (const invoice of this.openOf(sub.id)) this.payInvoice(invoice.id);

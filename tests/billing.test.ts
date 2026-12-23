@@ -489,6 +489,25 @@ describe("asking Stripe", () => {
     expect((await row(other.workspace)).status).toBe("canceled");
     expect((await notes()).at(-1)).toMatch(/^Nobody has to pay invoice in_\d+ any more, but Stripe does not void it\. Do it by hand, or it can still be paid\./);
   });
+  it("voids also what Stripe has written off, because it takes the money all the same", async () => {
+    const gone = async () => { const { workspace, sub } = await bought(); stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id, "canceled", "uncollectible"); return { workspace, left: sub.latest_invoice as string }; };
+    const { workspace, left } = await gone();
+    await refreshSubscription(workspace);
+    expect(() => stripe.payInvoice(left)).toThrow("This invoice is void");
+    expect(await notes()).toEqual([]);
+    // It is written off between the two questions about it.
+    const other = await gone();
+    stripe.invoices.get(other.left).status = "open";
+    let asked = 0;
+    stripe.before = ({ method, path }) => { if (`${method} ${path}` === "GET /v1/invoices" && !asked++) stripe.invoices.get(other.left).status = "uncollectible"; return undefined; };
+    await refreshSubscription(other.workspace);
+    expect([asked, stripe.invoices.get(other.left).status]).toEqual([2, "void"]);
+    // One that Stripe never voids is for a person here too.
+    const last = await gone();
+    fails(/void$/, { status: 400 }, { always: true });
+    await refreshSubscription(last.workspace);
+    expect(await notes()).toEqual([expect.stringMatching(new RegExp(`^Nobody has to pay invoice ${last.left} any more, but Stripe does not void it\\.`))]);
+  });
   it("voids nothing else, also when several look at the same time", async () => {
     const { workspace, sub } = await bought();
     stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id);
@@ -861,6 +880,16 @@ describe("cancelling and keeping", () => {
     stripe.card(second.customer, "declined"); stripe.pass(31); stripe.giveUp(second.id);
     await cancelPlan(other);
     expect([(await row(other)).status, invoices("open")]).toEqual(["canceled", []]);
+  });
+  it("ends at once also what Stripe has written off, and not when it is paid just then", async () => {
+    const written = async () => { const workspace = await workspaceIn("ended"), sub = await buy(workspace); stripe.card(sub.customer, "declined"); stripe.pass(31); stripe.giveUp(sub.id, "unpaid", "uncollectible"); return { workspace, sub, left: sub.latest_invoice as string }; };
+    const { workspace, sub, left } = await written();
+    await cancelPlan(workspace);
+    expect([sub.status, stripe.sentTo().slice(-2).map(({ method, path }) => `${method} ${path}`)]).toEqual(["canceled", [`POST /v1/invoices/${left}/void`, `DELETE /v1/subscriptions/${sub.id}`]]);
+    const paid = await written();
+    meanwhile(/void$/, () => stripe.payInvoice(paid.left));
+    await cancelPlan(paid.workspace);
+    expect([paid.sub.status, await now(paid.workspace)]).toMatchObject(["active", { state: "active", cancels: true }]);
   });
 
   it("cancels for the end when the open payment comes in just then", async () => {
