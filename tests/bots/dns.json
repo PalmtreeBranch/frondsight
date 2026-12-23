@@ -114,7 +114,7 @@
     "why": "No reverse name."
   },
   {
-    "ip": "203.0.113.9",
+    "ip": "9.9.9.9",
     "bot": "googlebot",
     "reverse": [
       "crawl-66-249-66-1.googlebot.com"
@@ -128,14 +128,14 @@
     "why": "Made up: whoever owns an address can write any reverse name. The forward lookup gives another address."
   },
   {
-    "ip": "203.0.113.9",
+    "ip": "9.9.9.9",
     "bot": "googlebot",
     "reverse": [
       "crawl.googlebot.com.example.net"
     ],
     "forward": {
       "crawl.googlebot.com.example.net": [
-        "203.0.113.9"
+        "9.9.9.9"
       ]
     },
     "proves": false,

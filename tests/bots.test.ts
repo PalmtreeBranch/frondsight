@@ -176,8 +176,10 @@ describe("the name of an address", () => {
   const rows = json("dns.json") as { ip: string; bot: string; reverse: string[]; forward: Record<string, string[]>; proves: boolean; why?: string }[];
   const serving = (row: (typeof rows)[number]) => names(({ name, type }) => (type === "PTR" ? (name === reverseOf(row.ip) && row.reverse.length ? row.reverse : 3) : (row.forward[name]?.filter(ip => isIPv6(ip) === (type === "AAAA")) ?? 3)));
   for (const row of rows) it(`${row.proves ? "proves" : "does not prove"} ${row.bot}: ${row.reverse[0] ?? "none"} for ${row.ip}`, async () => {
-    await serving(row);
+    const server = await serving(row);
     expect(await hasName(addressIn(row.ip)!, botById(row.bot)!.dns!)).toBe(row.proves);
+    // An address of nobody would be refused without a question, and try nothing.
+    expect(server.asked.length).toBeGreaterThan(0);
   });
   it("is also found for an address of the newer kind", async () => {
     const ip = addressIn("2001:4860:4801::1")!;
