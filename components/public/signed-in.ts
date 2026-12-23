@@ -1,11 +1,15 @@
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
-import { currentMember } from "@/lib/auth/session.ts";
+import { currentMember, requireMember, type Member } from "@/lib/auth/session.ts";
+import { hosted } from "@/lib/core/env.ts";
 
 /**
- * Whether the reader of a public page is signed in, asked once for each page. Without a session cookie no database is asked.
- * One that does not answer makes a stranger of the reader, because these pages have to stand whatever else is down.
+ * Who reads a public page, as far as somebody is signed in, asked once for each page. Without a session cookie no database is
+ * asked. One that does not answer makes a stranger of the reader, because these pages have to stand whatever else is down.
  */
-export const signedIn = cache(async (): Promise<boolean> => {
-  try { return !!(await currentMember()); } catch (error) { unstable_rethrow(error); return false; }
+export const visitor = cache(async (): Promise<Member | undefined> => {
+  try { return await currentMember(); } catch (error) { unstable_rethrow(error); return undefined; }
 });
+export const signedIn = async (): Promise<boolean> => !!(await visitor());
+/** Who reads the documentation and what is new: everybody on a service. On an install of one's own whoever is signed in, and all others are led to the sign-in and back. */
+export const reader = (): Promise<Member | undefined> => (hosted() ? visitor() : requireMember());
