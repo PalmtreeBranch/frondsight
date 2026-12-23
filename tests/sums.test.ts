@@ -76,8 +76,10 @@ function yearOf(seed: number, stripe: FakeStripe) {
   const books: Row[] = [], copies: Row[] = [], came = new Map<string, string>(), visits: { key: string; at: number; ad: boolean; who: string | null }[] = [], server: Record<string, unknown>[] = [], table: Record<string, unknown>[] = [], pages = new Map<Other, Told>(OTHERS.map(name => [name, nothing()]));
   const shop = shopAt(stripe), sec = (at: number) => at / 1_000, iso = (at: number) => new Date(at).toISOString(), moment = (low: number, high: number) => Math.floor((NOW.getTime() - whole(low * DAY, high * DAY)) / 1_000) * 1_000, amount = () => whole(300, 90_000);
   let people = 0, orders = 1_000;
+  /** Payments that a bank took back for good. */
+  const taken = new Set<string>();
 
-  /** Somebody opens the site some days before they pay, half of them after an ad. Gives the name of that visit. */
+  /** Somebody opens the site some days before they pay for the first time, half of them after an ad. Gives the name of that visit. */
   const visit = (who: string, before: number, told: boolean) => { const key = `visit-${seed}-${String(++people).padStart(4, "0")}`, ad = some(.5); visits.push({ key, at: before - whole(1, 9) * DAY, ad, who: told ? null : who }); came.set(who, ad ? "Paid search" : "Direct"); return key; };
 
   /** What the shop says about a line of its books: from its server, from its database, from both, or not at all. It names the number of the provider, or whose it is. */
@@ -118,7 +120,7 @@ function yearOf(seed: number, stripe: FakeStripe) {
     if (!form) shop.tell("checkout.session.completed", stripe.add("/v1/checkout/sessions", session(iso(when - MINUTE), { amount_total: sum, currency: currency.toLowerCase(), customer: who?.made.id ?? null, payment_intent: made.payment_intent, client_reference_id: reference })), sec(when));
     enter(who?.who ?? null, when, sum, currency, made.payment_intent, at(made));
   };
-  for (let i = 0; i < 5; i++) { const start = moment(40, 330), who = buyer(start, i < 4); if (i < 3) visit(who.who, start, false); subscribed(who, start, i < 4); }
+  for (let i = 0; i < 5; i++) { const start = moment(40, 330), who = buyer(start, i < 4); if (i < 3) visit(who.who, start - 2 * DAY, false); subscribed(who, start, i < 4); }
   for (let i = 0; i < 6; i++) { const start = moment(3, 300), who = buyer(start, i < 3); bought(who, start, i < 3 ? who.who : i < 5 ? `fs_visit_${visit(who.who, start, true)}` : null); if (i % 2 && start < NOW.getTime() - 40 * DAY) bought(who, start + whole(2, 30) * DAY, null, true); }
   for (let i = 0; i < 3; i++) bought(null, moment(3, 300), null, i === 2);
 
@@ -131,7 +133,7 @@ function yearOf(seed: number, stripe: FakeStripe) {
     enter(who.who ?? (provider === "woocommerce" ? customerOf(provider, `order_${id}`) : null), when, sum, currency, id, {
       back: (part, then) => { const no = numbers[provider](); page.refunds.push({ id: no, at: new Date(then), amount: part / 100, currency, payment: id, customer: who.customer, state: "done", test: false }); if (card) shop.gave(card, part, sec(then)); return no; },
       // The bank takes it back from whoever took the card.
-      lost: then => { if (card) lose(card, then); else page.disputes.push({ id: numbers[provider](), at: new Date(then), amount: sum / 100, currency, payment: id, customer: who.customer, state: "lost", test: false }); },
+      lost: then => { taken.add(id); if (card) lose(card, then); else page.disputes.push({ id: numbers[provider](), at: new Date(then), amount: sum / 100, currency, payment: id, customer: who.customer, state: "lost", test: false }); },
     });
   }
   for (const provider of OTHERS) {
@@ -144,7 +146,7 @@ function yearOf(seed: number, stripe: FakeStripe) {
     }
     const page = pages.get(provider)!; sold(provider, { customer: null, who: null }, moment(3, 300), {});
     // What changes nothing: a test, a refund that nobody has decided about, one that was called back, and a buyer whose bank said no.
-    const some = page.payments.find(({ id }) => !page.disputes.some(({ payment }) => payment === id))!; page.payments.push({ ...some, id: numbers[provider](), test: true, stripe: undefined }); for (const state of ["open", "off"] as const) page.refunds.push({ id: numbers[provider](), at: NOW, amount: 1, currency: some.currency, payment: some.id, customer: some.customer, state, test: false }); page.disputes.push({ id: numbers[provider](), at: NOW, amount: some.amount, currency: some.currency, payment: some.id, customer: some.customer, state: "won", test: false });
+    const some = page.payments.find(({ id }) => !taken.has(id))!; page.payments.push({ ...some, id: numbers[provider](), test: true, stripe: undefined }); for (const state of ["open", "off"] as const) page.refunds.push({ id: numbers[provider](), at: NOW, amount: 1, currency: some.currency, payment: some.id, customer: some.customer, state, test: false }); page.disputes.push({ id: numbers[provider](), at: NOW, amount: some.amount, currency: some.currency, payment: some.id, customer: some.customer, state: "won", test: false });
   }
 
   // Somebody who pays at two companies and by bank, somebody who only ever pays by bank, and a demo account that no report counts.

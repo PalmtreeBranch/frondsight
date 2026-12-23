@@ -18,6 +18,7 @@ import { dropEvents, insertEvent } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
+import { dayOf } from "../money/rates.ts";
 import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
@@ -72,7 +73,7 @@ export interface Kept {
 }
 
 /** A payment or a refund, as it is stored and as it will be. */
-interface Line { key: string; name: string; at: Date; account: string | null; user: string | null; amount: number; currency: string; props: Props; received: Date | null; /** How it stands in the table, or null for one that is new. */ was: string | null }
+interface Line { key: string; name: string; at: Date; account: string | null; user: string | null; amount: number; currency: string; props: Props; received: Date | null; /** How it stands in the table, or null for one that is new. */ was: string | null; /** The day by which it stands there. */ day?: string }
 // An amount that was turned into the currency of the site is compared as the provider told it.
 const LINE = "e.dedupe_key as key, e.name, e.ts as at, e.account_id as account, e.user_id as \"user\", coalesce(e.was, e.revenue) as amount, coalesce(e.was_currency, e.currency) as currency, e.props, e.received_at as received";
 const look = ({ name, at, account, amount, currency, props }: Line) => JSON.stringify([name, at.getTime(), account, amount, currency, Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1))]);
@@ -158,7 +159,7 @@ class Keeper {
 
   // ---- What is there already ----
 
-  private take(rows: any[]) { for (const row of rows) if (!this.lines.has(row.key)) { const line: Line = { ...row, was: null }; line.was = look(line); this.lines.set(line.key, line); } }
+  private take(rows: any[]) { for (const row of rows) if (!this.lines.has(row.key)) { const line: Line = { ...row, was: null, day: dayOf(row.at) }; line.was = look(line); this.lines.set(line.key, line); } }
   private async byKey(keys: string[]) {
     if (keys.length) this.take((await this.db.query(`select ${LINE} from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) and e.revenue is not null`, [this.site.id, unique(keys)])).rows);
   }
@@ -431,6 +432,8 @@ class Keeper {
         if (this.dropped.has(line.key)) continue;
         if (line.props.dispute && line.currency === payment.currency) { line.amount = -round(Math.max(0, Math.min(-line.amount, left))); left += line.amount; if (!line.amount) { this.drop(line.key); continue; } }
         line.account = payment.account ?? line.account;
+        // It is counted by the rate of the day on which it was paid, and that day is only known now, or was another one.
+        if (line.was !== null && payment.day !== dayOf(payment.at)) line.was = "";
         line.props = { ...Object.fromEntries(SHARED.flatMap(name => (payment.props[name] === undefined ? [] : [[name, payment.props[name]]]))), payment: payment.key, ...(line.props.dispute ? { dispute: true } : {}) };
       }
     }

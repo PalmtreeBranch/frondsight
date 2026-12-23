@@ -6,7 +6,8 @@ import { saveSubscription, subscriptionById, type Subscription } from "../lib/in
 import { amountsOf, APART, countAgain, counted, countedAll, countingOf, countSome, countSubscriptions, currenciesOf, decimalsOf, exchange, exchangeOf, moneyChanged, sellsIn, TO_COUNT, type Counting, type MoneySite, type Paid } from "../lib/money/counted.ts";
 import { FIRST, forgetRates, isBankDay, keepRates, plusDays } from "../lib/money/rates.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
-import { hostedOn, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { asItIs, expectCounted } from "./recount.ts";
 
 /** Always the same numbers between 0 and 1. */
 const dice = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
@@ -403,6 +404,13 @@ describe("a subscription", () => {
     expect((await everything()).subs[0]).toMatchObject({ monthly: "480.0000", currency: "SEK", was_monthly: "60" });
     await set("s1", { convert: false }); await chore();
     expect(await everything()).toEqual(before);
+  });
+  it("takes up as much room as the meter says, also when a number in its events has become longer", async () => {
+    const back = hostedOn();
+    try {
+      const workspace = await workspaceIn("active"); await makeSite("s1", { currency: "EUR", workspace_id: workspace }); await story(); await asItIs(workspace);
+      for (const change of [{ convert: true }, { currency: "SEK" }]) { await set("s1", change); await chore(); expect((await everything()).events[0].props.monthly).toBe(change.convert ? 32 : 320); await expectCounted(workspace); }
+    } finally { back(); }
   });
   it("in the currency of the site, or in one without a rate, is not touched", async () => {
     await makeSite("s1", { currency: "EUR", convert: true });

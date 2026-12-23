@@ -178,8 +178,8 @@ export async function saveCharge(db: Queryable, site: Site, charge: any, how: Om
   else if (!known) await keep(db, site, charge, customer, [{ key: payment, name: "payment_received", minor, at, payment, invoice: alone?.props.invoice as string | undefined }], at, { ...how, sure: true });
   else if (known.name === "checkout_paid" && known.at.getTime() !== at.getTime()) {
     tallyEvents(db, (await db.query(`update frondsight.events e set ts = $3 where e.site_id = $1 and e.id = $2 ${toCount("e", true)}`, [site.id, known.id, at])).rows);
-    // Another day can have another rate.
-    if (site.convert) await countSome(db, site.id, [known.id]);
+    // Another day can have another rate, for what went back of it as well.
+    if (site.convert) { await countSome(db, site.id, [known.id]); await follow(db, site.id, [payment]); }
   }
 }
 

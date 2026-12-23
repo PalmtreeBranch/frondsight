@@ -11,6 +11,8 @@
 import type { Queryable } from "../core/db.ts";
 import { dropEvents, insertEvent, tallyEvents, toCount } from "../ingest/event.ts";
 import type { Props } from "../ingest/privacy.ts";
+import { countSome } from "../money/counted.ts";
+import { dayOf } from "../money/rates.ts";
 import { round } from "../payments/common.ts";
 import { listOf } from "./amounts.ts";
 import { idOf } from "./owner.ts";
@@ -58,18 +60,19 @@ export async function judge(db: Queryable, siteId: string, customers: string[], 
   return changed.flatMap(({ payment }) => payment ?? []);
 }
 
-interface Line { key: string; name: string; at: Date; account: string | null; amount: number; currency: string; props: Props; payment: string }
+interface Line { id: string; key: string; name: string; at: Date; account: string | null; amount: number; currency: string; props: Props; payment: string }
 const told = (props: Props) => JSON.stringify(Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)));
 /**
  * What went back takes over from its payment whose it is and what that was for, whichever of the two was here first. And a bank
- * takes no more than what is left of the payment.
+ * takes no more than what is left of the payment. What came before its payment was counted by the rate of its own day, and now
+ * gets that of the payment, or the two would not be nothing together.
  */
 export async function follow(db: Queryable, siteId: string, payments: string[]): Promise<void> {
   if (!payments.length) return;
   // One look for each payment, as above.
   const { rows } = await db.query(`select e.*, p.payment from unnest($2::text[]) p (payment) cross join lateral (
-      select l.dedupe_key as key, l.name, l.ts as at, l.account_id as account, coalesce(l.was, l.revenue)::float8 as amount, coalesce(l.was_currency, l.currency) as currency, l.props from frondsight.events l
-      where l.site_id = $1 and l.source = 'stripe' and l.props ->> 'payment' = p.payment and l.revenue is not null offset 0) e order by e.at, e.key`, [siteId, [...new Set(payments)]]);
+      select l.id::text, l.dedupe_key as key, l.name, l.ts as at, l.account_id as account, coalesce(l.was, l.revenue)::float8 as amount, coalesce(l.was_currency, l.currency) as currency, l.props from frondsight.events l
+      where l.site_id = $1 and l.source = 'stripe' and l.props ->> 'payment' = p.payment and l.revenue is not null offset 0) e order by e.at, e.key`, [siteId, [...new Set(payments)]]), others: string[] = [];
   for (const lines of Map.groupBy(rows as Line[], line => line.payment).values()) {
     const paid = lines.find(line => line.name !== "refund"), back = lines.filter(line => line.name === "refund"), { customer, reason, subscription } = paid?.props ?? {};
     if (!paid || !back.length) continue;
@@ -80,6 +83,8 @@ export async function follow(db: Queryable, siteId: string, payments: string[]):
       if (taken) left += amount;
       if (!amount) await dropEvents(db, "site_id = $1 and dedupe_key = $2", [siteId, line.key]);
       else if (amount !== line.amount || account !== line.account || told(props) !== told(line.props)) await insertEvent(db, { siteId, ts: line.at, name: line.name, source: "stripe", accountId: account, revenue: amount, currency: line.currency, props, dedupe: line.key }, true);
+      else if (dayOf(line.at) !== dayOf(paid.at)) others.push(line.id);
     }
   }
+  await countSome(db, siteId, others);
 }
