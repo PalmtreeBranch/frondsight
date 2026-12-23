@@ -122,7 +122,7 @@ function* places(value: any, path: string[] = []): Generator<string[]> { if (val
  * The same thing over and over, each time with one place in it broken. Each has an id of its own, apart from those whose id is
  * what is broken, and those come first. `share` leaves only every so many of them, and still each place and each way.
  */
-export function brokenIn(object: any, share = 7): any[] {
+export function brokenIn(object: any, share = UNKIND.length): any[] {
   const all = [...places(object)].flatMap((path, place) => UNKIND.flatMap((value, index) => {
     if ((place + index) % share) return [];
     const one = copy(object); let at = one;

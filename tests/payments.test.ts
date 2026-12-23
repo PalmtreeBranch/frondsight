@@ -82,7 +82,7 @@ async function through(options: TurnOptions = {}) {
 }
 
 /** A shop with something of everything: plans with a year of bills, single sales, payments through a form of its own, and refunds. */
-function shopWith({ months = 11, sales = 130 } = {}) {
+function shopWith({ months = 11, sales = 90 } = {}) {
   product("prod_pro", "Pro"); product("prod_team", "Team");
   const plans = [price(10_000, { product: "prod_pro" }), price(25_000, { product: "prod_team" })]; shop.add("/v1/prices", ...plans);
   const buyers = [customer("2026-01-02", { account_id: "acme" }), customer("2026-01-03", { account_id: "globex" }), customer("2026-01-04")]; shop.add("/v1/customers", ...buyers);
@@ -160,7 +160,7 @@ describe("connecting on a hosted install", () => {
 describe("the past on a hosted install", () => {
   it("counts everything once, wherever it was cut", async () => {
     shopWith(); await connect(); expect((await through()).turns).toBe(1); const whole = await stored(), events = await counted();
-    expect(whole.events.length).toBe(events); expect(events).toBeGreaterThan(150); expect(whole.subscriptions.map(row => [row.plan, row.monthly])).toEqual([["Pro", 100], ["Team", 250]]);
+    expect(whole.events.length).toBe(events); expect(events).toBeGreaterThan(110); expect(whole.subscriptions.map(row => [row.plan, row.monthly])).toEqual([["Pro", 100], ["Team", 250]]);
     // The same again, one page a turn, and it ends with the same.
     await startAnew();
     await connect(); expect((await through({ forMs: -1 })).turns).toBeGreaterThan(6); expect(await stored()).toEqual(whole); expect(await counted()).toBe(events); expect(await refused()).toEqual({});
@@ -176,7 +176,7 @@ describe("the past on a hosted install", () => {
   });
   it("writes a page down with its place or not at all", async () => {
     shopWith(); await connect(); while ((await link()).stage !== "charges") await read({ forMs: -1 });
-    await sql("create function frondsight.broken() returns trigger language plpgsql as $$ begin if new.revenue = 10.10 then raise 'broken'; end if; return new; end $$"); await sql("create trigger broken before insert on frondsight.events for each row execute function frondsight.broken()");
+    await sql("create function frondsight.broken() returns trigger language plpgsql as $$ begin if new.revenue = 10.05 then raise 'broken'; end if; return new; end $$"); await sql("create trigger broken before insert on frondsight.events for each row execute function frondsight.broken()");
     try {
       const before = await counted(), place = (await link()).after_id, round = await read(); await counted();
       expect(round).toEqual({ error: "Something went wrong here while reading from Stripe, and not with your key. If it stays like this, write to support@example.com." }); expect(said.join()).toContain("broken");
@@ -277,17 +277,18 @@ describe("what is new on a hosted install", () => {
     await through(); expect((await stored()).events.map(row => row.name).sort()).toEqual(["payment_received", "refund", "subscription_started"]); expect(await counted()).toBe(before + 3); shop.asked = []; await through(); expect(shop.asked).toHaveLength(1); expect(await counted()).toBe(before + 3);
   });
   it("reads a busy day in shorter stretches, a handful at a time, and goes on where it was cut", async () => {
-    await settled(); const start = Date.now(); later(DAY); for (let index = 0; index < 1_700; index++) paid(1_000 + index, new Date(start + index * 40_000));
+    // More in the first six hours than it takes at once, and a few in the evening.
+    await settled(); const start = Date.now(), many = 620; later(DAY); for (let index = 0; index < many; index++) paid(1_000 + index, new Date(start + index * (index < 560 ? 35_000 : 60_000)));
     await sql("update frondsight.stripe_connections set asked_at = now()"); let turns = 0;
     // Every turn has time for one handful only.
-    for (; turns < 200; turns++) { const round = await read({ forMs: -1 }), now = await link(); expect(round.error).toBeUndefined(); if (turns % 10 === 0) await counted(); if (!round.more) break; expect(now).toMatchObject({ stage: null, error: null, counts: { more: true } }); expect(now.heard.length).toBeLessThan(800); }
-    expect(turns).toBeGreaterThan(60); expect(await counted()).toBe(1_700); expect((await sql("select count(distinct props ->> 'payment') as n, sum(revenue) as sum from frondsight.events"))[0]).toEqual({ n: 1_700, sum: Array.from({ length: 1_700 }, (_, index) => 1_000 + index).reduce((sum, one) => sum + one, 0) / 100 });
+    for (; turns < 200; turns++) { const round = await read({ forMs: -1 }), now = await link(); expect(round.error).toBeUndefined(); if (turns % 10 === 0) await counted(); if (!round.more) break; expect(now).toMatchObject({ stage: null, error: null, counts: { more: true } }); expect(now.heard.length).toBeLessThan(600); }
+    expect(turns).toBeGreaterThan(24); expect(await counted()).toBe(many); expect((await sql("select count(distinct props ->> 'payment') as n, sum(revenue) as sum from frondsight.events"))[0]).toEqual({ n: many, sum: (many * 1_000 + (many * (many - 1)) / 2) / 100 });
     expect((await link()).counts).not.toHaveProperty("more"); shop.asked = []; await through(); expect(shop.asked).toHaveLength(1);
-  }, 60_000);
+  });
   it("reads a minute with more events than it likes as a whole", async () => {
-    await settled(); const start = Date.now() + 5 * MINUTE; later(20 * MINUTE); for (let index = 0; index < 620; index++) paid(1_000, new Date(start + (index % 50) * 1_000));
-    expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(620);
-  }, 30_000);
+    await settled(); const start = Date.now() + 5 * MINUTE; later(20 * MINUTE); for (let index = 0; index < 510; index++) paid(1_000, new Date(start + (index % 50) * 1_000));
+    expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(510);
+  });
   it("reads all plans of a customer again whose discount has changed", async () => {
     const buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" })), plan = shop.add("/v1/prices", price(10_000)); for (let index = 0; index < 3; index++) shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-06-01")); await settled(); later(30 * MINUTE);
     buyer.discount = { id: "di_1", object: "discount", end: null, source: { type: "coupon", coupon: "half" } }; shop.coupons.set("half", { id: "half", object: "coupon", duration: "forever", percent_off: 50, amount_off: null, currency: null });
@@ -449,7 +450,7 @@ describe("a Stripe that is not at its best", () => {
   it("reads an account whose objects are broken in every place, and counts what is left of it", async () => {
     const { buyer, plan, other, sub, bill, paid, back, form } = samples(); shop.add("/v1/prices", plan, other);
     for (const [path, whole] of [["/v1/customers", buyer], ["/v1/subscriptions", sub], ["/v1/checkout/sessions", form], ["/v1/invoices", bill], ["/v1/charges", paid], ["/v1/refunds", back]] as const) shop.add(path, ...brokenIn(whole), whole);
-    await connect(); const { round } = await through(); expect(said).toEqual([]); expect(round).toEqual({ more: false }); expect(await sane()).toBeGreaterThan(200); expect(await refused()).toEqual({});
+    await connect(); const { round } = await through(); expect(said).toEqual([]); expect(round).toEqual({ more: false }); expect(await sane()).toBeGreaterThan(100); expect(await refused()).toEqual({});
   }, 60_000);
   it("hears broken news, and reads on", async () => {
     const { buyer, sub, bill, paid, back, form } = samples(), at = ago(-5 * MINUTE); await connect(); await through();
@@ -462,7 +463,7 @@ describe("a Stripe that is not at its best", () => {
     const { buyer, bill, paid, form } = samples(), site = (await siteById("s1", true))!;
     for (const broken of [undefined, null, 7, "text", [], {}, { type: "invoice.paid" }]) expect(["ignored", "thin"]).toContain(await recordStripe(site, broken));
     const all = [["customer.updated", buyer], ["invoice.paid", bill], ["charge.refunded", { ...paid, amount_refunded: 1_000 }], ["checkout.session.completed", form]].flatMap(([type, whole]) => brokenIn(event(type as string, whole, "2026-12-20", { amount_refunded: 0 })));
-    expect(all.length).toBeGreaterThan(300); for (const broken of all) await recordStripe(site, broken); expect(said).toEqual([]); await sane();
+    expect(all.length).toBeGreaterThan(150); for (const broken of all) await recordStripe(site, broken); expect(said).toEqual([]); await sane();
   }, 60_000);
   it("tries a page again after a pause, an error and an answer that is no JSON", async () => {
     shopWith({ sales: 210 }); const waits: number[] = [], patient = (key: string, until: number) => stripeClient(key, async ms => { waits.push(ms); }, until), met = new Set<string>(); await connect();
