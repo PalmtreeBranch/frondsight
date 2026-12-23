@@ -105,7 +105,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, totals, 
     <div className={styles.chartBody} id={`${uid}-chart`} role={picked ? "tabpanel" : undefined} aria-labelledby={picked ? `${uid}-${base.key}` : undefined}>
       <div className={styles.chartHead}>
         <div className={styles.legend}>
-          {!picked && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} currency={currency} lowerIsBetter={base.lowerIsBetter} />}<span>{base.label.toLowerCase()} in this period</span></>}
+          {!picked && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} currency={currency} lowerIsBetter={base.lowerIsBetter} />}<span>{(totals[base.key] === 1 ? base.label.replace(/s$/, "") : base.label).toLowerCase()} in this period</span></>}
           {bars && <><span className={styles.key}><i className={styles.swatch} />{base.label}</span>{bars.parts.map((name, k) => (k && !bars.points.some(point => point.parts[k]) ? null : <span key={name} className={styles.key}><i className={styles.barSwatch} data-part={k} />{name}</span>))}</>}
           {earlier && <span className={styles.prevNote}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
         </div>
