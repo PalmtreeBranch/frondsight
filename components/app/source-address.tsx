@@ -39,18 +39,18 @@ const PLACES = [
 ];
 
 /** Where the database is. What stands here stays in the browser until something is asked of the database, and is only stored with Connect. */
-export function AddressField({ value, onChange, kept, ip, error, input }: { value: string; onChange: (value: string) => void; /** The one that is stored already, without its password. */ kept: string | null; /** Where the service calls from. */ ip?: string; error?: string; input: Ref<HTMLInputElement> }) {
+export function AddressField({ value, onChange, kept, ip, error, input, autoFocus }: { value: string; onChange: (value: string) => void; /** The one that is stored already, without its password. */ kept: string | null; /** Where the service calls from. */ ip?: string; error?: string; input: Ref<HTMLInputElement>; autoFocus?: boolean }) {
   const id = useId(), { address, wrong } = understand(value);
   return <>
-    <PasswordField ref={input} label={kept ? "New address" : "Address of your database"} value={value} onChange={event => onChange(event.target.value)} placeholder="postgres://user:password@db.example.com:5432/app" autoComplete="off" spellCheck={false} required={!kept} aria-invalid={error && error === wrong ? true : undefined} aria-describedby={error ? id : undefined}
+    <PasswordField ref={input} autoFocus={autoFocus} label={kept ? "New address" : "Address of your database"} value={value} onChange={event => onChange(event.target.value)} placeholder="postgres://user:password@db.example.com:5432/app" autoComplete="off" spellCheck={false} required={!kept} aria-invalid={error && error === wrong ? true : undefined} aria-describedby={error ? id : undefined}
       description={address ? `Signs in as ${address.user} at ${address.host}, port ${address.port}, to the database ${address.database}.` : kept ? `Leave this empty to go on with ${kept}.` : "Your provider may call it the connection string."} />
     {error && <Alert id={id} tone="danger" title={error} />}
     <details><summary className={ui.link}>Where to find it</summary><ul className={cx(ui.bullets, ui.hint)}>{PLACES.map(([name, text]) => <li key={name}><span className={ui.legend}>{name}.</span> {text}</li>)}</ul></details>
     {ip && <p className={ui.hint}>If only some addresses may connect to your database, let <span className={ui.code}>{ip}</span> through.</p>}
     <ul className={cx(ui.bullets, ui.hint)} style={{ paddingTop: 0 }}>
-      <li>Any user will do to look at the tables, also a new one without any rights. Nothing is copied or stored by that.</li>
-      <li>With the preview comes the SQL for a user that can read what you picked, and nothing else.</li>
-      <li>Only the address of a user like that is stored. It is encrypted, and its password is never shown again.</li>
+      <li>Any user will do for a look at the tables, even a new one without any rights. Nothing is copied or stored by that.</li>
+      <li>With the preview you get the SQL for a user who can read what you picked, and nothing else.</li>
+      <li>Only the address of such a user is stored. It is encrypted, and its password is never shown again.</li>
     </ul>
   </>;
 }
@@ -61,25 +61,26 @@ export interface NewUser { made: string; /** It was not there when the SQL was f
 export const hasOwn = (check: SourceCheck, user: NewUser) => !!check.reader && !user.ours && !user.renew;
 
 /** An address is only stored for a user who can do nothing but read. This is the way to one. */
-export function ReaderSteps({ check, grants, user, onChange }: { check: SourceCheck; grants: string; user: NewUser; onChange: (user: NewUser) => void }) {
+export function ReaderSteps({ check, grants, user, onChange, input }: { check: SourceCheck; grants: string; user: NewUser; onChange: (user: NewUser) => void; input: Ref<HTMLInputElement> }) {
   const there = !!check.reader && !user.ours, sql = `${grants.replace("CHANGE_ME", user.made)}${there && user.renew ? `\n\n-- Gives the user that is there already a new password.\nalter role "${READER}" password '${user.made}';` : ""}`;
-  return <div className={cx(ui.card, ui.stack)}>
-    <div><h3 className={ui.cardTitle}>Give it a user that can only read</h3><p className={ui.hint}>You signed in as {check.user}, who could also change your data. The address of such a user is never stored.</p></div>
-    <ol className={ui.bullets}>
-      <li>Run this as the owner of your database, in the SQL editor of your provider or with psql.<CodeBlock language="sql" filename="SQL" maxLines={12} code={sql} /></li>
-      {there ? <li>{user.renew ? "Once that has run, press Check this user." : `${READER} is there already and keeps its password. Give that here, then press Check this user.`}
-          {!user.renew && <PasswordField label={`Password of ${READER}`} value={user.typed} onChange={event => onChange({ ...user, typed: event.target.value })} autoComplete="off" required />}
-          <Checkbox label="Nobody knows it any more" description={`Then the SQL gives it a new one. Whatever else signs in as ${READER} needs the new one too.`} checked={user.renew} onCheckedChange={on => onChange({ ...user, renew: on === true })} /></li>
-        : <li>Press Check the new user. Its address is put together here, with the password from the SQL, which was made in your browser.</li>}
+  return <div className={cx(ui.card, ui.form)}>
+    <div><h3 className={ui.cardTitle}>Now give it a user who can only read</h3><p className={ui.hint}>You signed in as {check.user}, who could also change your data. The address of such a user is never stored.</p></div>
+    <ol className={ui.numbered}>
+      <li><strong>Run this in your database</strong><p className={ui.hint}>As its owner, in the SQL editor of your provider or with psql. It makes the user {READER}, who can read the columns you picked and nothing else.</p><CodeBlock language="sql" filename="SQL" maxLines={12} code={sql} /></li>
+      {there ? <li><strong>{user.renew ? "Check this user" : `Give the password of ${READER}`}</strong>
+          {!user.renew && <><p className={ui.hint}>This user is there already and keeps the password from back then.</p><PasswordField ref={input} label="Password" value={user.typed} onChange={event => onChange({ ...user, typed: event.target.value })} autoComplete="off" required /></>}
+          <Checkbox label="Nobody knows its password any more" description={`Then the SQL above gives it a new one. Whatever else signs in as ${READER} needs that one too.`} checked={user.renew} onCheckedChange={on => onChange({ ...user, renew: on === true })} /></li>
+        : <li><strong>Check the new user</strong><p className={ui.hint}>Its address is put together here. The password stands in the SQL and was made in your browser.</p></li>}
     </ol>
-    <details><summary className={ui.link}>Your provider does not let you make a user with SQL?</summary><p className={ui.hint}>Heroku and a few others make users only on their own pages, or with a command of their own. Make one there and call it {READER}. Then run the SQL from the first line with grant on, press Change next to the address above, and paste the address of that user.</p></details>
+    <details><summary className={ui.link}>Users cannot be made with SQL at your provider?</summary><p className={ui.hint}>Heroku and a few others make them only on their own pages, or with a command of their own. Make one there and call it {READER}. Then run the lines of the SQL that begin with grant, press Change next to the address above, and paste the address of the new user.</p></details>
   </div>;
 }
 
 /** More happened before the workspace was made than it has room for. The oldest comes first, so without a later start the newest of it would be missing. */
-export function Beginning({ past, from, plan = "", onStart }: { past?: SourceCheck["past"]; /** The day from which events and leads are read now. */ from: string | null; /** Where a plan is chosen. */ plan?: string; onStart: (day: string | null) => void }) {
-  const day = (at: string) => date(at, "UTC");
-  if (!past) return from && <Notice title={`Events and leads are read from ${day(from)} on`} action={<Button variant="secondary" size="sm" onClick={() => onStart(null)}>Read all of them</Button>}>What happened before that day is left out.</Notice>;
-  return <Notice tone="warning" title="There is more history here than room for it" action={past.since && <Button variant="secondary" size="sm" onClick={() => onStart(past.since!)}>Start on {day(past.since)}</Button>}>
-    Your workspace has room for {count(past.room)} more events and leads from before it was made. The oldest come first, so the newest of them would be missing. {past.since && "Start later, or connect it as it is. "}With <Link className={ui.link} href={plan}>a larger plan</Link>, what was left out is read by itself.</Notice>;
+export function Beginning({ past, from, plan = "", busy, stale, onStart }: { past?: SourceCheck["past"]; /** The day from which events and leads are read now. */ from: string | null; /** Where a plan is chosen. */ plan?: string; busy: boolean; stale: boolean; onStart: (day: string | null) => void }) {
+  const day = (at: string) => date(at, "UTC"), start = (to: string | null, says: string) => <Button variant="secondary" size="sm" loading={busy} onClick={() => onStart(to)}>{says}</Button>;
+  if (!past && !from) return null;
+  // Both are one place on the page, so the button that was pressed stays under the finger, and the focus with it.
+  return <div className={cx(stale && ui.pending)}><Notice tone={past ? "warning" : undefined} title={past ? "There is more history here than room for it" : `Events and leads are read from ${day(from!)} on`} action={past ? past.since && start(past.since, `Start on ${day(past.since)}`) : start(null, "Read all of them")}>
+    {past ? <>Your workspace has room for {count(past.room)} more events and leads from before it was made. The oldest come first, so the newest of them would be missing. {past.since && "Start later, or connect it as it is. "}With <Link className={ui.link} href={plan}>a larger plan</Link>, what was left out is read by itself.</> : "What happened before that day is left out."}</Notice></div>;
 }

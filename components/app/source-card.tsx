@@ -13,16 +13,18 @@ import type { Doing } from "@/lib/sync/status.ts";
 import { listed, listLines, sayOnce } from "@/lib/sync/words.ts";
 import { useAct } from "./act";
 import { ConfirmDialog } from "./confirm";
+import { LinkButton } from "./link-button";
+import { Notice } from "./notice";
 import { useService, useToast } from "./providers";
 import { SourceBuilder, type Setting } from "./source-builder";
 import { cx, Table, ui } from "./ui";
 import { useRefresh } from "./use-refresh";
 
-export interface SourceRow { id: string; name: string; url_env: string; /** Where one is that was connected by its address, without the password. */ address: string | null; mapping: Mapping; doing: Doing; /** The line below the name. */ state: string; error: string | null; warnings: string[]; /** How far each line got. */ rows: Record<string, number> }
+export interface SourceRow { id: string; name: string; url_env: string; /** Where one is that was connected by its address, without the password. */ address: string | null; mapping: Mapping; doing: Doing; /** The line below the name. */ state: string; /** Its rows are worth watching right now. */ watch: boolean; error: string | null; warnings: string[]; /** How far each line got. */ rows: Record<string, number> }
 
 /** One connected database: how it is doing, what it reads, and the way to change that. */
-export function SourceCard({ siteId, source, locked, ...words }: Setting & { source: SourceRow; /** The workspace is closed for now, so only what stops something can be done. */ locked?: boolean }) {
-  const { hosted } = useService(), { busy, act } = useAct(), toast = useToast(), router = useRouter(), [editing, setEditing] = useState<"lines" | "address">(), [leaving, setLeaving] = useState(false), [forget, setForget] = useState(false), actions = useRef<HTMLDivElement>(null);
+export function SourceCard({ siteId, source, locked, plan, ...words }: Setting & { source: SourceRow; /** The workspace is closed for now, so only what stops something can be done. */ locked?: boolean }) {
+  const { hosted } = useService(), { busy, act } = useAct(), toast = useToast(), router = useRouter(), [editing, setEditing] = useState<"lines" | "address">(), [leaving, setLeaving] = useState(false), [forget, setForget] = useState(false), [watched] = useState(hosted && source.watch), actions = useRef<HTMLDivElement>(null);
   const { doing } = source, on = doing !== "paused", reading = doing === "waiting" || doing === "reading", why = doing === "stopped" ? source.warnings[0] : undefined, notes = why ? source.warnings.slice(1) : source.warnings;
   // The first read of a large database takes minutes, so the row counts move while it runs. A service gives everybody a turn after the other, and one that failed there heals without anybody pressing anything.
   useRefresh(reading ? (hosted ? 5_000 : 2_000) : hosted && !locked && on && doing !== "read" ? 10_000 : null);
@@ -36,12 +38,12 @@ export function SourceCard({ siteId, source, locked, ...words }: Setting & { sou
         <div ref={actions} className={ui.itemActions}>{why ? <Badge tone="warning">Waiting</Badge> : source.error ? <Badge tone="danger">Failing</Badge> : on ? <Badge tone="success">On</Badge> : <Badge>Paused</Badge>}
           {hosted && !on ? <Button variant="secondary" size="sm" loading={busy} onClick={turn}>Resume</Button> : !locked && <Button variant="secondary" size="sm" loading={busy} onClick={run}>{hosted ? "Read now" : "Sync now"}</Button>}
           <DropdownMenu label="Manage" name={`Manage ${source.name}`} items={[...(locked ? [] : [{ label: "Change what is read", disabled: !!editing, onSelect: () => setEditing("lines") }]), ...(hosted && !locked ? [{ label: "Change the address", disabled: !!editing, onSelect: () => setEditing("address") }] : []), ...(hosted && !on ? [] : [{ label: on ? "Pause" : "Resume", onSelect: turn }]), { label: "Disconnect", destructive: true, separatorBefore: true, onSelect: () => { setForget(false); setLeaving(true); } }]} /></div></div>
-      {!editing && lines.length > 0 && <details className={cx(ui.item, ui.reads)} open={reading || undefined}><summary className={ui.link}>What it reads</summary><Table label={`What ${source.name} reads`} head={[{ label: "What" }, { label: "Rows", num: true }]}>{lines.map(line => <tr key={line.name}><td>{line.label}<span className={ui.cellSub}>{line.from}</span></td><td className={ui.num}>{line.name in source.rows ? count(source.rows[line.name]) : "Not yet"}</td></tr>)}</Table></details>}
+      {!editing && lines.length > 0 && <details className={cx(ui.item, ui.reads)} open={source.watch || watched || undefined}><summary className={ui.link}>What it reads</summary><Table label={`What ${source.name} reads`} head={[{ label: "What" }, { label: "Rows", num: true }]}>{lines.map(line => <tr key={line.name}><td>{line.label}<span className={ui.cellSub}>{line.from}</span></td><td className={ui.num}>{line.name in source.rows ? count(source.rows[line.name]) : "Not yet"}</td></tr>)}</Table></details>}
     </div>
-    {why && <Alert tone="warning" title="Nothing is read right now">{why} Nothing is lost in the meantime, and it goes on by itself.</Alert>}
-    {source.error && <Alert tone="danger" title={hosted ? "The last read failed" : "The last sync failed"}>{source.error}</Alert>}
+    {why && <Notice tone="warning" title="Nothing is read right now" action={plan && <LinkButton href={plan} variant="secondary">See the plans</LinkButton>}>{why} Nothing is lost in the meantime, and it goes on by itself.</Notice>}
+    {source.error && <Alert tone="danger" title={hosted ? "The last read failed" : "The last sync failed"}>{source.error}{hosted && !locked && !editing && " You can change the address, and what is read, under Manage."}</Alert>}
     {notes.length > 0 && <Alert tone="warning" title="Worth a look"><ul className={ui.list}>{sayOnce(notes, source.mapping).map(warning => <li key={warning}>{warning}</li>)}</ul></Alert>}
-    {editing && <SourceBuilder {...words} siteId={siteId} source={source} elsewhere={editing === "address"} onDone={() => { setEditing(undefined); actions.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus(); }} />}
+    {editing && <SourceBuilder {...words} siteId={siteId} source={source} plan={plan} elsewhere={editing === "address"} onDone={() => { setEditing(undefined); actions.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus(); }} />}
     <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${source.name}?`} text={`Nothing new is read from it. ${sold ? "Its subscriptions leave the reports, because nobody would say any more when one ends. Everything else that" : "What"} has been read stays, unless you remove that too.`} confirm="Disconnect" action={disconnect}><Checkbox label="Also remove what it brought" description={`Its events${source.mapping.leads?.length ? " and leads" : ""}, and the ${words.nouns} that nothing else has spoken of.`} checked={forget} onCheckedChange={on => setForget(on === true)} /></ConfirmDialog>
   </div>;
 }
