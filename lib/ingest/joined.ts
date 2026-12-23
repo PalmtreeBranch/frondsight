@@ -24,14 +24,21 @@ export function joinDomains(own: string[], asked: string[]): { joined: string[];
 
 /** How many of the latest visits are asked, so that a large site waits no longer than a small one. */
 const LATEST = 5_000;
-/** The hosts on which visitors agreed to be recognised in the last seven days. An app is none, because it has no tag. */
+/** The hosts on which visitors agreed to be recognised in the last seven days, the busiest first. An app is none, because it has no tag. */
 export const agreedOn = async (siteId: string) => (await sql<{ hostname: string }>(
-  `select distinct hostname from (select hostname, visitor_id, browser from frondsight.sessions where site_id = $1 and started_at > now() - interval '7 days' order by started_at desc limit ${LATEST}) s
-   where visitor_id like 'p%' and browser is distinct from 'App' and hostname is not null order by hostname`, [siteId])).map(row => row.hostname).filter(host => !LOCAL.test(host));
+  `select hostname from (select hostname, visitor_id, browser from frondsight.sessions where site_id = $1 and started_at > now() - interval '7 days' order by started_at desc limit ${LATEST}) s
+   where visitor_id like 'p%' and browser is distinct from 'App' and hostname is not null group by hostname order by count(*) desc, hostname`, [siteId])).map(row => row.hostname).filter(host => !LOCAL.test(host));
 
-/** The hosts between which such a visitor counts twice, and the shortest list that would make them one. Null when all is well. */
-export function apart(agreed: string[], joined: string[]): { hosts: string[]; name: string[] } | null {
-  if (agreed.length < 2 || agreed.every(host => joined.some(one => within(host, one)))) return null;
-  const all = [...new Set([...joined, ...agreed])];
-  return { hosts: agreed, name: all.filter(host => !all.some(one => one !== host && within(host, one))) };
+/** What somebody registered: example.com for app.example.com, example.co.uk for www.example.co.uk, and acme.github.io for itself. */
+const domainOf = (host: string) => { if (/^[\d.]+$/.test(host)) return host; const parts = host.split("."), ends = parts.map((_, at) => parts.slice(at).join(".")), shared = ends.findIndex(end => SHARED.test(end)); return ends[shared > 0 ? shared - 1 : Math.max(0, ends.length - 2)]!; };
+const shortest = (hosts: string[]) => [...new Set(hosts)].filter((host, _, all) => !all.some(one => one !== host && within(host, one)));
+/** The hosts between which such a visitor counts twice, and the shortest list that would make them one. Null when all is well. `own` is the list of the site, and an empty one lets every domain in. */
+export function apart(agreed: string[], joined: string[], own: string[]): { hosts: string[]; name: string[] } | null {
+  // Anybody can send a visit that claims to be on their domain, and nobody may be told to name that one. So without a list, only what belongs to the busiest host is taken for the site's own.
+  const hosts = agreed.filter(host => (own.length ? own.some(one => within(host, one)) : domainOf(host) === domainOf(agreed[0]!)));
+  if (hosts.length < 2 || hosts.every(host => joined.some(one => within(host, one)))) return null;
+  const each = shortest([...joined, ...hosts]), several = (host: string) => each.filter(one => domainOf(one) === domainOf(host)).length > 1;
+  // A site with a host for each of its customers names what they all stand below.
+  const name = each.length > 3 ? shortest(each.map(host => (several(host) ? domainOf(host) : host))) : each;
+  return name.length > MOST ? null : { hosts, name };
 }

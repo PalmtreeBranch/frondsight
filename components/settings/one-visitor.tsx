@@ -9,6 +9,7 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const few = (names: string[]) => (names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : list(names));
 
 /** The domains between which the id of a visitor who agreed goes along. The code of the guide names them. */
 export function OneVisitor({ siteId, hosts, apart, editable }: { siteId: string; hosts: string[]; /** The hosts between which visitors count twice today, and what to name so that they do not. */ apart: { hosts: string[]; name: string[] } | null; editable: boolean }) {
@@ -20,7 +21,7 @@ export function OneVisitor({ siteId, hosts, apart, editable }: { siteId: string;
   if (!editable && !hosts.length) return null;
   return <Section title="One visitor across these domains" hint="For sites that ask their visitors for a yes. Without this, somebody who agreed on www is new on app, and the ad that brought them gets no credit for a signup there.">
     {editable ? <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); save(); }}>
-      {apart && <Alert tone="warning" title="Some visitors may count twice">Visitors agreed to be recognised on {list(apart.hosts)}, and each host knows them by itself. Name {list(apart.name)} here to make them one.</Alert>}
+      {apart && <Alert tone="warning" title="Some visitors may count twice">Visitors agreed to be recognised on {few(apart.hosts)}, and each host knows them by itself. Name {list(apart.name)} here to make them one.</Alert>}
       <Input label="Domains" value={text} onChange={event => setText(event.target.value)} placeholder="example.com, example.org" description="Separate several with a comma. Each one stands for everything below it, so example.com covers www and app too." autoCapitalize="none" autoComplete="off" spellCheck={false} />
       <p className={ui.hint}>Your banner has to name all of them. The code above names them as well, so put it on all of them when this list changes.</p>
       {error && <Alert tone="danger" title={error} />}
