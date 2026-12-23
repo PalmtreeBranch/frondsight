@@ -176,7 +176,7 @@ describe("who may send", () => {
   });
   it("is asked before the first byte of a body is read", async () => {
     let read = 0;
-    const body = () => new ReadableStream({ pull(controller) { read++; controller.enqueue(new TextEncoder().encode("x".repeat(1_000))); } }, { highWaterMark: 0 }), ask = (secret: string) => POST(new Request("http://localhost/api/v1/crawls", { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: body(), duplex: "half" } as RequestInit));
+    const body = () => new ReadableStream({ pull(controller) { if (++read > 100) controller.close(); else controller.enqueue(new TextEncoder().encode("x".repeat(1_000))); } }, { highWaterMark: 0 }), ask = (secret: string) => POST(new Request("http://localhost/api/v1/crawls", { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: body(), duplex: "half" } as RequestInit));
     expect((await ask("nobody")).status).toBe(401); expect(read).toBe(0);
     undo.push(hostedOn());
     const [workspace] = await sql("select workspace_id from frondsight.sites where id = 's1'"); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Test' where id = $1", [workspace.workspace_id]); (holder.__frondsightStandings as Map<string, unknown>).clear();
