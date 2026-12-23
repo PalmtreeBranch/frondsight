@@ -50,7 +50,7 @@ function Hook({ siteId, row: { id, name, hook } }: { siteId: string; row: Provid
     {!hook.reachable && <Alert tone="info" title={`${name} cannot reach this address`}>It has to be on the internet and start with https. Payments are read without it as well, only later.</Alert>}
     {hook.state === "broken" && <Alert tone="danger" title="The saved secret cannot be read any more">Paste it again. Until then the messages are turned away.</Alert>}
     {hook.state === "set" && <p className={ui.hint}>{hook.said}</p>}
-    <ol className={cx(ui.card, ui.numbered)}>{hook.steps.map(step => <li key={step}>{step}</li>)}</ol>
+    <div className={cx(ui.card, ui.form)}><ol className={ui.numbered}>{hook.steps.map(step => <li key={step}>{step}</li>)}</ol></div>
     <CodeBlock language="text" filename="Events" code={hook.events.join("\n")} />
     {hook.ours ? hook.secret && <CodeBlock language="text" filename="Secret" code={hook.secret} />
       : <form className={ui.form} onSubmit={event => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); act(() => saveProviderSecret(siteId, id, data), () => { toast("Saved"); form.reset(); }); }}>

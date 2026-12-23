@@ -56,12 +56,12 @@ async function Webhook({ site, origin, now, connected, every }: { site: Site; or
     {missed.length > 0 && <Alert tone="info" title={missed.length === 1 ? "Tick one more event in Stripe" : "Tick two more events in Stripe"}>Payments came in, but no {missed.map((name, index) => <Fragment key={name}>{index > 0 && " and no "}<span className={ui.code}>{name}</span></Fragment>)} in the last seven days. {missed.includes("payment_intent.succeeded")
       ? "With all events of the list below, payments from a form of your own count as well, and a refund finds the invoice that it belongs to." : "With it, a refund finds the invoice that it belongs to."} Until then, invoices and checkouts count as before.</Alert>}
     <details open={!!saved || undefined}><summary className={ui.link}>{saved ? "How it is set up" : "Set up a webhook"}</summary><div className={ui.stack}>
-      <ol className={cx(ui.card, ui.numbered)}>
+      <div className={cx(ui.card, ui.form)}><ol className={ui.numbered}>
         <li>Open <a className={ui.link} href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noreferrer">Webhooks</a> in Stripe and create an event destination for your own account.</li>
-        <li>Take <strong>Snapshot</strong> as the payload format. Stripe suggests Thin, which holds no amounts. Then choose these events:<CodeBlock language="text" filename="Events" code={EVENTS.join("\n")} />An older version of Stripe’s API does not offer <span className={ui.code}>invoice_payment.paid</span>. Then leave it out.</li>
-        <li>Choose <strong>Webhook endpoint</strong> and give it this address{!hosted() && ". Stripe has to be able to reach it, so one on your own computer does not work"}:<CodeBlock language="text" filename="Endpoint URL" code={`${origin}/api/stripe/${site.id}`} /></li>
+        <li><p>Take <strong>Snapshot</strong> as the payload format. Stripe suggests Thin, which holds no amounts. Then choose these events:</p><CodeBlock language="text" filename="Events" code={EVENTS.join("\n")} /><p className={ui.hint}>An older version of Stripe’s API does not offer <span className={ui.code}>invoice_payment.paid</span>. Then leave it out.</p></li>
+        <li><p>Choose <strong>Webhook endpoint</strong> and give it this address{!hosted() && ". Stripe has to be able to reach it, so one on your own computer does not work"}:</p><CodeBlock language="text" filename="Endpoint URL" code={`${origin}/api/stripe/${site.id}`} /></li>
         <li>Stripe now shows a signing secret. Paste it below.</li>
-      </ol>
+      </ol></div>
       {!connected && <p className={ui.hint}>Write your own {site.account_noun} id in the metadata as <span className={ui.code}>account_id</span>, on the customer, the subscription or the checkout. That is how a payment finds its {site.account_noun}. For a form of your own, it goes on the PaymentIntent.</p>}
       <StripeForm siteId={site.id} saved={!!saved} /></div></details>
   </Section>;
