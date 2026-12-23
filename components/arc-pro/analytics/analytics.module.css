@@ -466,7 +466,6 @@
   & .kpi[aria-selected="true"], & .kpi[aria-selected="true"]:hover { border-color: color-mix(in oklab, var(--link-accent) 45%, var(--border)); background: var(--accent-soft); }
   & .kpiValue { display: flex; height: 30px; font-size: var(--v2-text-title, 22px); font-variant-numeric: tabular-nums; }
   & .kpi .delta { display: inline-flex; }
-  & .legend .heroValue, & .legend .heroValue + .delta { display: none; }
   & .prevNote { display: inline-flex; gap: 6px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   & .prevNote b { color: var(--foreground); font-weight: 500; }
 

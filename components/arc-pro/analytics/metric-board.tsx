@@ -55,7 +55,7 @@ export function MetricBoard({ label, metrics, totals, previousTotals, points, cu
     </div></div>}
     <div className={styles.chartBody} id={`${uid}-chart`} role={metrics.length > 1 ? "tabpanel" : undefined} aria-labelledby={metrics.length > 1 ? `${uid}-${base.key}` : undefined}>
       <div className={styles.chartHead}>
-        <div className={styles.legend}>{earlier && <span className={styles.prevNote}>{before} <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span>}</div>
+        <div className={styles.legend}>{metrics.length === 1 && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} lowerIsBetter={base.lowerIsBetter} />}<span>{base.label.toLowerCase()} in this period</span></>}{earlier && <span className={styles.prevNote}>{before} <b>{metric.format(previousTotals[base.key] ?? 0)}</b></span>}</div>
         <div className={styles.chartTools}>
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label="Compare with the period before" checked={compare} onCheckedChange={setCompare} />}
