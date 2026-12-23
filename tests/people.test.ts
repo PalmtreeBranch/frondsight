@@ -181,7 +181,7 @@ describe("an invitation", () => {
     const mine = async (email: string) => (await invitationsFor(email))[0]?.id;
     const before = await everything(), id = await mine("sam@example.com"), third = await mine("third@example.com"), dead = "x".repeat(43);
     // Somebody else's, or no id at all, changes nothing and says nothing.
-    for (const [me, which] of [[lena.id, { id }], [STRANGE, { id }], [undefined, { id }], [sam.id, { id: STRANGE }], [sam.id, { id: undefined }], [sam.id, { id: third }], [sam.id, { id, signup: dead }]] as const) await decline(me, which);
+    for (const [me, which] of [[lena.id, { id }], [STRANGE, { id }], [undefined, { id }], [sam.id, { id: STRANGE }], [sam.id, { id: undefined }], [sam.id, { id: "junk" }], [sam.id, { id: { a: 1 } }], [sam.id, { id: third }], [sam.id, { id, signup: dead }]] as const) await decline(me, which);
     // Nor does it help to send along who one would like to be.
     const forged = { id, memberId: sam.id, email: "sam@example.com" }; await decline(lena.id, forged); await expect(accept(lena.id, forged)).rejects.toThrow(DEAD.invitation);
     for (const token of [dead, "x", undefined]) await expect(decline(sam.id, { token })).rejects.toThrow(DEAD.invitation);
