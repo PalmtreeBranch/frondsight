@@ -119,7 +119,8 @@ export const namesAll = (filters: Filters = {}) => testsOf(filters).every(({ key
 const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null]);
 
 /** Now. Everybody who looks at the same view within two seconds gets the same answer. */
-export const liveNow = (site: Site, viewer: Viewer, only: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, only), 2, async () => {
+export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, given), 2, async () => {
+  const only = { ...given, filters: await whom(site, viewer, given.filters ?? {}) };
   const follow = mayFollow(site, viewer) && namesAll(only.filters), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
   // Of each visitor the visit that they are in, and only then the filters. The other way round somebody who went on to another page would still be on the first one.
   const site1 = here.add(site.id), present = `select now() as at, s.* from (select distinct on (s.visitor_id) s.* from frondsight.sessions s
@@ -162,8 +163,11 @@ export const liveBrief = (site: Site): Promise<{ visitors: number; minutes: numb
 
 /** What a visit can be narrowed by, besides the page that it was on: what it says, and who it was. */
 const TRAITS = [...new Set(Object.values(DIMENSIONS).flatMap(({ column }) => (column && column !== "exit_path" ? [column as string] : [])).concat("campaign_id", "visitor_id", "user_id", "account_id"))];
+/** What the past is read as: sums that say nothing of a single visitor. */
+const SUMS: Viewer = { kind: "member", role: null, money: false, visits: false, accounts: false };
 /** The last eight hours in steps of a quarter, worked out in one go and at most once a minute. Who it was is not part of it. */
-export const liveHistory = (site: Site, only: Pick<LiveOnly, "filters"> = {}, now = new Date()): Promise<LiveMoment[]> => kept(site.id, asked(`history ${Math.floor(now.getTime() / STEP)}`, { kind: "member", role: null, money: false, visits: false, accounts: false }, only), 60, async () => {
+export const liveHistory = (site: Site, given: Pick<LiveOnly, "filters"> = {}, now = new Date()): Promise<LiveMoment[]> => kept(site.id, asked(`history ${Math.floor(now.getTime() / STEP)}`, SUMS, given), 60, async () => {
+  const only = { filters: await whom(site, SUMS, given.filters ?? {}) };
   const params = new Params(), to = Math.floor(now.getTime() / STEP) * STEP, from = to - HOURS * 3_600_000, id = params.add(site.id), start = params.add(new Date(from)), end = params.add(new Date(to));
   // The last page of a visit is, at that moment, the page of the last thing they had done by then. The windows never touch, so
   // whatever happened belongs to one moment at most, and the visits it belongs to are among those that ended after the first one.

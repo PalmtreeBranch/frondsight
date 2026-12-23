@@ -19,14 +19,14 @@ import { sortingText } from "@/lib/core/rules.ts";
 import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, money, part, percent, several } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
 import { CHANNELS } from "@/lib/ingest/channel.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import type { Tag } from "@/lib/links.ts";
 import { narrow } from "@/lib/narrow.ts";
 import { requestOrigin } from "@/lib/origin.ts";
-import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY, sourceReport, type SourceFigures } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
@@ -49,11 +49,11 @@ export default async function Sources({ params, searchParams }: { params: Promis
   return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{(view === "sources" || view === "search") && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
+    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} query={query} editable={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 
-async function Report({ site, range, query }: { site: Site; range: Range; query: Record<string, string | string[] | undefined> }) {
+async function Report({ site, range, query }: { site: Site; range: Range; query: Query }) {
   const by = isSourceBy(query.by) ? query.by : "channel", model = isModel(query.credit) ? query.credit : "first", filters = readFilters(query), goal = text(query.goal)?.slice(0, 80) || null, path = `/${site.id}/sources`;
   const [has, names, links] = await Promise.all([
     askOne(site.id, "select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
@@ -100,12 +100,12 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
       {!shown.length ? <p className={ui.card}>Nothing matches in this period.</p> : <Table label="Sources" head={head}>
         {shown.map(row => { const href = into(row.value), label = valueLabel(by, row.value, linkNames); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{label}</Link> : <span className={ui.muted}>{label}</span>}</td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}
-      {has!.leads && shown.some(row => row.leads >= .05) && <p className={ui.hint}><Link className={ui.link} href={withQuery(`/${site.id}/leads`, query, { goal: null, sort: null })}>What became of the leads</Link>, and what one costs.</p>}
-      {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={withQuery(`/${site.id}/revenue`, query, { view: "recurring", split: by, by: null, goal: null, sort: null })}>See what became of all customers from a source</Link>.</p>}
+      {has!.leads && shown.some(row => row.leads >= .05) && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/leads`, query, { by, credit: text(query.credit) })}>What became of the leads</Link>, and what one costs.</p>}
+      {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={carry(`/${site.id}/revenue`, query, { view: "recurring", split: by, credit: text(query.credit) })}>See what became of all customers from a source</Link>.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
-      {by === "utm_campaign" && shown.some(row => numberIn(row.value)) && <p className={ui.hint}>An ad that says only the number of its campaign is listed by that number. <Link className={ui.link} href={`${path}?view=links#campaigns`}>Give it a name</Link>, or bring in what the ads cost with the column Campaign ID.</p>}
+      {by === "utm_campaign" && shown.some(row => numberIn(row.value)) && <p className={ui.hint}>An ad that says only the number of its campaign is listed by that number. <Link className={ui.link} href={`${carry(path, query, { view: "links" })}#campaigns`}>Give it a name</Link>, or bring in what the ads cost with the column Campaign ID.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
-      {!Object.keys(filters).length && totals.visitors >= 20 && report.direct / totals.visitors > .4 && <p className={ui.hint}>{count(report.direct)} of {count(totals.visitors)} visitors came without saying from where. Links in emails, apps and documents often lose it. <Link className={ui.link} href={`${path}?view=links`}>Give those links tags</Link> to see them here.</p>}
+      {!Object.keys(filters).length && totals.visitors >= 20 && report.direct / totals.visitors > .4 && <p className={ui.hint}>{count(report.direct)} of {count(totals.visitors)} visitors came without saying from where. Links in emails, apps and documents often lose it. <Link className={ui.link} href={carry(path, query, { view: "links" })}>Give those links tags</Link> to see them here.</p>}
     </Section>
   </>;
 }
@@ -126,13 +126,13 @@ async function Links({ site, range, editable }: { site: Site; range: Range; edit
 
 /** The three whose costs can come by themselves, and what stands there before the first ones came. */
 const BY_ITSELF = [["google", "Google Ads", "A script in your ad account can send its costs every day."], ["microsoft", "Microsoft Advertising", "A script in your ad account can send its costs every day."], ["meta", "Meta (Facebook and Instagram)", "Its costs can come every night, with a token that you make at Meta."]] as const;
-async function Spend({ site, editable }: { site: Site; editable: boolean }) {
+async function Spend({ site, query, editable }: { site: Site; query: Query; editable: boolean }) {
   const [groups, origin, sources, meta, amounts, { offers }, joined] = await Promise.all([listSpend(site.id), requestOrigin(), costSources(site), metaState(site.id), countMetaCosts(site.id), differentNames(site.id), joinedNames(site.id)]);
   const today = isoDate(new Date(), site.timezone), channels = [...new Set(["Paid search", "Paid social", ...CHANNELS.filter(name => name !== "Direct"), ...site.channel_rules.map(rule => rule.channel)])], write = (amount: number) => money(amount, site.currency);
   const how = (one: CostSource | undefined, never: string) => (!one ? never : one.last ? `Costs until ${dayText(one.last)}. ${write(one.amount)} in the last 30 days${one.campaigns ? `, for ${several(one.campaigns, "campaign")}` : ""}.` : "Nothing was spent so far."), others = sources.filter(one => one.by === "program" && !BY_ITSELF.some(([platform]) => platform === one.platform)), together = joined.filter(({ kept }) => !kept), seen = groups.some(group => group.clicks !== null || group.impressions !== null);
   const row: MetaRow = { label: meta.label, connected: meta.connected, accounts: meta.accounts.map(({ id, name, currency, chosen, last }) => ({ id, name, currency, chosen, last: last && dayText(last) })), problem: meta.problem?.text ?? null, reading: meta.reading, rest: meta.rest && `The campaigns add up to less than the account on ${several(meta.rest.days, "day")}. The rest, ${write(meta.rest.amount)}, stands as a cost without a campaign.`, doubled: meta.doubled.map(one => `${[one.channel, one.source, one.campaign].filter(Boolean).join(", ")}: ${one.amount === null ? "" : `${write(one.amount)}, `}${one.from === one.to ? dayText(one.from) : `${dayText(one.from)} to ${dayText(one.to)}`}`), costs: amounts };
   return <>
-    <Section title="Costs that come by themselves" hint="What ads cost stands beside what they brought when both have the same campaign." action={<Link className={ui.link} href={`/${site.id}/sources?view=links`}>The line for your ads</Link>}><div className={ui.group}>
+    <Section title="Costs that come by themselves" hint="What ads cost stands beside what they brought when both have the same campaign." action={<Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "links" })}>The line for your ads</Link>}><div className={ui.group}>
       {BY_ITSELF.map(([platform, name, never]) => { const one = sources.find(source => source.platform === platform), on = platform === "meta" && meta.connected; return <AdSource key={platform} siteId={site.id} name={name} source={one?.source ?? null} said={on && meta.reading ? "Reading the costs. This takes a few minutes." : how(one, on ? "Connected. Nothing was spent so far." : never)} quiet={one?.quiet ?? null} waited={editable && one?.by === "program"} open={editable ? (on ? "Manage" : "Set up") : undefined}>
         {editable && (platform === "meta" ? <MetaAds key={row.accounts.map(({ id, chosen }) => `${id}${chosen}`).join()} siteId={site.id} row={row} /> : <CostScript siteId={site.id} platform={platform} name={name} origin={origin} />)}</AdSource>; })}
       {others.map(one => <AdSource key={one.source ?? ""} siteId={site.id} name={one.label} source={one.source} said={how(one, "")} quiet={one.quiet} waited={editable} />)}

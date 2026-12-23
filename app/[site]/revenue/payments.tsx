@@ -5,7 +5,7 @@ import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head }
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
@@ -45,7 +45,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
       {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}
       {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.</p>}
-      {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/sources?view=spend`}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
+      {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "spend" })}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}
     </Section>
     {!owned && shown.length > 1 && <Section title="The same money, credited in every way" hint="A source that earns much more under First visit introduces people. One that earns more under Last visit closes them. If a row hardly changes, you can trust it either way.">
@@ -61,7 +61,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
       </div>}
     </Section>}
     {report.recent.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
-      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
+      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
     </Table></Section>}
   </>;
 }

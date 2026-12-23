@@ -9,7 +9,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
 import { date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { TOO_FEW } from "@/lib/places/show.ts";
 import { readFilters } from "@/lib/query/filters.ts";
@@ -27,14 +27,14 @@ export default async function Visits({ params, searchParams }: { params: Promise
     {account && <p className={ui.hint}>Only visits of {name}. <Link className={ui.link} href={withQuery(path, query, { account: null, after: null })}>Show everybody</Link></p>}
     {visits.length ? <Table label="Visits" head={[{ label: "Visitor" }, { label: "Came from" }, { label: "Pages" }, ...(did ? [{ label: "What happened" }] : []), { label: "Length", num: true }, ...(paid ? [{ label: "Has paid", num: true }] : []), { label: "Started" }]}>
       {visits.map(visit => { const length = lengthOf(visit, now); return <tr key={visit.id}>
-        <td><span className={ui.row} style={{ gap: 10, flexWrap: "nowrap" }}><Face look={visit.look} size={28} /><span className={ui.itemText}><Link className={ui.rowLink} href={`${path}/${visit.id}`}>{visit.account?.name ?? visit.name}</Link><span className={ui.cellSub}>{visit.country && flag(visit.country)} {[visit.place, visit.device].filter(Boolean).join(", ")}</span></span></span></td>
+        <td><span className={ui.row} style={{ gap: 10, flexWrap: "nowrap" }}><Face look={visit.look} size={28} /><span className={ui.itemText}><Link className={ui.rowLink} href={carry(`${path}/${visit.id}`, query)}>{visit.account?.name ?? visit.name}</Link><span className={ui.cellSub}>{visit.country && flag(visit.country)} {[visit.place, visit.device].filter(Boolean).join(", ")}</span></span></span></td>
         <td>{visit.source ?? visit.channel}<div className={ui.cellSub}>{[visit.source && visit.channel, visit.campaign].filter(Boolean).join(", ")}</div></td>
         <td className={ui.breakAll} style={{ minWidth: 150 }}>{visit.entry ?? "No page"}<div className={ui.cellSub}>{visit.pages > 1 ? `${visit.page !== visit.entry ? `to ${visit.page}, ` : ""}${several(visit.pages, "page")}` : ""}</div></td>
         {did && <td>{visit.did.join(", ")}{visit.more > 0 && <span className={ui.muted}> and {visit.more} more</span>}</td>}
         <td className={ui.num}>{length === null ? <Badge tone="success">Here now</Badge> : duration(length)}</td>{paid && <td className={ui.num}>{visit.paid ? money(visit.paid, site.currency) : ""}</td>}
         <td className={ui.nowrap}>{dateTime(visit.since, site.timezone)}</td>
       </tr>; })}
-    </Table> : <EmptyState icon={icon} title={few ? TOO_FEW : until ? "Nothing found yet" : after ? "No older visits" : "No visits in this period"} description={few ? "Choose the country, or a larger place. The overview shows sums for this one." : until ? "None of the visits looked at so far fits." : "Choose a longer period, or fewer filters."} action={few ? <LinkButton href={withQuery(`/${site.id}`, query, { after: null, account: null })}>Open the overview</LinkButton> : undefined} />}
+    </Table> : <EmptyState icon={icon} title={few ? TOO_FEW : until ? "Nothing found yet" : after ? "No older visits" : "No visits in this period"} description={few ? "Choose the country, or a larger place. The overview shows sums for this one." : until ? "None of the visits looked at so far fits." : "Choose a longer period, or fewer filters."} action={few ? <LinkButton href={carry(`/${site.id}`, query)}>Open the overview</LinkButton> : undefined} />}
     {(next || after) && <div className={ui.row}>{next && <LinkButton variant="secondary" href={withQuery(path, query, { after: next })}>{until ? "Look further back" : "Older visits"}</LinkButton>}{after && <LinkButton variant="secondary" href={withQuery(path, query, { after: null })}>Back to the latest</LinkButton>}{until && <span className={ui.hint}>Looked back to {date(until, site.timezone)}.</span>}</div>}
   </Page>;
 }

@@ -10,7 +10,7 @@ import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an, count, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import type { Tag } from "@/lib/links.ts";
 import { accountName, shortId } from "@/lib/names.ts";
@@ -93,20 +93,20 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
           <td><span className={ui.itemText}><span>{names[lead.kindKey] ?? lead.kind}</span><About id={givenId(lead.id)} props={lead.props} /></span></td>
           <td>{lead.channel ? <span className={cx(ui.itemText, ui.slim)}><span>{lead.channel}</span>{(lead.source ?? lead.campaign ?? lead.referrer) && <span className={ui.cellSub}>{[lead.source ?? lead.referrer, lead.campaign].filter(Boolean).join(", ")}</span>}</span> : <span className={ui.muted}>Unknown</span>}</td>
           <td className={ui.nowrap}>{lead.status ?? <span className={ui.muted}>None yet</span>}</td>
-          <td><Who site={site} lead={lead} became={report.became.get(lead.id)} /></td>
+          <td><Who site={site} query={query} lead={lead} became={report.became.get(lead.id)} /></td>
           {editable && <td className={ui.num}><LeadActions siteId={site.id} id={lead.id} name={`${names[lead.kindKey] ?? lead.kind}, ${dateTime(lead.at, site.timezone)}`} noun={noun} accountId={lead.accountId} tied={lead.tied} timezone={site.timezone} /></td>}
         </tr>)}
       </Table>
       <Pager page={page} perPage={PER_PAGE} total={report.listed.length} />
-      {listed.some(lead => !lead.accountId) && <p className={ui.hint}>Not every lead says by itself which {noun} it became. <Link className={ui.link} href={`${path}?view=setup#trail`}>How to follow a lead to the customer</Link>.</p>}
+      {listed.some(lead => !lead.accountId) && <p className={ui.hint}>Not every lead says by itself which {noun} it became. <Link className={ui.link} href={`${carry(path, query, { view: "setup" })}#trail`}>How to follow a lead to the customer</Link>.</p>}
     </Section>}
   </>;
 }
 
-function Who({ site, lead, became }: { site: Site; lead: { accountId: string | null; accountProps: Record<string, unknown> | null }; became?: Became }) {
+function Who({ site, query, lead, became }: { site: Site; query: Query; lead: { accountId: string | null; accountProps: Record<string, unknown> | null }; became?: Became }) {
   const said = became === "already" ? "Was a customer already" : became ? (became.days < 1 ? "Customer on the same day" : `Customer after ${days(became.days)}`) : null;
   if (!lead.accountId) return <span className={ui.muted}>{said ?? "Not known yet"}</span>;
-  return <span className={cx(ui.itemText, ui.slim)}><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(lead.accountId)}`}>{accountName(site, lead.accountId, lead.accountProps)}</Link>{said && <span className={ui.cellSub}>{said}</span>}</span>;
+  return <span className={cx(ui.itemText, ui.slim)}><Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(lead.accountId)}`, query)}>{accountName(site, lead.accountId, lead.accountProps)}</Link>{said && <span className={ui.cellSub}>{said}</span>}</span>;
 }
 
 /** The start of the id it has in your own system, and what came along. */

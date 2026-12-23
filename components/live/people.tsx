@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Face } from "@/components/app/face";
 import { ui, cx } from "@/components/app/ui";
 import { clock, count, dateTime, flag, several } from "@/lib/format.ts";
+import { carry } from "@/lib/href.ts";
 import type { LivePerson } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
 import { since } from "./words.ts";
@@ -31,7 +33,7 @@ export function People({ people, visitors, at, onPick }: { people: LivePerson[];
 
 /** One visitor, for as long as the page is narrowed to them. */
 export function Person({ siteId, person, at, timezone, noun, onBack }: { siteId: string; person: LivePerson; at: string; timezone: string; noun: string; onBack: () => void }) {
-  const here = Date.parse(at) - Date.parse(person.last) < 5 * 60_000, facts: [string, string][] = [
+  const search = useSearchParams(), here = Date.parse(at) - Date.parse(person.last) < 5 * 60_000, facts: [string, string][] = [
     [here ? "On" : "Left from", person.page ?? "No page"], ["Came", `${clock(person.since, timezone)}, ${cameFrom(person).toLowerCase()}`], ["Is in", person.place], ["Uses", [uses(person), person.os].filter(Boolean).join(", ")],
     ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
   ];
@@ -39,7 +41,7 @@ export function Person({ siteId, person, at, timezone, noun, onBack }: { siteId:
     <div className={styles.alone}><Face look={person.look} size={48} /><div className={ui.headText}><h2 className={ui.cardTitle}>{person.account?.name ?? person.name}</h2><span className={ui.hint}>{here ? `Here for ${since(person.since, at) === "Just came" ? "less than a minute" : since(person.since, at)}` : "This visit is over"}</span></div></div>
     <dl className={ui.facts}>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <p className={ui.hint}>{person.account ? `On this page they are also called ${person.name}.` : person.lasting ? "They agreed to be recognised, so the name stays the same on their next visit." : `A made-up name. Tomorrow they get another one, unless they sign in.`}</p>
-    <div className={ui.row}><Link className={ui.link} href={`/${siteId}/visits/${person.id}`}>Open the visit</Link>{person.account && <Link className={ui.link} href={`/${siteId}/accounts/${encodeURIComponent(person.account.id)}`}>Open the {noun}</Link>}<Button variant="secondary" size="sm" onClick={onBack}>Back to everybody</Button></div>
+    <div className={ui.row}><Link className={ui.link} href={carry(`/${siteId}/visits/${person.id}`, search)}>Open the visit</Link>{person.account && <Link className={ui.link} href={carry(`/${siteId}/accounts/${encodeURIComponent(person.account.id)}`, search)}>Open the {noun}</Link>}<Button variant="secondary" size="sm" onClick={onBack}>Back to everybody</Button></div>
     <span className={ui.unseen} role="status">{`Only ${person.name} is shown, with ${several(person.pages, "page")}.`}</span>
   </section>;
 }

@@ -9,7 +9,7 @@ import { SearchBox } from "@/components/app/search-box";
 import { cx, Delta, Download, Page, Section, Table, ui, type Head } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
@@ -26,7 +26,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   const listed = pickEvents(rows, { origin, q, sort: text(query.sort) }), sort = (["accounts", "visitors", "last"] as const).find(key => key === text(query.sort)) ?? "count", has = { accounts: rows.some(row => row.accounts), visitors: rows.some(row => row.visitors) };
   const by = (key: typeof sort) => ({ href: withQuery(path, query, { sort: key === "count" ? null : key }), sorted: key === sort });
   const head: Head[] = [{ label: "Event" }, { label: "Sent from" }, { label: "Times", num: true, ...by("count") }, ...(range.versus === "none" ? [] : [{ label: "Change", num: true }]), ...(has.accounts ? [{ label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true, ...by("accounts") }] : []), ...(has.visitors ? [{ label: "Visitors", num: true, ...by("visitors") }] : []), { label: "Trend" }, { label: "Last seen", ...by("last") }];
-  const to = (name: string) => withQuery(`${path}/${encodeURIComponent(name)}`, query, { origin: null, q: null, sort: null });
+  const to = (name: string) => carry(`${path}/${encodeURIComponent(name)}`, query);
   return <Page {...page}>
     <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}>
       {found.length > 1 ? <div className={ui.tableScroll}><QueryTabs name="origin" label="Sent from" fallback="all" value={origin ?? "all"} options={[{ value: "all", label: `All ${count(rows.length)}` }, ...found.map(value => ({ value, label: `${ORIGINS[value]} ${count(rows.filter(row => row.origins.includes(value)).length)}` }))]} /></div> : <span />}

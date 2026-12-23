@@ -10,6 +10,7 @@ import { Input } from "@/components/arc/input/input";
 import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
 import { count, duration, percent } from "@/lib/format.ts";
+import { carry } from "@/lib/href.ts";
 import { conditionLabel, isWritten, type Step } from "@/lib/query/conditions.ts";
 import type { Followed } from "@/lib/query/funnel-insights.ts";
 import type { Entity, FunnelDraft, FunnelResult } from "@/lib/query/funnels.ts";
@@ -63,7 +64,7 @@ function StepCard({ item, index, total, first, live, siteId, known, onChange, on
 }
 
 export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: { siteId: string; id: string | null; draft: FunnelDraft; known: Known; noun: string; nouns: string; period: string }) {
-  const next = useRef(draft.steps.length), { busy, error, act } = useAct(), [form, setForm] = useState(draft), [items, setItems] = useState<Item[]>(() => draft.steps.map((step, key) => ({ key, step }))), [added, setAdded] = useState(-1), [moved, setMoved] = useState("");
+  const search = useSearchParams(), next = useRef(draft.steps.length), { busy, error, act } = useAct(), [form, setForm] = useState(draft), [items, setItems] = useState<Item[]>(() => draft.steps.map((step, key) => ({ key, step }))), [added, setAdded] = useState(-1), [moved, setMoved] = useState("");
   const ready = items.filter(filled), body = useMemo(() => { const steps = items.filter(filled).map(({ step }) => ({ ...step, filters: step.filters?.filter(isWritten) })); return steps.length ? JSON.stringify({ entity: form.entity, ordering: form.ordering, window_hours: form.window_hours, steps }) : null; }, [form.entity, form.ordering, form.window_hours, items]);
   const { result, error: unread, fresh } = usePreview(siteId, body), live = (item: Item) => { const at = ready.indexOf(item); return at >= 0 && result?.steps.length === ready.length ? result.steps[at] : undefined; };
   const people = form.entity === "account" ? nouns : form.entity === "user" ? "users" : "visitors";
@@ -74,7 +75,7 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
   };
   const move = (index: number, by: number) => { const list = [...items], [item] = list.splice(index, 1); list.splice(index + by, 0, item); setItems(list); setMoved(`Step ${index + 1} is now step ${index + by + 1} of ${items.length}.`); };
   const windows = WINDOWS.some(([hours]) => hours === form.window_hours) ? WINDOWS : [...WINDOWS, [form.window_hours, `${form.window_hours} hours`] as const];
-  return <form className={ui.form} style={{ gap: 24 }} onSubmit={event => { event.preventDefault(); act(() => saveFunnel(siteId, id, { ...form, steps: items.map(item => item.step) })); }}>
+  return <form className={ui.form} style={{ gap: 24 }} onSubmit={event => { event.preventDefault(); act(() => saveFunnel(siteId, id, { ...form, steps: items.map(item => item.step) }, search.toString())); }}>
     <div className={ui.thirds}>
       <div className={ui.wide}><Input label="Name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Signup to first value" maxLength={80} required /></div>
       <Select label="Count" value={form.entity} onValueChange={entity => setForm({ ...form, entity: entity as Entity })} options={[{ value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }, { value: "user", label: "Users" }, { value: "visitor", label: "Website visitors" }, { value: "mixed", label: `Visitors who become ${nouns}` }]} description={form.entity === "mixed" ? `Follows a visitor into the ${noun} they create.` : form.entity === "visitor" ? "Without consent to a lasting id, a visitor is counted per day." : undefined} />
@@ -95,6 +96,6 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
       </div>}
     </section>
     {error && <Alert tone="danger" title={error} />}
-    <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><LinkButton variant="secondary" size="md" href={`/${siteId}/funnels${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>
+    <div className={ui.row}><Button type="submit" loading={busy}>Save funnel</Button><LinkButton variant="secondary" size="md" href={carry(`/${siteId}/funnels${id ? `/${id}` : ""}`, search)}>Cancel</LinkButton></div>
   </form>;
 }

@@ -11,7 +11,7 @@ import { cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from 
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an, count, date, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
@@ -38,7 +38,7 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: board({ closing: point.monthly, payers: point.payers }), previous: {} })), flows: FlowPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), values: point.moves }));
   const running = isRunning(range) ? points.length - 1 : undefined, moved = (Object.keys(KINDS) as Kind[]).filter(kind => totals.moves[kind].payers), lost = lossRate(totals), lostBefore = lossRate(previous), life = lifetime(totals), still = totals.opening ? totals.grown / totals.opening : null;
   const shown = report.rows.slice(0, 100), steady = shown.some(row => row.figures.months >= STEADY), head: Head[] = [{ label }, { label: "A month", num: true }, { label: "Share", num: true }, { label: `Paying ${nouns}`, num: true }, { label: "Change", num: true }, { label: "New", num: true }, { label: "Lost", num: true }, ...(steady ? [{ label: "Lost per month", num: true }] : [])];
-  const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
+  const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   return <>
     <MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />

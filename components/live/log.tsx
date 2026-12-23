@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { ui, cx } from "@/components/app/ui";
 import { clock, country, date, money } from "@/lib/format.ts";
+import { carry } from "@/lib/href.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { PROVIDERS, isProvider } from "@/lib/payments/names.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
@@ -16,7 +18,7 @@ const origin = (source: string) => (isProvider(source) ? PROVIDERS[source] : ORI
 
 /** What happened last, from the website, from servers, from a database and from payments. */
 export function Log({ siteId, events, at, timezone, one, onPick }: { siteId: string; events: LiveEvent[]; at: string; timezone: string; /** Only one visitor is shown, so nobody has to be named. */ one: boolean; onPick: (visit: string) => void }) {
-  const [all, setAll] = useState(false), shown = all ? events : events.slice(0, FIRST);
+  const search = useSearchParams(), [all, setAll] = useState(false), shown = all ? events : events.slice(0, FIRST);
   let day = date(at, timezone);
   return <section className={cx(ui.card, ui.stack)} aria-label="Latest events">
     <h2 className={ui.cardTitle}>{one ? "What they did" : "Latest events"}</h2>
@@ -25,7 +27,7 @@ export function Log({ siteId, events, at, timezone, one, onPick }: { siteId: str
       return [head && <li key={`day ${on}`} className={ui.day}>{on}</li>, <li key={event.id} className={styles.entry}>
         <time dateTime={event.ts}>{clock(event.ts, timezone, true)}</time>
         {!one && <span className={styles.by}>
-          {event.account && <Link className={ui.link} href={`/${siteId}/accounts/${encodeURIComponent(event.account.id)}`}>{event.account.name}</Link>}
+          {event.account && <Link className={ui.link} href={carry(`/${siteId}/accounts/${encodeURIComponent(event.account.id)}`, search)}>{event.account.name}</Link>}
           {event.visit && event.who ? <button type="button" className={styles.plain} data-second={event.account ? "" : undefined} aria-label={`Show only ${event.who}`} onClick={() => onPick(event.visit!)}>{event.who}</button> : !event.account && <span className={ui.muted}>{origin(event.source)}</span>}
         </span>}
         <div className={styles.what}>

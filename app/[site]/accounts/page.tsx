@@ -12,7 +12,7 @@ import { SearchBox } from "@/components/app/search-box";
 import { cx, Download, Page, Table, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { accountName } from "@/lib/names.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { accountCounts, listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
@@ -35,7 +35,7 @@ export default async function Accounts({ params, searchParams }: { params: Promi
     </div>
     {rows.length ? <Table label={Nouns} head={[{ label: site.account_noun.charAt(0).toUpperCase() + site.account_noun.slice(1) }, ...(known ? [{ label: "Likely to pay" }] : []), { label: "Last seen" }, { label: "Created" }, { label: "Active days, 30 days", num: true }, { label: "Events, 30 days", num: true }, { label: "Users", num: true }, { label: "Revenue", num: true }, { label: "Channel" }]}>
       {rows.map(row => <tr key={row.id}>
-        <td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.id)}`}>{accountName(site, row.id, row.props)}</Link></td>{known && <td>{row.score !== null && <LikelyStep score={row.score} />}</td>}
+        <td><Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.id)}`, query)}>{accountName(site, row.id, row.props)}</Link></td>{known && <td>{row.score !== null && <LikelyStep score={row.score} />}</td>}
         <td className={ui.nowrap}>{ago(row.last_seen_at, now)}</td><td className={ui.nowrap}>{row.created_at ? date(row.created_at, site.timezone) : <span className={ui.muted}>Unknown</span>}</td>
         <td className={ui.num}>{count(row.activeDays)}</td><td className={ui.num}>{count(row.events)}</td><td className={ui.num}>{count(row.users)}</td><td className={ui.num}>{row.revenue ? money(row.revenue, site.currency) : ""}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td>
       </tr>)}

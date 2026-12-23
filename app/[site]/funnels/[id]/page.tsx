@@ -13,10 +13,10 @@ import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
-import { itemTitle, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
+import { itemTitle, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
@@ -83,7 +83,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
-  return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, timeOf(query), {}), label: "Funnels" }}
+  return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
@@ -104,7 +104,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
         {owned && <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>
-            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? "Unknown channel"}</span></td>
+            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? "Unknown channel"}</span></td>
             <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td>{row.waiting ? <Badge tone="info">Until {dateTime(row.deadline, site.timezone)}</Badge> : <Badge tone="warning">Time ran out</Badge>}</td>
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}

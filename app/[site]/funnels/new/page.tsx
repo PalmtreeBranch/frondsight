@@ -8,7 +8,7 @@ import { Part } from "@/components/app/part";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, percent } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry } from "@/lib/href.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { parseFunnel, runFunnel, type FunnelDraft } from "@/lib/query/funnels.ts";
 import { known, type Known } from "@/lib/query/known.ts";
@@ -27,7 +27,7 @@ async function suggestions({ site, names, range, query }: { site: Site; names: K
       return <article key={key} className={cx(ui.card, ui.stack)}>
         <div><h3 className={ui.cardTitle}>{draft.name}</h3><p className={ui.hint}>{text} {entered ? `${count(completed)} of ${count(entered)} finished${small ? "" : `, ${percent(completed / entered)}`}.` : "Nobody started in this period."}</p></div>
         <ol className={ui.miniSteps}>{steps.map((step, index) => <li key={index}><span title={step.label}>{step.label}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${step.fromStart * 100}%` }} /></span><b>{count(step.count)}</b></li>)}</ol>
-        <div><LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, query, { draft: JSON.stringify(draft) })}>Start from this</LinkButton></div>
+        <div><LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { draft: JSON.stringify(draft) })}>Start from this</LinkButton></div>
       </article>;
     })}</div>
   </Section>;
@@ -43,7 +43,7 @@ export default async function NewFunnel({ params, searchParams }: { params: Prom
   const { site, member, range, query } = await openPage(params, searchParams);
   if (member.role !== "admin") redirect(`/${site.id}/funnels`);
   const names = await known(site.id), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), start = names.events.find(name => name === text(query.start)), first = start ?? (names.events.includes(site.signup_event) ? site.signup_event : "");
-  return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: `/${site.id}/funnels`, label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
+  return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     {problem && <Alert tone="warning" title="This funnel could not be opened">{problem} You can write it here instead.</Alert>}
     {!draft && !start && <Part instead={busy => busy ? <Section title="Made from your events"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Looking for funnels in your events…</p>}>{() => suggestions({ site, names, range, query })}</Part>}
     <Section title={draft || start ? "Your funnel" : "Write your own"}><div className={ui.card}>
