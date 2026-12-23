@@ -109,11 +109,16 @@ const forGood = (why: SearchWhy) => why === "ended" || why === "key";
 /** Writes down how a call went, for the page and for the next call. A connection that was made anew meanwhile stays as it is. */
 export async function note(connection: Pick<Connection, "site_id" | "secret_enc" | "settings">, problem: SearchProblem | null, now = new Date()) {
   const mine = "site_id = $1 and service = $2 and secret_enc = $3", ids = [connection.site_id, SERVICE, connection.secret_enc];
-  if (!problem) return void await sql(`update frondsight.outside set asked_at = $4, ok_at = $4, error = null, settings = settings - '{wait,why,link}'::text[] where ${mine}`, [...ids, now]);
+  if (!problem) {
+    delete connection.settings.wait;
+    return void await sql(`update frondsight.outside set asked_at = $4, ok_at = $4, error = null, settings = settings - '{wait,why,link}'::text[] where ${mine}`, [...ids, now]);
+  }
   const { why, link } = problem, before = connection.settings.wait, times = before?.why === why ? before.times + 1 : 1;
   // Google's own advice for too many questions is a quarter of an hour, and when that did not help, the day. What is only down is asked sooner, and what a person has to mend not every time somebody looks.
   const minutes = why === "busy" ? (times === 1 ? 15 : 24 * 60) : why === "later" ? Math.min(60, 2 ** (times - 1) / 2) : 10;
   const wait: Wait = { until: new Date(now.getTime() + minutes * 60_000).toISOString(), times, why }, lasting = why !== "busy" && why !== "later";
+  // The next question of the same page has to know it too.
+  connection.settings = { ...connection.settings, wait };
   if (why === "wrong") console.error("[frondsight] Google did not understand a question about search terms.");
   await sql(`update frondsight.outside set asked_at = $4, error = case when $5::boolean then $6 else error end, settings = (settings - 'link') || $7::jsonb where ${mine}`,
     [...ids, now, lasting, problem.message, { wait, ...(lasting ? { why } : {}), ...(link ? { link } : {}) }]);

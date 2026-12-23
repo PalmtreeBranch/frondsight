@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
+import { createHash, verify, type KeyObject } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -149,4 +149,3 @@ export async function fakeGoogle() {
   return google;
 }
 export type FakeGoogle = Awaited<ReturnType<typeof fakeGoogle>>;
-export const publicKeyOf = (pem: string) => createPublicKey(pem);
