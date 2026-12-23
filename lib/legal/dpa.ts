@@ -79,7 +79,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "To show you how your sites and products are found, used and paid for. We use the data for nothing else. We do not tie it to the data of other customers, show nobody advertising because of it, and do not sell it."),
         part("duration", "Duration of the processing",
           "We handle data for as long as your workspace exists.",
-          `${f.history} Every event with an amount counts as a payment here. People who have not been seen for that long, and have no events left, are deleted too. Ad spend, alerts and what you set up go when you delete them, and at the latest with the site.`,
+          `${f.history} Every event with an amount counts as a payment here. People who have not been seen for that long, and have no events left, are deleted too. Ad spend, alerts and what you set up go when you delete them, and at the latest with the site. When you disconnect your database, we keep how it was read, in case you connect it again.`,
           paid && `When a trial or a plan is over and no other one begins, we go on collecting for ${many(COLLECT_DAYS, "day")} and delete the workspace after ${KEEP_DAYS}.`,
           `${f.deleting} ${f.backups} When a workspace has been deleted, we confirm it to its admins by email.`,
           "The marks of what you erased stay until the site is deleted."),
