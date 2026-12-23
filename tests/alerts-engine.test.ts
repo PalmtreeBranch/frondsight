@@ -47,6 +47,13 @@ const startedAt = ago(5), trialEndsAt = inDays(14), paidFrom = ago(1); await sav
     await later(); await save({ startedAt, trialEndsAt: paidFrom }); await go(); expect(heads(slack).at(-1)).toBe("New customer after a trial: org_1"); await later(); await save({ startedAt, trialEndsAt: ago(0.5) }); await go(); expect(slack.seen).toHaveLength(2);
     await later(); await save({ startedAt, trialEndsAt: ago(0.5), canceledAt: ago(0.1), endsAt: inDays(30) }); await go(); expect(texts(slack).at(-1)).toMatch(/^Canceled: org_1\nPlan: Growth, EUR 49 a month\. It runs until \d+ \w+( \d{4})?\.\nOpen it in FrondSight$/); expect(slack.seen).toHaveLength(3);
   });
+  it("does not lose the next customer behind one whose dates are put right in the same minute", async () => {
+    await shop(); await alert({ kind: "trial", config: { what: "won" } }); const startedAt = ago(5), second = { id: "sub_2", accountId: "org_2", startedAt }, told = () => sql("select account_id, events from frondsight.sent order by id");
+    for (const over of [{ startedAt }, second]) await save({ status: "trial", trialEndsAt: inDays(14), ...over }); await save({ startedAt, trialEndsAt: ago(2) }); await go(); expect(await told()).toEqual([{ account_id: "org_1", events: 1 }]);
+    await save({ startedAt, trialEndsAt: ago(1.5) }); await save({ ...second, trialEndsAt: ago(1) }); await go(); expect(await told()).toEqual([{ account_id: "org_1", events: 1 }, { account_id: "org_2", events: 1 }]);
+    // While that one still waits for its minute, a day that is put right does not count as one more.
+    await save({ startedAt, trialEndsAt: ago(1.2) }); await go(); expect(await told()).toEqual([{ account_id: "org_1", events: 1 }, { account_id: "org_2", events: 1 }]);
+  });
   it("without a trial before it is no trial that was won", async () => {
     const { slack } = await shop(); await alert({ kind: "trial", config: { what: "won" } }); await save({ startedAt: ago(1) }); await go(); expect(slack.seen).toEqual([]);
   });

@@ -33,6 +33,11 @@ async function tell(db: Queryable, site: Site, rule: HappensRule, target: Target
       [rule.id, site.id, known.map(row => row.account_id), known.map(row => row.ts)])).rows.map(row => row.account_id as string) : []);
     found = found.filter(row => row.account_id === null || fresh.delete(row.account_id));
   }
+  if (rule.kind === "trial" && found.length) {
+    // One that was told before would take the place, and the count, of what is new.
+    const known = new Set((await db.query("select distinct key from frondsight.sent where site_id = $1 and key = any($2::text[])", [site.id, found.map(row => `${rule.id}:${keyOf(rule, row)}`)])).rows.map(row => row.key as string));
+    found = found.filter(row => { const key = `${rule.id}:${keyOf(rule, row)}`, fresh = !known.has(key); known.add(key); return fresh; });
+  }
   // Where nobody may look at single visits, a message for each of them would be the same by another way.
   const counted = rule.kind === "event" && !site.single_visits ? found.filter(row => row.account_id === null) : [];
   if (counted.length) {
