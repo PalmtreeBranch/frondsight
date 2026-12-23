@@ -22,7 +22,7 @@ import { chartPeriod } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; name: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> { return { title: humanEvent((await params).name) }; }
-const PLACE = { browser: "your website", server: "your server", sync: "your database", stripe: "Stripe" };
+const PLACE = { ...ORIGINS, browser: "your website", server: "your server", sync: "your database" };
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 export default async function EventPage({ params, searchParams }: { params: Params; searchParams: Search }) {

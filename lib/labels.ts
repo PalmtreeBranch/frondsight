@@ -1,7 +1,8 @@
 import { country, flag } from "./format.ts";
+import { PROVIDERS } from "./payments/names.ts";
 
 /** Where an event came from, by the word that is stored with it. */
-export const ORIGINS = { browser: "Website", server: "Server", sync: "Database", stripe: "Stripe" } as const;
+export const ORIGINS = { browser: "Website", server: "Server", sync: "Database", ...PROVIDERS } as const;
 export type Origin = keyof typeof ORIGINS;
 
 const MISSING: Record<string, string> = {

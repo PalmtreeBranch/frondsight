@@ -44,6 +44,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - An order in WooCommerce or Shopify that was paid through your own Stripe account counts once when both are connected. Until now it counted twice.
 - Whoever was erased stays away with their payments too. Those of a buyer without a number at the provider could come back without a name when it was read again.
 - A table of yours can name its subscriptions and customers by their ids at any payment provider, and not only at Stripe. A subscription at Paddle, Dodo Payments or Creem that also stood in your table counted twice, and is put right after the update.
+- Events says which payment provider an event came from, also when that is not Stripe, and splits payments by product before the number of the customer.
 
 ## 0.2.0
 

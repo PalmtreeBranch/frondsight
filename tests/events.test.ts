@@ -46,6 +46,10 @@ describe("the list of events", () => {
     expect(pickEvents(rows, { origin: "sync" }).map(row => row.name)).toEqual(["order"]);
     expect(pickEvents(rows, { q: " Ord " }).map(row => row.name)).toEqual(["order"]);
     expect(pickEvents(rows, { sort: "accounts" }).map(row => row.name)).toEqual(["order", "click"]);
+    // Every payment provider is a place of its own, in the list, for one event and in a split.
+    await put(["polar", "dodo", "shopify", "stripe"].map(source => ({ name: "checkout_paid", back: HOUR, account: "a", source }))); const paid = (await eventList(site, month())).rows; expect(paid.find(row => row.name === "checkout_paid")).toMatchObject({ count: 4, origins: ["stripe", "polar", "dodo", "shopify"] });
+    expect(pickEvents(paid, { origin: "dodo" }).map(row => row.name)).toEqual(["checkout_paid"]); expect((await eventReport(site, month(), "checkout_paid"))!.origins).toEqual(["stripe", "polar", "dodo", "shopify"]);
+    expect((await splitEvent(site, month(), "checkout_paid", "origin", "account")).rows.map(row => splitLabel("origin", row.value)).sort()).toEqual(["Dodo Payments", "Polar", "Shopify", "Stripe"]);
   });
 });
 
@@ -72,6 +76,9 @@ describe("one event", () => {
     expect((await splitEvent(site, month(), "export", "channel", "account")).rows.map(row => splitLabel("channel", row.value))).toEqual(["Direct", "No known visit"]);
     expect(splitLabel("prop:format", null)).toBe("No format"); expect(splitLabel("origin", "sync")).toBe("Database");
     expect(splitsOf({ props: ["format"], accountProps: ["plan"], origins: ["server"], noun: "workspace" })).toEqual([{ value: "prop:format", label: "format" }, { value: "channel", label: "Channel" }, { value: "account:plan", label: "Workspace: plan" }]);
+    // The number of a customer comes with every payment, and says nothing when payments are split by it. Whoever wants to see it still can.
+    const of = (props: string[]) => splitsOf({ props, accountProps: ["plan"], origins: ["server"], noun: "account" }).map(split => split.value); expect(of(["customer", "payment", "product"])).toEqual(["prop:product", "channel", "account:plan", "prop:customer", "prop:payment"]);
+    expect(of(["order_id", "customer"])).toEqual(["channel", "account:plan", "prop:order_id", "prop:customer"]); expect(of(["paid", "customers"])).toEqual(["prop:paid", "prop:customers", "channel", "account:plan"]);
   });
 
   it("lists a few numbers in order, and puts many into ranges", async () => {
