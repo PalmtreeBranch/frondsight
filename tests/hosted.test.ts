@@ -12,7 +12,6 @@ import { startScheduler } from "../lib/core/scheduler.ts";
 import { sha256 } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { checkStart, WrongSettings } from "../lib/core/start.ts";
-import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
 import { Limiter, limitKey, limits, warnFull } from "../lib/ingest/ratelimit.ts";
 import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, supportEmail } from "../lib/operator.ts";
 import { tellOperator } from "../lib/operator-notes.ts";
@@ -228,24 +227,6 @@ describe("addresses of people", () => {
     // A new password voids it, also within a transaction of somebody else that comes to nothing.
     await tx(async db => { await setPassword(jo.id, "another long password", db); throw new Error("no"); }).catch(() => {}); expect(await sql("select 1 from frondsight.mail_links")).toHaveLength(1);
     expect(await setPassword(jo.id, "another long password")).toMatchObject({ email: "jo@example.com", session_epoch: jo.session_epoch + 1 }); expect(await sql("select 1 from frondsight.mail_links")).toHaveLength(0);
-  });
-});
-
-describe("what a row takes up", () => {
-  const now = new Date("2026-12-22T12:00:00Z"), later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
-  const account = (over: object = {}) => tx(db => touchAccount(db, "s1", { id: "acme", trusted: true, first: now, last: now, ...over })), user = (over: object = {}) => tx(db => touchUser(db, "s1", { id: "u1", accountId: "acme", trusted: true, first: now, ...over }));
-  it("is all of a new one, and then what it grew by", async () => {
-    service(); await makeSite();
-    // 100 for the row, then its texts: acme, {"plan": "pro"} and {plan}.
-    expect(await account({ props: { plan: "pro" } })).toBe(125); expect(await account({ props: { plan: "pro" } })).toBe(0);
-    // It is written again, because it was active later, but takes up no more room.
-    expect(await account({ last: later(5) })).toBe(0); expect((await sql("select last_seen_at from frondsight.accounts"))[0].last_seen_at).toEqual(later(5));
-    expect(await account({ props: { note: "x".repeat(1_000) } })).toBe(1_000 + '"note": "", '.length + "note,".length); expect(await account({ props: { note: "x" } })).toBe(0);
-    expect(await user()).toBe(100 + "u1acme{}".length); expect(await user({ last: later(5) })).toBe(0); expect(await user({ props: { name: "å" } })).toBe('"name": "å"'.length + 1);
-    const touches = new Touches(); touches.add("acme", "u1", later(6)); touches.add("other", "u2", later(6)); expect(await tx(db => touches.save(db, "s1"))).toBe(100 + "other{}{}".length + 100 + "u2other{}".length);
-  });
-  it("is not asked for on an install of one's own", async () => {
-    await makeSite(); expect([await account({ props: { plan: "pro" } }), await user()]).toEqual([0, 0]); expect(await sql("select id from frondsight.accounts")).toHaveLength(1);
   });
 });
 

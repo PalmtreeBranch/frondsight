@@ -1,27 +1,131 @@
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
-import { standing } from "../workspace/standing.ts";
+import { ceilingIn, standing, type Standing } from "../workspace/standing.ts";
 
 /**
  * What a workspace takes in, by the day it happened in UTC, and whether it may take in more. A self-hosted install counts
  * nothing and has no limit, so nothing in here asks the database there.
  */
 export interface Amount { events?: number; browser?: number; bytes?: number; browserBytes?: number; refused?: number; slowed?: number }
+const NAMES = ["events", "browser", "bytes", "browserBytes", "refused", "slowed"] as const, COLUMNS = ["events", "browser", "bytes", "browser_bytes", "refused", "slowed"];
+type Full = Required<Amount>;
+const none = (): Full => ({ events: 0, browser: 0, bytes: 0, browserBytes: 0, refused: 0, slowed: 0 });
+const put = (into: Full, amount: Amount, sign = 1) => { for (const name of NAMES) into[name] += sign * (amount[name] ?? 0); return into; };
+const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 
-/** Adds up in memory and is written every two seconds. Every row that was stored counts once. Stub: usage counts for real. */
-export function countUsage(_workspaceId: string, _at: Date, _amount: Amount): void {}
-/** Resolves once everything counted so far is stored. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. Stub: usage writes for real. */
-export async function written(): Promise<void> {}
+/** What a row takes apart from its texts: its head, its times, its numbers and its places in the indexes. */
+const ROW = 100;
+/** The columns that can be long. None of them is changed behind the back of `tally`, such as the ids that a visit gets later, or the sum would drift away from what is there. */
+const LONG = {
+  events: ["name", "path", "hostname", "props"], leads: ["id", "kind", "path", "status", "props"], accounts: ["id", "props", "trusted_keys"], users: ["id", "account_id", "props"],
+  subscriptions: ["id", "customer_id", "plan", "props", "lasting"], subscription_changes: ["subscription_id", "plan"],
+};
+export type Measured = keyof typeof LONG;
+/** About how many bytes a row takes, in SQL. */
+export const sizeOf = (table: Measured, row: string = table) => `(${ROW} + octet_length(concat(${LONG[table].map(column => `${row}.${column}`).join(", ")})))`;
+/** By how many bytes the row grew that is being written, for the `returning` of the statement. The question inside still sees it as it was before, and `key` says which one that is. A self-hosted install counts nothing, so it is not asked. */
+export const grown = (table: Measured, row: string, key: string) => (hosted() ? `${sizeOf(table, row)} - coalesce((select ${sizeOf(table, "before")} from frondsight.${table} before where before.site_id = ${row}.site_id and ${key}), 0) as grown` : "0 as grown");
+/** So much room every event of a plan has. Whoever sends more in each of them fills the month sooner. */
+export const EVENT_BYTES = 2_000;
+
+/** Counts that wait to be written together. `stored` resolves once they are, and `awaited` says that somebody waits for it before ending. */
+interface Batch { days: Map<string, { workspace: string; day: string; amount: Full }>; stored: Promise<void>; done: () => void; awaited?: boolean }
+/** How much of a stretch of time is used up, as far as this process knows. Whoever comes while the database is asked waits for the same answer. */
+interface Seen { until: number; found: Promise<Room>; room?: Room }
+interface Room { from: string; to: string; past: boolean; amount: Full; trialEndsAt: Date | null }
+
+const EVERY = 2_000, REMEMBERED = 5_000;
+const batch = (): Batch => { const { promise, resolve } = Promise.withResolvers<void>(); return { days: new Map(), stored: promise, done: resolve }; };
+// Pages and routes each have a copy of this file, and both count.
+interface Meter { open: Batch; writing?: Batch; timer?: NodeJS.Timeout; seen: Map<string, Map<string, Seen>>; failedAt: number }
+const holder = globalThis as unknown as { __frondsightMeter?: Meter };
+const meter: Meter = (holder.__frondsightMeter ??= { open: batch(), seen: new Map(), failedAt: 0 });
+
+function add(days: Batch["days"], workspace: string, day: string, amount: Amount) {
+  const key = `${workspace} ${day}`, known = days.get(key);
+  if (known) put(known.amount, amount); else days.set(key, { workspace, day, amount: put(none(), amount) });
+}
+
+/** What this process takes in uses up the room it knows of at once. */
+function note(workspace: string, day: string, amount: Amount) {
+  for (const { room } of meter.seen.get(workspace)?.values() ?? []) if (room && day >= room.from && day < room.to) put(room.amount, amount);
+}
+
+/** Adds up in memory and is written every two seconds. Every row that was stored counts once. */
+export function countUsage(workspaceId: string, at: Date, amount: Amount): void {
+  if (!hosted()) return;
+  const day = dayOf(at);
+  add(meter.open.days, workspaceId, day, amount);
+  note(workspaceId, day, amount);
+  meter.timer ??= soon();
+}
+/** The timer keeps no process alive that has nothing else to do, unless somebody waits for what it writes. */
+function soon() { const timer = setTimeout(write, EVERY); return meter.open.awaited ? timer : timer.unref(); }
+
+/** The rows of `usage` are always locked in this order, so two that write never wait for each other in a circle. A workspace that is gone stops nobody. */
+const WRITE = `insert into frondsight.usage as u (workspace_id, day, ${COLUMNS.join(", ")})
+  select w.id, t.day, ${COLUMNS.map(column => `t.${column}`).join(", ")} from unnest($1::uuid[], $2::date[], ${COLUMNS.map((_, i) => `$${i + 3}::bigint[]`).join(", ")}) as t (workspace, day, ${COLUMNS.join(", ")}) join frondsight.workspaces w on w.id = t.workspace
+  order by w.id, t.day on conflict (workspace_id, day) do update set ${COLUMNS.map(column => `${column} = u.${column} + excluded.${column}`).join(", ")}`;
+const rows = (counts: { workspace: string; day: string; amount: Full }[]) => [counts.map(count => count.workspace), counts.map(count => count.day), ...NAMES.map(name => counts.map(count => count.amount[name]))];
+
+async function write() {
+  const now = (meter.writing = meter.open);
+  meter.open = batch();
+  try { await sql(WRITE, rows([...now.days.values()])); now.done(); }
+  catch (error) {
+    // It is tried again together with what comes next.
+    for (const { workspace, day, amount } of now.days.values()) add(meter.open.days, workspace, day, amount);
+    meter.open.awaited ||= now.awaited;
+    void meter.open.stored.then(now.done);
+    if (Date.now() - meter.failedAt > 60_000) { meter.failedAt = Date.now(); console.error("[frondsight] what was taken in could not be written down yet:", error instanceof Error ? error.message : error); }
+  }
+  meter.writing = undefined;
+  meter.timer = meter.open.days.size ? soon() : undefined;
+}
+
+/** Resolves once everything counted so far is stored. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for the next round. */
+export async function written(now = false): Promise<void> {
+  const { open, writing } = meter, batches = [writing, open.days.size ? open : undefined].filter(batch => !!batch);
+  for (const batch of batches) batch.awaited = true;
+  meter.timer?.ref();
+  if (now) { await writing?.stored; if (open === meter.open && open.days.size) { clearTimeout(meter.timer); await write(); } }
+  await Promise.all(batches.map(batch => batch.stored));
+}
+
+const tallies = new WeakMap<Queryable, Map<string, Full>>();
 /**
  * A transaction that stores for one site, in place of `tx`. What `tally` puts down inside of it counts once it has gone
- * through, so one that fails counts nothing. Stub: usage counts for real.
+ * through, so one that fails counts nothing. `together` writes the counts with the transaction, so not even a crash comes
+ * between the two. That is for a read of many rows: page views would have to wait for each other.
  */
-export const storing = <T>(_site: Pick<Site, "id" | "workspace_id">, run: (db: Queryable) => Promise<T>, options?: { slow?: boolean }): Promise<T> => tx(run, options);
-/** Puts down what a statement has just stored, by the day it happened. Outside of `storing` it does nothing. Stub: usage keeps it for real. */
-export function tally(_db: Queryable, _at: Date, _amount: Amount): void {}
-/** Takes events and their bytes off again, in the transaction that deletes them because they are read anew. The key is the day. Stub: usage takes off for real. */
-export async function uncount(_db: Queryable, _workspaceId: string, _days: Map<string, Amount>): Promise<void> {}
+export async function storing<T>(site: Pick<Site, "id" | "workspace_id">, run: (db: Queryable) => Promise<T>, options?: { slow?: boolean; together?: boolean }): Promise<T> {
+  if (!hosted()) return tx(run, options);
+  let days = new Map<string, Full>(), now: [string, Full][] = [];
+  const result = await tx(async db => {
+    // After a deadlock it is run once more, and then only the second time counts.
+    tallies.set(db, (days = new Map()));
+    const result = await run(db);
+    // What is taken off always goes along, or a crash would leave a month full of what is gone. It locks rows that the counts of everybody go into, so it comes last.
+    now = [...days].filter(([, { events, bytes }]) => options?.together || events < 0 || bytes < 0).sort(([a], [b]) => (a < b ? -1 : 1));
+    if (now.length) await db.query(WRITE, rows(now.map(([day, amount]) => ({ workspace: site.workspace_id, day, amount }))));
+    return result;
+  }, options);
+  for (const [day, amount] of now) { days.delete(day); note(site.workspace_id, day, amount); }
+  for (const [day, amount] of days) countUsage(site.workspace_id, new Date(day), amount);
+  return result;
+}
+/** Puts down what a statement has just stored, by the day it happened. `sign` is -1 for what it deleted. Outside of `storing` it does nothing, so what a person has erased stays counted. */
+export function tally(db: Queryable, at: Date, amount: Amount, sign: 1 | -1 = 1): void {
+  const days = tallies.get(db);
+  if (!days) return;
+  const day = dayOf(at);
+  days.set(day, put(days.get(day) ?? none(), amount, sign));
+}
+/** What is no event takes up room all the same, such as an account and its properties. That counts for today. `browser` is for what anybody can write into a page. */
+export function tallyRoom(db: Queryable, bytes: number, browser = false): void {
+  if (bytes) tally(db, new Date(), browser ? { bytes, browserBytes: bytes } : { bytes });
+}
 
 export interface Usage { /** Such as "2026-12". */ month: string; events: number; browser: number; bytes: number; browserBytes: number; refused: number; /** From before the workspace was made, whichever month it was. */ past: number; pastBytes: number }
 
@@ -54,16 +158,62 @@ export async function refusedDays(workspaceId: string): Promise<{ day: string; r
   return sql("select day, greatest(0, refused) as refused, greatest(0, slowed) as slowed from frondsight.usage where workspace_id = $1 and (refused > 0 or slowed > 0) order by day", [workspaceId]);
 }
 
+/** What is used up of the month in which this day lies, or of all the time before the workspace was made. */
+async function look(workspaceId: string, day: string): Promise<Room> {
+  const found = await one<Omit<Full, "refused" | "slowed"> & { made: string; trial_ends_at: Date | null }>(
+    `select ${MADE} as made, w.trial_ends_at, ${["events", "browser", "bytes"].map(column => `${total(column)} as ${column}`).join(", ")}, ${total("browser_bytes")} as "browserBytes"
+     from frondsight.workspaces w left join frondsight.usage u on u.workspace_id = w.id and case when $2::date < ${MADE} then u.day < ${MADE} else u.day >= ${MADE} and u.day >= date_trunc('month', $2::date) and u.day < date_trunc('month', $2::date) + interval '1 month' end
+     where w.id = $1 group by w.id`, [workspaceId, day]);
+  const { made = day, trial_ends_at: trialEndsAt = null, ...amount } = found ?? {}, past = day < made, first = `${day.slice(0, 7)}-01`, next = new Date(first);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  const room: Room = { past, from: past ? "" : first > made ? first : made, to: past ? made : dayOf(next), amount: put(none(), amount), trialEndsAt };
+  for (const counts of [meter.writing, meter.open]) for (const count of counts?.days.values() ?? []) if (count.workspace === workspaceId && count.day >= room.from && count.day < room.to) put(room.amount, count.amount);
+  return room;
+}
+
+/** Asked every few seconds. What this process counts in between is added at once, so a long read stops where it should. */
+async function roomOf(workspaceId: string, at: Date): Promise<Room> {
+  const day = dayOf(at), now = Date.now(), months = meter.seen.get(workspaceId) ?? new Map<string, Seen>();
+  for (const [key, seen] of months) {
+    if (seen.until <= now) months.delete(key);
+    else if (seen.room && day >= seen.room.from && day < seen.room.to) return seen.room;
+  }
+  const key = day.slice(0, 7), asked = months.get(key);
+  // Two days of the month in which the workspace was made can lie on both sides of that moment.
+  if (asked) { const room = await asked.found; if (day >= room.from && day < room.to) return room; }
+  const seen: Seen = { until: now + REMEMBERED, found: look(workspaceId, day) };
+  months.set(asked ? `${key} ${day}` : key, seen);
+  meter.seen.delete(workspaceId); meter.seen.set(workspaceId, months);
+  if (meter.seen.size > 5_000) meter.seen.delete(meter.seen.keys().next().value!);
+  try { return (seen.room = await seen.found); }
+  catch (error) { months.delete(asked ? `${key} ${day}` : key); throw error; }
+}
+
 /** Why something is not stored. The text is for the customer and names the way out. */
 export interface Refusal { reason: "stopped" | "suspended" | "full"; text: string }
 /** Payments get some room beyond a full month, because a sum with holes in it is worse than none. */
 export type From = "browser" | "key" | "database" | "payments";
 
-/** Undefined when an event of this site from that day may be stored. Remembered for a few seconds. Stub: usage also looks at how full the month is. */
-export async function refusal(site: Pick<Site, "id" | "workspace_id">, _from: From, _at = new Date()): Promise<Refusal | undefined> {
+/** Payments go on beyond a full month for so many. */
+const payments = (now: Standing) => (now.plan ? 10_000 : 1_000);
+
+/** Undefined when an event of this site from that day may be stored. Remembered for a few seconds. */
+export async function refusal(site: Pick<Site, "id" | "workspace_id">, from: From, at = new Date()): Promise<Refusal | undefined> {
   const now = await standing(site.workspace_id);
-  if (now.collects) return undefined;
+  if (now.collects) return now.ceiling === null ? undefined : full(site.workspace_id, now, from, at);
   if (now.state === "suspended") return { reason: "suspended", text: "This workspace is suspended, so nothing is taken in." };
   if (now.state === "closed") return { reason: "stopped", text: "This workspace no longer exists." };
   return { reason: "stopped", text: now.state === "new" ? "This workspace has no plan yet, so nothing is taken in. An admin can choose one." : `The ${now.plan ? "plan" : "trial"} of this workspace has ended, so nothing is taken in any more. An admin can choose a plan.` };
+}
+
+/** Whoever floods the script, whose site id is public, must not push out what comes with a key. So that is measured without what came from browsers. */
+async function full(workspaceId: string, now: Standing, from: From, at: Date): Promise<Refusal | undefined> {
+  const { past, amount, trialEndsAt } = await roomOf(workspaceId, at), month = dayOf(at).slice(0, 7), browser = from === "browser" ? 0 : 1;
+  const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month)!) + (from === "payments" ? payments(now) : 0);
+  if (amount.events - browser * amount.browser < most && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
+  const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? "Write to us for a larger one." : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
+  if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
+  const next = new Date(`${month}-01`); next.setUTCMonth(next.getUTCMonth() + 1);
+  const when = month === dayOf(new Date()).slice(0, 7) ? `until ${next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
+  return { reason: "full", text: `This workspace has taken in far more than its ${what} holds, so nothing more is taken in ${when}. ${way}` };
 }

@@ -1,0 +1,222 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { from, hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { expectCounted } from "./recount.ts";
+import { EVENT_BYTES, countUsage, refusal, storing, tally, usageOf, written, type Amount } from "../lib/usage/meter.ts";
+import { pool, tx, type Queryable } from "../lib/core/db.ts";
+import type { Site } from "../lib/core/sites.ts";
+import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
+import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
+import { inLine } from "../lib/ingest/lines.ts";
+import { dropLeads, recordLeads, saveLead } from "../lib/ingest/leads.ts";
+import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
+import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
+import { forgetStanding } from "../lib/workspace/standing.ts";
+
+let off = () => {};
+const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
+beforeEach(async () => { await written(true); await reset(); service(); });
+afterEach(() => { off(); off = () => {}; vi.restoreAllMocks(); });
+afterAll(stop);
+
+const now = new Date(), month = now.toISOString().slice(0, 7), M = 1_000_000;
+/** A row of `usage`, such as one that another process wrote. */
+const used = (workspace: string, day: Date, amount: Record<string, number>) => insert("usage", { workspace_id: workspace, day: day.toISOString().slice(0, 10), ...amount });
+/** Another process wrote something, and this one has forgotten what it knew. */
+const forgetRooms = () => (globalThis as any).__frondsightMeter.seen.clear();
+const event = (over: Partial<StoredEvent> = {}): StoredEvent => ({ siteId: "s1", ts: now, name: "order", source: "server", accountId: "acme", ...over });
+
+describe("counting", () => {
+  it("adds up in memory and writes it together", async () => {
+    const workspace = await workspaceIn("active"), other = await workspaceIn("active"), asked = vi.spyOn(pool(), "query");
+    for (let i = 0; i < 100; i++) countUsage(workspace, now, { events: 1, browser: 1, bytes: 50, browserBytes: 50 });
+    countUsage(other, now, { refused: 3 }); countUsage(other, inDays(-45), { slowed: 2 });
+    expect(asked).not.toHaveBeenCalled();
+    await written(); expect(asked).toHaveBeenCalledTimes(1); asked.mockRestore();
+    expect(await usageOf(workspace)).toMatchObject({ month, events: 100, browser: 100, bytes: 5_000, browserBytes: 5_000, refused: 0 }); expect(await usageOf(other)).toMatchObject({ events: 0, refused: 3 });
+    countUsage(workspace, now, { events: 1 }); await written(true); expect(await usageOf(workspace)).toMatchObject({ events: 101 });
+    expect(await sql("select slowed from frondsight.usage where slowed > 0")).toEqual([{ slowed: 2 }]);
+  });
+  it("goes by the day in UTC", async () => {
+    const workspace = await workspaceIn("open");
+    countUsage(workspace, new Date("2026-12-31T23:59:59.999Z"), { events: 1 }); countUsage(workspace, new Date("2027-01-01T00:00:00+01:00"), { events: 1 }); countUsage(workspace, new Date("2027-01-01T00:00:00Z"), { events: 1 });
+    await written(true); expect(await sql("select day, events from frondsight.usage order by day")).toEqual([{ day: "2026-12-31", events: 2 }, { day: "2027-01-01", events: 1 }]);
+  });
+  it("loses nothing while the database is away, and lets nobody wait who counted nothing", async () => {
+    const workspace = await workspaceIn("active"), said = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sql("alter table frondsight.usage rename to away");
+    try {
+      countUsage(workspace, now, { events: 2 });
+      const stored = written(); await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1), 4_000);
+      countUsage(workspace, now, { events: 3 }); await sql("alter table frondsight.away rename to usage");
+      await stored; expect(await usageOf(workspace)).toMatchObject({ events: 5 });
+    } finally { await sql("alter table if exists frondsight.away rename to usage"); }
+    await written(); expect(said.mock.calls.join()).toContain("could not be written down yet");
+  }, 15_000);
+  it("keeps a process that ends alive until everything is written, also what came in during a write", async () => {
+    const workspace = await workspaceIn("active"), meter = (globalThis as any).__frondsightMeter; let all: Promise<void> | undefined;
+    await tx(async db => {
+      await db.query("lock table frondsight.usage in exclusive mode"); countUsage(workspace, now, { events: 1 }); expect(meter.timer.hasRef()).toBe(false);
+      await vi.waitFor(() => expect(meter.writing).toBeDefined(), 4_000); countUsage(workspace, now, { events: 1 }); all = written();
+    });
+    await vi.waitFor(() => expect(meter.writing).toBeUndefined()); expect(meter.timer.hasRef()).toBe(true); await all; expect((await usageOf(workspace)).events).toBe(2);
+  });
+  it("is not stopped by a workspace that is gone", async () => {
+    const workspace = await workspaceIn("active"), gone = await workspaceIn("active");
+    countUsage(gone, now, { events: 1 }); countUsage(workspace, now, { events: 1 }); await sql("delete from frondsight.workspaces where id = $1", [gone]);
+    await written(true); expect(await sql("select workspace_id, events from frondsight.usage")).toEqual([{ workspace_id: workspace, events: 1 }]);
+  });
+  it("costs an install of one's own nothing", async () => {
+    off(); off = () => {}; await makeSite(); const asked = vi.spyOn(pool(), "query"), site = { id: "s1", workspace_id: "w" };
+    countUsage("w", now, { events: 1 }); await written(); expect(await refusal(site, "browser")).toBeUndefined(); expect(asked).not.toHaveBeenCalled(); asked.mockRestore();
+    await storing(site, async db => { await insertEvent(db, event()); tally(db, now, { events: 1 }); expect(await dropEvents(db, "site_id = $1", ["s1"])).toBe(1); }); await written();
+    expect(await sql("select * from frondsight.usage")).toEqual([]);
+  });
+});
+
+describe("a transaction that stores", () => {
+  let workspace: string, site: Site;
+  beforeEach(async () => { workspace = await workspaceIn("active"); site = await makeSite("s1", { workspace_id: workspace }); });
+  const counted = async () => { await written(true); return (await usageOf(workspace)).events; };
+
+  it("counts once it has gone through, and nothing when it fails", async () => {
+    await storing(site, async db => { await insertEvent(db, event()); await written(true); expect((await usageOf(workspace)).events).toBe(0); }); expect(await counted()).toBe(1);
+    await expect(storing(site, async db => { await insertEvent(db, event()); throw new Error("no"); })).rejects.toThrow("no"); expect(await counted()).toBe(1); await expectCounted(workspace);
+  });
+  it("counts once when it is run again after a deadlock", async () => {
+    let tries = 0;
+    await storing(site, async db => { await insertEvent(db, event()); if (!tries++) throw Object.assign(new Error("deadlock detected"), { code: "40P01" }); }); expect(tries).toBe(2);
+    expect(await counted()).toBe(1); await expectCounted(workspace);
+  });
+  it("counts what is new, and not what was there or only changed", async () => {
+    const pay = (over: Partial<StoredEvent> = {}, replace = true) => storing(site, db => insertEvent(db, event({ name: "payment", revenue: 10, dedupe: "st:1", ...over }), replace));
+    expect(await pay()).toBe(true); expect(await pay({}, false)).toBe(false); expect(await pay()).toBe(false); expect(await pay({ props: { plan: "a much longer name than before" } })).toBe(true); await expectCounted(workspace);
+    // It turns out to have happened in another month.
+    expect(await pay({ ts: inDays(-32) })).toBe(true); expect(await expectCounted(workspace)).toMatchObject({ events: 0, bytes: 0 }); expect(await sql("select sum(events) as events from frondsight.usage")).toEqual([{ events: 1 }]);
+  });
+  it("takes off what is written anew, in the same transaction", async () => {
+    await storing(site, async db => { for (let i = 0; i < 5; i++) await insertEvent(db, event({ dedupe: `y:${i}`, props: { i } })); }); await expectCounted(workspace);
+    // One less than before, and a crash right after the commit would change nothing about it.
+    await storing(site, async db => { expect(await dropEvents(db, "site_id = $1", ["s1"])).toBe(5); for (let i = 0; i < 4; i++) await insertEvent(db, event({ dedupe: `y:${i}` })); });
+    expect((await usageOf(workspace)).events).toBe(4); await expectCounted(workspace);
+    await expect(storing(site, async db => { await dropEvents(db, "site_id = $1", ["s1"]); throw new Error("no"); })).rejects.toThrow("no"); expect(await counted()).toBe(4);
+    // Somebody asked for it to be erased. That it was taken in stays true.
+    await tx(db => dropEvents(db, "site_id = $1", ["s1"])); expect(await counted()).toBe(4);
+  });
+  it("writes the counts of a large read together with its rows", async () => {
+    const read = (more: { together?: boolean }, fail = false) => storing(site, async db => { for (let i = 0; i < 3; i++) await insertEvent(db, event({ ts: inDays(-i * 40) })); if (fail) throw new Error("no"); }, more), stored = async () => (await sql("select coalesce(sum(events), 0) as events from frondsight.usage"))[0].events;
+    await refusal(site, "key"); await read({ together: true }); expect(await stored()).toBe(3); await expect(read({ together: true }, true)).rejects.toThrow("no"); expect(await stored()).toBe(3);
+    await read({}); expect(await stored()).toBe(3); await expectCounted(workspace); expect(await stored()).toBe(6);
+  });
+  it("counts whatever comes in, by every way there is", async () => {
+    const hit = (more: object = {}, headers = from()) => recordBrowserHit(site, { n: "$pageview", u: "https://acme.com/pricing", ...more }, headers), stamp = (id: string) => ({ k: `${id}-0000-0000` });
+    await hit(stamp("a")); await hit(stamp("a")); await hit({ n: "$ping" }); await hit({ n: "Plan chosen", p: { plan: "pro" }, uid: "u1", aid: "acme" }); await hit({ n: "$identify", uid: "u1", aid: "acme", p: { plan: "pro" } });
+    await hit({ n: "lead", p: { kind: "Demo" } }); await hit({ n: "lead", p: { kind: "Demo" } }); await hit({}, from("9.9.9.9", "Googlebot/2.1"));
+    const browser = await expectCounted(workspace); expect(browser).toMatchObject({ events: 3 + 0, browser: 3 }); expect(browser.browserBytes).toBe(browser.bytes);
+
+    const sent = { event: "order", accountId: "acme", id: 7, revenue: 5 };
+    expect(await recordServerEvents(site, [sent, sent, { event: "login", userId: "u2", accountId: "other" }, { event: "$no" }, { event: "lead", accountId: "acme", props: { kind: "Call" }, id: "l1" }])).toMatchObject({ accepted: 3, duplicates: 1 });
+    await recordIdentify(site, { accountId: "acme", accountProps: { plan: "enterprise", seats: 12 }, userId: "u1", userProps: { role: "owner" } }); await recordIdentify(site, { accountId: "acme", accountProps: { plan: "a" } });
+    await recordLeads(site, [{ id: 1, kind: "Demo", props: { size: 10 } }, { id: 1, status: "won", accountId: "acme" }, { id: "l1", status: "lost" }]);
+    const all = await expectCounted(workspace); expect(all).toMatchObject({ browser: 3, events: 3 + 3 + 1 }); expect(all.browserBytes).toBe(browser.browserBytes);
+  });
+  it("takes up room for an account and for a person: all of a new one, and then by what it grew or shrank", async () => {
+    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000), room = async (run: (db: Queryable) => Promise<void>) => { const { bytes } = await usageOf(workspace); await storing(site, run); await written(true); return (await usageOf(workspace)).bytes - bytes; };
+    const account = (over: object = {}) => room(db => touchAccount(db, "s1", { id: "acme", trusted: true, first: now, last: now, ...over })), user = (over: object = {}) => room(db => touchUser(db, "s1", { id: "u1", accountId: "acme", trusted: true, first: now, ...over }));
+    // 100 for the row, then its texts: acme, {"plan": "pro"} and {plan}.
+    expect(await account({ props: { plan: "pro" } })).toBe(125); expect(await account({ props: { plan: "pro" } })).toBe(0);
+    // It is written again, because it was active later, but takes up no more room.
+    expect(await account({ last: later(5) })).toBe(0); expect((await sql("select last_seen_at from frondsight.accounts"))[0].last_seen_at).toEqual(later(5));
+    expect(await account({ props: { note: "x".repeat(1_000) } })).toBe(1_000 + '"note": "", '.length + "note,".length); expect(await account({ props: { note: "x" } })).toBe(-999);
+    expect(await user()).toBe(100 + "u1acme{}".length); expect(await user({ last: later(5) })).toBe(0); expect(await user({ props: { name: "å" } })).toBe('"name": "å"'.length + 1);
+    const touches = new Touches(); touches.add("acme", "u1", later(6)); touches.add("other", "u2", later(6)); expect(await room(db => touches.save(db, "s1"))).toBe(100 + "other{}{}".length + 100 + "u2other{}".length); await expectCounted(workspace);
+  });
+  it("counts a lead once, whatever becomes of it", async () => {
+    const lead = { id: "y:x:Leads:1", source: "sync" as const, at: now, kind: "Demo", status: null, path: null, props: {}, userId: null, accountId: null, visit: null, attribution: null };
+    await storing(site, db => saveLead(db, site, lead, now)); await storing(site, db => saveLead(db, site, { ...lead, status: "won", accountId: "acme", props: { size: "large" } }, now)); expect(await expectCounted(workspace)).toMatchObject({ events: 1 });
+    await storing(site, async db => { expect(await dropLeads(db, "s1", ["y:x:"])).toBe(1); }); expect(await expectCounted(workspace)).toMatchObject({ events: 0 });
+  });
+  it("counts what is told of a subscription, and only the difference when its story changes", async () => {
+    const sub: Subscription = { id: "sub_1", source: "stripe", accountId: "acme", customerId: "cus_1", plan: "Pro", status: "active", currency: "EUR", monthly: 50, startedAt: now, props: { interval: "month" } }, save = (over: Partial<Subscription> = {}, at = now) => storing(site, db => saveSubscription(db, "s1", { ...sub, ...over }, at));
+    await save(); const first = await expectCounted(workspace); expect(first.events).toBeGreaterThan(0); await save(); expect(await expectCounted(workspace)).toEqual(first);
+    await save({ monthly: 80, plan: "Business" }, new Date(now.getTime() + 1)); await expectCounted(workspace); await save({ status: "ended", endedAt: new Date(now.getTime() + 2) }, new Date(now.getTime() + 2)); await expectCounted(workspace);
+    await storing(site, db => dropSubscriptions(db, "s1", ["sub_1"])); expect(await expectCounted(workspace)).toMatchObject({ events: 0 });
+  });
+});
+
+describe("a month that is full", () => {
+  const at = (days: number) => inDays(days), site = (workspace_id: string) => ({ id: "s1", workspace_id });
+  const refused = async (workspace: string, kind: Parameters<typeof refusal>[1], day?: Date) => (await refusal(site(workspace), kind, day))?.reason;
+
+  it("stops at the ceiling, and knows it at once from what it took in itself", async () => {
+    const workspace = await workspaceIn("active"); await used(workspace, now, { events: 1.5 * M - 2, browser: 0, bytes: 100 });
+    expect(await refused(workspace, "browser")).toBeUndefined(); countUsage(workspace, now, { events: 1 }); expect(await refused(workspace, "browser")).toBeUndefined(); countUsage(workspace, now, { events: 1 });
+    expect(await refused(workspace, "browser")).toBe("full"); expect(await refused(workspace, "key")).toBe("full"); expect(await refused(workspace, "database")).toBe("full");
+    // Payments get some room beyond it.
+    expect(await refused(workspace, "payments")).toBeUndefined(); countUsage(workspace, now, { events: 10_000 }); expect(await refused(workspace, "payments")).toBe("full");
+    // Every other month has room of its own, and nobody else is concerned.
+    expect(await refused(workspace, "browser", at(-32))).toBeUndefined(); expect(await refused(await workspaceIn("active"), "browser")).toBeUndefined();
+  });
+  it("knows at once what a large read took in, or gave back", async () => {
+    const workspace = await workspaceIn("active"), here = await makeSite("s1", { workspace_id: workspace }); await used(workspace, now, { events: 1.5 * M - 2 }); expect(await refused(workspace, "database")).toBeUndefined();
+    await storing(here, async db => { for (let i = 0; i < 2; i++) await insertEvent(db, event()); }, { together: true }); expect(await refused(workspace, "database")).toBe("full");
+    await storing(here, db => dropEvents(db, "site_id = $1", ["s1"])); expect(await refused(workspace, "database")).toBeUndefined();
+  });
+  it("is not full for what comes with a key when it was the script that filled it", async () => {
+    const workspace = await workspaceIn("active"); await used(workspace, now, { events: 1.6 * M, browser: 1.5 * M, bytes: 0 });
+    expect(await refused(workspace, "browser")).toBe("full"); for (const kind of ["key", "database", "payments"] as const) expect(await refused(workspace, kind)).toBeUndefined();
+  });
+  it("is full with a few events that are far too large, too", async () => {
+    const workspace = await workspaceIn("active"), most = 1.5 * M * EVENT_BYTES; await used(workspace, now, { events: 10, browser: 5, bytes: most, browser_bytes: 1_000 });
+    expect(await refused(workspace, "browser")).toBe("full"); expect(await refused(workspace, "key")).toBeUndefined(); countUsage(workspace, now, { bytes: 1_000 }); expect(await refused(workspace, "key")).toBe("full");
+  });
+  it("has one room for everything from before the workspace was made", async () => {
+    const workspace = await workspaceIn("trial"); await used(workspace, at(-100), { events: 600_000 }); await used(workspace, at(-800), { events: 399_999 });
+    expect(await refused(workspace, "database", at(-400))).toBeUndefined(); countUsage(workspace, at(-30), { events: 1 }); for (const days of [-5, -40, -2_000]) expect(await refused(workspace, "database", at(days))).toBe("full");
+    expect(await refused(workspace, "database")).toBeUndefined(); expect((await refusal(site(workspace), "database", at(-400)))!.text).toBe("The trial of this workspace has no more room for events from before it was made. An admin can choose a plan.");
+  });
+  it("lets a first purchase shut out nothing that the trial let in", async () => {
+    const workspace = await workspaceIn("active", { trial_ends_at: now }, { plan: "starter", events: 100_000 }); await used(workspace, now, { events: 900_000 }); expect(await refused(workspace, "key")).toBeUndefined();
+    await sql("update frondsight.workspaces set trial_ends_at = $1", [at(-32)]); forgetRooms(); expect(await refused(workspace, "key")).toBe("full");
+  });
+  it("says what to do, in words for the plan", async () => {
+    const text = async (workspace: string, day?: Date) => (await refusal(site(workspace), "key", day))!.text, trial = await workspaceIn("trial"), scale = await workspaceIn("active", {}, { plan: "scale", events: M });
+    await used(trial, now, { events: M }); await used(scale, now, { events: 3 * M }); await used(scale, at(-31), { events: 3 * M });
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+    expect(await text(trial)).toBe(`This workspace has taken in far more than its trial holds, so nothing more is taken in until ${next}. An admin can choose a plan.`);
+    expect(await text(scale, at(-31))).toBe(`This workspace has taken in far more than its plan holds, so nothing more is taken in for ${at(-31).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}. Write to us for a larger one.`);
+  });
+  it("asks the database once for many, and never again within a few seconds", async () => {
+    const workspace = await workspaceIn("active"); await refused(workspace, "key"); forgetRooms();
+    const asked = vi.spyOn(pool(), "query"); await Promise.all(Array.from({ length: 50 }, () => refused(workspace, "browser"))); expect(asked).toHaveBeenCalledTimes(1); await refused(workspace, "key"); expect(asked).toHaveBeenCalledTimes(1);
+  });
+  it("tells the two parts of the month in which the workspace was made apart", async () => {
+    const workspace = await workspaceIn("trial", { created_at: new Date("2026-12-10T15:00:00Z"), trial_ends_at: inDays(400) }); await used(workspace, new Date("2026-12-09"), { events: M });
+    const day = (text: string) => refused(workspace, "key", new Date(text)); expect(await Promise.all([day("2026-12-09T23:00:00Z"), day("2026-12-10T00:00:00Z"), day("2026-12-31T23:00:00Z"), day("2026-11-01T00:00:00Z")])).toEqual(["full", undefined, undefined, "full"]);
+  });
+  it("is forgotten when the plan changes", async () => {
+    const workspace = await workspaceIn("active", {}, { plan: "starter", events: 100_000 }); await used(workspace, now, { events: 300_000 }); expect(await refused(workspace, "key")).toBe("full");
+    await sql("update frondsight.billing set plan = 'growth', events = 500000"); forgetStanding(workspace); expect(await refused(workspace, "key")).toBeUndefined();
+  });
+});
+
+describe("the lines in front of what comes with a key", () => {
+  const site = (workspace_id: string) => ({ workspace_id }), ok = () => new Response("ok");
+  /** Work that ends when it is told to. */
+  const slow = (site: { workspace_id: string }, line: "short" | "long" = "short") => { let end = () => {}, runs = false; const answer = inLine(line, site, () => { runs = true; return new Promise(resolve => { end = () => resolve(ok()); }); }); return { answer, end: () => end(), get runs() { return runs; } }; };
+
+  it("lets three of one customer through, and others past the rest", async () => {
+    const first = Array.from({ length: 5 }, () => slow(site("a"))), other = slow(site("b")); expect([...first.map(one => one.runs), other.runs]).toEqual([true, true, true, false, false, true]);
+    first[0].end(); await first[0].answer; expect(first[3].runs).toBe(true); expect(first[4].runs).toBe(false);
+    first[1].end(); await first[1].answer; for (const one of [...first, other]) one.end(); expect((await Promise.all([...first, other].map(one => one.answer))).every(answer => answer.status === 200)).toBe(true);
+  });
+  it("tells who finds it full to come again later", async () => {
+    const all = Array.from({ length: 22 }, () => slow(site("a"), "long")), answer = await all[21].answer; expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "5"]); expect(await answer.json()).toEqual({ error: "There is a lot going on right now. Try again in a few seconds." });
+    for (const one of all.slice(0, 21)) { one.end(); await one.answer; }
+  });
+  it("passes an error on, and frees the place", async () => {
+    for (let i = 0; i < 4; i++) await expect(inLine("long", site("a"), async () => { throw new Error("broken"); })).rejects.toThrow("broken"); expect((await inLine("long", site("a"), async () => ok())).status).toBe(200);
+  });
+  it("does not stand on an install of one's own", async () => {
+    off(); off = () => {}; const all = Array.from({ length: 10 }, () => slow(site("a"), "long")); expect(all.every(one => one.runs)).toBe(true); for (const one of all) { one.end(); await one.answer; }
+  });
+});

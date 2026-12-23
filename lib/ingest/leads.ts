@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { grown, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { forget, goneAmong } from "./erase.ts";
-import { dedupeId, readTime } from "./event.ts";
+import { dedupeId, dropEvents, readTime, tallyEvents, toCount } from "./event.ts";
 import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
 import { ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
 import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
@@ -27,13 +28,13 @@ export const givenId = (id: string) => /^(?:s:(?![0-9a-f-]{36}:)|y:[^:]+:[^:]+:)
 const lock = (db: Queryable, name: string) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`lead:${name}`]);
 
 /** Writes the event of a lead, or brings it in line with what became of the lead. */
-const mirror = (db: Queryable, siteId: string, id: string, hostname: string | null = null) => db.query(
+const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => tallyEvents(db, (await db.query(
   `insert into frondsight.events as e (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, dedupe_key)
    select l.site_id, l.at, '${LEAD}', l.source, l.visitor_id, l.session_id, l.user_id, l.account_id, l.path, $3, coalesce(l.channel, s.channel), s.country, s.device, l.props || jsonb_build_object('kind', l.kind), 'l:' || l.id
    from frondsight.leads l left join frondsight.sessions s on s.id = l.session_id where l.site_id = $1 and l.id = $2
    on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, visitor_id = excluded.visitor_id, session_id = excluded.session_id, user_id = excluded.user_id, account_id = excluded.account_id,
      path = excluded.path, channel = excluded.channel, country = coalesce(excluded.country, e.country), device = coalesce(excluded.device, e.device), props = excluded.props
-   where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props)`, [siteId, id, hostname]);
+   where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props) ${toCount("e", true)}`, [siteId, id, hostname])).rows);
 
 /** An account that took its source from this lead looks for another one, once the lead turns out not to be about it. */
 async function letGo(db: Queryable, siteId: string, accountId: string, lead: Origin) {
@@ -49,10 +50,12 @@ export async function savePageLead(db: Queryable, siteId: string, { props: { kin
   const kind = cleanName(named) ?? PLAIN, key = kindKey(kind), id = `${lead.sessionId}:${key}`;
   await lock(db, lead.sessionId);
   const added = await db.query(
-    `insert into frondsight.leads (site_id, id, source, at, kind, kind_key, visitor_id, session_id, user_id, account_id, path, props)
-     select $1, $2, 'browser', $3, $4, $5, $6, $7, $8, $9, $10, $11 where not exists (select 1 from frondsight.leads where session_id = $7 and kind_key = $5) on conflict do nothing`,
+    `insert into frondsight.leads as l (site_id, id, source, at, kind, kind_key, visitor_id, session_id, user_id, account_id, path, props)
+     select $1, $2, 'browser', $3, $4, $5, $6, $7, $8, $9, $10, $11 where not exists (select 1 from frondsight.leads where session_id = $7 and kind_key = $5) on conflict do nothing returning ${grown("leads", "l", "before.id = l.id")}`,
     [siteId, id, lead.at, kind, key, lead.visitorId, lead.sessionId, lead.userId, lead.accountId, lead.path, props]);
-  if (added.rowCount) await mirror(db, siteId, id, lead.hostname);
+  if (!added.rowCount) return;
+  tallyRoom(db, added.rows[0].grown, true);
+  await mirror(db, siteId, id, lead.hostname);
 }
 
 /** What your server or your database says about a lead. What is left out stays as it was. */
@@ -91,8 +94,9 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
     path: told.path ?? known?.path ?? given?.path ?? null, status: told.status ?? known?.status ?? null, props: Object.fromEntries(Object.entries({ ...known?.props, ...told.props }).slice(0, 60)), ...Object.fromEntries(ORIGIN.map(name => [name, origin?.[name] ?? null])), ...(told.mark ? { told: told.mark } : {}),
   };
   const columns = Object.keys(row), values = Object.values(row), places = values.map((_, i) => `$${i + 3}`).join(", ");
-  if (known) await db.query(`update frondsight.leads set (${columns.join(", ")}) = (${places}) where site_id = $1 and id = $2`, [site.id, known.id, ...values]);
-  else await db.query(`insert into frondsight.leads (site_id, ${columns.join(", ")}) values ($1, ${values.map((_, i) => `$${i + 2}`).join(", ")})`, [site.id, ...values]);
+  const { rows: [stored] } = known ? await db.query(`update frondsight.leads l set (${columns.join(", ")}) = (${places}) where site_id = $1 and id = $2 returning ${grown("leads", "l", "before.id = $2")}`, [site.id, known.id, ...values])
+    : await db.query(`insert into frondsight.leads as l (site_id, ${columns.join(", ")}) values ($1, ${values.map((_, i) => `$${i + 2}`).join(", ")}) returning ${grown("leads", "l", "before.id = l.id")}`, [site.id, ...values]);
+  tallyRoom(db, stored.grown);
   if (known && known.id !== id) await db.query("update frondsight.events set dedupe_key = 'l:' || $3::text where site_id = $1 and dedupe_key = 'l:' || $2::text", [site.id, known.id, id]);
   await mirror(db, site.id, id);
 
@@ -106,8 +110,9 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
 /** Takes back the leads that lines of a database brought, found by how their ids begin. */
 export async function dropLeads(db: Queryable, siteId: string, prefixes: string[]): Promise<number> {
   if (!prefixes.length) return 0;
-  const { rows } = await db.query("delete from frondsight.leads where site_id = $1 and source = 'sync' and exists (select 1 from unnest($2::text[]) p where starts_with(id, p)) returning account_id", [siteId, prefixes]);
-  await db.query(`delete from frondsight.events where site_id = $1 and name = '${LEAD}' and exists (select 1 from unnest($2::text[]) p where starts_with(dedupe_key, 'l:' || p))`, [siteId, prefixes]);
+  const { rows } = await db.query(`delete from frondsight.leads where site_id = $1 and source = 'sync' and exists (select 1 from unnest($2::text[]) p where starts_with(id, p)) returning account_id, ${sizeOf("leads")} as bytes`, [siteId, prefixes]);
+  tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
+  await dropEvents(db, `site_id = $1 and name = '${LEAD}' and exists (select 1 from unnest($2::text[]) p where starts_with(dedupe_key, 'l:' || p))`, [siteId, prefixes]);
   const accounts = [...new Set(rows.flatMap(row => (row.account_id ? [row.account_id as string] : [])))];
   if (accounts.length) {
     await db.query(`update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
@@ -141,7 +146,7 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     left.forEach(key => dropped.add(key));
     checked.push({ id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
   });
-  if (checked.length) Object.assign(result, await tx(async db => {
+  if (checked.length) Object.assign(result, await storing(site, async db => {
     const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Set<string>();
     let added = 0, updated = 0, erased = 0;
     for (const lead of checked) {

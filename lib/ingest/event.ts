@@ -1,5 +1,7 @@
 import type { Queryable } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
+import { sizeOf, tally } from "../usage/meter.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
 
 export interface StoredEvent {
@@ -11,15 +13,36 @@ export interface StoredEvent {
 const REPLACE = `update set ts = excluded.ts, name = excluded.name, props = excluded.props, revenue = excluded.revenue, currency = excluded.currency, account_id = coalesce(excluded.account_id, events.account_id)
      where (events.ts, events.name, events.props, events.revenue, events.currency, events.account_id) is distinct from (excluded.ts, excluded.name, excluded.props, excluded.revenue, excluded.currency, coalesce(excluded.account_id, events.account_id))`;
 
+interface Written { day: string; browser: boolean; bytes: number; /** The day and the bytes of what stood there before. */ before?: [day: string, bytes: number] | null }
+const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`;
+/** The end of a statement that writes events, for `tallyEvents`. With `replaces` it can also change one, and the question inside still sees that one as it was before. A self-hosted install counts nothing, so it is not asked. */
+export const toCount = (row: string, replaces: boolean) => (hosted() ? `returning ${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes${replaces ? `,
+     (select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key) as before` : ""}` : "");
+/** Counts what such a statement did. One that was only changed is no new event. */
+export function tallyEvents(db: Queryable, rows: Written[]) {
+  const count = ({ day, browser }: Written, bytes: number, sign: 1 | -1) => tally(db, new Date(day), browser ? { events: 1, bytes, browser: 1, browserBytes: bytes } : { events: 1, bytes }, sign);
+  for (const row of rows) { count(row, row.bytes, 1); if (row.before) count({ ...row, day: row.before[0] }, row.before[1], -1); }
+}
+
 /** Channel is copied from the session, so a breakdown never needs a join. `replace` is for a better record of the same thing. */
 export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
   const result = await db.query(
     `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where id = $6)),$12,$13,$14,$15,$16,$17)
-     on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"}`,
+     on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"} ${toCount("events", replace)}`,
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
       event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, event.revenue ?? null, event.currency ?? null, event.dedupe ?? null]);
+  tallyEvents(db, result.rows);
   return (result.rowCount ?? 0) > 0;
+}
+
+/** Deletes events and takes them off again, because they are written or read anew. Gives back how many. */
+export async function dropEvents(db: Queryable, where: string, values: unknown[]): Promise<number> {
+  if (!hosted()) return (await db.query(`delete from frondsight.events where ${where}`, values)).rowCount ?? 0;
+  const { rows } = await db.query(`with gone as (delete from frondsight.events where ${where} ${toCount("events", false)})
+    select day, count(*) as events, sum(bytes) as bytes, count(*) filter (where browser) as browser, coalesce(sum(bytes) filter (where browser), 0) as "browserBytes" from gone group by day`, values);
+  for (const { day, ...amount } of rows) tally(db, new Date(day), amount, -1);
+  return rows.reduce((sum, row) => sum + row.events, 0);
 }
 
 const OLDEST = Date.UTC(2000, 0, 1);

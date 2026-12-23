@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { tx } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
+import { storing } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
 import { countryFromHeaders, countryFromZone, clientIp, isBot, parseUa } from "./client.ts";
@@ -58,7 +58,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const country = countryFromHeaders(headers) ?? countryFromZone(typeof hit.tz === "string" ? hit.tz : undefined);
   const { os, browser, device } = parseUa(ua, typeof hit.w === "number" ? hit.w : undefined);
 
-  await tx(async db => {
+  await storing(site, async db => {
     const gone = await goneAmong(db, site.id, { account: [sentAccount], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) ? null : sentUser;
@@ -165,7 +165,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     });
   });
 
-  if (checked.length) Object.assign(result, await tx(async db => {
+  if (checked.length) Object.assign(result, await storing(site, async db => {
     let accepted = 0, duplicates = 0, erased = 0;
     const gone = await goneAmong(db, site.id, { account: checked.map(event => event.accountId), user: checked.map(event => event.userId) });
     const lonely = checked.filter(event => !event.accountId && event.userId).map(event => event.userId);
@@ -201,7 +201,7 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
   const a = cleanProps(input.accountProps, site.privacy_guard), u = cleanProps(input.userProps, site.privacy_guard);
   const createdAt = input.accountCreatedAt ? readTime(input.accountCreatedAt, now) : null;
   if (typeof createdAt === "string") return { error: `accountCreatedAt ${createdAt}.`, droppedProps: [] };
-  await tx(async db => {
+  await storing(site, async db => {
     const gone = await goneAmong(db, site.id, { account: [account.id], user: [user.id] });
     if (gone("account", account.id)) return;
     if (account.id) {
