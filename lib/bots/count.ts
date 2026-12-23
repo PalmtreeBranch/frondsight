@@ -15,8 +15,8 @@ interface Batch { rows: Map<string, Row>; /** Above what fits into the month, by
 interface Month { until: number; room: number | null; used: number }
 interface Counter { open: Batch; writing?: Batch; timer?: NodeJS.Timeout; months: Map<string, Promise<Month>>; proving: Set<Promise<void>>; /** What to do for each who waits for an answer from outside, when the server is told to stop. */ leaving: Set<() => void>; stopping: boolean; failing?: number; failedAt: number }
 
-/** The most pages of one bot in an hour. A bot that asks for addresses that somebody made up must not fill the table. */
-export const PAGES = 200;
+/** The most pages of one bot in an hour. A bot that asks for addresses that somebody made up must not fill the table. What tells bots about a site has its own row all the same. */
+export const PAGES = 200, ALWAYS = ["/robots.txt", "/llms.txt", "/llms-full.txt", "/sitemap.xml"];
 const EVERY = 5_000, EACH = 5_000, WAITING = 200_000, PATIENCE = 60_000, REMEMBERED = 10_000;
 const batch = (): Batch => { const { promise, resolve } = Promise.withResolvers<void>(); return { rows: new Map(), over: new Map(), stored: promise, done: resolve }; };
 const isEmpty = (batch: Batch) => !batch.rows.size && !batch.over.size;
@@ -94,7 +94,7 @@ const WRITE = `with came as materialized (
   ), there as materialized (
     select distinct c.site_id, c.hour, c.bot, c.path from (select distinct site_id, hour, bot from counted) n join frondsight.crawls c on c.site_id = n.site_id and c.span = 'hour' and c.hour = n.hour and c.bot = n.bot where c.path <> ''
   ), fit as (
-    select p.site_id, p.hour, p.bot, p.path, t.path is not null or coalesce(h.pages, 0) + row_number() over (partition by p.site_id, p.hour, p.bot, t.path is null order by p.hits desc, p.path) <= ${PAGES} as fits
+    select p.site_id, p.hour, p.bot, p.path, t.path is not null or p.path in (${ALWAYS.map(path => `'${path}'`).join(", ")}) or coalesce(h.pages, 0) + row_number() over (partition by p.site_id, p.hour, p.bot, t.path is null order by p.hits desc, p.path) <= ${PAGES} as fits
     from (select site_id, hour, bot, path, sum(hits) as hits from counted group by 1, 2, 3, 4) p
       left join there t using (site_id, hour, bot, path) left join (select site_id, hour, bot, count(*) as pages from there group by 1, 2, 3) h using (site_id, hour, bot)
   ), stored as (

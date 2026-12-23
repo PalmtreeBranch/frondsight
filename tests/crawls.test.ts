@@ -11,8 +11,9 @@ import { createKey } from "../lib/auth/keys.ts";
 import { holdBody, readRecords, when, type Sent } from "../lib/bots/bodies.ts";
 import { botMonth, countVisits, goingOn, hurry, isFull, PAGES, written, type Visit } from "../lib/bots/count.ts";
 import { botById } from "../lib/bots/known.ts";
-import { botSettings, companyId, leavesOut, saveBotSettings } from "../lib/bots/settings.ts";
-import { proxyOf, takeVisits, type Taken } from "../lib/bots/take.ts";
+import { companyId, idsOf, nameOf } from "../lib/bots/groups.ts";
+import { botSettings, leavesOut, saveBotSettings } from "../lib/bots/settings.ts";
+import { heardOf, takeVisits, type Taken } from "../lib/bots/take.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { siteById } from "../lib/core/sites.ts";
 
@@ -55,7 +56,7 @@ const atNoon = () => { vi.useFakeTimers({ toFake: ["Date"], now: NOON }); };
 
 beforeEach(async () => {
   await reset(); await sql("delete from frondsight.chores where site_id is null");
-  for (const name of ["__frondsightBotNames", "__frondsightBotLists", "__frondsightCrawls", "__frondsightCrawlLimit", "__frondsightLines", "__frondsightBotAddresses"]) delete holder[name];
+  for (const name of ["__frondsightBotNames", "__frondsightBotLists", "__frondsightCrawls", "__frondsightCrawlLimit", "__frondsightLines", "__frondsightBotsHeard"]) delete holder[name];
   // No test may ask a name server that is not its own.
   holder.__frondsightNameServers = ["127.0.0.1:9"]; later.length = 0;
   site = await makeSite("s1", { hostnames: ["example.com"] }); key = await createKey("s1", "Bots", "write");
@@ -277,9 +278,16 @@ describe("the names of addresses", () => {
   });
   it("show when a server tells the address of its own proxy", async () => {
     await names(() => 3);
-    await took(send(lines([line(), line({ ip: "10.0.0.7" })]))); expect(proxyOf("s1")).toBeUndefined();
-    await took(send(lines(Array.from({ length: 5 }, () => line({ ip: "10.0.0.7" }))))); expect(proxyOf("s1")).toBe("private");
-    await makeSite("s2", { hostnames: ["example.com"] }); await took(send(lines(Array.from({ length: 5 }, () => line({ ip: "104.16.0.5" }))), { with: await createKey("s2", "Bots", "write") })); expect(proxyOf("s2")).toBe("cloudflare");
+    await took(send(lines([line(), line({ ip: "10.0.0.7" })]))); expect(heardOf("s1")).toEqual({ at: expect.any(Number), visits: 2, left: {}, hosts: [] });
+    await took(send(lines(Array.from({ length: 5 }, () => line({ ip: "10.0.0.7" }))))); expect(heardOf("s1")).toMatchObject({ visits: 7, proxy: "private" });
+    await makeSite("s2", { hostnames: ["example.com"] }); await took(send(lines(Array.from({ length: 5 }, () => line({ ip: "104.16.0.5" }))), { with: await createKey("s2", "Bots", "write") })); expect(heardOf("s2")!.proxy).toBe("cloudflare");
+  });
+  it("and what else came is told to whoever sets a server up, from memory", async () => {
+    expect(heardOf("s1")).toBeUndefined();
+    await took(send(lines([line({ url: "https://shop.example/a" }), line({ url: "https://shop.example/b" }), line({ url: "https://b.example/" }), line({ url: "https://c.example/" }), line({ url: "https://d.example/" }), line({ ua: PERSON })]))); await took(send(lines([line({ ua: PERSON })])));
+    expect(heardOf("s1")).toEqual({ at: expect.any(Number), visits: 0, left: { other_host: 5, not_a_bot: 2 }, hosts: ["shop.example", "b.example", "c.example"] });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 3_600_000 });
+    await took(send(lines([line()]))); expect(heardOf("s1")).toMatchObject({ visits: 1, left: {}, hosts: [] });
   });
 });
 
@@ -291,7 +299,7 @@ describe("what a site does not want to count", () => {
     expect(await saveBotSettings("s1", { hidden: true })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: true });
     const off = leavesOut(botSettings((await siteById("s1"))!));
     expect([botById("gptbot")!, claude, seo!, botById("chatgpt-user")!].map(off)).toEqual([true, true, true, false]);
-    expect(companyId("Common Crawl")).toBe("common-crawl");
+    expect(companyId("Common Crawl")).toBe("common-crawl"); expect([...idsOf(["company:openai", "gptbot", "company:nobody"])]).toContain("chatgpt-user"); expect(["gptbot", "company:common-crawl", "class:training", "kind:seo", "x"].map(nameOf)).toEqual(["GPTBot", "Common Crawl", "Training", "SEO tools", "x"]);
     expect((await took(send(lines([line(), line({ ua: claude.agent }), line({ ua: botById("chatgpt-user")!.agent, ip: "203.0.113.9" })])))).left).toEqual({ left_out: 2 });
     await saveBotSettings("s1", { off: ["class:training"], proven: true });
     await names(({ name, type }) => (type === "PTR" ? (name === reverseOf("5.255.253.1") ? ["a.spider.yandex.com"] : 3) : ["5.255.253.1"]));
@@ -350,6 +358,8 @@ describe("counting", () => {
     delete holder.__frondsightCrawls;
     await countVisits(site, [visit({ path: "/p0500", status: 404 }), visit({ path: "/p0500", proof: "failed" }), visit({ path: "/new" }), visit({ path: "/new", status: 404 })]); await written(true);
     expect(await of()).toEqual({ pages: PAGES, hits: 354, other: 52 }); expect(await short("path = '/p0500'")).toEqual(["gptbot failed /p0500 200 1", "gptbot list /p0500 200 2", "gptbot list /p0500 404 1"]);
+    // What tells bots about a site is never among the rest.
+    await countVisits(site, [visit({ path: "/robots.txt" }), visit({ path: "/llms.txt", status: 404 })]); await written(true); expect(await of("path in ('/robots.txt', '/llms.txt')")).toMatchObject({ pages: 2, hits: 2 });
     // Another bot and another hour have their own.
     await countVisits(site, [visit({ path: "/new", bot: "claudebot" }), visit({ path: "/new", hour: Date.parse("2026-12-23T11:00:00Z") })]); await written(true); expect(await rows("path = '/new'")).toHaveLength(2);
   });

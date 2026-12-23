@@ -58,9 +58,11 @@ export async function takeVisits(site: Site, bytes: Buffer, { most, address, now
   const settings = botSettings(site), off = leavesOut(settings), shift = shiftOf(site.timezone, now), ids = new Set<string>(), left: Taken["left"] = {}, no = (why: Reason) => { left[why] = (left[why] ?? 0) + 1; };
   const settled = new Map<string, Visit>(), open = new Map<string, Open>(), asked = new Set<string>();
   let visits = 0, signatures = 0;
+  const heard: Heard = { at: now, visits: 0, left, hosts: [] }, seen = { proxy: 0, direct: 0 };
   const problem = await readRecords(bytes, { most, site: address }, record => {
     if (typeof record === "string") return no(record === "person" ? "not_a_bot" : record === "odd" ? "unreadable" : "twice");
     const found = visitIn(record, site, off, now);
+    if (found === "other_host") addHost(heard.hosts, URL.parse(String(record.url))!.hostname);
     if (typeof found === "string") return no(found);
     const { claim, path, status, id } = found, { bot, address, signed } = claim;
     if (id && ids.has(id)) return no("twice");
@@ -71,7 +73,8 @@ export async function takeVisits(site: Site, bytes: Buffer, { most, address, now
     if (proof !== undefined && !bot.match.length && proof !== "signature") return no("not_a_bot");
     if (proof !== undefined && settings.proven && !PROVEN.includes(proof)) return no("unproven");
     if (id) ids.add(id);
-    if (address) noteAddress(site.id, address, now);
+    const proxy = address && proxyIn(address);
+    if (proxy) { seen.proxy++; heard.proxy = proxy; } else if (address) seen.direct++;
     visits++;
     const visit = { hour: Math.floor((claim.at + shift) / HOUR) * HOUR - shift, bot: bot.id, path, status, hits: 1, id };
     if (proof !== undefined) return add(settled, { ...visit, proof });
@@ -80,6 +83,7 @@ export async function takeVisits(site: Site, bytes: Buffer, { most, address, now
     open.set(key, one); add(one.visits, { ...visit, proof: "failed" });
   });
   if (problem) return problem;
+  hear(site.id, { ...heard, visits }, seen);
   if (settled.size) await countVisits(site, settled.values());
   if (open.size) goesOn(settle(site, [...open.values()], settings.proven));
   return { visits, left };
@@ -101,15 +105,28 @@ async function settle(site: Site, open: Open[], proven: boolean): Promise<void> 
   for (const signed of open.filter(({ claim }) => claim.signed)) { await one(signed); await new Promise(resolve => setImmediate(resolve)); }
 }
 
-/** Whether a site tells the address of its own proxy in place of the visitor's, as far as this process has seen lately. In memory and nowhere else. */
-interface Seen { since: number; proxy: number; direct: number; which?: "private" | "cloudflare" }
-const holder = globalThis as unknown as { __frondsightBotAddresses?: Map<string, Seen> }, addressesOf = () => (holder.__frondsightBotAddresses ??= new Map());
-function noteAddress(siteId: string, address: string, now: number) {
-  const addresses = addressesOf();
-  let seen = addresses.get(siteId);
-  if (!seen || now - seen.since > 24 * HOUR) { seen = { since: now, proxy: 0, direct: 0 }; addresses.delete(siteId); addresses.set(siteId, seen); if (addresses.size > 5_000) addresses.delete(addresses.keys().next().value!); }
-  const which = isPrivate(address) ? "private" : isCloudflare(address) ? "cloudflare" : undefined;
-  if (which) { seen.proxy++; seen.which = which; } else seen.direct++;
+/** What came lately for a site, for whoever is setting it up. It is in memory and nowhere else, so only the process that took it in knows it. */
+export interface Heard {
+  /** When the last body came, in milliseconds. */ at: number;
+  /** Since the first one within a day. */ visits: number; left: Taken["left"];
+  /** Names that a server told us and that do not belong to the site, three at most. */ hosts: string[];
+  /** Most visits come with an address that cannot be the visitor's: "private" is one inside of their own network, "cloudflare" one of Cloudflare. No list can prove anything then. */ proxy?: "private" | "cloudflare";
 }
-/** What to tell whoever sets a server up: "private" is an address inside of their own network, "cloudflare" one of Cloudflare. */
-export function proxyOf(siteId: string): "private" | "cloudflare" | undefined { const seen = addressesOf().get(siteId); return seen && seen.proxy >= 3 && seen.proxy > seen.direct ? seen.which : undefined; }
+interface Lately extends Heard { since: number; ways: { proxy: number; direct: number } }
+const holder = globalThis as unknown as { __frondsightBotsHeard?: Map<string, Lately> }, lately = () => (holder.__frondsightBotsHeard ??= new Map());
+const proxyIn = (address: string): Heard["proxy"] => (isPrivate(address) ? "private" : isCloudflare(address) ? "cloudflare" : undefined);
+const addHost = (hosts: string[], host: string) => { if (hosts.length < 3 && !hosts.includes(host)) hosts.push(host.slice(0, 100)); };
+function hear(siteId: string, { at, visits, left, hosts, proxy }: Heard, ways: Lately["ways"]) {
+  const all = lately(), before = all.get(siteId), known = before && at - before.since < 24 * HOUR ? before : { since: at, at, visits: 0, left: {} as Taken["left"], hosts: [], ways: { proxy: 0, direct: 0 } };
+  known.at = at; known.visits += visits; known.ways.proxy += ways.proxy; known.ways.direct += ways.direct; known.proxy = proxy ?? known.proxy;
+  for (const [why, count] of Object.entries(left) as [Reason, number][]) known.left[why] = (known.left[why] ?? 0) + count;
+  for (const host of hosts) addHost(known.hosts, host);
+  all.delete(siteId); all.set(siteId, known);
+  if (all.size > 5_000) all.delete(all.keys().next().value!);
+}
+export function heardOf(siteId: string): Heard | undefined {
+  const known = lately().get(siteId);
+  if (!known) return undefined;
+  const { at, visits, left, hosts, ways, proxy } = known;
+  return { at, visits, left: { ...left }, hosts: [...hosts], ...(proxy && ways.proxy >= 3 && ways.proxy > ways.direct ? { proxy } : {}) };
+}
