@@ -24,7 +24,7 @@ describe("a restore", () => {
     expect(said).toContain("The backup backup-1 is from a time that an earlier restore has taken back, so the one before it is tried."); expect(said).not.toContain("ERROR");
     // With a backup of its own the new life needs none of them.
     pad.rig.backups.push(Math.floor(Date.now() / 1000)); pad.rig.made = [1, 1, 3]; await back([], HERE); expect(last()).toEqual(["backup-2", undefined]);
-  }, 60_000);
+  });
   it("looks for a moment in the life that the database had then", async () => {
     const at = (second: number) => { const text = later(second); return back([text, text], pad.rig.restored ? HERE : EMPTY); };
     await at(TEN + 60); expect(last()).toEqual(["backup-0", "2"]);
@@ -32,7 +32,7 @@ describe("a restore", () => {
     await at(TEN - 60); expect(last()).toEqual(["backup-1", "current"]); await at(HALF); expect(last()).toEqual(["backup-0", "current"]);
     // When the backups went to another storage before the second life began, nothing here tells of it. The backups know it all the same.
     Object.assign(pad.rig, { backups: [EIGHT, TEN + 30], made: [1, 2], lives: { 2: { began: TEN, from: 1, until: HALF, lost: true } } }); await at(TEN + 60); expect(last()).toEqual(["backup-1", "current"]);
-  }, 60_000);
+  });
   it("prints a way back that leads back, also from a server on which there was no database", async () => {
     await makeMember(); const said = await back([later(HALF)], [...EMPTY, [/^Is that right\? Write yes to go on$/, "yes"]]), [, moment] = /this leads back to what was here before, without what happens from now on: \.\/service\.sh restore "([^"]+)" "\1"$/m.exec(said)!;
     expect(last()).toEqual(["backup-0", "current"]); expect(pad.rig.lives).toMatchObject({ 3: { from: 2 }, 4: { from: 1, until: HALF } });
@@ -42,7 +42,7 @@ describe("a restore", () => {
     const right = /^Is that right\? Write yes to go on$/, no = await pad.run(["restore", later(HALF)], [...HERE, [right, "no"]]); expect(no.code).toBe(1); expect(no.said).toContain("The service stays closed. When the numbers are right after all: ./service.sh restore");
     expect((await pad.run(["start"])).said).toContain("A restore was begun and has not come to its end"); const restored = pad.rig.restored!.length;
     const on = await back([], [[right, "yes"]]); expect(pad.rig.restored).toHaveLength(restored); expect(on.trim().split("\n").at(-1)).toBe(no.said.trim().split("\n").at(-1)!.replace("To leave everything as it was before", "Should it have been a mistake, this leads back to what was here before, without what happens from now on"));
-  }, 60_000);
+  });
   it("says when there is nothing to bring back, and when a moment is out of reach", async () => {
     pad.rig.backups = []; const none = await pad.run(["restore"]); expect(none.code).toBe(1); expect(none.said).toContain("There is no backup in the storage that could be brought back.");
     pad.rig.backups = [EIGHT]; const early = await pad.run(["restore", later(EIGHT, -60)]); expect(early.code).toBe(1); expect(early.said).toContain(`The first backup in this storage is from ${later(EIGHT)} UTC`); expect((await pad.run(["restore", later(EIGHT, 86_400)])).said).toContain("has not come yet.");
@@ -52,5 +52,5 @@ describe("a restore", () => {
     expect((await pad.run(["start"])).said).toContain("A restore was begun and has not come to its end"); expect(pad.rig.database).toBe(false);
     // The same when the storage falls silent after it was looked at first.
     let asked = 0; Object.defineProperty(pad.rig, "backups", { get: () => asked++ < 2 ? [EIGHT] : [] }); const silent = await pad.run(["restore"], EMPTY); expect(silent.code).toBe(1); expect(silent.said).toContain("The storage does not say which backups there are. The same command begins again."); expect(pad.rig.database).toBe(false);
-  }, 60_000);
+  });
 });

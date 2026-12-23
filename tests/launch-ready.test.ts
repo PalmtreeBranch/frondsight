@@ -49,7 +49,7 @@ describe("ready", () => {
     write({ SUPPORT_EMAIL: "help@example.com" }); const changed = await pad.run(["ready", "--check"]);
     expect(changed.said).toContain("[ ] Somebody reads what comes to help@example.com every day"); expect(changed.said).toContain("[ ] You have read https://stats.example.com/terms"); expect(changed.said).toContain("[x] DATA_REGION and SUBPROCESSORS are true"); expect(changed.said).toContain("[ ] Something has changed since the last start."); expect(changed.said).toContain(`[ ] Your copy of .env from ${day} is older than the settings.`);
     for (const secret of ["secretOfTheStorage", "secretOfTheMail", "a".repeat(64), "b".repeat(64), "c".repeat(64)]) for (const text of [first.said, second.said, third.said, changed.said, pad.programs().join("\n"), readFileSync(noted, "utf8")]) expect(text).not.toContain(secret);
-  }, 120_000);
+  });
 
   it("sees a server that is open, and backups that have stopped", async () => {
     await pad.run(["start"]); const age = Math.floor(before(3).getTime() / 1000); pad.rig.backups = [age - 86_400, age]; pad.rig.published = "0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n127.0.0.1:3100->3000/tcp\n0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp";
@@ -61,7 +61,7 @@ describe("ready", () => {
     // Whoever is not root cannot see all of it, and is asked for it in place of a guess.
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");
-  }, 120_000);
+  });
 });
 
 describe("whether strangers can sign up", () => {
@@ -78,19 +78,19 @@ describe("whether strangers can sign up", () => {
     // When it is so already, nothing starts again.
     const same = await pad.run(["signup", "off"]); expect(same).toEqual({ code: 0, said: CLOSED });
     writeFileSync(join(pad.folder, "confirmed"), `${readFileSync(join(pad.folder, "confirmed"), "utf8")}ready ${day} -\n`); expect((await pad.run(["signup", "on"])).code).toBe(0); expect((await pad.run(["signup", "on"])).said).toBe(`\n${OPEN}`);
-  }, 120_000);
+  });
   it("does not open while settings are missing, and puts right a word that is none", async () => {
     write({ SIGNUP: "off", OPERATOR_LAW: "" }); const missing = await pad.run(["signup", "on"]);
     expect(missing.code).toBe(1); expect(missing.said).toContain("Nobody could sign up, because settings are missing. This asks for them: ./service.sh setup\n"); expect(missing.said).toContain("OPERATOR_LAW"); expect(pad.value("SIGNUP")).toBe("off");
     write({ SIGNUP: "maybe" }); expect((await pad.run(["ready", "--check"])).said).toContain("SIGNUP has to be on or off."); const put = await pad.run(["signup", "on"], [[all, "yes"]]); expect(put.code, put.said).toBe(0); expect(pad.value("SIGNUP")).toBe("on");
-  }, 120_000);
+  });
   it("is asked at the end, when nothing is missing any more", async () => {
     pad.rig.fine = pad.rig.front = pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; write({ SIGNUP: "off" }); await pad.run(["start"]); await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
     await pad.run(["rehearse"]); await pad.run(["copy"], [[/^Which sign/, sign()!]]); const noted = join(pad.folder, "confirmed"); writeFileSync(noted, `${readFileSync(noted, "utf8")}views ${day} -\nmail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
     const later = await pad.run(["ready"], [...points, [/^Strangers cannot sign up yet\. Let them in now\? \[no\]$/, ""]]); expect(later.code, later.said).toBe(0); expect(later.said).toMatch(/\nReady\.\n[\s\S]*\nLater: \.\/service\.sh signup on\n$/);
     const checked = await pad.run(["ready", "--check"]); expect(checked.code).toBe(0); expect(checked.said.endsWith(`\nReady.\n\n${CLOSED}`)).toBe(true);
     const now = await pad.run(["ready"], [[/Let them in now\?/, "yes"]]); expect(now.code, now.said).toBe(0); expect(now.said.endsWith(OPEN)).toBe(true); expect(web().SIGNUP).toBe("on"); expect((await pad.run(["ready", "--check"])).said).toMatch(/\nReady\.\n$/);
-  }, 120_000);
+  });
 });
 
 describe("start", () => {
@@ -112,7 +112,7 @@ describe("start", () => {
     // An image that somebody has deleted or changed is built again, and an update looks for new versions of what it is built on.
     delete pad.rig.images["frondsight-service-app"]; await pad.run(["start"]); expect(built()).toEqual(["web"]);
     await pad.run(["update"]); expect(built()).toEqual(["--pull web"]); await pad.run(["update", "all"]); expect(built()).toEqual(["--pull web", "--pull db"]); await pad.run(["start"]); expect(built()).toEqual([]);
-  }, 120_000);
+  });
 });
 
 describe("views", () => {
@@ -136,7 +136,7 @@ describe("the copy of .env", () => {
     // The address that such a server sees on itself is of use only to whoever is in the same network.
     const inner = await openPad({}, "10.0.0.5"); inner.env = pad.env;
     try { expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 10.0.0.5 22" }, inner)).toBe(`scp ${who}@198.51.100.1`); expect(await way(["copy"], { SSH_CONNECTION: "10.0.0.9 50000 10.0.0.5 22" }, inner)).toBe(`scp ${who}@10.0.0.5`); } finally { await inner.close(); }
-  }, 120_000);
+  });
   it("is asked for at every start until it is there, and again when a setting has changed", async () => {
     const first = await pad.run(["start"]);
     expect(first.said).toMatch(/Without \.env nobody can read the backups, and it lies only on this server\. Get a copy of it, on your own computer:\n {2}scp \S+@203\.0\.113\.7:\/\S+\/\.env frondsight-settings\.txt\nPut it where your passwords are, and then say so here: \.\/service\.sh copy\n$/);
@@ -151,7 +151,7 @@ describe("the copy of .env", () => {
     // A remark changes nothing, and a setting does.
     pad.env = `# Another remark\n${pad.env}`; expect((await pad.run(["start"])).said).not.toContain("copy");
     pad.env = pad.env.replace("secretOfTheMail", "another"); expect((await pad.run(["start"])).said).toContain(`The settings have changed since you confirmed your copy of .env on ${day}. Make a new one. On your own computer:`); expect(sign()).not.toBe(right);
-  }, 120_000);
+  });
 });
 
 /** The sum of some settings as service.sh writes it down. */

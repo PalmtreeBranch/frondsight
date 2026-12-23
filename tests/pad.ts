@@ -3,8 +3,12 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 import { openNames, type Lines, type NameServer } from "./nameserver.ts";
 import { docker, type Rig } from "./pad-docker.ts";
+
+// The way through all of it is a thousand small programs. On a machine that is busy with other things that takes minutes.
+vi.setConfig({ testTimeout: 300_000 });
 
 /** A question as it is expected, and what is typed as the answer, or done to the program in place of one. `said` is all that was printed so far. */
 export type Talk = (readonly [question: RegExp, answer: string | ((program: ChildProcess, said: string) => void)])[];
@@ -64,7 +68,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
       const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, SHELL: "/bin/bash", LC_ALL: "C.UTF-8", PAD_PROGRAMS: log, PAD_ROOT: join(import.meta.dirname, ".."), PAD_DOCKER: String((engine.address() as AddressInfo).port), PAD_NAMED: named, ...rig.shell } as unknown as NodeJS.ProcessEnv, at = join(folder, "service.sh");
       const child = columns ? spawn("script", ["-qfec", `trap : INT; stty cols ${columns}; bash '${at}' ${words.join(" ")}; echo "ended with $?"; stty -a`, "/dev/null"], { cwd: base, env }) : spawn("bash", [at, ...words], { cwd: base, env }), open = [...talk];
       let said = "", from = 0;
-      const give = (why: string) => { child.kill("SIGKILL"); failed(new Error(`${why}\n${said}`)); }, late = setTimeout(give, 90_000, "It did not come to an end:");
+      const give = (why: string) => { child.kill("SIGKILL"); failed(new Error(`${why}\n${said}`)); }, late = setTimeout(give, 240_000, "It did not come to an end:");
       const heard = (chunk: string) => {
         said += chunk.replaceAll("\r", "");
         if (!/(> |Write yes to go on: )$/.test(said) || said.length === from) return;
