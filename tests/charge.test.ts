@@ -171,6 +171,16 @@ describe("an order of which nobody knows the number at Stripe", () => {
     // Later on both sides tell of it again, and Stripe tells what went back.
     await shopify(sale(1, [move(11, "SALE", 9, "49.0"), move(13, "REFUND", 2, "9.0")])); await paid(727, 9, 4_900); await back(727, 2, 900); await bank(728, 5, 4_900, "lost"); expect(await rows()).toEqual(["shopify sh:11 49 shopify_7001", "shopify sh:12 49 shopify_7002", "shopify sh:dp_728:dispute -49 shopify_7002", "shopify sh:13 -9 shopify_7001"]);
   });
+  it("goes back once, also where Stripe never told of the payment itself", async () => {
+    // Its webhook is younger than the order. What a charge says of the money that came in with it is all that there is to go by.
+    const gone = (id: number, days: number, more: Record<string, unknown> = {}) => recordStripe(site, event("charge.refunded", { id: `ch_${id}`, object: "charge", amount: 4_900, amount_captured: 4_900, amount_refunded: 500, created: ago(9).getTime() / 1000 + 20, currency: "eur", customer: `cus_${id}`, payment_intent: `pi_${id}`, ...more }, ago(days)));
+    await shopify(sale(1, [move(11, "SALE", 9, "49.00")])); await gone(1, 5); await shopify(sale(1, [move(11, "SALE", 9, "49.00"), move(12, "REFUND", 5, "5.00")])); await gone(1, 5);
+    const once = ["shopify sh:11 49 shopify_7001", "shopify sh:12 -5 shopify_7001"]; expect(await rows()).toEqual(once); expect(await words("sh:11")).toMatchObject({ charge: "pi_1", guess: true });
+    // Another amount, another day, or a payment that Stripe did tell of is one of its own.
+    await gone(2, 4, { amount: 5_000, amount_captured: 5_000 }); await gone(3, 3, { created: ago(8).getTime() / 1000 }); expect((await rows()).filter(row => row.startsWith("stripe"))).toHaveLength(2);
+    await shopify(sale(4, [move(41, "SALE", 2, "20.00")], 7004)); await recordStripe(site, event("invoice.paid", { id: "in_4", object: "invoice", amount_paid: 2_000, created: ago(2).getTime() / 1000, currency: "eur", customer: "cus_4", payment_intent: "pi_4", status_transitions: { paid_at: ago(2).getTime() / 1000 } }, ago(2)));
+    await gone(4, 1, { amount: 2_000, amount_captured: 2_000, created: ago(2).getTime() / 1000 }); expect((await rows()).slice(-3)).toEqual(["shopify sh:41 20 shopify_7004", "stripe st:in_4 20 cus_4", expect.stringMatching(/^stripe st:evt_\d+ -5 cus_4$/)]); expect(await words("sh:41")).toMatchObject({ charge: "stripe" });
+  });
   it("belongs to nobody where the shop knows nobody, and not to whoever paid the other one", async () => {
     await paid(727, 9, 4_900, { metadata: { account_id: "acme" } }); await shopify(sale(1, [move(11, "SALE", 9, "49.0")], null)); expect(await rows()).toEqual(["shopify sh:11 49"]);
     // An account that somebody named is a real one, and stays.

@@ -68,6 +68,11 @@ interface How {
   whole?: boolean;
   room?: Room;
 }
+/** The money that came in with a charge. Whatever goes back is told together with the charge that it went back to. */
+function cameIn(charge: any, currency: string): Parameters<typeof orderLike>[2] | undefined {
+  const at = timeOf(charge.created), minor = cents(charge.amount_captured ?? charge.amount);
+  return at && minor > 0 ? { amount: fromMinor(minor, currency), currency, at } : undefined;
+}
 const unique = (values: unknown[]) => [...new Set(values.filter((value): value is string => typeof value === "string"))];
 /** Every number that an object has for the payment that it is about. */
 const numbersOn = (object: any, ...more: unknown[]) => numbersIn(...more, ...[object, object?.payment_intent, object?.latest_charge, object?.charge, object?.charges?.data?.[0]].map(idOf));
@@ -105,7 +110,9 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   const begins = !list.length && said === "new" && !!customer && !!subscription;
   // Whoever left a payment out for good meant the money, under whichever name it comes by again, and what goes back of it.
   const numbers = numbersOn(object, ...payments), names = [...new Set([...keys, ...[...payments, ...numbers].map(id => `st:${id}`), ...list.flatMap(item => (item.invoice ? [`st:${item.invoice}`] : []))])];
-  if (await orderFor(db, site, numbers, customer, room, what === "payment_received" && list.length === 1 && currency ? { amount: fromMinor(list[0].minor, currency), currency, at: list[0].at } : undefined)) return "ignored";
+  // Without a key Stripe can tell of money that went back and never of the payment, because that was made before anybody listened.
+  const like = !currency ? undefined : what === "payment_received" && list.length === 1 ? { amount: fromMinor(list[0].minor, currency), currency, at: list[0].at } : what === "refund" && (await rowsOf(db, site.id, numbers)).every(row => row.name === "refund") ? cameIn(object, currency) : undefined;
+  if (await orderFor(db, site, numbers, customer, room, like)) return "ignored";
   const owner = await ownerOf(db, site, object, { customer, at, pays: begins || (list.length > 0 && !!currency), keys: names, payment: list[0]?.payment, bill: subscription, past });
   if (!owner) {
     // The next one who tells of the same money can leave out whose it is, or which invoice it was for.
