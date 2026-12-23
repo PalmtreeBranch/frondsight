@@ -56,7 +56,7 @@ A name belongs to one site. On a service, a site has room for three.
 | There is an AAAA record as well | Delete it. Browsers go there first. |
 | Your CAA records allow no certificate from Let's Encrypt | These records say which companies may make certificates for your domain. Add one more beside them: `0 issue "letsencrypt.org"`. |
 | One more record is needed | Create the `TXT` record too. It shows that the name is yours. The page asks for it when the record was there before you entered the name, or when somebody else has entered it as well. |
-| The certificate waits for its turn, or did not come | Nothing. It is asked for again by itself, and the page says when. |
+| The certificate waits for its turn, or did not come | Nothing. It is asked for again by itself, and the page says when. On an install of your own, [look at its Caddy](#with-the-caddy-that-comes-with-frondsight). |
 
 ### When it stops working
 
@@ -140,6 +140,8 @@ OWN_DOMAIN_TARGET=analytics.example.com
 ```
 
 Run `docker compose up -d`. From then on names work [as described above](#with-one-dns-record), with certificates from Let's Encrypt and without a limit of three. Caddy asks FrondSight before it gets a certificate, so nobody can have some made by letting other names lead to your server.
+
+When a name stays at "Getting a certificate", `docker compose ps` says whether Caddy runs, and `docker compose logs caddy` says what stands in its way. Most often it is a firewall: ports 80 and 443 have to be open to everybody, because Let's Encrypt looks at your server through them.
 
 ### With a proxy of your own
 

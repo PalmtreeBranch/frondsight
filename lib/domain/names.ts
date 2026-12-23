@@ -16,7 +16,7 @@ import { lossOf, movedOf } from "./say.ts";
 export interface NameRow {
   site_id: string; workspace_id: string; name: string;
   /** It is `waiting`, and belongs to nobody, until it is known to lead here and to be theirs. */ state: "waiting" | "good" | "lost";
-  /** What the last look had against it. "proof" means that nobody knows whose it is, and "moved" that it is somebody else's. */ error: Exclude<State, "good"> | "silent" | "proof" | "moved" | null; found: Seen;
+  /** What the last look had against it. "proof" means that nobody knows whose it is, "moved" that it is somebody else's, and "away" that nobody answers here who gets certificates. */ error: Exclude<State, "good"> | "silent" | "proof" | "moved" | "away" | null; found: Seen;
   /** The last look that got an answer. */ checked_at: Date | null; /** Until then Caddy gets a yes for it. */ good_until: Date | null; /** The last visit through it. */ seen_at: Date | null; /** A look saw that it did not lead here. */ absent_at: Date | null;
   /** All about its certificate: see certificate.ts. These follow the name when it moves to another site. */ certificate_until: Date | null; asked_at: Date | null; waits: "room" | "rest" | null; misses: number;
   /** When it was taken away. It stays on the list for a week. */ gone_at: Date | null; created_at: Date;

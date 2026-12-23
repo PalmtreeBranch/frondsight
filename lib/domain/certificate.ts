@@ -80,7 +80,7 @@ export async function certify(siteId: string, name: string, limit: number): Prom
     return forgetAllowed();
   }
   // Nobody was there, so nothing has begun.
-  if (found.state === "away" && !underWay) return put(row, { asked_at: row.asked_at, waits: row.waits, try_at: after(now, MINUTE) });
+  if (found.state === "away" && !underWay) return put(row, { asked_at: row.asked_at, waits: row.waits, error: row.error ?? "away", try_at: after(now, MINUTE) });
   // It is on its way. Whether it failed shows only when its time is over, because until then Caddy tries again by itself.
   if (!underWay || began - row.asked_at!.getTime() < OVER) return;
   const again = after(now, rest(row.misses + 1));
