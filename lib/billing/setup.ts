@@ -110,8 +110,11 @@ async function goThrough(say: Say, repairs: boolean): Promise<number> {
   return wrong;
 }
 
-/** Makes products, prices, portal and webhook endpoint at Stripe, and says what has to go into .env. */
-export async function setUpBilling(say: Say): Promise<void> { await goThrough(say, true); }
+/** Makes products, prices, portal and webhook endpoint at Stripe, and says what has to go into .env. Throws at the end when something is left that only a person can do, such as switching on Managed Payments. */
+export async function setUpBilling(say: Say): Promise<void> {
+  const left = await goThrough(say, true);
+  if (left) throw new Error(`${several(left, "thing")} ${left === 1 ? "is" : "are"} left to do by hand. The lines above say what.`);
+}
 
 /** Compares what is at Stripe with what is sold here, and asks about every plan. Throws at the end when something is not right. */
 export async function checkBilling(say: Say): Promise<void> {

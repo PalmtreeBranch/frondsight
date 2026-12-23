@@ -1391,8 +1391,10 @@ describe("the operator's commands", () => {
 
   it("shows whether anybody could buy", async () => {
     stripe.managed = false;
-    const { said, error } = await run(checkBilling);
-    expect([wrongLines(said)[0], error]).toEqual(["Checkout with BILLING_TAX=managed: nobody can buy anything. POST /v1/checkout/sessions was refused with 400: Managed Payments is not enabled for this account.", expect.stringContaining("1 thing is not right")]);
+    const text = "Checkout with BILLING_TAX=managed: nobody can buy anything. POST /v1/checkout/sessions was refused with 400: Managed Payments is not enabled for this account.", { said, error } = await run(checkBilling), after = await run(setUpBilling);
+    expect([wrongLines(said)[0], error]).toEqual([text, expect.stringContaining("1 thing is not right")]);
+    // The setup has done all it can, and must not look finished either.
+    expect([wrongLines(after.said), after.error]).toEqual([[text], "1 thing is left to do by hand. The lines above say what."]);
     for (const tax of ["automatic", "off"]) {
       process.env.BILLING_TAX = tax;
       expect((await run(setUpBilling)).said).toContain(`Checkout with BILLING_TAX=${tax}: right.`);
@@ -1405,7 +1407,10 @@ describe("the operator's commands", () => {
     delete process.env.BILLING_STRIPE_WEBHOOK_SECRET;
     const found = await run(setUpBilling);
     expect(wrongLines(found.said)).toEqual(["BILLING_STRIPE_WEBHOOK_SECRET is not set. In Stripe's Dashboard, open Webhooks and this endpoint, reveal the signing secret and put it into .env."]);
-    expect(found.said.join()).not.toContain("whsec_");
+    expect([found.said.join().includes("whsec_"), found.error]).toEqual([false, "1 thing is left to do by hand. The lines above say what."]);
+    stripe.managed = false;
+    expect((await run(setUpBilling)).error).toBe("2 things are left to do by hand. The lines above say what.");
+    stripe.managed = true;
     process.env.BILLING_STRIPE_WEBHOOK_SECRET = "whsec_fake";
     stripe.endpoints.set("we_second", { ...structuredClone([...stripe.endpoints.values()][0]), id: "we_second" });
     expect(wrongLines((await run(checkBilling)).said)[0]).toContain("there are 2 with this address, and each has a secret of its own");
