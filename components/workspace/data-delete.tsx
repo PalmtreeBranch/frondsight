@@ -21,23 +21,24 @@ export function DeleteSite({ id, name, backups }: Gone) {
   return <Delete what="site" name={name} backups={backups} lead="It closes at once. Nobody can open it any more, and it takes in nothing." points={["Its plan and what you pay stay as they are."]} action={typed => removeSite(id, typed)} />;
 }
 /** `paid` is what becomes of the money, when there is a plan. */
-export function DeleteWorkspace({ id, name, backups, paid }: Gone & { paid?: string }) {
+export function DeleteWorkspace({ id, name, email, backups, paid }: Gone & { email: string; paid?: string }) {
   const router = useRouter();
-  return <Delete what="workspace" name={name} backups={backups} password lead="It closes at once, with all of its sites. Nobody can open it any more, and it takes in nothing."
+  return <Delete what="workspace" name={name} email={email} backups={backups} lead="It closes at once, with all of its sites. Nobody can open it any more, and it takes in nothing."
     points={[paid !== undefined && `Its plan ends too, and nothing more is charged. ${paid}`, `People keep their own accounts. Whoever is in no other workspace for ${ALONE_DAYS} days loses theirs.`]} action={(typed, password) => deleteWorkspace(id, typed, password)} then={() => router.replace("/")} />;
 }
 
-/** Says what goes and when, and asks for its name. For a workspace also for the password, because that ends everything. */
-function Delete({ what, name, backups, lead, points, password, action, then }: { what: "site" | "workspace"; name: string; backups?: number; lead: string; points: (string | false)[]; password?: boolean; action: (typed: string, password: string) => Promise<Result>; then?: () => void }) {
+/** Says what goes and when, and asks for its name. With an address also for the password of whoever has it, because that ends everything. */
+function Delete({ what, name, email, backups, lead, points, action, then }: { what: "site" | "workspace"; name: string; email?: string; backups?: number; lead: string; points: (string | false)[]; action: (typed: string, password: string) => Promise<Result>; then?: () => void }) {
   const [open, setOpen] = useState(false), [typed, setTyped] = useState(""), { busy, error, setError, act } = useAct(), { support } = useService(), toast = useToast(), gone = useRef(false);
   return <Dialog open={open} onOpenChange={next => { if (busy) return; setOpen(next); setTyped(""); setError(undefined); }}>
-    <DialogTrigger asChild><Button variant={password ? "danger" : "secondary"} size="sm" aria-label={`Delete ${password ? "this workspace" : name}`}>Delete</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant={email ? "danger" : "secondary"} size="sm" aria-label={`Delete ${email ? "this workspace" : name}`}>Delete</Button></DialogTrigger>
     {/* Its button leaves with the row, so the page itself takes the focus. */}
     <DialogContent title={`Delete the ${what} ${name}?`} description={lead} onCloseAutoFocus={event => { if (!gone.current) return; event.preventDefault(); document.querySelector("main")?.focus({ preventScroll: true }); }}>
       <form className={ui.form} onSubmit={event => { event.preventDefault(); const given = String(new FormData(event.currentTarget).get("password") ?? ""); act(() => action(typed, given), () => { gone.current = true; setOpen(false); toast(`The ${what} ${name} is deleted`); then?.(); }); }}>
         <ul className={ui.bullets} style={{ paddingTop: 0 }}>{[`${several(CLOSE_DAYS, "day")} later its data is deleted for good.${support ? ` Until then you can write to ${support} to get it back.` : ""}`, !!backups && `Copies in our backups are gone ${several(backups, "day")} after that at the latest.`, ...points].map(point => point && <li key={point}>{point}</li>)}</ul>
         <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
-        {password && <PasswordField label="Current password" name="password" autoComplete="current-password" required />}
+        {/* Without the address a browser takes the name above for that of the user, and keeps the password with it. */}
+        {email && <><input className={ui.unseen} type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" /><PasswordField label="Current password" name="password" autoComplete="current-password" required /></>}
         {error && <Alert tone="danger" title={error} />}
         <div className={ui.row}><Button type="submit" variant="danger" loading={busy} disabled={typed.trim() !== name}>Delete this {what}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
       </form>

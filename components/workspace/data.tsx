@@ -50,7 +50,7 @@ export async function DataSection({ workspace, member, standing }: TabProps) {
     <Section title="Delete" hint={`${claims.deleting} ${claims.backups}`}>
       <div className={ui.group}>
         {sites.map(site => <div key={site.id} className={ui.item}><span className={ui.itemText}><strong>{site.name}</strong></span><DeleteSite id={site.id} name={site.name} backups={backups} /></div>)}
-        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong></span><DeleteWorkspace id={id} name={workspace.name} backups={backups} paid={!!standing.plan && !standing.endedAt ? claims.refund : undefined} /></div>
+        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong></span><DeleteWorkspace id={id} name={workspace.name} email={member.email} backups={backups} paid={!!standing.plan && !standing.endedAt ? claims.refund : undefined} /></div>
       </div>
     </Section>
   </>;
