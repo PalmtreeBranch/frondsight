@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { readFileSync } from "node:fs";
@@ -18,6 +18,10 @@ import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { MadeUpCaddy } from "./caddy.ts";
 import { NameServer } from "./name-server.ts";
+
+/** What the page heard when it asked again. */
+const asked = vi.hoisted(() => ({ last: { failed: false } as { failed: boolean; signedOut?: boolean } }));
+vi.mock("../components/app/use-polling.ts", () => ({ usePolling: () => asked.last }));
 
 const GOAL = "names.acme.net", HERE = "203.0.113.11";
 const world = globalThis as unknown as { __frondsightNames?: object; __frondsightTarget?: object; __frondsightWatched?: object };
@@ -63,6 +67,12 @@ describe("The tab for a domain of one's own", () => {
     dns.set("stats.acme.com", { silent: true }); await ann.run(() => addOwnName("shop", "stats.acme.com")); const looks = () => dns.asked.filter(question => question === "ns acme.com").length, before = looks();
     await Promise.all([watch(ann), watch(ann), watch(ann)]); await watch(ann); expect(looks() - before).toBe(1); expect((await watch(ann)).names[0].says).toContain("did not answer. We ask again by ourselves.");
   }, 20_000);
+  it("says that it goes on asking only while it does", async () => {
+    try {
+      asked.last = { failed: true }; expect(await read(ann, "domain")).toContain("The server does not answer right now. We go on asking.");
+      asked.last = { failed: true, signedOut: true }; const page = String(await ann.show(Settings, { site: "shop" }, { tab: "domain" })); expect(page).toContain("You are signed out"); expect(page).toContain('href="/login?next=%2Fshop%2Fsettings%3Ftab%3Ddomain"'); expect(page).not.toContain("We go on asking");
+    } finally { asked.last = { failed: false }; }
+  });
   it("says what is wrong with a name, and how many there can be", async () => {
     const add = async (text: string) => (await ann.run(() => addOwnName("shop", text))) as { ok: boolean; error?: string; name?: string };
     for (const [text, part] of [["acme.com", "is your website"], ["", "Write the name"], ["x".repeat(5_000), "too long"], ["stats.acme.com\0", "cannot be a name"]] as const) expect(await add(text)).toMatchObject({ ok: false, error: expect.stringContaining(part) });

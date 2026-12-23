@@ -90,7 +90,7 @@ It also has the tag that goes with it:
 Then press **Test**. FrondSight loads the script from your site and sends a visit there that is not counted. The answer says whether it arrived, and if not, what is missing.
 
 - The address in the text holds a key for this one site. Whoever has the key can make up visits there and can read nothing, so it stays on your server.
-- With a content security policy, `'self'` in `script-src` and `connect-src` is enough.
+- With a content security policy, allow `'self'` in `script-src` and `connect-src`, and the first line of the tag with a nonce or a hash.
 - When your site uses `/stats` already, take another word, in the text for the server and in the tag.
 - Nginx and Apache look up the address of FrondSight when they start. If visits stop all at once, reload them.
 - When FrondSight does not answer, your site goes on as always. The server gives up after five seconds, and nobody waits for it, because the script loads beside the page.
