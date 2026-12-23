@@ -33,7 +33,7 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
   if (!state.connected) return <>
     {said && connects && <Alert tone="warning" title={said} />}
     <Section title="See what people typed at Google" hint="With Google Search Console connected, this page shows the words that brought people, on which place you stand, and an estimate of what each one earned.">
-      {connects ? <ConnectSearch siteId={site.id} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An editor or an admin can do that here.</p>}
+      {connects ? <ConnectSearch siteId={site.id} hosts={site.hostnames} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An editor or an admin can do that here.</p>}
     </Section></>;
 
   const given = text(query.by), by = isSearchList(given) ? given : "query", term = text(query.term)?.slice(0, 2_000) || null, filters = readFilters(query);

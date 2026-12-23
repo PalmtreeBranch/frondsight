@@ -163,6 +163,8 @@ describe("the Google account of whoever connected Search Console", () => {
     google.hits.get(WHOLE)!.push(hit("european hours", "https://eu.shop.agency.test/hours")); await domains("eu.shop.agency.test"); const less = await terms(eve); expect(less).toContain("european hours"); expect(less).not.toContain("shop hours"); expect(less).not.toContain("left out");
   });
   it("takes a domain in that came later when they say so, and nobody else can", async () => {
+    // One that is there before they connect is named to them.
+    const before = async (...names: string[]) => { await domains(...names); return terms(ann); }; expect(await before("shop.agency.test", "secret.agency.test")).toContain("Everybody who sees this site will see the search terms of shop.agency.test and secret.agency.test."); expect(await before()).toContain("Everybody who sees this site will see these search terms."); expect(await before("shop.agency.test")).toContain("the search terms of shop.agency.test.");
     await connect(ann); await eve.run(() => acceptHost("s1", "secret.agency.test"));
     const mine = await terms(ann); expect(mine).toContain(`${LEFT} you connected Search Console.`); expect(mine).toContain("Take it in");
     for (const who of [eve, max, kim]) { const seen = await terms(who); expect(seen).toContain(`${LEFT} ann@example.com connected Search Console.`); expect(seen).toContain("They can take it in. Or disconnect Search Console, and connect it with an account of your own."); expect(seen).not.toContain("Take it in"); expect(await who.run(() => takeInSearch("s1", ["secret.agency.test"]))).toMatchObject({ ok: false, error: expect.stringContaining("Only whoever connected") }); }
@@ -186,7 +188,9 @@ describe("the Google account of whoever connected Search Console", () => {
     await connect(ann); await eve.run(() => acceptHost("s1", "secret.agency.test")); const agreed = async () => (await sql("select settings -> 'hosts' as hosts from frondsight.outside"))[0].hosts;
     // Away to another one and back again.
     for (const url of [OTHER, WHOLE]) expect(await ann.run(() => chooseSearch("s1", url))).toEqual({ ok: true }); expect(await terms(eve)).not.toContain("secret plan"); expect(await terms(ann)).toContain(LEFT); expect(await agreed()).toEqual(["shop.agency.test", "other-customer.test"]);
-    // Nor because they connect it once more after somebody took away every domain that has to do with it. The whole property would stand there.
+    // Nor because they connect it once more, when the permission has run out. The button for that says nothing about domains.
+    await connect(ann); expect(await terms(ann)).toContain(LEFT); expect(await terms(eve)).not.toContain("secret plan"); expect(await agreed()).toEqual(["shop.agency.test", "other-customer.test"]);
+    // Nor after somebody took away every domain that has to do with it. The whole property would stand there.
     await domains("elsewhere.test"); await connect(ann); for (const [name, who] of everybody()) { const seen = await terms(who); expect(seen, name).toContain("shop hours"); expect(seen, name).not.toContain("secret plan"); }
     // A site that had the wrong domain when it was connected: what they choose then counts, and no more than that.
     await ann.run(() => endSearchConsole("s1")); await domains("typo.test"); await connect(ann); expect(await terms(ann)).toContain("Choose which property"); await domains("shop.agency.test"); expect(await ann.run(() => chooseSearch("s1", WHOLE))).toEqual({ ok: true }); expect(await terms(eve)).toContain("shop hours");
@@ -199,7 +203,7 @@ describe("the Google account of whoever connected Search Console", () => {
     await domains("test"); await connect(ann); for (const [name, who] of everybody()) { const seen = await terms(who); expect(seen, name).toContain("shop hours"); expect(seen, name).not.toContain("secret plan"); }
     await ann.run(() => endSearchConsole("s1")); await connect(ann); expect(await list(eve)).toEqual([]); expect(await terms(eve)).toContain("Choose which property");
     // What stands under a domain of the site is theirs to choose, and an address with a path on it is not somebody else's.
-    google.accounts.set("ann", sees(WHOLE, OTHER, "https://shop.agency.test/en/")); await domains("shop.agency.test"); await connect(ann); expect(await list(eve)).toEqual(["https://shop.agency.test/en/", WHOLE]);
+    google.accounts.set("ann", sees(WHOLE, OTHER, "https://shop.agency.test/en/")); await ann.run(() => endSearchConsole("s1")); await domains("shop.agency.test"); await connect(ann); expect(await list(eve)).toEqual(["https://shop.agency.test/en/", WHOLE]);
   });
   it("counts for a key as well, and somebody new connects anew when whoever brought it is gone", async () => {
     const key = JSON.stringify({ type: "service_account", project_id: "example-project", private_key_id: "0a1b2c", private_key: pair.privateKey, client_email: ROBOT, client_id: "1" });

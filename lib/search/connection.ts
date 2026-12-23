@@ -99,11 +99,9 @@ async function save({ id: siteId, hostnames }: Site, { kind, secret, ends, membe
     else await db.query("delete from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE]);
     // Their yes from before was to be taken back. That would end this one as well.
     if (kind === "person") await db.query("delete from frondsight.chores where site_id is null and id like $1 and state ->> 'member' = $2", [`${REVOKE}%`, member]);
-    // Who may see the terms was decided by the one whose account it is.
-    const { property, doors, hosts = [] }: Settings = old?.created_by === member ? old.settings : {}, same = { ...(property ? { property } : {}), ...(doors ? { doors } : {}) };
-    // The site can have nothing to do with the property any more, because somebody changed its domains. The whole property would stand there, so what was agreed to stays.
-    const agreed = property && !covers(property, hostnames) ? [...new Set([...hostnames, ...hosts])] : hostnames;
-    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), { ...same, hosts: agreed }, ends, member]);
+    // Who may see the terms, and those of which domains, was decided by the one whose account it is. A permission that ran out changes nothing about that, so a domain that waits for them goes on waiting.
+    const { property, doors, hosts = hostnames }: Settings = old?.created_by === member ? old.settings : {};
+    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), { property, doors, hosts }, ends, member]);
   });
   forgetKept(siteId);
 }
