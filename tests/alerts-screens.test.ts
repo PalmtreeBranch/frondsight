@@ -15,7 +15,7 @@ import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { openChats } from "./chat-services.ts";
-import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
 
 const holder = globalThis as unknown as { __frondsightOutside?: Outside };
@@ -70,6 +70,11 @@ describe("the pages", () => {
     const own = await read(ed, AlertPage, { id }); expect(own).toMatch(/Signup.*Edit alert.*Sent.*It goes to Slack\..*Signup: org_1 Slack Sent/); expect(await read(vic, AlertPage, { id })).not.toMatch(/Edit alert|It goes to/); expect(await read(ed, EditAlert, { id })).toMatch(/Edit "Signup".*Save/); expect(await vic.show(EditAlert, { site: "s1", id })).toBe(`/s1/alerts/${id}`); expect(await vic.show(NewAlert, { site: "s1" })).toBe("/s1/alerts");
     const draft = JSON.stringify({ kind: "event", name: "Big ones", config: { ...EVERY, only: [{ field: "country", op: "is", value: "SE" }] }, subject: "Hello {{account}}" }), html = String(await ed.show(NewAlert, { site: "s1" }, { draft })); expect(html).toContain('value="Big ones"'); expect(html).toContain("Hello {{account}}"); expect(await read(ed, NewAlert, {}, { draft: "{" })).toContain("This alert could not be opened");
     for (const page of [AlertPage, EditAlert]) for (const wrong of ["x", "10000000-0000-4000-8000-000000000001"]) expect(await ed.show(page, { site: "s1", id: wrong })).toBe(404);
+  });
+  it("say from when on accounts are told about, where some were there before", async () => {
+    const { ed } = await shop(), account = (id: string, days: number) => insert("accounts", { site_id: "s1", id, created_at: inDays(-days), first_seen_at: inDays(-days) }); await account("old", 9); const { id } = await ed.run(() => saveRule("s1", { kind: "stuck", config: { after: "created", until: { event: "done" }, hours: 24 } }));
+    const FROM = /1 account matches now\. The latest first\. Messages go out about those that went over the limit after \d+ \w+, \d\d:\d\d\./; expect(await read(ed, AlertPage, { id })).toMatch(FROM); await ed.run(() => toggleRule("s1", id, false)); expect(await read(ed, AlertPage, { id })).not.toContain("Messages go out");
+    await ed.run(() => toggleRule("s1", id, true)); await sql("update frondsight.alert_rules set created_at = now() - interval '30 days'"); expect(await read(ed, AlertPage, { id })).toMatch(/1 account matches now\. The latest first\. Download/);
   });
   it("show a viewer neither the address of a colleague nor what went wrong there", async () => {
     const { ann, ed, vic, ids } = await shop(); await ed.run(() => saveRule("s1", { kind: "event", config: EVERY, where: ["slack", `mail:${ids.ann.id}`, `mail:${ids.vic.id}`] })); box.refuse = address => address.startsWith("ann@"); await happen("org_1");

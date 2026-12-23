@@ -32,7 +32,9 @@ const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1), 
 async function Accounts({ site, rule, page }: { site: Site; rule: AccountRule; page: number }) {
   const perPage = 50, now = Date.now(), noun = site.account_noun, nouns = plural(noun), [total, rows] = await Promise.all([countMatches(site.id, rule), matches(site.id, rule, perPage, (page - 1) * perPage)]);
   const since = rule.kind === "quiet" ? "Last seen doing it" : (rule.config as StuckConfig).after === "created" ? "Created" : "Started";
-  return <Section title={capital(nouns)} hint={total ? `${matchText(site, total)} The latest first.` : matchText(site, total)} action={total > 0 && <Download href={`/api/app/${site.id}/export?report=alert&id=${rule.id}`} />}>
+  // Whoever sees a long list and no message wants to know why.
+  const from = rule.enabled && rows.some(row => row.due < rule.created_at) ? ` Messages go out about those that went over the limit after ${dateTime(rule.created_at, site.timezone)}.` : "";
+  return <Section title={capital(nouns)} hint={total ? `${matchText(site, total)} The latest first.${from}` : matchText(site, total)} action={total > 0 && <Download href={`/api/app/${site.id}/export?report=alert&id=${rule.id}`} />}>
     {total > 0 && <><Table label={`${capital(nouns)} that match`} head={[{ label: capital(noun) }, { label: since }, { label: "Over the limit since" }, { label: "Last seen" }, { label: "Channel" }]}>
       {rows.map(row => <tr key={row.account_id}><td><Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link></td>
         <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td className={ui.nowrap}>{dateTime(row.due, site.timezone)}</td><td className={ui.nowrap}>{ago(row.last_seen_at, now)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td></tr>)}
