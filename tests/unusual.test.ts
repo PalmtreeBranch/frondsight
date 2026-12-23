@@ -83,7 +83,7 @@ describe("an unusual day", () => {
       day: "2026-12-15", weekday: "Tuesday", running: false, visitors: 424, usual: 15, weeks: 8, way: "up", text: "Hacker News brought 412 visitors, usually 3.",
       because: [
         { kind: "source", value: "hackernews", name: "Hacker News", visitors: 412, usual: 3, text: "Hacker News brought 412 visitors, usually 3." },
-        { kind: "page", value: "/blog/launch", name: "/blog/launch", visitors: 409, usual: 0, text: "409 visitors came to /blog/launch first, usually none." }, { kind: "country", value: "US", name: "United States", visitors: 409, usual: 0, text: "409 visitors came from United States, usually none." },
+        { kind: "page", value: "/blog/launch", name: "/blog/launch", visitors: 409, usual: 0, text: "409 visitors came to /blog/launch first, usually none." }, { kind: "country", value: "US", name: "United States", visitors: 409, usual: 0, text: "409 visitors came from the United States, usually none." },
       ],
     });
     expect(day.visitors).toBe((await webOverview(site, resolveRange({ from: "2026-12-15", to: "2026-12-15" }, ZONE, new Date("2027-01-10T12:00:00Z")))).totals.visitors);

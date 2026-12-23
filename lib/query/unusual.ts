@@ -56,9 +56,11 @@ export interface Unusual {
 }
 /** On a day that goes on, the days before are counted up to the same time, and the sentence says so. */
 const usualText = (usual: number, running: boolean) => `usually ${Math.round(usual) ? count(usual) : "none"}${running ? " by this time" : ""}`, people = (n: number) => (n === 1 ? "1 visitor" : `${n ? count(n) : "No"} visitors`);
+/** "from Sweden", and "from the United States". */
+const withArticle = (name: string) => (/^(?:United |Isle |(?:Bahamas|Comoros|Gambia|Maldives|Philippines|Seychelles)$)|(?:Islands|Netherlands|Republic|Territory|Territories)$/.test(name) ? `the ${name}` : name);
 const SAY: Record<Reason["kind"], (name: string, visitors: string, usual: string) => string> = {
   source: (name, visitors, usual) => (name === "Direct" ? `${visitors} came directly, ${usual}.` : `${name} brought ${visitors.replace(/^No/, "no")}, ${usual}.`),
-  page: (name, visitors, usual) => `${visitors} came to ${name} first, ${usual}.`, country: (name, visitors, usual) => `${visitors} came from ${name}, ${usual}.`,
+  page: (name, visitors, usual) => `${visitors} came to ${name} first, ${usual}.`, country: (name, visitors, usual) => `${visitors} came from ${withArticle(name)}, ${usual}.`,
 };
 
 interface Part { kind: Reason["kind"]; value: string; name: string; days: number[] }
