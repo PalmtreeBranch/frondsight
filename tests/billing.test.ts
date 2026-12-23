@@ -8,6 +8,7 @@ import { plans, type Interval, type PlanId } from "../lib/billing/plans.ts";
 import { checkBilling, setUpBilling } from "../lib/billing/setup.ts";
 import { pool } from "../lib/core/db.ts";
 import { date } from "../lib/format.ts";
+import type { Usage } from "../lib/usage/meter.ts";
 import { standing, WORKSPACE, type BillingRow, type WorkspaceRow } from "../lib/workspace/standing.ts";
 import { closeWorkspace, removeClosed } from "../lib/workspace/close.ts";
 
@@ -720,17 +721,22 @@ describe("changing", () => {
     expect(invoices("paid")).toHaveLength(2);
   });
 
-  it("warns when the events of this month do not fit", async () => {
-    const workspace = await workspaceIn("ended"), today = new Date().toISOString().slice(0, 10), next = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)));
+  it("warns when this month has too much for the plan", async () => {
+    const workspace = await workspaceIn("ended"), next = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)));
     await buy(workspace, "growth");
-    const warning = async (events: number, plan: PlanId = "starter") => { await sql("insert into frondsight.usage as u (workspace_id, day, events) values ($1, $2, $3) on conflict (workspace_id, day) do update set events = excluded.events", [workspace, today, events]); return (await previewChange(workspace, plan, "month")).warning; };
+    const warning = async (events: number, plan: PlanId = "starter", bytes = 0) => {
+      await sql("insert into frondsight.usage as u (workspace_id, day, events, bytes) values ($1, (now() at time zone 'UTC')::date, $2, $3) on conflict (workspace_id, day) do update set events = excluded.events, bytes = excluded.bytes", [workspace, events, bytes]);
+      return (await previewChange(workspace, plan, "month")).warning;
+    };
     expect(await warning(100_000)).toBeUndefined();
-    expect(await warning(212_345)).toBe(`This month has 212,345 events so far, and Starter includes 100,000. Events are taken in up to 300,000, and then again from ${next}.`);
-    expect(await warning(300_000)).toBe(`This month has 300,000 events so far, and Starter includes 100,000. Nothing more is taken in until ${next}.`);
+    expect(await warning(212_345)).toBe("212,345 events this month, and the plan Starter holds 100,000. Up to 300,000 are taken in, and nothing costs extra.");
+    expect(await warning(300_000)).toBe(`300,000 events this month, and the plan Starter holds 100,000. Nothing more is taken in until ${next}.`);
     expect(await warning(300_000, "scale")).toBeUndefined();
+    // Few of them can take up a lot of room.
+    expect(await warning(50_000, "starter", 700_000_000)).toBe(`What came in this month takes up 700 MB, and the plan Starter has room for 200 MB. Nothing more is taken in until ${next}.`);
     // Lifted, or with a gift that holds more, it fits.
     await sql("update frondsight.workspaces set lifted_until = now() + interval '1 day'");
-    expect(await warning(300_000)).toContain("up to 1,000,000");
+    expect(await warning(300_000)).toContain("Up to 1,000,000 are taken in");
     await sql("update frondsight.workspaces set gift_plan = 'scale'");
     expect(await warning(300_000)).toBeUndefined();
   });
@@ -1288,7 +1294,8 @@ describe("what a page says", () => {
   const growth = { workspace_id: "w", customer_id: "cus_1", subscription_id: "sub_1", checkout_id: null, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: days(20), cancel_at: null, past_due_since: null, checked_at: today };
   const begun = { ...bare, workspace_id: "w", customer_id: "cus_1", checkout_id: "cs_1", status: "none", checked_at: today };
   const rowOf = (workspace: object, bought?: object) => ({ ...(bought === begun ? begun : bought ? { ...growth, ...bought } : bare), ...made, ...workspace }) as unknown as WorkspaceRow;
-  const see = (workspace: object, bought?: object, events = 0, sells = true) => viewOf(rowOf(workspace, bought), [{ month: "2026-11", events: 90_000 }, { month: "2026-12", events }], sells, today);
+  const used = (events: number, more: Partial<Usage> = {}): Usage => ({ month: "2026-12", events, browser: 0, bytes: 0, browserBytes: 0, refused: 0, past: 0, pastBytes: 0, ...more });
+  const see = (workspace: object, bought?: object, events = 0, sells = true) => viewOf(rowOf(workspace, bought), used(events), Math.max(90_000, events), sells, today);
   const inTrial = { trial_ends_at: days(9) }, never = { trial_ends_at: null }, noTrial = { trial_ends_at: made.created_at }, suspended = { suspended_at: days(-1) };
 
   const portal = "[Invoices and payment] portal", has = "This is the plan you have.", tab = "/workspace/w?tab=plan", closes = "After that the reports close until an admin chooses a plan. Events are taken in until";
@@ -1397,8 +1404,33 @@ describe("what a page says", () => {
       { plan: "growth", interval: "month", name: "Growth", events: 500_000, price: 12, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: null },
     ]);
     // A month that has just begun says little, so the ones before count too.
-    const { offers } = viewOf(rowOf({}, {}), [{ month: "2026-10", events: 700_000 }, { month: "2026-11", events: 90_000 }, { month: "2026-12", events: 10 }], true, today);
-    expect(offers.filter(({ interval }) => interval === "month").map(({ current, small }) => [current, small])).toEqual([[false, "Your busiest month had 700,000 events."], [true, "Your busiest month had 700,000 events."], [false, null]]);
+    const small = (now: Usage, busiest: number) => viewOf(rowOf({}, {}), now, busiest, true, today).offers.filter(({ interval }) => interval === "month").map(({ current, small }) => [current, small]);
+    expect(small(used(10), 700_000)).toEqual([[false, "Your busiest month had 700,000 events."], [true, "Your busiest month had 700,000 events."], [false, null]]);
+    expect(small(used(10, { bytes: 1_100 * M }), 10)).toEqual([[false, "What came in this month takes up 1,100 MB, and this plan has room for 200 MB."], [true, "What came in this month takes up 1,100 MB, and this plan has room for 1,000 MB."], [false, null]]);
+  });
+
+  it("says what fills a month, and what is still taken in", async () => {
+    const says = (events: number, more: Partial<Usage>) => { const { month, banner } = viewOf(rowOf({}, {}), used(events, more), events, true, today); return [month!.text, month!.share, month!.over, month!.full, banner?.text === month!.text ? banner!.urgent : banner]; };
+    // Growth holds 500,000 events with 2 kB each, and stops at three times as much.
+    expect(says(100_000, { bytes: 200 * M })).toEqual(["100,000 of 500,000 events this month.", .2, false, false, null]);
+    expect(says(10, { bytes: 90 * M })).toEqual(["10 of 500,000 events this month.", .00002, false, false, null]);
+    expect(says(100_000, { bytes: 900 * M })).toEqual(["100,000 of 500,000 events this month, and 900 MB of 1,000 MB.", .9, false, false, null]);
+    expect(says(500_000, { bytes: 1_000 * M })).toEqual(["500,000 of 500,000 events this month.", 1, false, false, null]);
+    const takes = (size: string) => `What came in this month takes up ${size} MB, and the plan Growth has room for 1,000 MB.`;
+    expect(says(100_000, { bytes: 1_200 * M })).toEqual([`${takes("1,200")} Up to 3,000 MB are taken in, and nothing costs extra.`, 1, true, false, false]);
+    expect(says(100_000, { bytes: 3_000 * M, browserBytes: 2 })).toEqual([`${takes("3,000")} Visits are turned away until 1 Jan 2027.`, 1, true, true, true]);
+    expect(says(100_000, { bytes: 3_000 * M })).toEqual([`${takes("3,000")} Nothing more is taken in until 1 Jan 2027.`, 1, true, true, true]);
+    // What comes from servers goes on until it is that much by itself, by number and by size.
+    const many = "1,600,000 events this month, and the plan Growth holds 500,000.";
+    expect(says(1_600_000, { browser: 100_001 })).toEqual([`${many} Visits are turned away until 1 Jan 2027.`, 1, true, true, true]);
+    expect(says(1_600_000, { browser: 100_000 })).toEqual([`${many} Nothing more is taken in until 1 Jan 2027.`, 1, true, true, true]);
+    expect(says(1_600_000, { browser: 1_600_000, bytes: 3_100 * M, browserBytes: 100 * M })).toEqual([`${many} Nothing more is taken in until 1 Jan 2027.`, 1, true, true, true]);
+    // The same for a workspace that is there.
+    const workspace = await workspaceIn("active");
+    await sql("insert into frondsight.usage (workspace_id, day, events, bytes) values ($1, (now() at time zone 'UTC')::date, 7, $2)", [workspace, 1_200 * M]);
+    const view = await planView(workspace, "admin"), text = `${takes("1,200")} Up to 3,000 MB are taken in, and nothing costs extra.`;
+    expect([view.month!.events, view.month!.text, view.banner!.text]).toEqual([7, text, text]);
+    expect(await planBanner(workspace, "admin")).toEqual(view.banner);
   });
 
   it("does not depend on an address to write to", () => {

@@ -5,9 +5,10 @@ import { count, date, money } from "../format.ts";
 import { printable } from "../operator-notes.ts";
 import { billingReady, supportEmail } from "../operator.ts";
 import { fromMinor } from "../stripe/amounts.ts";
-import { usageByMonth } from "../usage/meter.ts";
-import { ceilingIn, standingOf, WORKSPACE, type BillingRow, type Standing, type State, type WorkspaceRow } from "../workspace/standing.ts";
+import { usageByMonth, usageOf, type Usage } from "../usage/meter.ts";
+import { standingOf, WORKSPACE, type BillingRow, type Standing, type State, type WorkspaceRow } from "../workspace/standing.ts";
 import { convertedAt, creditIn, firstPayment, inTime, isCancelled, lives, mayAsk, owes, runs, taxIn, timeOf, type Change } from "./billing.ts";
+import { monthOf, thePlan, tooLarge, type Month } from "./month.ts";
 import { planById, plans, type Interval, type PlanId } from "./plans.ts";
 import { stripe } from "./stripe.ts";
 
@@ -27,7 +28,6 @@ export interface Offer {
   /** "buy" leads to a checkout, "change" to a dialog that says what it costs. Null cannot be chosen now, and `note` says why. */ does: "buy" | "change" | null;
   note: string | null; /** Why it does not hold what this workspace takes in. */ small: string | null;
 }
-export interface Month { events: number; limit: number | null; /** How much of the plan is used, from 0 to 1. */ share: number | null; /** More than the plan holds. */ over: boolean; /** Nothing more is taken in. */ full: boolean; text: string }
 /** What is so, and one step to take. Only admins get the step. Viewers read in the text that an admin can take it. */
 export interface Banner { text: string; urgent: boolean; step: { label: string; href: string } | null }
 export interface PlanView {
@@ -36,8 +36,7 @@ export interface PlanView {
 }
 
 const day = (at: Date) => date(at, "UTC"), amount = (cents: number, currency: string) => money(fromMinor(cents, currency.toUpperCase()), currency.toUpperCase());
-/** "the plan Growth". One that is no longer sold keeps its numbers and has no name. */
-const thePlan = (id: string | null) => { const plan = planById(id); return plan ? `the plan ${plan.name}` : "the plan"; }, ThePlan = (id: string | null) => thePlan(id).replace("t", "T");
+const ThePlan = (id: string | null) => thePlan(id).replace("t", "T");
 
 /** What is so right after a moment when nobody does anything until then. `over` is for a plan that ends in it. */
 function afterwards(row: WorkspaceRow, at: Date, over: boolean, closed = false): string {
@@ -46,16 +45,6 @@ function afterwards(row: WorkspaceRow, at: Date, over: boolean, closed = false):
   if (then.state === "ended") return `After that the reports ${closed ? "stay closed" : "close"} until an admin chooses a plan. Events are taken in until ${day(then.stopsAt!)}, and what is stored is deleted on ${day(then.deletesAt!)}.`;
   if (then.state === "trial") return `After that the trial goes on until ${day(then.until!)}.`;
   return then.limit === null ? "After that everything stays open, without a limit." : `After that ${thePlan(then.plan)} counts, with ${count(then.limit)} events a month.`;
-}
-
-function monthOf(now: Standing, row: WorkspaceRow, { month, events }: { month: string; events: number }, at: Date): Month | null {
-  if (!now.collects) return null;
-  const { limit, state } = now, ceiling = ceilingIn(now, row, month), over = limit !== null && events > limit, full = ceiling !== null && events >= ceiling;
-  const much = `${count(events)} events this month, and ${state === "trial" ? "the trial" : thePlan(now.plan)} holds ${count(limit ?? 0)}.`;
-  return {
-    events, limit, over, full, share: limit === null ? null : Math.min(1, events / limit),
-    text: full ? `${much} Nothing more is taken in until ${day(new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)))}.` : over ? `${much} Up to ${count(ceiling!)} are taken in, and nothing costs extra.` : limit === null ? `${count(events)} events this month.` : `${count(events)} of ${count(limit)} events this month.`,
-  };
 }
 
 /** What happens to the data of a workspace whose time is over. */
@@ -78,11 +67,12 @@ function bannerOf(now: Standing, row: WorkspaceRow, owing: boolean, month: Month
 }
 
 const OPEN = { title: "No limit", facts: ["Everything is open here, and there is nothing to pay."] };
-/** Everything about one workspace. `row` is what `WORKSPACE` selects, `months` are the last ones with the running one at the end, and `sells` is whether there are plans at all. */
-export function viewOf(row: WorkspaceRow | undefined, months: { month: string; events: number }[], sells: boolean, at = new Date()): PlanView {
-  const now = standingOf(row, row, sells, at), { state, until } = now, locked = state === "suspended", nothing = { state, facts: [], month: null, offers: [], steps: [], banner: null };
-  if (!row || state === "closed") return { ...nothing, title: "This workspace no longer exists." };
-  const month = monthOf(now, row, months.at(-1) ?? { month: at.toISOString().slice(0, 7), events: 0 }, at), support = supportEmail();
+const GONE: PlanView = { state: "closed", title: "This workspace no longer exists.", facts: [], month: null, offers: [], steps: [], banner: null };
+/** Everything about one workspace. `row` is what `WORKSPACE` selects, `used` is the month that is running, `busiest` are the events of the one that had most lately, and `sells` is whether there are plans at all. */
+export function viewOf(row: WorkspaceRow | undefined, used: Usage, busiest: number, sells: boolean, at = new Date()): PlanView {
+  const now = standingOf(row, row, sells, at), { state, until } = now, locked = state === "suspended";
+  if (!row || state === "closed") return GONE;
+  const month = monthOf(now, row, used), support = supportEmail();
 
   // What is paid at Stripe can stand behind a larger gift or a suspension. It goes on there until somebody ends it.
   const paid = sells && lives(row) ? row : undefined, it = ThePlan(row.plan), ends = row.cancel_at, end = row.period_end ?? at, waits = row.status === "trialing", hidden = locked || now.gift;
@@ -115,17 +105,17 @@ export function viewOf(row: WorkspaceRow | undefined, months: { month: string; e
   if (runs(paid) && ends && !locked) step("keep", "Keep the plan", `${it} goes on. ${waits ? "The first payment is" : "It renews"} on ${day(end)}.`);
   if (sells && row.subscription_id && !owes(paid)) step("portal", "Invoices and payment");
 
-  const busiest = Math.max(0, ...months.map(({ events }) => events)), sold = sells && !locked && state !== "open" && !owes(paid) ? plans : [];
+  const sold = sells && !locked && state !== "open" && !owes(paid) ? plans : [];
   const offers = sold.flatMap(plan => (["month", "year"] as const).map((interval): Offer => {
     const current = !!paid && row.plan === plan.id && row.interval === interval && row.events === plan.events, first = firstPayment(row, plan, at);
     const [does, note]: [Offer["does"], string | null] = current ? [null, "This is the plan you have."] : paid ? (ends ? [null, "Keep your plan first, then you can change it."] : ["change", waits ? `Nothing is charged before ${day(end)}.` : null])
       : first === "never" ? [null, "You have as much for free."] : ["buy", first ? `Nothing is charged before ${day(first)}.` : "It is charged at once."];
-    return { plan: plan.id, interval, name: plan.name, events: plan.events, price: plan[interval], current, does, note, small: busiest > plan.events ? `Your busiest month had ${count(busiest)} events.` : null };
+    return { plan: plan.id, interval, name: plan.name, events: plan.events, price: plan[interval], current, does, note, small: busiest > plan.events ? `Your busiest month had ${count(busiest)} events.` : tooLarge(used.bytes, "this plan", plan.events) };
   }));
   return { state, title, facts: facts.filter(fact => fact !== null), month, offers, steps, banner: bannerOf(now, row, owes(paid), month, at) };
 }
 
-const rowsOf = (workspaceId: string, months: number) => Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageByMonth(workspaceId, months)]);
+const rowsOf = (workspaceId: string) => Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageOf(workspaceId)]);
 /** Viewers read what is so and who can do something about it, and get nothing to press. */
 function forRole(view: PlanView, role: Role): PlanView {
   const { banner } = view, label = banner?.step?.label;
@@ -135,14 +125,15 @@ function forRole(view: PlanView, role: Role): PlanView {
 /** For the Plan tab, from our own database only. */
 export async function planView(workspaceId: string, role: Role): Promise<PlanView> {
   if (!hosted()) return { state: "open", ...OPEN, month: null, offers: [], steps: [], banner: null };
-  const [row, months] = isUuid(workspaceId) ? await rowsOf(workspaceId, 3) : [undefined, []];
-  return forRole(viewOf(row, months, billingReady()), role);
+  if (!isUuid(workspaceId)) return GONE;
+  const [[row, used], months] = await Promise.all([rowsOf(workspaceId), usageByMonth(workspaceId, 3)]);
+  return forRole(viewOf(row, used, Math.max(0, ...months.map(({ events }) => events)), billingReady()), role);
 }
 /** For every page of a workspace. Nothing on an install that somebody runs for themselves, and nothing is asked there. */
 export async function planBanner(workspaceId: string, role: Role): Promise<Banner | null> {
   if (!hosted() || !isUuid(workspaceId)) return null;
-  const [row, months] = await rowsOf(workspaceId, 1);
-  return forRole(viewOf(row, months, billingReady()), role).banner;
+  const [row, used] = await rowsOf(workspaceId);
+  return forRole(viewOf(row, used, 0, billingReady()), role).banner;
 }
 
 /** What a change to this plan leads to, for the dialog that asks before anything happens. */

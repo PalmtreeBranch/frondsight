@@ -1,13 +1,14 @@
 import { isUuid, one, sql, tx } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
-import { count, date } from "../format.ts";
+import { date } from "../format.ts";
 import { Limiter, limits } from "../ingest/ratelimit.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, billingSettings, supportEmail } from "../operator.ts";
 import { usageOf } from "../usage/meter.ts";
-import { ceilingIn, forgetStanding, standingOf, WORKSPACE, type BillingRow, type WorkspaceRow } from "../workspace/standing.ts";
+import { forgetStanding, standingOf, WORKSPACE, type BillingRow, type WorkspaceRow } from "../workspace/standing.ts";
 import { workspaceById, type Workspace } from "../workspace/workspaces.ts";
+import { monthOf } from "./month.ts";
 import { planById, plans, type Interval, type Plan, type PlanId } from "./plans.ts";
 import { differences, lookupKey, soldFor } from "./prices.ts";
 import { canPass, isMissing, stripe, StripeError, type Params } from "./stripe.ts";
@@ -361,14 +362,11 @@ export async function previewChange(workspaceId: string, planId: PlanId, interva
     };
   });
 }
-/** What happens to the month that is running now with a plan that is smaller than its events. */
+/** What happens to the month that is running now, when it has too much for the plan. */
 async function tooSmall(workspaceId: string, plan: Plan): Promise<string | undefined> {
-  const now = new Date(), row = await one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), { events, month } = await usageOf(workspaceId, now);
-  if (!row) return undefined;
-  const next = standingOf(row, { ...row, plan: plan.id, events: plan.events, status: "active" }, true, now), ceiling = ceilingIn(next, row, month);
-  if (next.limit === null || ceiling === null || events <= next.limit) return undefined;
-  const first = date(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)), "UTC"), much = `This month has ${count(events)} events so far, and ${plan.name} includes ${count(plan.events)}.`;
-  return events >= ceiling ? `${much} Nothing more is taken in until ${first}.` : `${much} Events are taken in up to ${count(ceiling)}, and then again from ${first}.`;
+  const now = new Date(), [row, used] = await Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageOf(workspaceId, now)]);
+  const month = row && monthOf(standingOf(row, { ...row, plan: plan.id, events: plan.events, status: "active" }, true, now), row, used);
+  return month && (month.over || month.full) ? month.text : undefined;
 }
 
 /** Changes the plan to what was seen in the preview. Gives back an address when the payment needs something from the customer, and until it is paid nothing changes. */
