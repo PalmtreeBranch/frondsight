@@ -233,6 +233,10 @@ suite.skipIf(!/util-linux/.test(spawnSync("script", ["--version"], { encoding: "
     expect(said).toContain("> backups\n"); expect(said).not.toContain(KEY); expect(said).toContain("Taken, 12 characters."); expect(said).toContain("ended with 130"); expect(said).toMatch(/Stopped\. Every answer until here is in/);
     expect(said.split("ended with")[1]).toMatch(/ echo /); expect(said.split("ended with")[1]).toMatch(/ icanon /); expect(pad.value("BACKUP_S3_KEY")).toBe(KEY);
   });
+  it("takes nothing for an answer that was typed before the question was there", async () => {
+    const { said } = await pad.run(["setup", "address"], [[/^The address of the service/, program => { program.stdin!.write(`${NAME}\n`); setTimeout(() => program.stdin!.write("change\n"), 300); }], [/^Enter tries again.*What was typed before this question does not count\.$/, "later"]], 100);
+    expect(said).toContain("This stays open."); expect(pad.value("DOMAIN")).toBe(NAME);
+  });
   it("stays readable in a narrow window, and takes one line at a time", async () => {
     const { said } = await pad.run(["setup", "address"], [[/^The address of the service, without https:/, "\x1b[200~ https://Stats.Example.com/login \nanother.example.com\n\x1b[201~"], [/^Enter tries again/, "later"]], 34);
     expect(said).toMatch(/Several lines came at once\. Only \nthe first one was taken\./); expect(pad.value("DOMAIN")).toBe(NAME);

@@ -77,6 +77,13 @@ typed() {
     for sign in $'\e[200~' $'\e[201~' ' ' $'\t' $'\r' $'\xc2\xa0' $'\xe2\x80\x8b' $'\xe2\x80\x8e' $'\xe2\x80\x8f' $'\xef\xbb\xbf'; do ANSWER=${ANSWER#"$sign"}; ANSWER=${ANSWER%"$sign"}; done
   done
 }
+# What somebody has typed before a question was there cannot be the answer to it.
+early() {
+  local line some=''
+  [ -t 3 ] || return 0
+  while IFS= read -r -u 3 -t 0.05 line; do some+=$line; done
+  [ -z "$some" ] || tell "What was typed before this question does not count."
+}
 pasted() { [ -z "$MORE" ] || tell "Several lines came at once. Only the first one was taken."; }
 # What an arrow key leaves behind cannot be seen, and nobody would find it later.
 clean() { [[ "$ANSWER" != *[[:cntrl:]]* ]] || { tell "There was a key in it that leaves no letter, such as an arrow. Type it once more."; return 1; }; }
@@ -88,7 +95,7 @@ question() {
   local _
   for _ in 1 2 3; do
     tell "" "$1${2:+ [$2]}"
-    printf '> '; typed; pasted
+    early; printf '> '; typed; pasted
     ANSWER=${ANSWER:-${2:-}}
     [ -n "$ANSWER" ] || return 1
     if clean && "${3:-true}"; then return 0; fi
@@ -101,7 +108,7 @@ secretly() {
   local _
   for _ in 1 2 3; do
     tell "" "$1${2:+ [there already, Enter keeps it]}"
-    quiet; printf '(what you type is not shown) > '; typed; loud; say ""; pasted
+    quiet; early; printf '(what you type is not shown) > '; typed; loud; say ""; pasted
     if [ -z "$ANSWER" ]; then ANSWER=${2:-}; [ -n "$ANSWER" ]; return; fi
     if clean && "${3:-true}"; then tell "Taken, ${#ANSWER} characters."; return 0; fi
   done

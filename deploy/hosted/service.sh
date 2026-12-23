@@ -47,7 +47,7 @@ BEGUN=restore.begun REMOVALS=removals.json
 
 say() { printf '%s\n' "$@"; }
 fail() { say "$@" >&2; exit 1; }
-sure() { local answer=; printf '%s Write yes to go on: ' "$1" >&2; read -r -u 3 answer || say "" >&2; [ "$answer" = yes ]; }
+sure() { local answer=; early >&2; printf '%s Write yes to go on: ' "$1" >&2; read -r -u 3 answer || say "" >&2; [ "$answer" = yes ]; }
 secret() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 newer() { [ "$(printf '%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
 compose() { docker compose --progress quiet "$@"; }
