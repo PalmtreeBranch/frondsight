@@ -41,7 +41,7 @@ A link in an email leads past your website, and nobody knows a visit then. Send 
 
 ## Stripe's button or pricing table
 
-Both take the visit as `client-reference-id`. It has to be there when Stripe draws them, so make the element once your page has loaded:
+Both take the visit as `client-reference-id`, unless an id of yours stands there already. That one [finds the account](#a-checkout-that-your-server-makes), so leave it. The visit has to be there when Stripe draws them, so make the element once your page has loaded:
 
 ```html
 <div id="prices"></div>
@@ -95,7 +95,7 @@ In a plain form, a hidden field does the same. The script fills it in when the f
 </form>
 ```
 
-Then your server puts it into the checkout. At Stripe that is `client_reference_id`. Because the visit comes from a browser, look at it first: Stripe refuses a checkout with a value that it does not like, and then nobody can buy.
+Then your server puts it into the checkout. At Stripe that is `client_reference_id`. Because the visit comes from a browser, look at it first: Stripe refuses a checkout with a value that it does not like, and then nobody can buy. If an id of yours stands there already, leave it. FrondSight takes it for the id of the account, and that account knows its visits from [the call after sign-in](tracking.md#say-who-is-signed-in).
 
 ```js
 // JavaScript
@@ -251,5 +251,5 @@ FrondSight, our analytics, counts the visits of this project already. If this pr
 - A checkout that the server makes: send the visit along when the checkout starts. A plain form takes it in <input type="hidden" name="frondsight_visit">, which the script fills. Pass it on as client_reference_id at Stripe, as frondsight_visit in the metadata at Polar, Dodo Payments and Creem, and in custom_data at Paddle.
 - A window of Paddle over the page: customData: { frondsight_visit: window.frondsight?.visit ?? null }.
 - Whoever is signed in when they pay: put the id of their account into the same metadata as account_id. With Stripe Elements and a PaymentIntent, that is what ties the payment to them.
-Leave the field out when there is no visit, and pass on only what matches /^fs_visit_[\w-]{8,40}$/. A purchase must never fail or wait because of FrondSight. Leave what other tools write into a checkout, such as datafast_visitor_id. Never print a key, and never put a name or an email address into the metadata. At the end make a purchase in the sandbox of the payment provider, and show me that the checkout carries the visit.
+Leave the field out when there is no visit, and pass on only what matches /^fs_visit_[\w-]{8,40}$/. A purchase must never fail or wait because of FrondSight. Never write over what a checkout carries already, such as an id of ours in client_reference_id, or datafast_visitor_id from another tool. Never print a key, and never put a name or an email address into the metadata. At the end make a purchase in the sandbox of the payment provider, and show me that the checkout carries the visit.
 ```
