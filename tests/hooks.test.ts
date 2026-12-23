@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fill, type Values } from "../lib/alerts/fill.ts";
 import type { Outside } from "../lib/core/outside.ts";
-import { addHook, changeHook, listHooks, removeHook, renewSecret, sendToHook, testHook, type By, type Delivery } from "../lib/hooks/hooks.ts";
+import { addHook, changeHook, hooksOf, listHooks, removeHook, renewSecret, sendToHook, testHook, type By, type Delivery } from "../lib/hooks/hooks.ts";
 import { readHook, sendChat } from "../lib/hooks/send.ts";
 import { slackBody, teamsBody, discordBody, ownBody, type Note } from "../lib/hooks/shapes.ts";
 import { openChats, type Channel } from "./chat-services.ts";
@@ -273,6 +273,19 @@ describe("the list of a site", () => {
     next.secret = changed.secret;
     expect(await testHook(site, hook.id)).toMatchObject({ ok: true, status: 204, text: "hooks.example.com took the test." });
     expect(await sendToHook("s1", hook.id, note(), what())).toMatchObject({ state: "sent" });
+  });
+  it("says who put each address there, because it goes on getting messages when they leave", async () => {
+    const { site, by, hooks: [hook, other] } = await set(own(), own()), sam = await makeMember("sam@example.com", "admin", site.workspace_id), makers = async () => (await listHooks("s1")).map(one => [one.name, one.madeBy, one.maker]);
+    await changeHook("s1", hook.id, { id: sam.id, admin: true }, { name: "Till" });
+    expect(await makers()).toEqual([["Till", by.id, "jo@example.com"], [other.name, by.id, "jo@example.com"]]);
+    // Whoever puts in another address has it from then on.
+    expect((await changeHook("s1", hook.id, { id: sam.id, admin: true }, { address: own().url })).hook.madeBy).toBe(sam.id);
+    await makeSite("s2", { workspace_id: site.workspace_id, name: "Blog" }); await addHook("s2", by, { address: chats.slack().url });
+    await makeSite("s3"); await addHook("s3", by, { address: own().url });
+    expect(await hooksOf(site.workspace_id)).toEqual([{ id: hook.id, name: "Till", kind: "own", host: "hooks.example.com", site_id: "s1", site: "Shop", made_by: sam.id }, expect.objectContaining({ id: other.id, made_by: by.id }), expect.objectContaining({ name: "Slack", kind: "slack", host: "hooks.slack.com", site: "Blog" })]);
+    await sql("update frondsight.sites set closed_at = now() where id = 's2'"); expect(await hooksOf(site.workspace_id)).toHaveLength(2);
+    await sql("delete from frondsight.workspace_members where member_id = $1", [sam.id]); expect((await makers())[0]).toEqual(["Till", sam.id, null]);
+    await sql("delete from frondsight.members where id = $1", [sam.id]); expect(await listHooks("s1")).toMatchObject([{ name: "Till", madeBy: null, maker: null, enabled: true }, { maker: "jo@example.com" }]);
   });
   it("says so when APP_SECRET is another one", async () => {
     const { hooks: [hook], site } = await set(own());

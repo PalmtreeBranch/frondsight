@@ -19,11 +19,12 @@ export interface Hook {
   id: string; name: string; kind: Kind; /** All that is shown of the address. */ host: string; enabled: boolean;
   /** It took a message at least once. Before that it gets nothing but tests, so nobody can have us call a stranger all day. */ works: boolean;
   lastAt: Date | null; failingSince: Date | null; /** What went wrong the last time, in our words. */ error: string | null; createdAt: Date;
+  /** Who put the address there. Empty when their account is gone. */ madeBy: string | null;
 }
 /** Who does it. On an install of one's own only an admin may name an address inside the own network. */
 export interface By { id: string; admin: boolean }
 
-interface Row { id: string; site_id: string; name: string; url_enc: string; secret_enc: string; enabled: boolean; failing_since: Date | null; last_at: Date | null; last_error: string | null; created_at: Date }
+interface Row { id: string; site_id: string; name: string; url_enc: string; secret_enc: string; enabled: boolean; failing_since: Date | null; last_at: Date | null; last_error: string | null; created_by: string | null; created_at: Date }
 const ask = async <T>(db: Queryable, text: string, values: unknown[]) => (await db.query(text, values)).rows as T[];
 /** Behind the address stands whether an admin vouched for it. An address has no spaces. */
 const open = (row: Pick<Row, "url_enc">) => { const [url, inside] = (decrypt(row.url_enc) ?? "").split(" "); return { url, inside: inside === "inside" }; };
@@ -32,9 +33,15 @@ function shape(row: Row): Hook {
   let to: Address | undefined;
   const { url } = open(row);
   try { to = readHook(url); } catch { /* It says so below. */ }
-  return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at };
+  return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at, madeBy: row.created_by };
 }
-export const listHooks = async (siteId: string): Promise<Hook[]> => (await sql<Row>("select * from frondsight.hooks where site_id = $1 order by created_at, id", [siteId])).map(shape);
+/** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they are in the workspace. */
+export const listHooks = async (siteId: string): Promise<(Hook & { maker: string | null })[]> => (await sql<Row & { maker: string | null }>(`select h.*, m.email as maker from frondsight.hooks h join frondsight.sites s on s.id = h.site_id
+  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
+export interface MadeHook { id: string; name: string; kind: Kind; host: string; site_id: string; site: string; made_by: string | null }
+/** The addresses of all sites of a workspace. They go on getting messages when whoever put them there goes, so the question before that names them beside the keys. */
+export const hooksOf = async (workspaceId: string): Promise<MadeHook[]> => (await sql<Row & { site: string }>("select h.*, s.name as site from frondsight.hooks h join frondsight.sites s on s.id = h.site_id where s.workspace_id = $1 and s.closed_at is null order by s.created_at, s.id, h.created_at, h.id", [workspaceId]))
+  .map(row => { const { id, name, kind, host, madeBy } = shape(row); return { id, name, kind, host, site_id: row.site_id, site: row.site, made_by: madeBy }; });
 
 /** The address, once it is known that this person may have it called. */
 async function allowed(address: unknown, by: By): Promise<Address & { stored: string }> {
@@ -83,9 +90,9 @@ export async function changeHook(siteId: string, id: string, by: By, change: { n
     const [row] = await ask<Row>(db, "select * from frondsight.hooks where site_id = $1 and id = $2 for update", [siteId, id]);
     if (!row) throw missing();
     const other = to && open(row).url !== to.url, secret = other && to.kind === "own" && shape(row).kind !== "own" ? newSecret() : null, on = change.enabled ?? (other ? true : null);
-    const [now] = await ask<Row>(db, `update frondsight.hooks set name = coalesce($3, name), url_enc = coalesce($4, url_enc), secret_enc = coalesce($5, secret_enc), enabled = coalesce($6, enabled), last_at = case when $7 then null else last_at end,
+    const [now] = await ask<Row>(db, `update frondsight.hooks set name = coalesce($3, name), url_enc = coalesce($4, url_enc), secret_enc = coalesce($5, secret_enc), enabled = coalesce($6, enabled), last_at = case when $7 then null else last_at end, created_by = case when $7 then $8::uuid else created_by end,
         failing_since = case when $7 or ($6 and not enabled) then null else failing_since end, last_error = case when $7 or ($6 and not enabled) then null else last_error end where site_id = $1 and id = $2 returning *`,
-      [siteId, id, name, to ? to.stored : null, secret && encrypt(secret), on, Boolean(other)]);
+      [siteId, id, name, to ? to.stored : null, secret && encrypt(secret), on, Boolean(other), by.id]);
     return { hook: shape(now), ...(secret ? { secret } : {}) };
   });
 }
