@@ -5,6 +5,7 @@ import { at, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, w
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { pool } from "../lib/core/db.ts";
 import { withLease } from "../lib/core/lease.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { tellOperator } from "../lib/operator-notes.ts";
 import { careForWorkspaces } from "../lib/workspace/care.ts";
 import { closeOver, closeSite, closeWorkspace, LONG, removeClosed, reopenSite, reopenWorkspace } from "../lib/workspace/close.ts";
@@ -527,6 +528,13 @@ describe("closing by a person", () => {
     const id = await workspaceIn("past_due", old); stripe.plans.set(id, { status: "past_due", past_due_since: before(3) }); await closeWorkspace(id); expect(stripe.told).toEqual(["checkout", "cancel", "end"]); expect((await row(id)).status).toBe("canceled");
   });
   it("says nothing of a plan that there never was", async () => { const id = await workspaceIn("trial"); await join(id); await closeWorkspace(id); expect(box.letters[0].text).toContain('We deleted the workspace "Acme"'); expect(box.letters[0].text).not.toContain("Its plan"); });
+  it("closes every site at once, stops what is read for each of them, and opens all of them again", async () => {
+    const id = await workspaceIn("ended"), sites = ["s1", "s2", "s3"], there = async () => (await Promise.all(sites.map(site => siteById(site)))).filter(Boolean).length, reads = () => sql("select s.version, c.connected_at from frondsight.sources s join frondsight.stripe_connections c using (site_id) order by site_id");
+    for (const site of sites) { await makeSite(site, { workspace_id: id }); await insert("sources", { site_id: site, name: "x", url_env: "SOURCE_X_URL", mapping: "{}" }); await insert("stripe_connections", { site_id: site, key_enc: "x", key_end: "x", heard_at: NOW }); }
+    const before = await reads(); expect(await there()).toBe(3); await closeWorkspace(id); expect(await there()).toBe(0);
+    expect((await reads()).map((read, i) => [read.version - before[i].version, read.connected_at > before[i].connected_at])).toEqual(sites.map(() => [1, true]));
+    await reopenWorkspace(id); expect(await there()).toBe(3);
+  });
   it("closes nothing while Stripe cannot be reached, whichever step it is, and can then be done again", async () => {
     for (const step of ["checkout", "cancel", "end"]) {
       const id = await workspaceIn("past_due", old); stripe.plans.set(id, { status: "past_due", past_due_since: before(3) }); stripe.before = async what => { if (what === step) throw new Error("Stripe does not answer right now. Try again in a few minutes."); };
