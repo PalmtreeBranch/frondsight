@@ -1697,6 +1697,8 @@ describe("what is paid, in words", () => {
     expect(await paymentsOf(workspace)).toMatchObject({ costs: "EUR 9.99 every 3 months, without tax", next: `The next payment is EUR 9.99 on ${on(ends(sub))}.` });
     // Some currencies have no cents, and some have a thousand.
     for (const [currency, costs] of [["jpy", "JPY 999 every 3 months, without tax"], ["kwd", "KWD 0.999 every 3 months, without tax"]]) { price.currency = currency; expect((await paymentsOf(workspace))!.costs).toBe(costs); }
+    // Whoever makes one in the Dashboard can put the tax into it, or leave that open.
+    for (const [behavior, costs] of [["inclusive", "EUR 9.99 every 3 months, including tax"], ["unspecified", "EUR 9.99 every 3 months"]]) { Object.assign(price, { currency: "eur", tax_behavior: behavior }); expect((await paymentsOf(workspace))!.costs).toBe(costs); }
     price.unit_amount = null;
     expect((await paymentsOf(workspace))!.costs).toBeNull();
   });

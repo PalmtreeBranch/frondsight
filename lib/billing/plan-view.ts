@@ -148,7 +148,7 @@ export function changeInWords(change: Change, planId: PlanId, interval: Interval
 
 /** What only Stripe knows about the money. */
 export interface Payments {
-  /** Such as "EUR 12 a month, without tax". It is what was bought, which can be another price than the one that is sold today. */ costs: string | null;
+  /** Such as "EUR 12 a month, without tax". It is what was bought, which can be another price than the one that is sold today, also one that the operator made by hand. */ costs: string | null;
   /** When the next payment is and how much, in whole sentences. Without a plan that runs it is the credit that is left, when there is some. */ next: string | null;
   /** Something that Stripe waits for, and the page where it is paid. */ waits: { text: string; address: string } | null;
 }
@@ -165,12 +165,12 @@ async function leftFor(row: BillingRow): Promise<Payments | undefined> {
   return balance < 0 ? { costs: null, next: `${amount(-balance, currency)} of credit is left over. It counts towards your next plan.`, waits: null } : undefined;
 }
 async function paymentsAt(row: BillingRow): Promise<Payments> {
-  const sub = await stripe.get(`/v1/subscriptions/${row.subscription_id}`, { expand: ["latest_invoice"] }), item = sub.items.data[0], { unit_amount, currency, recurring: every } = item.price;
+  const sub = await stripe.get(`/v1/subscriptions/${row.subscription_id}`, { expand: ["latest_invoice"] }), item = sub.items.data[0], { unit_amount, currency, recurring: every, tax_behavior } = item.price;
   const open = sub.latest_invoice?.status === "open" && (sub.pending_update || owes(sub)) ? sub.latest_invoice : undefined, left = open && amount(open.amount_remaining, open.currency);
   const coming = runs(sub) && !isCancelled(sub) ? withHeld(await stripe.post("/v1/invoices/create_preview", { customer: row.customer_id!, subscription: sub.id }), open) : undefined;
   const tax = coming ? taxIn(coming) : 0, credit = coming ? creditIn(coming) : 0, wanted = planById(sub.pending_update?.subscription_items?.[0]?.price?.metadata?.plan);
   return {
-    costs: unit_amount === null || !every ? null : `${amount(unit_amount, currency)} ${every.interval_count === 1 ? `a ${every.interval}` : `every ${every.interval_count} ${every.interval}s`}, without tax`,
+    costs: unit_amount === null || !every ? null : `${amount(unit_amount, currency)} ${every.interval_count === 1 ? `a ${every.interval}` : `every ${every.interval_count} ${every.interval}s`}${{ exclusive: ", without tax", inclusive: ", including tax" }[tax_behavior as string] ?? ""}`,
     next: !coming ? null : [`The ${sub.status === "trialing" ? "first" : "next"} payment is ${amount(coming.amount_due, coming.currency)} on ${day(timeOf(item.current_period_end)!)}${credit > 0 ? `, after ${amount(credit, coming.currency)} of credit` : tax > 0 ? `, including ${amount(tax, coming.currency)} of tax` : ""}.`, convertedAt(sub)].filter(Boolean).join(" "),
     waits: !open?.hosted_invoice_url ? null : { address: open.hosted_invoice_url, text: sub.pending_update ? `The change${wanted ? ` to ${wanted.name}` : ""} waits for a payment of ${left}. Until it is paid nothing changes, and after ${day(timeOf(sub.pending_update.expires_at)!)} it is dropped.` : `${left} is still open.` },
   };
