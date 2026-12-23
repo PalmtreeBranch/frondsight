@@ -18,12 +18,14 @@ import { plural } from "@/lib/core/sites.ts";
 import { dateTime } from "@/lib/format.ts";
 import { accountName } from "@/lib/names.ts";
 import { openPage } from "@/lib/page.ts";
-import { known } from "@/lib/query/known.ts";
+import { known, type Known } from "@/lib/query/known.ts";
 
 export const metadata: Metadata = { title: "Alerts" };
+/** Whoever cannot write an alert needs no names to choose from, and does not have to wait until they are looked up. */
+const NOTHING: Known = { events: [], pages: [], counts: {} };
 export default async function Alerts({ params }: { params: Promise<{ site: string }> }) {
   const { site, member } = await openPage(params), nouns = plural(site.account_noun), rules = await listRules(site.id), admin = member.role === "admin";
-  const [names, stale, waiting, people, fired] = await Promise.all([known(site.id), staleSource(site.id), waitingRules(site, rules), hosted() ? readers(site) : null,
+  const [names, stale, waiting, people, fired] = await Promise.all([admin ? known(site.id) : NOTHING, staleSource(site.id), waitingRules(site, rules), hosted() ? readers(site) : null,
     sql(`select f.id, f.account_id, f.fired_at, f.delivered_at, f.last_error, f.fired_at < now() - interval '1 day' as given_up, r.id as rule, r.name, a.props from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id
       left join frondsight.accounts a on a.site_id = r.site_id and a.id = f.account_id where r.site_id = $1 order by f.fired_at desc limit 50`, [site.id])]);
   // Whoever was chosen can have left the workspace since.

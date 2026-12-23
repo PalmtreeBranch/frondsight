@@ -111,6 +111,12 @@ it("keeps the words about alerts on an install of one's own", async () => {
   const text = "Alerts have nowhere to go Until there is a Slack webhook or an email address, they are only listed here."; expect(await read(ann, Alerts)).toContain(`${text} Choose where they go`); expect(await read(vic, Alerts)).toContain(text); expect(await read(vic, Alerts)).not.toContain("Ask ");
 });
 
+it("keeps every alert in its place when one is turned off", async () => {
+  await open(); const at = inDays(-1); for (const name of ["One", "Two", "Three"]) await insert("alert_rules", { site_id: "s1", name, kind: "quiet", config: { event: { event: "call" }, days: 20 }, created_at: at });
+  const order = async () => (await listRules("s1")).map(rule => rule.id), before = await order();
+  for (const id of before) { await sql("update frondsight.alert_rules set enabled = not enabled where id = $1", [id]); expect(await order()).toEqual(before); }
+});
+
 it("leads to settings that exist", () => {
   const root = join(import.meta.dirname, ".."), files = ["app", "components", "lib"].flatMap(folder => readdirSync(join(root, folder), { recursive: true, encoding: "utf8" }).filter(name => /\.tsx?$/.test(name)).map(name => readFileSync(join(root, folder, name), "utf8")));
   const tabs = [...readFileSync(join(root, "app/[site]/settings/page.tsx"), "utf8").match(/const TABS = .*/)![0].matchAll(/value: "([^"]+)"/g)].map(match => match[1]), linked = files.flatMap(text => [...text.matchAll(/settings\?tab=([a-z]+)/g)].map(match => match[1]));
