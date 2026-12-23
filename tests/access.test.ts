@@ -44,7 +44,7 @@ const world = globalThis as unknown as { __frondsightOutside?: Outside };
 beforeEach(async () => { await reset(); world.__frondsightOutside = { instead: () => "http://127.0.0.1:9", wait: async () => {} }; });
 afterEach(() => { off(); off = () => {}; delete world.__frondsightOutside; });
 afterAll(stop);
-const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", onlyAdmin = "Only an admin can do this.";
+const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", onlyAdmin = /^Only an (editor or an )?admin can do this\.$/;
 const JUNK = ["x", "", "x".repeat(10_000), "\0", NaN, undefined, null, {}, ["x"], 7] as string[];
 
 type Home = Awaited<ReturnType<typeof fill>>;

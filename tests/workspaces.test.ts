@@ -11,6 +11,7 @@ import { createKey as makeKey, createSite, deleteSite, saveFunnel, saveRule, sav
 import { lookAtSource, saveSource, syncNow, testSource } from "../app/actions/sources.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
+import type { Right } from "../lib/auth/roles.ts";
 import { currentMember } from "../lib/auth/session.ts";
 import { tx } from "../lib/core/db.ts";
 import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
@@ -176,6 +177,14 @@ describe("the way in", () => {
     await sql("delete from frondsight.workspace_members where workspace_id = $1", [one]); await expect(site(me, "s1")).rejects.toThrow(noSite); expect((await site(me, "s2")).site.id).toBe("s2");
     // Being an admin somewhere is no right of its own, so nothing about it stands in the session.
     await sql("update frondsight.workspace_members set role = 'admin'"); expect(await me.run(currentMember)).not.toHaveProperty("role");
+  });
+  it("asks for a right as well, and says who has it", async () => {
+    const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "viewer", id)); await makeSite("s1", { workspace_id: id });
+    const may = async (role: string, ...rights: Right[]) => { await sql("update frondsight.workspace_members set role = $1", [role]); const said: string[] = []; for (const right of rights) said.push(await site(jo, "s1", right).then(found => found.member.role, error => (error as Error).message)); return said; };
+    const some = "Only an editor or an admin can do this.", one = "Only an admin can do this.";
+    expect(await may("viewer", "read", "money", "manage", "share", "erase", "plan")).toEqual(["viewer", "viewer", some, some, one, one]);
+    expect(await may("editor", "manage", "share", "erase", "people")).toEqual(["editor", "editor", one, one]); await expect(site(jo, "s1", "admin")).rejects.toThrow(one); await expect(workspace(jo, id, "plan")).rejects.toThrow(one);
+    expect(await may("admin", "manage", "erase", "plan")).toEqual(["admin", "admin", "admin"]);
   });
   it("is shut while a workspace is locked, except for what still has to be possible, and for good once it is closed", async () => {
     const jo = await signedIn(await makeMember("jo@example.com", "admin", null)); const texts: Record<string, RegExp> = { ended: /^The trial of this workspace has ended\./, new: /^This workspace has no plan yet\./, suspended: /^This workspace is suspended\./ };
