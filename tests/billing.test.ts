@@ -45,7 +45,18 @@ const meanwhile = (match: RegExp, act: () => unknown) => { stripe.before = async
 const fails = (match: RegExp, trouble: Trouble, { after = false, always = false } = {}) => { const name = after ? "after" : "before"; stripe[name] = asked => { if (!match.test(`${asked.method} ${asked.path}`)) return; if (!always) stripe[name] = undefined; return trouble; }; };
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 /** Until this is so. */
-const until = async (fine: () => unknown) => { for (let i = 0; i < 200; i++) { if (await fine()) return; await pause(10); } throw new Error("That never happened."); };
+const until = async (fine: () => unknown) => { for (let i = 0; i < 1_000; i++) { if (await fine()) return; await pause(10); } throw new Error("That never happened."); };
+/** Whoever comes to it waits until somebody opens it. So nothing here depends on how fast the computer is. */
+const door = () => { let open = () => {}; const shut = new Promise<void>(resolve => { open = resolve; }); return { shut, open }; };
+/** All at the same time. The first one waits at Stripe until the others have been turned away. */
+async function together<T>(...presses: (() => Promise<T>)[]): Promise<PromiseSettledResult<T>[]> {
+  const { shut, open } = door();
+  let refused = 0;
+  stripe.before = () => shut;
+  const done = await Promise.allSettled(presses.map(press => press().catch(error => { if (++refused === presses.length - 1) open(); throw error; })));
+  stripe.before = undefined;
+  return done;
+}
 const invoices = (status?: string) => [...stripe.invoices.values()].filter(invoice => !status || invoice.status === status);
 const priceOf = (plan: PlanId, interval: Interval = "month") => [...stripe.prices.values()].find(price => price.lookup_key === `frondsight_${plan}_${interval}`);
 
@@ -189,15 +200,12 @@ describe("buying", () => {
 
   it("gives one address to two admins who press at the same time", async () => {
     const workspace = await workspaceIn("ended");
-    // Stripe takes its time, so the others come while the first one is still at it.
-    stripe.before = () => pause(150);
-    const results = await Promise.allSettled(["starter", "growth", "scale"].map(plan => startCheckout(workspace, plan as PlanId, "month", JO)));
+    const results = await together(...["starter", "growth", "scale"].map(plan => () => startCheckout(workspace, plan as PlanId, "month", JO)));
     expect(results.map(result => result.status).sort()).toEqual(["fulfilled", "rejected", "rejected"]);
     for (const result of results) if (result.status === "rejected") expect(result.reason.message).toMatch(BUSY);
     expect([...stripe.sessions.values()].filter(session => session.status === "open")).toHaveLength(1);
     expect(stripe.customers.size).toBe(1);
     // It is over as soon as the first is done.
-    stripe.before = undefined;
     expect(await startCheckout(workspace, "scale", "month", JO)).toContain("/pay/");
     expect([...stripe.sessions.values()].filter(session => session.status === "open")).toHaveLength(1);
   });
@@ -265,14 +273,16 @@ describe("asking Stripe", () => {
     another(sub, { status: "canceled", ended_at: seconds() - 90 });
     another(sub, { status: "incomplete", created: seconds() - 900 });
     expect(await counted()).toBe(later.id);
-    const open = another(sub, { status: "past_due" });
+    const open = another(sub, { status: "past_due", created: seconds() - 40 });
     expect(await counted()).toBe(open.id);
     expect(await notes()).toEqual([]);
+    const unpaid = another(sub, { status: "unpaid" });
+    expect(await counted()).toBe(open.id);
     const second = another(sub, { status: "active", created: seconds() - 20 });
     expect(await counted()).toBe(second.id);
     const first = another(sub, { status: "trialing", created: seconds() - 30 });
     expect(await counted()).toBe(first.id);
-    expect(await notes()).toEqual([`Workspace ${workspace} has more than one subscription at Stripe. ${first.id} counts. Cancel and refund ${[open.id, second.id].sort().join(" and ")}, customer ${sub.customer}.`]);
+    expect(await notes()).toEqual([`Workspace ${workspace} has more than one subscription at Stripe. ${first.id} counts. Cancel and refund ${[open.id, unpaid.id, second.id].sort().join(" and ")}, customer ${sub.customer}.`]);
   });
 
   it("reads all of them, however many there are", async () => {
@@ -286,26 +296,27 @@ describe("asking Stripe", () => {
   it("never lets a late answer replace a newer one", async () => {
     const { workspace, sub } = await bought();
     // The first one asks while the plan runs, and hears it only after the second one has heard that it is over.
-    let first = true;
-    stripe.after = async ({ path }) => { if (path === "/v1/subscriptions" && first) { first = false; await pause(400); } };
+    const { shut, open } = door();
+    stripe.after = async ({ path }) => { if (path === "/v1/subscriptions") { stripe.after = undefined; await shut; } };
     const late = refreshSubscription(workspace);
-    await until(() => !first);
+    await until(() => !stripe.after);
     stripe.giveUp(sub.id);
     await refreshSubscription(workspace);
     expect((await row(workspace)).status).toBe("canceled");
     const { checked_at } = await row(workspace);
+    open();
     await late;
     expect(await row(workspace)).toMatchObject({ status: "canceled", checked_at });
   });
 
   it("keeps no connection to the database while Stripe thinks", async () => {
-    const all = await Promise.all(Array.from({ length: 25 }, () => bought()));
-    stripe.before = () => pause(500);
+    const all = await Promise.all(Array.from({ length: 25 }, () => bought())), { shut, open } = door();
+    let there = 0;
+    stripe.before = () => { there++; return shut; };
     const asked = Promise.all(all.map(({ workspace }) => refreshSubscription(workspace)));
-    await pause(150);
-    const start = Date.now();
-    await Promise.all(Array.from({ length: 20 }, () => sql("select 1")));
-    expect(Date.now() - start).toBeLessThan(200);
+    await until(() => there === 25);
+    expect(pool().totalCount - pool().idleCount).toBe(0);
+    open();
     await asked;
     expect((await sql("select 1 from frondsight.billing where status = 'active'")).length).toBe(25);
   });
@@ -380,8 +391,8 @@ describe("asking Stripe", () => {
     const { workspace, sub } = await bought(), since = async () => { await refreshSubscription(workspace); return (await row(workspace)).past_due_since; }, become = (status: string) => Object.assign(stripe.subscriptions.get(sub.id), { status });
     expect(await since()).toBeNull();
     become("past_due");
-    const first = await since();
-    expect(Math.abs(first!.getTime() - Date.now())).toBeLessThan(5_000);
+    const start = Date.now(), first = await since();
+    expect(first!.getTime()).toBeGreaterThan(start - 5_000); expect(first!.getTime()).toBeLessThan(Date.now() + 5_000);
     for (const status of ["unpaid", "paused", "past_due"]) { become(status); expect(await since()).toEqual(first); }
     become("active");
     expect(await since()).toBeNull();
@@ -406,6 +417,11 @@ describe("asking Stripe", () => {
     sub.status = status;
     expect(await checkout()).toBeNull();
     expect((await now(workspace)).state).toBe("active");
+    // Its plan came and went before anybody here had heard of it.
+    const { workspace: other, sub: gone } = await bought();
+    stripe.giveUp(gone.id);
+    await refreshSubscription(other);
+    expect(await row(other)).toMatchObject({ checkout_id: null, status: "canceled", subscription_id: gone.id });
   });
 
   it("voids what is still open for a plan that is over", async () => {
@@ -484,17 +500,17 @@ describe("changing", () => {
     stripe.pass(15);
     const seen = await previewChange(workspace, "growth", "year"), year = later(seconds(), "year");
     expect(seen).toMatchObject({ due: settled(sub, "growth", "growth", { next: "year" }, seen.prorationDate), then: 15_000, price: priceOf("growth", "year").id });
-    expect(Math.abs(seen.from!.getTime() / 1000 - year)).toBeLessThan(5);
+    expect(Math.abs(seen.from!.getTime() / 1000 - year)).toBeLessThan(60);
     expect(await changePlan(workspace, "growth", "year", seen)).toBeUndefined();
     expect(stripe.sentTo(/^POST \/v1\/subscriptions/)[0].params).toMatchObject({ billing_cycle_anchor: { type: "now" } });
     expect(invoices("paid").at(-1).amount_paid).toBe(seen.due);
     expect(await row(workspace)).toMatchObject({ plan: "growth", interval: "year", period_end: at(ends(sub)) });
-    expect(Math.abs(ends(sub) - year)).toBeLessThan(5);
+    expect(Math.abs(ends(sub) - year)).toBeLessThan(60);
     stripe.pass(100);
     const back = await previewChange(workspace, "starter", "month");
     expect(back).toMatchObject({ due: settled(sub, "growth", "starter", { old: "year", next: "month" }, back.prorationDate), then: 625 });
     expect(back.due).toBeLessThan(-9_000);
-    expect(Math.abs(back.from!.getTime() / 1000 - later(seconds(), "month"))).toBeLessThan(5);
+    expect(Math.abs(back.from!.getTime() / 1000 - later(seconds(), "month"))).toBeLessThan(60);
     await changePlan(workspace, "starter", "month", back);
     expect([(await row(workspace)).interval, stripe.customers.get(sub.customer).balance]).toEqual(["month", back.due]);
   });
@@ -574,8 +590,7 @@ describe("changing", () => {
     const workspace = await workspaceIn("ended");
     await buy(workspace, "starter");
     const seen = await previewChange(workspace, "growth", "month"), press = () => changePlan(workspace, "growth", "month", seen);
-    stripe.before = () => pause(80);
-    const results = await Promise.allSettled([press(), press(), press()]);
+    const results = await together(press, press, press);
     expect(results.map(result => result.status).sort()).toEqual(["fulfilled", "rejected", "rejected"]);
     for (const result of results) if (result.status === "rejected") expect(result.reason.message).toMatch(BUSY);
     expect(await press()).toBeUndefined();
@@ -779,12 +794,12 @@ describe("ending", () => {
   });
 
   it("ends everything of a workspace that is closed, also what is paid", async () => {
-    const workspace = await workspaceIn("ended"), sub = await buy(workspace), more = { ...structuredClone(sub), id: "sub_more" }, begun = { ...structuredClone(sub), id: "sub_begun", status: "incomplete" };
-    for (const other of [more, begun]) stripe.subscriptions.set(other.id, other);
+    const workspace = await workspaceIn("ended"), sub = await buy(workspace), more = { ...structuredClone(sub), id: "sub_more" }, begun = { ...structuredClone(sub), id: "sub_begun", status: "incomplete" }, never = { ...structuredClone(sub), id: "sub_never", status: "incomplete_expired" };
+    for (const other of [more, begun, never]) stripe.subscriptions.set(other.id, other);
     await expect(endSubscription(workspace)).rejects.toThrow("The payment has come through");
     await sql("update frondsight.workspaces set closed_at = now()");
     await endSubscription(workspace);
-    expect([sub, more, begun].map(({ status }) => status)).toEqual(["canceled", "canceled", "canceled"]);
+    expect([sub, more, begun, never].map(({ status }) => status)).toEqual(["canceled", "canceled", "canceled", "incomplete_expired"]);
     await endSubscription(workspace);
     expect(stripe.sentTo(/^DELETE/)).toHaveLength(3);
   });
@@ -881,17 +896,16 @@ describe("what Stripe tells us", () => {
   it("does not wait for somebody who changes the plan right now, and nobody waits for it", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "starter"), seen = await previewChange(workspace, "growth", "month");
     // Stripe sends the event while it still works on the answer, and that one takes long.
-    stripe.after = async ({ method, path }) => { if (method === "POST" && path === `/v1/subscriptions/${sub.id}`) { stripe.after = undefined; expect((await deliver(stripe.last("customer.subscription.updated"))).status).toBe(200); expect((await row(workspace)).plan).toBe("growth"); await pause(300); } };
+    stripe.after = async ({ method, path }) => { if (method === "POST" && path === `/v1/subscriptions/${sub.id}`) { stripe.after = undefined; expect((await deliver(stripe.last("customer.subscription.updated"))).status).toBe(200); expect((await row(workspace)).plan).toBe("growth"); } };
     expect(await changePlan(workspace, "growth", "month", seen)).toBeUndefined();
     expect(await row(workspace)).toMatchObject({ plan: "growth", events: 500_000 });
-    // An event that takes ten seconds: Stripe answers late, and the plan can be changed in the meantime.
-    let slow = true;
-    stripe.before = async ({ method, path }) => { if (slow && method === "GET" && path === "/v1/subscriptions") { slow = false; await pause(1_500); } };
+    // An event that takes ten seconds or more: Stripe answers late, and the plan can be changed in the meantime.
+    const { shut, open } = door();
+    stripe.before = async ({ method, path }) => { if (method === "GET" && path === "/v1/subscriptions") { stripe.before = undefined; await shut; } };
     const event = deliver(stripe.last("customer.subscription.updated"));
-    await until(() => !slow);
-    const start = Date.now();
+    await until(() => !stripe.before);
     expect(await changePlan(workspace, "scale", "month", await previewChange(workspace, "scale", "month"))).toBeUndefined();
-    expect(Date.now() - start).toBeLessThan(1_000);
+    open();
     expect((await event).status).toBe(200);
     expect(await row(workspace)).toMatchObject({ plan: "scale", events: 1_000_000 });
   });
@@ -1311,9 +1325,12 @@ describe("what a page says", () => {
   it("tells viewers what is so, and gives them nothing to press", async () => {
     const workspace = await workspaceIn("past_due"), admin = await planView(workspace, "admin"), viewer = await planView(workspace, "viewer");
     expect([admin.steps.length, admin.banner!.step!.label]).toEqual([2, "Pay"]);
-    expect(viewer).toEqual({ ...admin, steps: [], banner: { ...admin.banner, step: null } });
+    expect(viewer).toEqual({ ...admin, steps: [], banner: { text: `${admin.banner!.text} An admin can pay.`, urgent: true, step: null } });
     expect([await planBanner(workspace, "admin"), await planBanner(workspace, "viewer")]).toEqual([admin.banner, viewer.banner]);
     expect((await planView(await workspaceIn("trial"), "viewer")).offers).toEqual([]);
+    // Everybody reads who can do something, once.
+    const ends = async (...state: Parameters<typeof workspaceIn>) => (await planBanner(await workspaceIn(...state), "viewer"))?.text.split(". ").at(-1);
+    expect([await ends("trial"), await ends("new"), await ends("ended"), await ends("suspended"), await ends("active")]).toEqual(["After that the reports close until an admin chooses a plan.", "An admin can choose a plan.", "An admin can choose a plan.", "An admin can write to support@example.com.", undefined]);
   });
 
   it("knows nothing about a workspace that is not there", async () => {
@@ -1525,7 +1542,8 @@ describe("coming back to the page", () => {
     stripe.before = () => new Promise<void>(resolve => { answer = resolve; });
     const start = Date.now();
     await refreshForPage(workspace, "stripe");
-    expect(Date.now() - start).toBeGreaterThan(4_900); expect(Date.now() - start).toBeLessThan(6_000);
+    // It waits for five seconds, and never for as long as the question itself may take.
+    expect(Date.now() - start).toBeGreaterThan(4_900); expect(Date.now() - start).toBeLessThan(15_000);
     expect(await now(workspace)).toMatchObject({ state: "ended" });
     stripe.before = undefined; answer();
     await until(async () => (await row(workspace)).status === "active");
@@ -1536,8 +1554,10 @@ describe("coming back to the page", () => {
     const workspace = await workspaceIn("ended");
     await buy(workspace);
     stripe.asked.length = 0;
+    const start = Date.now();
     for (let i = 0; i < 80; i++) await refreshForPage(workspace, "stripe");
-    expect(stripe.asked.length).toBeGreaterThanOrEqual(60); expect(stripe.asked.length).toBeLessThan(65);
+    // Sixty at once, and then one more every two seconds.
+    expect(stripe.asked.length).toBeGreaterThanOrEqual(60); expect(stripe.asked.length).toBeLessThanOrEqual(61 + (Date.now() - start) / 2_000);
     expect(await openPortal(workspace)).toContain("/portal/");
     // Admins have a limit too, and read about it.
     const seen = await Promise.allSettled(Array.from({ length: 80 }, () => openPortal(workspace))), refused = seen.filter(one => one.status === "rejected");

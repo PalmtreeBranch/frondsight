@@ -28,7 +28,7 @@ export interface Offer {
   note: string | null; /** Why it does not hold what this workspace takes in. */ small: string | null;
 }
 export interface Month { events: number; limit: number | null; /** How much of the plan is used, from 0 to 1. */ share: number | null; /** More than the plan holds. */ over: boolean; /** Nothing more is taken in. */ full: boolean; text: string }
-/** It says what is so, for everybody. The step is for admins, because only they can do something. */
+/** What is so, and one step to take. Only admins get the step. Viewers read in the text that an admin can take it. */
 export interface Banner { text: string; urgent: boolean; step: { label: string; href: string } | null }
 export interface PlanView {
   state: State; title: string; /** Whole sentences, the most important one first. */ facts: string[];
@@ -126,8 +126,12 @@ export function viewOf(row: WorkspaceRow | undefined, months: { month: string; e
 }
 
 const rowsOf = (workspaceId: string, months: number) => Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageByMonth(workspaceId, months)]);
-/** Viewers read what is so, and get nothing to press. */
-const forRole = (view: PlanView, role: Role): PlanView => (role === "admin" ? view : { ...view, offers: [], steps: [], banner: view.banner && { ...view.banner, step: null } });
+/** Viewers read what is so and who can do something about it, and get nothing to press. */
+function forRole(view: PlanView, role: Role): PlanView {
+  const { banner } = view, label = banner?.step?.label;
+  if (role === "admin") return view;
+  return { ...view, offers: [], steps: [], banner: banner && { ...banner, step: null, text: label && !/\ban admin\b/.test(banner.text) ? `${banner.text} An admin can ${label[0].toLowerCase()}${label.slice(1)}.` : banner.text } };
+}
 /** For the Plan tab, from our own database only. */
 export async function planView(workspaceId: string, role: Role): Promise<PlanView> {
   if (!hosted()) return { state: "open", ...OPEN, month: null, offers: [], steps: [], banner: null };

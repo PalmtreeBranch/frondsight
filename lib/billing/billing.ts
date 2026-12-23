@@ -32,8 +32,8 @@ const help = () => { const email = supportEmail(); return email ? ` Write to ${e
 /** For a `catch`: what Stripe does not know is undefined, and everything else stays an error. */
 const nothing = (error: unknown): undefined => { if (!isMissing(error)) throw error; };
 
-/** What members can make us ask Stripe without changing anything. When one of them asks without end, Stripe turns all of us away. */
-const asks = new Limiter(30, 60, 5_000);
+/** What members can make us ask Stripe without changing anything. When one of them asks without end, Stripe turns all of us away. Pages and actions each have a copy of this file, so it stands where both find it. */
+const holder = globalThis as unknown as { __frondsightAsks?: Limiter }, asks = (holder.__frondsightAsks ??= new Limiter(30, 60, 5_000));
 export const mayAsk = (key: string) => asks.allow(key);
 const notAgain = (workspaceId: string) => { if (!mayAsk(workspaceId)) throw new Error("That was asked a lot of times just now. Wait a minute, then try again."); };
 
@@ -82,9 +82,9 @@ async function look(workspaceId: string, ended?: string): Promise<Found | undefi
     if (lives(row)) await tellOperator(`billing unknown ${workspaceId}`, `Stripe does not know customer ${customer} of workspace ${workspaceId}, whose plan is ${row.status} here. Nothing was changed. Is BILLING_STRIPE_KEY the key of the account where it was bought?`);
     return { row, all: [], unknown: true };
   }
-  // A checkout that nobody can pay any more is forgotten, and so is one whose plan came and went.
+  // A checkout is forgotten when a plan runs, when nobody can pay it any more, and when its plan came and went.
   const checkout = row.checkout_id && !runs(counts) ? await stripe.get(`/v1/checkout/sessions/${row.checkout_id}`).catch(nothing) : undefined;
-  const settled = !!row.checkout_id && (runs(counts) || !checkout || checkout.status === "expired" || all.some(sub => sub.id === checkout.subscription && isOver(sub)));
+  const settled = !!row.checkout_id && (!checkout || checkout.status === "expired" || all.some(sub => sub.id === checkout.subscription && isOver(sub)));
 
   const item = counts?.items.data[0], price = item?.price, sold = soldFor(price), end = item?.current_period_end, interval = price?.recurring?.interval_count === 1 && ["month", "year"].includes(price.recurring.interval) ? price.recurring.interval : null;
   const stored = await tx(async db => (await db.query(`
