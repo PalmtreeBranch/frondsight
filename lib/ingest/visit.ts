@@ -1,4 +1,5 @@
 import type { Queryable } from "../core/db.ts";
+import { comeForward } from "../payments/owner.ts";
 import { attributeAccounts } from "./identity.ts";
 
 /** The tracker names every page view, as window.frondsight.visit. Whoever holds the name can say whose visit it was. */
@@ -24,10 +25,10 @@ export const visitOf = async (db: Queryable, siteId: string, key: string): Promi
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 
-/** Credits an account with the visit that led to it. The visit keeps its owner when it already has one. */
+/** Credits an account with the visit that led to it. The visit keeps its owner when it already has one, unless that was only the number of whoever paid in it. */
 export async function linkVisit(db: Queryable, siteId: string, key: string, accountId: string, userId: string | null = null) {
   const visit = await visitOf(db, siteId, key);
-  if (!visit || (visit.accountId && visit.accountId !== accountId)) return;
+  if (!visit || (visit.accountId && visit.accountId !== accountId && !(await comeForward(db, siteId, visit, accountId, true)))) return;
   await claimVisits(db, siteId, visit, userId, accountId);
   await attributeAccounts(db, siteId, accountId);
 }

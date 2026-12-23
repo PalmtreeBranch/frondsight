@@ -5,6 +5,8 @@ import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
+import { checkoutNumber, keepCheckout } from "../payments/checkouts.ts";
+import { comeForward } from "../payments/owner.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
@@ -35,6 +37,8 @@ export interface BrowserHit {
   ci?: string; ui?: string;
   /** 1 on the page where the visitor just agreed to a lasting id. */
   vn?: number;
+  /** The number of the checkout, on the page that a buyer comes back to. */
+  co?: unknown;
 }
 
 export type HitResult = "ok" | "bot" | "host" | "invalid";
@@ -160,6 +164,8 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
       `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
        where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`,
       [site.id, known, now])).rows[0];
+    // Many pay first and sign up after that. Until then a number stood in for their account.
+    if (accountId && running?.account_id !== accountId && (running?.account_id || persistent) && (await comeForward(db, site.id, { accountId: running?.account_id ?? null, visitorId }, accountId))) running.account_id = accountId;
     const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
@@ -190,10 +196,12 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
         [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto, hostname, place.region, place.city, place.lat, place.lon]);
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
-      await db.query(
+      const { rows: [visit] } = await db.query(
         `update frondsight.sessions set last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
-           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
+           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2 returning account_id as "accountId"`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
+      // A payment was written down in this very moment, and named the visit.
+      if (accountId && visit && visit.accountId !== accountId) await comeForward(db, site.id, { accountId: visit.accountId, visitorId }, accountId);
     }
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
@@ -207,6 +215,9 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     if (accountId && name === site.signup_event) await markCreated(db, site.id, accountId, now);
     if (accountId && (!session?.account_id || name === site.signup_event)) await attributeAccounts(db, site.id, accountId);
   }));
+  // After that and on its own, because a payment that is just written down may need the same rows.
+  const checkout = name === "$pageview" && dedupe ? checkoutNumber(hit.co) : null;
+  if (checkout) await patient(() => keepCheckout(site, checkout, dedupe!.slice(2)));
   return "ok";
 }
 

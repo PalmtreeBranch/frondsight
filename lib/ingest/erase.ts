@@ -26,6 +26,10 @@ async function dropLeads(db: Queryable, siteId: string, where: string, values: u
   await forget(db, siteId, "lead", rows.filter(lead => lead.source !== "browser").map(lead => lead.id));
 }
 
+/** Which payment a visit came back from is only kept for days, and goes with the visit or with the customer. `where` is about its event. */
+const dropCheckouts = (db: Queryable, siteId: string, customers: string[], where: string, values: unknown[]) => db.query(`delete from frondsight.checkouts c where c.site_id = $1 and (c.customer_id = any($2)
+  or exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || c.visit and ${where}))`, [siteId, customers, ...values]);
+
 export interface Erased { /** False when nothing was stored under this id. Then nothing is blocked either, so a typo does no harm. */ found: boolean; events: number }
 const NOTHING: Erased = { found: false, events: 0 };
 const holds = async (db: Queryable, siteId: string, table: "accounts" | "users", column: "account_id" | "user_id", id: string) =>
@@ -41,6 +45,7 @@ export async function eraseAccount(siteId: string, accountId: string): Promise<E
     await forget(db, siteId, "account", [accountId]);
     await forget(db, siteId, "user", people);
     await forget(db, siteId, "customer", customers);
+    await dropCheckouts(db, siteId, customers, "(e.account_id = $3 or (e.account_id is null and e.user_id = any($4)))", [accountId, people]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
     await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
     await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
@@ -56,6 +61,7 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
   return tx(async db => {
     if (!(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
     await forget(db, siteId, "user", [userId]);
+    await dropCheckouts(db, siteId, [], "e.user_id = $3", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
