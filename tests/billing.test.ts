@@ -919,6 +919,12 @@ describe("ending", () => {
     expect([sub, more, begun, never].map(({ status }) => status)).toEqual(["canceled", "canceled", "canceled", "incomplete_expired"]);
     await endSubscription(workspace);
     expect(stripe.sentTo(/^DELETE/)).toHaveLength(3);
+    // Nor does it go on because somebody pays what is open in this very moment.
+    const late = await unpaid();
+    await sql("update frondsight.workspaces set closed_at = now() where id = $1", [late.workspace]);
+    meanwhile(/void$/, () => stripe.payInvoice(late.sub.latest_invoice));
+    await endSubscription(late.workspace);
+    expect(late.sub.status).toBe("canceled");
   });
 
   it("closes the way to pay when a workspace is closed", async () => {
@@ -1226,6 +1232,18 @@ describe("the operator's commands", () => {
     expect([price.lookup_key, price.active, price.unit_amount]).toEqual([null, true, 1_200]);
   });
 
+  it("leaves alone what the account has for something else", async () => {
+    const [portal] = stripe.portals.values(), [endpoint] = stripe.endpoints.values();
+    stripe.portals.set("bpc_theirs", { ...structuredClone(portal), id: "bpc_theirs", name: "Shop", metadata: {}, default_return_url: "https://shop.example.com", created: portal.created + 1 });
+    stripe.endpoints.set("we_theirs", { ...structuredClone(endpoint), id: "we_theirs", url: "https://shop.example.com/api/billing/webhook", enabled_events: ["charge.succeeded"], created: endpoint.created + 1 });
+    const theirs = () => structuredClone([stripe.portals.get("bpc_theirs"), stripe.endpoints.get("we_theirs")]), before = theirs();
+    expect((await run(checkBilling)).said).toEqual([...right, "Plans: asked about 0 workspaces."]);
+    stripe.portals.delete(portal.id); stripe.endpoints.delete(endpoint.id);
+    expect(wrongLines((await run(checkBilling)).said)).toEqual(["Customer portal: missing.", "Webhook endpoint https://stats.example.com/api/billing/webhook: missing.", "Plans: asked about 0 workspaces."]);
+    expect(wrongLines((await run(setUpBilling)).said).slice(0, 2)).toEqual(["Customer portal: made.", "Webhook endpoint https://stats.example.com/api/billing/webhook: made."]);
+    expect([theirs(), stripe.portals.size, stripe.endpoints.size]).toEqual([before, 2, 2]);
+  });
+
   it("makes a new price for a new amount, and nobody who has bought pays another one", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace), old = priceOf("growth");
     old.unit_amount = 900;
@@ -1381,9 +1399,9 @@ describe("what a page says", () => {
       `~ 60,000 events this month, and the plan holds 50,000. Up to 150,000 are taken in, and nothing costs extra. [Choose a larger plan] ${tab}`],
 
     ["a gift without an end", { gift_plan: "growth" }, undefined, 0, "active: Growth, free of charge", "It is free, and it has no end.", "0%, 0 of 500,000 events this month.",
-      "(starter month, starter year, growth month, growth year) not: You have as much for free.", "(scale month, scale year) buy: It is charged at once."],
+      "(starter month, starter year, growth month, growth year) not: You have as much for free.", "(scale month, scale year) buy: The first payment is due at once."],
     ["a gift with an end", { gift_plan: "growth", gift_until: days(9) }, undefined, 0, "active: Growth, free of charge", `It is free until 31 Dec 2026. ${closes} 14 Jan 2027, and what is stored is deleted on 1 Mar 2027.`, "0%, 0 of 500,000 events this month.",
-      "(starter month, starter year, growth month, growth year) buy: Nothing is charged before 31 Dec 2026.", "(scale month, scale year) buy: It is charged at once."],
+      "(starter month, starter year, growth month, growth year) buy: Nothing is charged before 31 Dec 2026.", "(scale month, scale year) buy: The first payment is due at once."],
     ["a gift in the trial", { ...inTrial, gift_plan: "starter", gift_until: days(5) }, undefined, 0, "active: Starter, free of charge", "It is free until 27 Dec 2026. After that the trial goes on until 31 Dec 2026.", "0%, 0 of 100,000 events this month.",
       "(all) buy: Nothing is charged before 31 Dec 2026."],
     ["a gift that is larger than the plan", { gift_plan: "scale", gift_until: days(30) }, {}, 0, "active: Scale, free of charge", "It is free until 21 Jan 2027. After that the plan Growth counts, with 500,000 events a month.", "The plan Growth is paid by the month. It renews on 11 Jan 2027.",
@@ -1406,26 +1424,26 @@ describe("what a page says", () => {
     ["the trial", inTrial, undefined, 400_000, "trial: Trial", `The trial runs until 31 Dec 2026, with 1,000,000 events a month. ${closes} 14 Jan 2027, and what is stored is deleted on 1 Mar 2027.`, "40%, 400,000 of 1,000,000 events this month.",
       "(all) buy: Nothing is charged before 31 Dec 2026.", `~ The trial runs until 31 Dec 2026. After that the reports close until an admin chooses a plan. [Choose a plan] ${tab}`],
     ["the last days of the trial", { trial_ends_at: days(1.9) }, undefined, 0, "trial: Trial", `The trial runs until 24 Dec 2026, with 1,000,000 events a month. ${closes} 7 Jan 2027, and what is stored is deleted on 22 Feb 2027.`, "0%, 0 of 1,000,000 events this month.",
-      "(all) buy: It is charged at once.", `! The trial runs until 24 Dec 2026. After that the reports close until an admin chooses a plan. [Choose a plan] ${tab}`],
+      "(all) buy: The first payment is due at once.", `! The trial runs until 24 Dec 2026. After that the reports close until an admin chooses a plan. [Choose a plan] ${tab}`],
     ["the trial with a month that is full", inTrial, undefined, M, "trial: Trial", `The trial runs until 31 Dec 2026, with 1,000,000 events a month. ${closes} 14 Jan 2027, and what is stored is deleted on 1 Mar 2027.`,
       "100%, 1,000,000 events this month, and the trial holds 1,000,000. Nothing more is taken in until 1 Jan 2027.", "(all) buy: Nothing is charged before 31 Dec 2026.", `! 1,000,000 events this month, and the trial holds 1,000,000. Nothing more is taken in until 1 Jan 2027. [Choose a plan] ${tab}`],
     ["the trial, and a purchase that was begun", inTrial, begun, 0, "trial: Trial", `The trial runs until 31 Dec 2026, with 1,000,000 events a month. ${closes} 14 Jan 2027, and what is stored is deleted on 1 Mar 2027.`, BEGUN,
       "0%, 0 of 1,000,000 events this month.", "(all) buy: Nothing is charged before 31 Dec 2026.", `~ The trial runs until 31 Dec 2026. After that the reports close until an admin chooses a plan. [Choose a plan] ${tab}`],
 
-    ["no trial, and nothing bought", { ...noTrial, ended_at: days(-5) }, undefined, 0, "new: No plan yet", "Reports and events wait until an admin chooses a plan.", "Without one the workspace is deleted on 15 Feb 2027.", "(all) buy: It is charged at once.",
+    ["no trial, and nothing bought", { ...noTrial, ended_at: days(-5) }, undefined, 0, "new: No plan yet", "Reports and events wait until an admin chooses a plan.", "Without one the workspace is deleted on 15 Feb 2027.", "(all) buy: The first payment is due at once.",
       `! This workspace has no plan yet, so its reports are closed and nothing is taken in. [Choose a plan] ${tab}`],
-    ["no trial, for a long time", { ...noTrial, ended_at: days(-61) }, begun, 0, "new: No plan yet", "Reports and events wait until an admin chooses a plan.", BEGUN, "Without one the workspace can be deleted any day now.", "(all) buy: It is charged at once.",
+    ["no trial, for a long time", { ...noTrial, ended_at: days(-61) }, begun, 0, "new: No plan yet", "Reports and events wait until an admin chooses a plan.", BEGUN, "Without one the workspace can be deleted any day now.", "(all) buy: The first payment is due at once.",
       `! This workspace has no plan yet, so its reports are closed and nothing is taken in. [Choose a plan] ${tab}`],
 
-    ["after the trial", {}, undefined, 0, "ended: The trial has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 5 Jan 2027.", "What is stored is kept until 20 Feb 2027, and then deleted.", "0%, 0 of 1,000,000 events this month.", "(all) buy: It is charged at once.",
+    ["after the trial", {}, undefined, 0, "ended: The trial has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 5 Jan 2027.", "What is stored is kept until 20 Feb 2027, and then deleted.", "0%, 0 of 1,000,000 events this month.", "(all) buy: The first payment is due at once.",
       `! The trial has ended, so the reports are closed. Events are taken in until 5 Jan 2027. [Choose a plan] ${tab}`],
-    ["after a plan", { ended_at: days(-5) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 31 Dec 2026.", "What is stored is kept until 15 Feb 2027, and then deleted.", "0%, 0 of 500,000 events this month.", "(all) buy: It is charged at once.",
+    ["after a plan", { ended_at: days(-5) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 31 Dec 2026.", "What is stored is kept until 15 Feb 2027, and then deleted.", "0%, 0 of 500,000 events this month.", "(all) buy: The first payment is due at once.",
       portal, `! The plan Growth has ended, so the reports are closed. Events are taken in until 31 Dec 2026. [Choose a plan] ${tab}`],
     ["after a gift", { gift_plan: "starter", gift_until: days(-3), ended_at: days(-3) }, undefined, 0, "ended: The plan Starter has ended", "The reports are closed until an admin chooses a plan.", "Events are taken in until 2 Jan 2027.", "What is stored is kept until 17 Feb 2027, and then deleted.",
-      "0%, 0 of 100,000 events this month.", "(all) buy: It is charged at once.", `! The plan Starter has ended, so the reports are closed. Events are taken in until 2 Jan 2027. [Choose a plan] ${tab}`],
-    ["when nothing is taken in any more", { ended_at: days(-20) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "No events have been taken in since 16 Dec 2026.", "What is stored is kept until 31 Jan 2027, and then deleted.", "(all) buy: It is charged at once.",
+      "0%, 0 of 100,000 events this month.", "(all) buy: The first payment is due at once.", `! The plan Starter has ended, so the reports are closed. Events are taken in until 2 Jan 2027. [Choose a plan] ${tab}`],
+    ["when nothing is taken in any more", { ended_at: days(-20) }, { status: "canceled" }, 0, "ended: The plan Growth has ended", "The reports are closed until an admin chooses a plan.", "No events have been taken in since 16 Dec 2026.", "What is stored is kept until 31 Jan 2027, and then deleted.", "(all) buy: The first payment is due at once.",
       portal, `! The plan Growth has ended, so the reports are closed. What is stored is kept until 31 Jan 2027, and then deleted. [Choose a plan] ${tab}`],
-    ["when the time is over", { ended_at: days(-61) }, undefined, 0, "ended: The trial has ended", "The reports are closed until an admin chooses a plan.", "No events have been taken in since 5 Nov 2026.", "What is stored can be deleted any day now.", "(all) buy: It is charged at once.",
+    ["when the time is over", { ended_at: days(-61) }, undefined, 0, "ended: The trial has ended", "The reports are closed until an admin chooses a plan.", "No events have been taken in since 5 Nov 2026.", "What is stored can be deleted any day now.", "(all) buy: The first payment is due at once.",
       `! The trial has ended, so the reports are closed. What is stored can be deleted any day now. [Choose a plan] ${tab}`],
     ["after a payment that never came", {}, { status: "past_due", past_due_since: days(-15) }, 0, "ended: The plan Growth has ended", "The reports are closed.", "A payment for the plan Growth is still open. When it is paid, the plan goes on.", "Events are taken in until 5 Jan 2027.",
       "What is stored is kept until 20 Feb 2027, and then deleted.", "0%, 0 of 500,000 events this month.", "[Pay or change the card] portal",
@@ -1531,7 +1549,7 @@ describe("what a page says", () => {
       expect([plan.id, interval, buys ? "buy" : changes ? "change" : null]).toEqual([plan.id, interval, offer?.does ?? null]);
       // What stands on the card is what Stripe is told.
       const first = buys && stripe.sentTo(/^POST \/v1\/checkout\/sessions$/).at(-1)!.params.subscription_data.trial_end;
-      if (buys) expect(offer!.note).toBe(first ? `Nothing is charged before ${on(Number(first))}.` : "It is charged at once.");
+      if (buys) expect(offer!.note).toBe(first ? `Nothing is charged before ${on(Number(first))}.` : "The first payment is due at once.");
     }
 
     const subOf = async (id: string) => stripe.subscriptions.get((await row(id)).subscription_id!), said = async (id: string) => (await planView(id, "admin")).facts.join(" ");
@@ -1592,6 +1610,21 @@ describe("what is paid, in words", () => {
     expect(words(await previewChange(workspace, "growth", "month"), "growth", "month").at(-1)).toBe("You pay in USD, and Stripe converts the amount when it charges you.");
   });
 
+  it("knows what is left over when a plan has ended, and that the next one uses it up", async () => {
+    const workspace = await workspaceIn("ended"), sub = await buy(workspace, "scale", "year");
+    await changePlan(workspace, "starter", "month", await previewChange(workspace, "starter", "month"));
+    await cancelPlan(workspace); stripe.pass(32); await refreshSubscription(workspace);
+    const { balance } = stripe.customers.get(sub.customer);
+    expect([sub.status, balance < -20_000]).toEqual(["canceled", true]);
+    expect(await payments(workspace)).toEqual({ costs: null, next: `EUR ${(-balance / 100).toFixed(2)} of credit is left over. It counts towards your next plan.`, waits: null });
+    const next = await buy(workspace);
+    expect(stripe.invoices.get(next.latest_invoice)).toMatchObject({ status: "paid", total: 1_500, amount_due: 0, ending_balance: balance + 1_500 });
+    // Somebody who began to buy and never did has nothing left, and neither has one who is gone at Stripe.
+    const other = await workspaceIn("ended"); await startCheckout(other, "growth", "month", JO);
+    expect(await payments(other)).toBeUndefined();
+    for (const traces of [true, false]) { stripe.deleteCustomer((await row(other)).customer_id!, traces); expect(await payments(other)).toBeUndefined(); }
+  });
+
   it("names a payment that is open, and where to pay it", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace);
     await cancelPlan(workspace);
@@ -1633,8 +1666,7 @@ describe("what is paid, in words", () => {
     // A plan that is over costs nothing any more.
     stripe.giveUp(id);
     await refreshSubscription(workspace);
-    stripe.asked.length = 0;
-    expect([await payments(workspace), stripe.asked]).toEqual([undefined, []]);
+    expect(await payments(workspace)).toBeUndefined();
     await buy(workspace);
     fails(/create_preview/, { status: 500 }, { always: true });
     expect(await payments(workspace)).toBeUndefined();

@@ -202,7 +202,7 @@ export class FakeBilling {
   }
   private bill(sub: any, lines: any[], reason: string) {
     const invoice = { ...this.draft(sub, lines, reason), status: "open" };
-    this.invoices.set(invoice.id, invoice); this.customers.get(sub.customer).balance = invoice.ending_balance; sub.latest_invoice = invoice.id;
+    this.invoices.set(invoice.id, invoice); Object.assign(this.customers.get(sub.customer), { balance: invoice.ending_balance, currency: "eur" }); sub.latest_invoice = invoice.id;
     return invoice;
   }
   private settled(invoice: any) {
@@ -339,7 +339,7 @@ export class FakeBilling {
 
   /** Method, path, the parameters that exist, and what happens. */
   private readonly routes: [method: string, path: RegExp, names: string, work: (p: any, id: string, sent: string[]) => any][] = [
-    ["POST", /^\/v1\/customers$/, `email name ${META}`, p => { const id = next("cus"); this.customers.set(id, { id, object: "customer", created: seconds(), email: p.email ?? null, name: p.name ?? null, balance: 0, metadata: p.metadata ?? {} }); return this.customers.get(id); }],
+    ["POST", /^\/v1\/customers$/, `email name ${META}`, p => { const id = next("cus"); this.customers.set(id, { id, object: "customer", created: seconds(), email: p.email ?? null, name: p.name ?? null, balance: 0, currency: null, metadata: p.metadata ?? {} }); return this.customers.get(id); }],
     ["GET", /^\/v1\/customers\/(\w+)$/, "", (_, id) => get(this.customers, "customer", id)],
     ["POST", /^\/v1\/customers\/(\w+)$/, `email name ${META}`, (p, id) => this.update(this.usable(id, "id"), p)],
     ["GET", /^\/v1\/products$/, `active ${PAGE}`, p => this.page(this.products, p, ["active"])],

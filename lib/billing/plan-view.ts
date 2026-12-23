@@ -109,7 +109,7 @@ export function viewOf(row: WorkspaceRow | undefined, used: Usage, busiest: numb
   const offers = sold.flatMap(plan => (["month", "year"] as const).map((interval): Offer => {
     const current = !!paid && row.plan === plan.id && row.interval === interval && row.events === plan.events, first = firstPayment(row, plan, at);
     const [does, note]: [Offer["does"], string | null] = current ? [null, "This is the plan you have."] : paid ? (ends ? [null, "Keep your plan first, then you can change it."] : ["change", waits ? `Nothing is charged before ${day(end)}.` : null])
-      : first === "never" ? [null, "You have as much for free."] : ["buy", first ? `Nothing is charged before ${day(first)}.` : "It is charged at once."];
+      : first === "never" ? [null, "You have as much for free."] : ["buy", first ? `Nothing is charged before ${day(first)}.` : "The first payment is due at once."];
     return { plan: plan.id, interval, name: plan.name, events: plan.events, price: plan[interval], current, does, note, small: busiest > plan.events ? `Your busiest month had ${count(busiest)} events.` : tooLarge(used.bytes, "this plan", plan.events) };
   }));
   return { state, title, facts: facts.filter(fact => fact !== null), month, offers, steps, banner: bannerOf(now, row, owes(paid), month, at) };
@@ -149,15 +149,20 @@ export function changeInWords(change: Change, planId: PlanId, interval: Interval
 /** What only Stripe knows about the money. */
 export interface Payments {
   /** Such as "EUR 12 a month, without tax". It is what was bought, which can be another price than the one that is sold today. */ costs: string | null;
-  /** When the next payment is and how much, in whole sentences. */ next: string | null;
+  /** When the next payment is and how much, in whole sentences. Without a plan that runs it is the credit that is left, when there is some. */ next: string | null;
   /** Something that Stripe waits for, and the page where it is paid. */ waits: { text: string; address: string } | null;
 }
-/** For the Plan tab of an admin, beside `planView`. Never for viewers, because it leads to invoices. Undefined when nothing is paid, and when Stripe does not answer in time: then the page goes without it. */
+/** For the Plan tab of an admin, beside `planView`. Never for viewers, because it leads to invoices. Undefined when there is nothing to say, and when Stripe does not answer in time: then the page goes without it. */
 export async function paymentsOf(workspaceId: string): Promise<Payments | undefined> {
-  const row = billingReady() && isUuid(workspaceId) ? await one<BillingRow>("select * from frondsight.billing where workspace_id = $1", [workspaceId]) : undefined;
-  if (!lives(row) || !mayAsk(workspaceId)) return undefined;
-  try { return await inTime(paymentsAt(row!)); }
+  const row = billingReady() && isUuid(workspaceId) ? await one<BillingRow>("select * from frondsight.billing where workspace_id = $1 and customer_id is not null", [workspaceId]) : undefined;
+  if (!row || !mayAsk(workspaceId)) return undefined;
+  try { return await inTime(lives(row) ? paymentsAt(row) : leftFor(row)); }
   catch (error) { console.error(`[frondsight] could not ask what ${workspaceId} pays:`, error instanceof Error ? printable(error.message) : error); return undefined; }
+}
+/** What a change to a smaller plan left over is still there when that plan is over. Stripe takes the first payment of the next one from it. */
+async function leftFor(row: BillingRow): Promise<Payments | undefined> {
+  const { balance, currency } = await stripe.get(`/v1/customers/${row.customer_id}`);
+  return balance < 0 ? { costs: null, next: `${amount(-balance, currency)} of credit is left over. It counts towards your next plan.`, waits: null } : undefined;
 }
 async function paymentsAt(row: BillingRow): Promise<Payments> {
   const sub = await stripe.get(`/v1/subscriptions/${row.subscription_id}`, { expand: ["latest_invoice"] }), item = sub.items.data[0], { unit_amount, currency, recurring: every } = item.price;
