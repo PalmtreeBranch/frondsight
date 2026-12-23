@@ -7,9 +7,19 @@ import { meaning } from "./meaning.ts";
  * later on the same day has one id for both visits, and is one visitor as well.
  *
  * `alias` is a table with one row for each visit, or for each event, with `visitor_id` and `user_id`. What a server tells of a user
- * is not a visit.
+ * is not a visit. The ids are told apart byte by byte, because putting 200,000 of them in the order of a language takes seconds.
  */
-export const visitorsSql = (alias: string) => `(count(distinct ${alias}.visitor_id) - count(distinct ${alias}.visitor_id) filter (where ${alias}.user_id is not null) + count(distinct ${alias}.user_id) filter (where ${alias}.visitor_id is not null))`;
+export const visitorsSql = (alias: string) => `(count(distinct ${alias}.visitor_id collate "C") - count(distinct ${alias}.visitor_id collate "C") filter (where ${alias}.user_id is not null) + count(distinct ${alias}.user_id collate "C") filter (where ${alias}.visitor_id is not null))`;
+/**
+ * The same number for every value of a long list, without putting the ids in order, which takes twice as long. `rows` has `value`,
+ * `visitor_id`, `user_id` and `times`, the answer `value`, `visitors` and the sum of `times`. A table is read twice, as that is
+ * fastest. What has to be put together first, such as the events of all visits, is read `once`.
+ */
+export const visitorsPer = (rows: string, once = false) => once ? `select value, (count(*) filter (where not by_user and not known) + count(user_id) filter (where by_user))::bigint as visitors, sum(times) filter (where not by_user) as times
+    from (select value, user_id, grouping(visitor_id) = 1 as by_user, bool_or(user_id is not null) as known, sum(times) as times from ${rows} group by grouping sets ((value, visitor_id), (value, user_id))) two group by 1`
+  : `select value, sum(n)::bigint as visitors, sum(times) as times from (
+    select value, count(*) filter (where not known) as n, sum(times) as times from (select value, visitor_id, bool_or(user_id is not null) as known, sum(times) as times from ${rows} group by 1, 2) v group by 1
+    union all select value, count(*), null from (select distinct value, user_id from ${rows} where user_id is not null) u group by 1) two group by 1`;
 
 /**
  * Who a visit, an event or a lead is about: the account, else the user, else the visitor of that day. The same words stand in

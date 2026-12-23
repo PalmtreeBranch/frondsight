@@ -3,7 +3,7 @@ import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, UNKNOWN, type Model } from "./attribution-math.ts";
 import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type Kind } from "./filters.ts";
-import { eventPersonSql, personSql, visitorsSql } from "./people.ts";
+import { eventPersonSql, personSql, visitorsPer, visitorsSql } from "./people.ts";
 import { isoDate, type Range } from "./range.ts";
 
 /**
@@ -277,8 +277,8 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   const [loaded, visits, cost, paid] = await Promise.all([
     load(site, range, { by, filters, goal, signups: true, leads: true }),
     ask<{ value: string; visitors: number; total: number; direct: number }>(site.id,
-      `with each as (select s.visitor_id, s.user_id, coalesce(${visitSql(params, by, "s")}, '${NONE}') as value, bool_or(s.channel = 'Direct') as direct from frondsight.sessions s where ${where} group by 1, 2, 3)
-       select value, ${visitorsSql("each")} as visitors, (select ${visitorsSql("each")} from each) as total, (select ${visitorsSql("each")} from each where direct) as direct from each group by 1`, params.values),
+      `with each as (select s.visitor_id, s.user_id, coalesce(${visitSql(params, by, "s")}, '${NONE}') as value, bool_or(s.channel = 'Direct') as direct, null::int as times from frondsight.sessions s where ${where} group by 1, 2, 3)
+       select value, visitors, (select ${visitorsSql("each")} from each) as total, (select ${visitorsSql("each")} from each where direct) as direct from (${visitorsPer("each")}) own`, params.values),
     spendIn(site, range, by, filters), spendIn(site, range, "channel", filters),
   ]);
   const { people, payments, customers, signups, goals, leads, truncated } = loaded, rows = new Map<string, SourceFigures & { value: string }>();

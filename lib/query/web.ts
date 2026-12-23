@@ -5,7 +5,7 @@ import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { columnOf, eventsSince, isDimension, meanwhile, NONE, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import { MONEY_EVENTS } from "./meaning.ts";
-import { visitorsSql } from "./people.ts";
+import { visitorsPer, visitorsSql } from "./people.ts";
 import type { Range } from "./range.ts";
 
 /** `imported` is how many of the visitors were counted by day, in sums from another tool or of our own old visits. Nobody knows what they did next, so a rate has `visitors - imported` below the line. */
@@ -56,15 +56,13 @@ export async function breakdown(site: Site, range: Range, key: BreakdownKey, fil
       where e.name ${key === "page" ? "=" : "<>"} '$pageview' and e.site_id = ${id} and ${eventsSince("e", from, key === "event")}${told ? `
     union all select e.name, base.visitor_id, base.user_id, (row_number() over (partition by e.id order by base.started_at, base.id) = 1)::int from base join frondsight.events e on ${meanwhile("e", "base")}
       where e.site_id = ${id} and e.ts >= ${from} and e.name <> '$pageview'${viewer.accounts ? "" : ` and e.name <> all(${params.add(MONEY_EVENTS)}::text[])`}` : ""}`; };
-  // One row per visitor and value first: counting those is much faster than telling visitors apart in one go.
-  const each = deep ? `select value, visitor_id, user_id, sum(times) as times from (${seen()}) x group by 1, 2, 3`
-    : `select ${isOptional(key) ? "value" : `coalesce(value, '${NONE}') as value`}, visitor_id, user_id, null::int as times from base ${isOptional(key) ? "where value is not null" : ""} group by 1, 2, 3`;
+  const each = deep ? seen() : `select ${isOptional(key) ? "value" : `coalesce(value, '${NONE}') as value`}, visitor_id, user_id, null::int as times from base ${isOptional(key) ? "where value is not null" : ""}`;
   const rows = await ask<{ value: string; visitors: number; extra: number | null; imported: number; total: number }>(site.id, `
     with base as (select s.id, s.visitor_id, s.user_id${deep ? ", s.site_id, s.account_id, s.started_at, s.last_at" : `, ${columnOf(params, key, "s")} as value`} from frondsight.sessions s where ${where}),
-    each as (${each}), own as (select value, ${visitorsSql("each")} as visitors, sum(times) as extra from each group by 1),
+    each as not materialized (${each}), own as (${visitorsPer("each", deep)}),
     past as (select ${past.value} as value, sum(d.visitors) as visitors, ${deep ? `nullif(sum(d.${key === "page" ? "pageviews" : "events"}), 0)` : "null::int"} as extra from ${past.from} group by 1),
     sums as (select ${isOptional(key) || deep ? "value" : `coalesce(value, '${NONE}') as value`}, sum(visitors)::bigint as visitors, sum(extra)::bigint as extra, sum(imported)::bigint as imported
-      from (select value, visitors, extra, 0 as imported from own union all select value, visitors, extra, visitors from past) two ${isOptional(key) || deep ? "where value is not null" : ""} group by 1)
+      from (select value, visitors, times as extra, 0 as imported from own union all select value, visitors, extra, visitors from past) two ${isOptional(key) || deep ? "where value is not null" : ""} group by 1)
     select value, visitors, extra, imported, ((select ${visitorsSql("base")} from base) + (select coalesce(sum(d.visitors), 0) from ${past.whole()}))::bigint as total
     from (select *, row_number() over (order by visitors desc, extra desc, value) as place from sums) x
     where place <= ${params.add(limit)}${also.length ? ` or value = any(${params.add(also)}::text[])` : ""} order by place`, params.values);
