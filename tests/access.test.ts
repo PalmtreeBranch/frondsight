@@ -25,6 +25,7 @@ import * as care from "../app/actions/workspace.ts";
 import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
+import { createKey } from "../lib/auth/keys.ts";
 import { ADDS } from "../lib/auth/rights.ts";
 import { can, onlyFor, type Right, type Role } from "../lib/auth/roles.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
@@ -370,6 +371,28 @@ describe("a route of the dashboard", () => {
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
     await pictures(); await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["icon", "status"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+  });
+});
+
+describe("an address that takes a key", () => {
+  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts")).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
+  beforeEach(service);
+
+  it("opens what whoever made the key may do at that very moment, and nothing once the site is not theirs", async () => {
+    expect(names.length).toBeGreaterThan(9); expect(reads.length).toBe(2);
+    const { id } = (await sql("select id from frondsight.members where email = 'eve@example.com'"))[0], keys = { read: await createKey("ours", "Hers", "read", id), write: await createKey("ours", "Hers", "write", id) };
+    /** The addresses that take one of the two keys. What each of them says to an empty question is its own affair. */
+    const open = async () => {
+      const taken: string[] = []; for (const name of names) {
+        const route = await import(/* @vite-ignore */ `${folder}${name}`), method = route.POST ? "POST" : "GET", init = { method, headers: { authorization: `Bearer ${keys[reads.includes(name) ? "read" : "write"]}`, "content-type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) };
+        if ((await nobody.run(() => route[method](new Request(`https://stats.example.com/api/${name.replace("/route.ts", "")}`, init), { params: Promise.resolve({ name: "get_overview" }) }))).status !== 401) taken.push(name);
+      }
+      return taken;
+    };
+    const change = (what: string) => sql(`update frondsight.workspace_members set ${what} where member_id = $1`, [id]);
+    expect(await open()).toEqual(names.filter(name => name !== "v1/erase/route.ts")); await change("role = 'admin'"); expect(await open()).toEqual(names); await change("role = 'viewer'"); expect(await open()).toEqual(reads);
+    await beside(); await change("role = 'editor', only_sites = '{beside}'"); expect(await open()).toEqual([]); await change("only_sites = '{beside,ours}'"); expect(await open()).toEqual(names.filter(name => name !== "v1/erase/route.ts"));
+    await sql("delete from frondsight.workspace_members where member_id = $1", [id]); expect(await open()).toEqual([]);
   });
 });
 
