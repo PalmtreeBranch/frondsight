@@ -124,6 +124,10 @@ export interface Subscribed extends Whose {
   lasting: string[];
   /** It moved here from another provider, and this is its id over there, when that is known. */
   before: { id: string | null } | null;
+  /** The payment that it began with, for a provider that does not write the subscription on that one. */
+  began?: string | null;
+  /** Nobody will say that the trial is over, so its end has to be believed. */
+  byDates?: boolean;
   test: boolean;
 }
 
@@ -227,6 +231,10 @@ export interface PaymentProvider {
     events: readonly string[];
     /** How a person makes the web address over there. */
     words(address: string, test?: boolean): string[];
+    /** Whether the secret is made here and typed in over there, and not the other way round. */
+    ours?: boolean;
+    /** Whether this is only how the other side tries out a new address, without a signature: answer 200 and do nothing. */
+    greets?(message: Message): boolean;
     /** Where the key may do it, we do. */
     make?(link: Link, address: string): Promise<Made>;
     drop?(link: Link, id: string): Promise<void>;

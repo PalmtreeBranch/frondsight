@@ -65,13 +65,12 @@ export interface Question {
   method?: "GET" | "POST" | "DELETE"; body?: string; headers?: Record<string, string>; signal?: AbortSignal;
   /** Reading the past takes at most half of the pace, so that what is new does not wait for it. */ past?: boolean;
   /** Somebody looks at a page and waits: to the front, and no long tries. */ soon?: boolean;
-  most?: number; timeout?: number;
+  most?: number; timeout?: number; tries?: number;
 }
 
 const TRIES = 5, LONG = 90_000;
 /** Asks until there is an answer that says something, and gives it whatever its status is. */
-export async function ask(service: Service, address: string, { method = "GET", body, headers, signal, past = false, soon = false, most = 8_000_000, timeout = soon ? 10_000 : 30_000 }: Question = {}): Promise<Answer> {
-  const tries = soon ? 2 : TRIES;
+export async function ask(service: Service, address: string, { method = "GET", body, headers, signal, past = false, soon = false, most = 8_000_000, timeout = soon ? 10_000 : 30_000, tries = soon ? 2 : TRIES }: Question = {}): Promise<Answer> {
   for (let attempt = 1; ; attempt++) {
     if (past) await turn(`${service.line} past`, service.perMinute / 2, false, signal);
     await turn(service.line, service.perMinute, soon, signal);
