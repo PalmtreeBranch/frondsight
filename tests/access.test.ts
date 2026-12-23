@@ -35,8 +35,13 @@ import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+import { isoDate } from "../lib/query/range.ts";
 import { written } from "../lib/usage/meter.ts";
 
+/** What a page hands to a part of itself that runs in the browser arrives there as a whole, also what nobody is shown. Here it stands in the page as text. */
+const { bare } = vi.hoisted(() => ({ bare: (name: string) => async (original: () => Promise<unknown>) => { const real = (await original()) as Record<string, (props: object) => unknown>, { createElement, Fragment } = await import("react"); return { ...real, [name]: (props: object) => createElement(Fragment, null, JSON.stringify(props), createElement(real[name] as never, props)) }; } }));
+vi.mock("@/components/settings/notifications-form", bare("DeliveryForm"));
+vi.mock("@/components/app/alert-sent", bare("SentList"));
 /** The form for a new site shows here which workspaces it was given. */
 vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Record<string, unknown>) => `[${JSON.stringify({ places, chosen })}]` }));
 
@@ -78,8 +83,13 @@ async function busy({ id: site_id, workspace }: Home): Promise<Record<"cleo" | "
   for (const kind of ["github", "feed", "posts"]) await of("note_sources", { kind, settings: { name: "acme/shop" }, ...enc }); for (const service of ["google_search", "meta_ads"]) await of("outside", { service, kind: "person", ...enc });
   await of("hooks", { name: "Hers", url_enc: "x", ...enc }); await of("imports", { source: "csv", first_day: "2026-01-01", last_day: "2026-01-02", ready: true, created_by }); await of("payment_connections", { provider: "paddle", key_enc: "x", key_end: "1234", created_by });
   await of("notes", { at: new Date(), kind: "note", body: "Her note", made_by: "person", member_id: by }); await of("oauth_grants", { client_id: "app", member_id: by, workspace_id: workspace, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) });
-  await sql("update frondsight.sites set alert_emails = '{ann@example.com,eve@example.com}' where id = $1", [site_id]); forgetSite(site_id);
-  const only = async (email: string, role: Role) => signedIn(await makeMember(email, role, workspace, [site_id])); await beside(); return { cleo: await only("cleo@example.com", "viewer"), pam: await only("pam@example.com", "editor") };
+  await sql("update frondsight.sites set alert_emails = '{ann@example.com,eve@example.com,pat@example.com}' where id = $1", [site_id]); forgetSite(site_id);
+  const only = async (email: string, role: Role) => signedIn(await makeMember(email, role, workspace, [site_id])); await beside(); const pat = (await sql("select id from frondsight.members where email = 'pat@example.com'"))[0].id as string;
+  // Pat could open this site once, and added a chat. An alert is for her and for Pat, and it says why nothing arrived.
+  await of("hooks", { name: "His", url_enc: "x", ...enc, created_by: pat });
+  const rule_id = await of("alert_rules", { name: "For two", kind: "event", config: { event: { event: "order" }, once: false, only: [] }, to_whom: { members: [by, pat], phones: [by, pat] } }).then(row => row.id), failed = (place: string, last_error: string) => of("sent", { rule_id, kind: "event", key: "two", place, try_at: null, attempts: 1, last_error, about: { type: "alert.event", path: `/${site_id}`, words: { subject: "Order", body: "x", ready: true } } });
+  await failed(`mail:${by}`, "eve@example.com stopped alerts."); await failed(`mail:${pat}`, "The mail server takes nothing for pat@example.com."); await failed(`phone:${pat}`, "Nothing took it."); await of("sent", { kind: "event", key: "none", place: "none", try_at: null, last_error: "pat@example.com stopped alerts." });
+  return { cleo: await only("cleo@example.com", "viewer"), pam: await only("pam@example.com", "editor") };
 }
 /** Whose addresses stand in an answer, apart from where it says whom to ask and where to get help. */
 const named = (answer: unknown) => [...new Set(String(answer).replace(/Ask <a [^>]*>ann@example\.com<\/a>/g, "").match(/\b\w+(?=@example\.com)/g))].filter(name => name !== "support").sort();
@@ -292,6 +302,9 @@ describe("a page", () => {
       for (const name of files) { const shown = await see(who[me], name, "ours", ours), others = named(shown).filter(name => name !== me); expect(shown, name).toMatch(/^(<!--.*?-->)*</); if (me === "pam" && name.startsWith("alerts/")) expect(["ann", "cleo", "eve", "vic"], name).toEqual(expect.arrayContaining(others)); else expect(others, `${me} at ${name}`).toEqual([]); }
       for (const tab of tabs) expect(named(await who[me].show(Page, { site: "ours" }, { tab })), `${me} at ${tab}`).toEqual(me === "pam" && tab === "notifications" ? ["ann", "cleo", "eve", "pam", "vic"] : []);
     }
+    // What was sent names nobody who may not open the site any more.
+    const sent = async (me: Browser) => me.show((await pages["alerts/page.tsx"].load()).default, { site: "ours" }, { tab: "sent" }); expect(named(await sent(who.cleo))).toEqual([]);
+    for (const me of [who.pam, eve]) expect(named(await sent(me))).toEqual(["eve"]);
   });
   it("leads to the plan while the workspace is locked, apart from the settings", async () => {
     await lock(ours);
@@ -345,9 +358,12 @@ describe("a route of the dashboard", () => {
     }
   });
   it("does not tell whoever is in for some sites who else did something there", async () => {
-    const who = await busy(ours), today = new Date().toISOString().slice(0, 10), query = `report=accounts&account=acme&event=order&from=${today}&to=${today}`; await pictures();
+    const who = await busy(ours), today = isoDate(new Date(), "Europe/Stockholm"), query = `report=accounts&account=acme&event=order&from=${today}&to=${today}`; await pictures();
     expect(named((await said(await ask(vic, "notes", "ours", query))).body)).toEqual(["eve"]);
     for (const name of names) for (const me of ["cleo", "pam"] as const) { const { status, body } = await said(await ask(who[me], name, "ours", query)); expect(status, name).toBe(200); expect(named(body), `${me} at ${name}`).toEqual([]); }
+    // Nor does it name somebody who may not open the site any more, where it says why a message did not arrive.
+    const sent = async (me: Browser) => (await said(await ask(me, "export", "ours", "report=sent"))).body; expect(named(await sent(who.cleo))).toEqual([]);
+    for (const me of [who.pam, eve]) { const table = await sent(me); expect(named(table)).toEqual(["eve"]); for (const line of ["eve@example.com stopped alerts.", "The mail server takes nothing for this address.", "This address stopped alerts."]) expect(table).toContain(line); }
   });
   it("exports nothing of another site by its id", async () => {
     for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }

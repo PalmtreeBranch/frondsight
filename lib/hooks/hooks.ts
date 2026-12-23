@@ -38,9 +38,9 @@ function shape(row: Row): Hook {
   try { to = readHook(url); } catch { /* It says so below. */ }
   return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, erased: row.erased, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at, madeBy: row.created_by };
 }
-/** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they are in the workspace. */
+/** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they may open the site. */
 export const listHooks = async (siteId: string): Promise<(Hook & { maker: string | null })[]> => (await sql<Row & { maker: string | null }>(`select h.*, m.email as maker from frondsight.hooks h join frondsight.sites s on s.id = h.site_id
-  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
+  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by and (p.only_sites is null or s.id = any (p.only_sites)) left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
 /** All that is shown of a stored address, for the list of what somebody leaves behind. Empty when it cannot be read any more. */
 export const hostOf = (stored: string): string => { try { return readHook(open({ url_enc: stored }).url).host; } catch { return ""; } };
 

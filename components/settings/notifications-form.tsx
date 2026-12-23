@@ -15,13 +15,14 @@ import styles from "./notifications-form.module.css";
 import { SaveForm } from "./save-form";
 
 interface Props {
-  siteId: string; emails: string[]; weekly: boolean; monthly: boolean; emailReady: boolean;
+  siteId: string; weekly: boolean; monthly: boolean; emailReady: boolean;
   /** Since when no summary goes out, because nothing came in. */ ended: string | null;
   /** Who stopped which mails on their own. Nobody can undo that for them. */ stopped: { address: string; text: string }[];
   /** Why nothing goes out as it is saved now. */ silent?: string;
   /** On a service: who can be chosen, and how somebody else gets in. */ people?: Reader[]; invite?: ReactNode;
+  /** On an install of one's own: every address that gets them, whoever it belongs to. */ emails?: string[];
 }
-export function DeliveryForm({ siteId, emails, weekly, monthly, emailReady, ended, stopped, silent, people, invite }: Props) {
+export function DeliveryForm({ siteId, emails = [], weekly, monthly, emailReady, ended, stopped, silent, people, invite }: Props) {
   const { busy, act } = useAct(), [sent, setSent] = useState<Tried[]>(), [problem, setProblem] = useState<string>(), [dirty, setDirty] = useState(false);
   const clear = () => { setSent(undefined); setProblem(undefined); }, send = () => { clear(); if (dirty) setProblem("Save your changes first. The summary goes to whoever is saved."); else act(() => sendTest(siteId), result => setSent(result.sent), setProblem); };
   return <SaveForm action={form => saveDelivery(siteId, form)} done="Notifications saved" onDirty={next => { setDirty(next); clear(); }} extra={<Button variant="secondary" loading={busy} onClick={send}>Send last week&apos;s summary now</Button>}>
