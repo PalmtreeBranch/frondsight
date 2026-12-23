@@ -4,7 +4,7 @@
 .search input::placeholder { color: var(--text-secondary); opacity: 1; }
 .search input:hover { border-color: var(--field-hover); }
 .search input:focus { border-color: var(--accent); }
-.key { position: absolute; top: 12px; right: 12px; pointer-events: none; }
+.key { position: absolute; top: 0; right: 12px; display: grid; place-items: center; height: 44px; pointer-events: none; }
 .search input:is(:focus, :not(:placeholder-shown)) ~ .key { display: none; }
 @media (pointer: coarse), (scripting: none) { .key { display: none; } }
 /* What was found lies over the page, wider than the column it comes from. */
