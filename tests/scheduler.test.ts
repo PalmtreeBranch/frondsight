@@ -431,6 +431,8 @@ describe("what is asked from outside", () => {
     // Small work does not wait for the next round, and /api/cron does it for those who have no process that keeps running.
     vi.mocked(runChores).mockClear(); await pass(5 * SECOND, 0); await until(() => vi.mocked(runChores).mock.calls.length === 2); expect(vi.mocked(runChores).mock.calls).toEqual([["quick"], ["outside"]]);
     expect(await tick()).toEqual({ sites: [{ id: "s1", synced: 3, errors: [], fired: 0, delivered: 0, weekly: false }, { id: "s2", synced: 0, errors: [], fired: 0, delivered: 0, weekly: false }] });
+    expect(vi.mocked(runChores)).toHaveBeenCalledTimes(2);
+    expect((await (await cron(ask("/api/cron", signed))).json()).sites).toHaveLength(2); expect(vi.mocked(runChores).mock.calls.slice(2)).toEqual([["quick"], ["outside"]]);
     // Sorting that was broken off goes on in the round, and is done when the round is.
     await insert("sessions", { site_id: "s2", id: "00000000-0000-4000-8000-000000000001", visitor_id: "v", started_at: inDays(-3), last_at: inDays(-3), channel: "Referral", auto_channel: "Referral", referrer_host: "news.example.com" });
     await saveRules("s2", [{ field: "referrer_host", op: "is", value: "news.example.com", channel: "Friends" }]); await sql("update frondsight.sites set unsorted_at = now() - interval '61 seconds' where id = 's2'");

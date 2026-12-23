@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import pg from "pg";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { migrate, pool } from "../lib/core/db.ts";
@@ -35,6 +37,13 @@ it("lets one of several do it, and the others go on", async () => {
   expect((await Promise.all([makeIndexes(), makeIndexes(), makeIndexes()])).filter(Boolean)).toHaveLength(1);
   expect(await there()).toEqual(all);
 });
+
+it("are made by the command that brings the tables up to date, before the new version begins", async () => {
+  await sql("drop index frondsight.events_paid_account");
+  const { stdout } = await promisify(execFile)(process.execPath, ["scripts/frondsight.ts", "migrate"], { env: { ...process.env, HOSTED: "", APP_SECRET: "x".repeat(40) } });
+  expect(stdout).toContain("The database is up to date.");
+  expect(await there()).toEqual(all);
+}, 30_000);
 
 it("is used for whatever a provider sent", async () => {
   const plan = async (text: string) => { const client = await pool().connect(); try { await client.query("set enable_seqscan = off; set enable_bitmapscan = off"); return (await client.query(`explain ${text}`)).rows.map(row => row["QUERY PLAN"]).join("\n"); } finally { await client.query("reset all"); client.release(); } };

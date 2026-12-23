@@ -90,6 +90,9 @@ describe("this server", () => {
     expect(await says("Https", { ...good, "x-forwarded-proto": "http" }, { PUBLIC_URL: "http://analytics.example.com" })).toMatch("look: This address is not encrypted");
     expect(await says("Background work", good)).toMatch("good");
     expect(await says("Background work", good, { SCHEDULER: "off", CRON_SECRET: "" })).toMatch(/^look: .*nothing syncs/);
+    await sql("insert into frondsight.chores (id, failed, error, next_at) values ('rates', 3, 'Nobody answered in time.', now())");
+    const work = (await serverChecks(new Headers({ host: "analytics.example.com" }))).filter(check => check.name === "Background work");
+    expect(work.map(check => `${check.state}: ${check.text}`).slice(1)).toEqual([`look: "rates" goes wrong again and again, and is tried again by itself. It says: Nobody answered in time.`]);
     expect(await says("Email", good, { SMTP_URL: "", MAIL_FROM: "" })).toMatch("off: Set SMTP_URL");
     expect(await says("Email", good, { SMTP_URL: "smtp://localhost", MAIL_FROM: "a@example.com" })).toMatch("good");
     expect(await says("Database", good)).toMatch(/^good: Postgres \d+.*FrondSight takes up \d/);

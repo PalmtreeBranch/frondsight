@@ -57,6 +57,18 @@ describe("watching the server", () => {
     disks({ [here]: [20] }); await watchServer(); expect(await notes()).toHaveLength(2); await mailed(); await watchServer(); expect(await notes()).toEqual([]);
   });
 
+  it("tells of small work that keeps going wrong, with what it said, and is quiet once it works again", async () => {
+    await insert("sites", { id: "s1", name: "One", workspace_id: (await insert("workspaces", { name: "W" })).id });
+    const chore = (id: string, failed: number, site: string | null = null, ok: Date | null = null) => insert("chores", { id, site_id: site, failed, error: `${id} is broken.`, ok_at: ok, next_at: hours(0) });
+    await chore("rates", 2); await chore("places", 9, "s1"); await watchServer(); expect(await notes()).toEqual([]);
+    // What goes wrong for one site is said on a page of that site.
+    await sql("update frondsight.chores set failed = 3 where id = 'rates'"); await watchServer();
+    expect(await notes()).toEqual([`chore rates: Work in the background goes wrong again and again. Its name is "rates", and it says: rates is broken. It never went well. It is tried again by itself, and docs/service.md says what it does.`]);
+    await mailed(); await watchServer(); expect(told()).toBe(1);
+    await sql("update frondsight.chores set failed = 0, ok_at = '2026-12-01T10:05:00Z' where id = 'rates'"); await watchServer(); expect(await notes()).toEqual([]);
+    await sql("update frondsight.chores set failed = 4 where id = 'rates'"); await watchServer(); expect(await notes()).toEqual([expect.stringContaining("It last went well on 1 Dec 2026, 10:05 UTC.")]); expect(told()).toBe(2);
+  });
+
   it("looks at the disk of the database when that is another one, and at the same disk only once", async () => {
     disks({ [here]: [90, 1], "/disk": [90, 1] }); await watchServer(); expect((await notes()).map(note => note.split(":")[0])).toEqual(["disk HERE 70", "disk HERE 85"]);
     await sql("delete from frondsight.operator_notes"); disks({ [here]: [10, 1], "/disk": [75, 2] }); await watchServer();

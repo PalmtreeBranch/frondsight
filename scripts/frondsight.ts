@@ -1,6 +1,7 @@
 import { setPassword } from "../lib/auth/password.ts";
 import { one, pool } from "../lib/core/db.ts";
 import { hosted } from "../lib/core/env.ts";
+import { makeIndexes } from "../lib/core/indexes.ts";
 import { randomToken } from "../lib/core/secret.ts";
 import { checkStart } from "../lib/core/start.ts";
 import { demo } from "./demo.ts";
@@ -15,7 +16,12 @@ const HELP = `Usage:
 const operator = () => import("./operator.ts");
 
 try {
-  if (command === "migrate") { await checkStart(); console.log("The database is up to date."); }
+  if (command === "migrate") {
+    await checkStart();
+    // The app makes them too when it starts, so without one the update goes on.
+    await makeIndexes().catch(error => console.warn("An index could not be made. The app tries again when it starts:", error instanceof Error ? error.message : error));
+    console.log("The database is up to date.");
+  }
   else if (command === "demo") { await checkStart(); const made = await demo(); console.log(`Added the site "Demo" with ${made.accounts} accounts and ${made.visits} visits.`); }
   else if (command === "password" && value) {
     await checkStart();

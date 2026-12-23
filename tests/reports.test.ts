@@ -128,6 +128,18 @@ it("alerts again when an account goes quiet a second time", async () => {
   expect((await evaluateAlerts(site)).fired).toBe(0);
 });
 
+it("does not alert again when the last sign of life was deleted, and an older one comes to light", async () => {
+  const site = await makeSite(), ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  await sql("insert into frondsight.alert_rules (site_id, name, kind, config, created_at) values ('s1', 'Quiet', 'quiet', '{\"event\":{\"event\":\"call\"},\"days\":3}', now() - interval '20 days')");
+  await recordServerEvents(site, [ev("a", "call", ago(12)), ev("a", "call", ago(10)), ev("b", "call", ago(12))]);
+  expect((await evaluateAlerts(site)).fired).toBe(2);
+  await sql("delete from frondsight.events where account_id = 'a' and ts > now() - interval '11 days'");
+  expect((await evaluateAlerts(site)).fired).toBe(0);
+  // Whoever comes back and goes quiet once more is told of all the same.
+  await recordServerEvents(site, [ev("a", "call", ago(4))]);
+  expect((await evaluateAlerts(site)).fired).toBe(1);
+});
+
 it("sends one weekly summary, on Monday morning local time", async () => {
   await makeSite("s1", { slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret"), weekly_summary: true });
   const site = (await siteById("s1", true))!;
