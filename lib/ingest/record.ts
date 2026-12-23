@@ -13,7 +13,7 @@ import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
-import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
+import { attributeAccounts, creditFirst, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
@@ -34,6 +34,8 @@ const CAME = ["referrer_host", "utm_source", "utm_medium", "utm_campaign", "clic
 const VISITS = `from frondsight.sessions where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3::timestamptz + interval '${CROSSED}'`, /** One message can end a visit and begin the next. */ LAST = "order by last_at desc, started_at desc limit 1";
 /** The last visit under these ids. */
 const RUNNING = `select ${COLUMNS} ${VISITS} ${LAST}`;
+/** The last visit under an id that stays, however long ago, and whether it still runs. */
+const LATEST = `select ${COLUMNS}, last_at > $3::timestamptz - interval '${SESSION_GAP}' as running from frondsight.sessions where site_id = $1 and visitor_id = $2 and started_at <= $3::timestamptz + interval '${CROSSED}' ${LAST}`;
 /** Whether a visit is that of the user or the account who is signed in, $4 and $5. */
 const THEIRS = "coalesce(user_id = $4, account_id = $5, false) and (account_id <> $5) is not true";
 /** The same for somebody who is signed in, with what is known of them. When the last visit is not theirs, the last one of their own comes after it. It always gives a row. */
@@ -189,8 +191,8 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
     if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return true;
-    // Two beacons from one page can arrive together; without the lock each would open a session.
-    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
+    // Two beacons from one page can arrive together; without the lock each would open a session. An id that is new here takes over what stands under that of the day.
+    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [[visitorId, ...(persistent && daily ? [daily.today] : [])].map(id => `${site.id}:${id}`)]);
     if (name === "$reset") {
       await alone();
       if (persistent && (await goneAmong(db, site.id, { visitor: [persistent] }))("visitor", persistent)) return false;
@@ -230,7 +232,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     const otherPerson = running && isOther(running, accountId);
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
-    const session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
+    let session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
     // Inside a product a link leads to a room, a chat or a file, and its address can open it.
     if (name === AWAY && (userId || accountId || session?.user_id || session?.account_id)) delete props.path;
 
@@ -240,9 +242,18 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     }))) { if (again) await tallyStored(db, site.id, dedupe!, now); return true; }
 
     if (session && session.visitor_id !== visitorId) {
-      // The visit moves to the new id, so it stays one visit and one visitor from here on.
-      await db.query("update frondsight.sessions set visitor_id = $3 where site_id = $1 and id = $2", [site.id, session.id, visitorId]);
-      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $3 where site_id = $1 and session_id = $2 and visitor_id is distinct from $3`, [site.id, session.id, visitorId]);
+      const { user_id, account_id } = session, before: (Running & { running: boolean }) | undefined = persistent ? (await db.query(LATEST, [site.id, visitorId, now])).rows[0] : undefined;
+      if (before?.running && !before.ended && !CAME.some(column => session![column]) && !(before.user_id && user_id && before.user_id !== user_id) && !(before.account_id && account_id && before.account_id !== account_id)) {
+        // The id from another domain can come a moment after the first page here was counted. That page goes on with the visit which the id has already.
+        await goOn(db, site.id, sessionId, before.id);
+        sessionId = before.id; session = { ...before, user_id: before.user_id ?? user_id, account_id: before.account_id ?? account_id };
+      } else {
+        // The visit moves to the new id, so it stays one visit and one visitor from here on.
+        await db.query("update frondsight.sessions set visitor_id = $3 where site_id = $1 and id = $2", [site.id, sessionId, visitorId]);
+        for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $3 where site_id = $1 and session_id = $2 and visitor_id is distinct from $3`, [site.id, sessionId, visitorId]);
+      }
+      // Whoever had said by then who they are had been here before.
+      if (before && (user_id || account_id)) { await claimVisits(db, site.id, { sessionId, visitorId }, user_id, account_id); if (account_id) await creditFirst(db, site.id, account_id, now); }
     }
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.

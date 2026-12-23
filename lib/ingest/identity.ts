@@ -239,6 +239,12 @@ export async function creditAnew(db: Queryable, siteId: string, accounts: string
   if (rows.length) await attributeAccounts(db, siteId, rows.map(row => row.id), { named: true });
 }
 
+/** For an account that began today and just got visits which are older than its first one. All that it did is still here, so its source can be looked for anew. */
+export async function creditFirst(db: Queryable, siteId: string, account: string, now: Date) {
+  const { rowCount } = await db.query(`update frondsight.accounts set ${NO_SOURCE} where site_id = $1 and id = $2 and attributed_by = 'visit' and created_at > $3::timestamptz - interval '1 day'`, [siteId, account, now]);
+  if (rowCount) await attributeAccounts(db, siteId, account);
+}
+
 const SOURCE = [...ORIGIN, "attributed_by", ...BROUGHT] as const;
 export type Source = Record<(typeof SOURCE)[number], string | null> & { began: Date | null };
 /** Where an account came from, for when all that is its own goes to another one. */

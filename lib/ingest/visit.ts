@@ -53,8 +53,8 @@ export async function keepClicks(db: Queryable, siteId: string, sessionId: strin
 export async function goOn(db: Queryable, siteId: string, id: string, into: string) {
   await db.query(`update frondsight.sessions s set last_at = greatest(s.last_at, v.last_at), pageviews = s.pageviews + v.pageviews, custom_events = s.custom_events + v.custom_events, exit_path = v.exit_path
     from frondsight.sessions v where s.site_id = $1 and s.id = $3 and v.site_id = $1 and v.id = $2`, [siteId, id, into]);
-  await db.query("update frondsight.events e set session_id = s.id, channel = s.channel from frondsight.sessions s where e.site_id = $1 and e.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
-  await db.query("update frondsight.leads set session_id = $3 where site_id = $1 and session_id = $2", [siteId, id, into]);
+  await db.query("update frondsight.events e set session_id = s.id, visitor_id = s.visitor_id, channel = s.channel from frondsight.sessions s where e.site_id = $1 and e.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
+  await db.query("update frondsight.leads l set session_id = s.id, visitor_id = s.visitor_id from frondsight.sessions s where l.site_id = $1 and l.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
   await db.query("delete from frondsight.sessions where site_id = $1 and id = $2", [siteId, id]);
 }
 
