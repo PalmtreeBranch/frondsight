@@ -32,7 +32,7 @@ async function happens(name: string, event: Record<string, unknown> = {}) {
 const push = (notification: unknown) => happens("push", { data: { json: () => (typeof notification === "string" ? JSON.parse(notification) : { web_push: 8030, notification }) } });
 const open = (path: string, { mode = "navigate", method = "GET" } = {}) => happens("fetch", { request: { url: new URL(path, ORIGIN).href, mode, method } });
 const offline = () => { network = async () => { throw new TypeError("Failed to fetch"); }; };
-const overview = { person: "p1", site: { id: "s1", name: "Shop" }, period: "the last 30 days", at: Date.parse("2026-12-23T12:00:00Z"), figures: [{ label: "Visitors", value: "1,204", change: "+4%" }, { label: "Revenue", value: "EUR 940" }] };
+const overview = { person: "p1", site: { id: "s1", name: "Shop" }, period: "Last 30 days", at: Date.parse("2026-12-23T12:00:00Z"), figures: [{ label: "Visitors", value: "1,204", change: "+4%" }, { label: "Revenue", value: "EUR 940" }] };
 const keep = (over: object = {}) => happens("message", { data: { type: "keep", overview: { ...overview, ...over } } });
 const page = async (path = "/s1") => (await open(path))!.text();
 
@@ -64,10 +64,11 @@ describe("without a network", () => {
   it("the last overview is there, with its time, and says that it is not up to date", async () => {
     await keep(); offline();
     const answer = (await open("/s1"))!, text = await answer.text();
-    for (const part of ["Shop", "the last 30 days", "23 December", "not up to date", "Visitors", "1,204", "+4%", "EUR 940", 'href=""']) expect(text).toContain(part);
+    for (const part of ["Shop", "<h2>Last 30 days</h2>", "These numbers are from 23 December at ", ", and not up to date.", "Visitors", "1,204", "+4%", "EUR 940", 'href=""']) expect(text).toContain(part);
     expect([answer.status, answer.headers.get("cache-control")]).toEqual([503, "no-store"]);
     expect(answer.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(text).not.toContain("<script");
+    await keep({ period: "" }); expect(await (await open("/s1"))!.text()).not.toContain("<h2>");
   });
   it("there is a page also when nothing was kept", async () => {
     offline();
