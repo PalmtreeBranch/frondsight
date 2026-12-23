@@ -29,7 +29,7 @@ const PARTS = {
   invitations: { table: "invitations", columns: "id" },
   links: { table: "mail_links", columns: "id" },
   sources: { table: "sources", columns: "id, enabled" },
-  former: { table: "former_sources", columns: "id" },
+  former: { table: "former_sources", columns: "id, site_id, url_env, place_hash, mapping" },
   stripe: { table: "stripe_connections", columns: "site_id" },
 } satisfies Record<string, { table: string; columns: string; since?: string }>;
 const names = Object.keys(PARTS) as (keyof typeof PARTS)[], partOf = (name: keyof typeof PARTS): { table: string; columns: string; since?: string } => PARTS[name];
@@ -138,9 +138,13 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   await db.query(`update frondsight.oauth_grants g set ${tokens.filter(column => /_hash$/.test(column)).map(column => `${column} = null`).join(", ")} from newest_apps n where n.id = g.id`);
   await db.query(`update frondsight.oauth_grants g set ${from(tokens)} from newest_apps n where n.id = g.id`);
 
+  // For the functions that disconnect, a closed site no longer exists. What it brought in goes with it, so here only the way to it goes.
+  const closed = "not exists (select 1 from frondsight.sites s join frondsight.workspaces w on w.id = s.workspace_id where s.id = t.site_id and s.closed_at is null and w.closed_at is null)";
+  await db.query(`insert into frondsight.former_sources (${PARTS.former.columns}) select ${PARTS.former.columns.split(", ").map(column => `n.${column}`).join(", ")} from newest_former n join frondsight.sources t on t.id = n.id where ${closed} on conflict do nothing`);
+  const closedSources = await missing("sources", "sources", `${inSite} and ${closed}`), closedStripe = await run(`delete from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite} and ${closed}`);
   const sources = await rows<Result["sources"][number]>(`select t.id, t.site_id, not exists (select 1 from newest_former f where f.id = t.id) as forget from frondsight.sources t where not exists (select 1 from newest_sources n where n.id = t.id) and ${inSite}`);
   const stripe = (await rows<{ site_id: string }>(`select t.site_id from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite}`)).map(row => row.site_id);
-  gone.push([sources.length, "database disconnected", "databases disconnected"], [stripe.length, "Stripe account disconnected", "Stripe accounts disconnected"]);
+  gone.push([closedSources + sources.length, "database disconnected", "databases disconnected"], [closedStripe + stripe.length, "Stripe account disconnected", "Stripe accounts disconnected"]);
   gone.push([await run("update frondsight.sources s set enabled = false from newest_sources n where n.id = s.id and s.enabled and not n.enabled"), "database switched off", "databases switched off"]);
 
   for (const row of await rows<{ name: string; id: string; customer: string | null; admins: string | null }>(`select n.id, n.name, b.customer_id as customer, (select string_agg(m.email, ', ' order by m.email) from newest_places p join newest_members m on m.id = p.member_id where p.workspace_id = n.id and p.role = 'admin') as admins
