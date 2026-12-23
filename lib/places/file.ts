@@ -37,26 +37,31 @@ export function settingsProblem(): string | null {
   return null;
 }
 
-interface Held { db?: Mmdb; path?: string; stamp?: string; next: number; /** A lookup went wrong since it was opened. */ failed?: boolean; problem?: string }
+interface Held { db?: Mmdb; /** The open file: its path, number, size and time. */ file?: string; next: number; /** A lookup went wrong since it was opened. */ failed?: boolean; problem?: string; told?: string }
 const holder = globalThis as unknown as { __frondsightPlaces?: Held }, held = (): Held => (holder.__frondsightPlaces ??= { next: 0 });
 const LOOK = 60_000;
 
+/** Settings shows it until it is over. The log says it once for every file. */
+function trouble(it: Held, file: string, why: string) {
+  it.problem = `The file of places cannot be read. ${why}`;
+  if (it.told !== file) console.warn(`[frondsight] ${it.problem} Until then, visits are counted ${it.db ? "with the one from before, as far as that goes" : "without a region and a city"}.`);
+  it.told = file;
+}
 function look(it: Held, setting: string) {
   const folder = placesFolder(), month = setting === "dbip" && folder ? monthsIn(folder)[0] : undefined, path = setting !== "dbip" ? setting : month && join(folder!, placesFile(month));
   // Without a new file, the one that is open goes on, even when somebody has taken it away.
   if (!path) return;
+  let file = path;
   try {
-    const { ino, size, mtimeMs } = statSync(path), stamp = `${path} ${ino} ${size} ${mtimeMs}`;
-    if (!it.db || it.stamp !== stamp || it.failed) {
+    const { ino, size, mtimeMs } = statSync(path);
+    file = `${path} ${ino} ${size} ${mtimeMs}`;
+    if (!it.db || it.file !== file || it.failed) {
       const db = openMmdb(path);
       it.db?.close();
-      Object.assign(it, { db, path, stamp, failed: false });
+      Object.assign(it, { db, file, failed: false });
     }
     it.problem = undefined;
-  } catch (error) {
-    const why = (error as NodeJS.ErrnoException).code === "ENOENT" ? "It is not there." : (error as Error).message;
-    it.problem = `The file of places cannot be read (${path}). ${why}`;
-  }
+  } catch (error) { trouble(it, file, (error as NodeJS.ErrnoException).code === "ENOENT" ? `PLACES is "${setting}", and there is no such file. It can be dbip, or the path of an .mmdb file.` : (error as Error).message); }
 }
 
 /**
@@ -74,13 +79,5 @@ export function openPlaces(): Mmdb | null {
 export const lookAgain = () => { held().next = 0; };
 /** What is wrong with the file that this process reads. */
 export const fileProblem = (): string | null => (openPlaces(), held().problem ?? null);
-
-/** A lookup broke off. It is opened again at the next look, and the log says so once for every file: never for which address. */
-export function lookupFailed(error: unknown) {
-  const it = held();
-  if (it.failed) return;
-  it.failed = true;
-  const text = error instanceof Error ? error.message : "";
-  if (it.problem !== text) console.warn(`[frondsight] The file of places could not be read, so visits are counted without a region and a city. ${text}`);
-  it.problem = text;
-}
+/** A lookup broke off. The file is opened again at the next look. Nothing says for which address it was. */
+export function lookupFailed(error: unknown) { const it = held(); it.failed = true; trouble(it, it.file ?? "", error instanceof Error ? error.message : "It broke off."); }
