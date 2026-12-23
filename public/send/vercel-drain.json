@@ -1,0 +1,28 @@
+{
+  "name": "FrondSight",
+  "projects": "some",
+  "projectIds": [
+    "prj_..."
+  ],
+  "filter": {
+    "version": "v2",
+    "filter": {
+      "type": "odata",
+      "text": "matchesPattern(log/userAgent, '.*(?:http|[^uU][Bb][Oo][Tt]|[^cC]u[Bb]ot|[Cc]rawl|[Ss]pider|-[Uu]ser|-[Aa]gent|meta-|external|[Pp]review|[Gg]oogle[-oO]|-[Gg]oogle|WhatsApp/).*')"
+    }
+  },
+  "schemas": {
+    "log": {
+      "version": "v1"
+    }
+  },
+  "delivery": {
+    "type": "http",
+    "endpoint": "https://analytics.example.com/api/v1/crawls",
+    "encoding": "ndjson",
+    "compression": "gzip",
+    "headers": {
+      "Authorization": "Bearer fs_..."
+    }
+  }
+}

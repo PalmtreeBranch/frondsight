@@ -1,0 +1,144 @@
+[
+  {
+    "ip": "66.249.66.1",
+    "bot": "googlebot",
+    "reverse": [
+      "crawl-66-249-66-1.googlebot.com"
+    ],
+    "forward": {
+      "crawl-66-249-66-1.googlebot.com": [
+        "66.249.66.1"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "34.27.226.157",
+    "bot": "googlebot",
+    "reverse": [
+      "157.226.27.34.bc.googleusercontent.com"
+    ],
+    "forward": {
+      "157.226.27.34.bc.googleusercontent.com": [
+        "34.27.226.157"
+      ]
+    },
+    "proves": false,
+    "why": "A rented machine at Google Cloud. Its name is confirmed both ways and ends in googleusercontent.com, but anybody can rent one."
+  },
+  {
+    "ip": "107.178.192.5",
+    "bot": "google-gemini-notebook",
+    "reverse": [
+      "5.192.178.107.gae.googleusercontent.com"
+    ],
+    "forward": {
+      "5.192.178.107.gae.googleusercontent.com": [
+        "107.178.192.5"
+      ]
+    },
+    "proves": false,
+    "why": "App Engine, where Google's customers run their own programs. Confirmed both ways, but it proves only such a program, not a fetcher of Google's."
+  },
+  {
+    "ip": "107.178.192.5",
+    "bot": "google-cloud-apps",
+    "reverse": [
+      "5.192.178.107.gae.googleusercontent.com"
+    ],
+    "forward": {
+      "5.192.178.107.gae.googleusercontent.com": [
+        "107.178.192.5"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "192.178.10.1",
+    "bot": "google-gemini-notebook",
+    "reverse": [
+      "google-proxy-192-178-10-1.google.com"
+    ],
+    "forward": {
+      "google-proxy-192-178-10-1.google.com": [
+        "192.178.10.1"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "5.255.253.1",
+    "bot": "yandex-search",
+    "reverse": [
+      "5-255-253-1.spider.yandex.com"
+    ],
+    "forward": {
+      "5-255-253-1.spider.yandex.com": [
+        "5.255.253.1"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "54.236.1.11",
+    "bot": "pinterestbot",
+    "reverse": [
+      "crawl-54-236-1-11.pinterest.com"
+    ],
+    "forward": {
+      "crawl-54-236-1-11.pinterest.com": [
+        "54.236.1.11"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "77.75.76.160",
+    "bot": "seznambot",
+    "reverse": [
+      "fulltextrobot-77-75-76-160.seznam.cz"
+    ],
+    "forward": {
+      "fulltextrobot-77-75-76-160.seznam.cz": [
+        "77.75.76.160"
+      ]
+    },
+    "proves": true
+  },
+  {
+    "ip": "209.94.88.1",
+    "bot": "googlebot",
+    "reverse": [],
+    "forward": {},
+    "proves": false,
+    "why": "No reverse name."
+  },
+  {
+    "ip": "9.9.9.9",
+    "bot": "googlebot",
+    "reverse": [
+      "crawl-66-249-66-1.googlebot.com"
+    ],
+    "forward": {
+      "crawl-66-249-66-1.googlebot.com": [
+        "66.249.66.1"
+      ]
+    },
+    "proves": false,
+    "why": "Made up: whoever owns an address can write any reverse name. The forward lookup gives another address."
+  },
+  {
+    "ip": "9.9.9.9",
+    "bot": "googlebot",
+    "reverse": [
+      "crawl.googlebot.com.example.net"
+    ],
+    "forward": {
+      "crawl.googlebot.com.example.net": [
+        "9.9.9.9"
+      ]
+    },
+    "proves": false,
+    "why": "Made up: googlebot.com stands in the name, but not at its end."
+  }
+]

@@ -1,0 +1,16 @@
+# Writes a log of bots for FrondSight, which send-log.sh sends. For a site that has no log of its own yet: `log_skip` keeps people out of every log of the site.
+# If yours has one, leave it as it is and give that file to send-log.sh, which picks out the bots by itself.
+example.com {
+	@people {
+		not header_regexp User-Agent `(?i)http|[^u]bot|[^c]ubot|crawl|spider|-user|-agent|meta-|external|preview|google[-o]|-google|whatsapp/`
+		header !Signature-Agent
+	}
+	log_skip @people
+	log {
+		output file /var/log/caddy/frondsight.log {
+			roll_size 20MiB
+			roll_keep 2
+		}
+	}
+	# ... the site as before
+}

@@ -1,0 +1,180 @@
+{
+ "about": "Signed requests. The key pair is the public test key of RFC 9421, appendix B.1.4: a server in production must refuse it.",
+ "directory": {
+  "keys": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "kid": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U",
+    "x": "JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "Example E.2.1 of draft-ietf-webbotauth-httpsig-protocol-01: Signature-Agent as a dictionary",
+   "at": "2026-12-23T10:00:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/",
+    "headers": {
+     "signature-agent": "sig2=\"https://signature-agent.test\"",
+     "signature-input": "sig2=(\"@authority\" \"signature-agent\";key=\"sig2\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=4889289600;nonce=\"n9p433xm+NJ3ph3upfBIGmsuwHw387YV7Q/F+6BSpGCVjYCqQw6rznNA8PVVLySrAWsv0hQtFioQb6E1YsauiA==\";tag=\"web-bot-auth\"",
+     "signature": "sig2=:CGokAoY/FrPpyuzTe1Fb2kLTAH9Idw6qSFd1+D77r1firsMRCxeuLu5e6O+ek3zQgDMAzjiXtLVfqE00xnABCQ==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"signature-agent\";key=\"sig2\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\";key=\"sig2\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=4889289600;nonce=\"n9p433xm+NJ3ph3upfBIGmsuwHw387YV7Q/F+6BSpGCVjYCqQw6rznNA8PVVLySrAWsv0hQtFioQb6E1YsauiA==\";tag=\"web-bot-auth\"",
+   "valid": true
+  },
+  {
+   "name": "Example E.2.2 of the same draft: the older form, one string",
+   "at": "2025-01-01T00:30:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig2=(\"@authority\" \"signature-agent\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=1735693200;nonce=\"e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==\";tag=\"web-bot-auth\"",
+     "signature": "sig2=:jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=1735693200;nonce=\"e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==\";tag=\"web-bot-auth\"",
+   "valid": true
+  },
+  {
+   "name": "The same a year later: expired",
+   "at": "2026-12-23T10:00:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig2=(\"@authority\" \"signature-agent\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=1735693200;nonce=\"e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==\";tag=\"web-bot-auth\"",
+     "signature": "sig2=:jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"signature-agent\");created=1735689600;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";expires=1735693200;nonce=\"e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "Made for this sheet: covers method and path as well",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@method\": GET\n\"@path\": /pricing\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": true
+  },
+  {
+   "name": "The same headers on another page: the signature does not fit",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/other",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@method\": GET\n\"@path\": /other\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "The same headers on another host",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.org/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:"
+    }
+   },
+   "base": "\"@authority\": example.org\n\"@method\": GET\n\"@path\": /pricing\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "Five minutes before it was made",
+   "at": "2026-12-23T09:55:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@method\": GET\n\"@path\": /pricing\n\"signature-agent\": \"https://signature-agent.test\"\n\"@signature-params\": (\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "Does not cover the host: it would hold on every site",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@method\" \"@path\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:yX/pQPociUPdP7sZ6ZuBP7GDNzlbNo0M5x+BMhEnQBmpG3gBoC48WclVbT37uSQfaGfqSjaMLKzx69/2KkUOBA==:"
+    }
+   },
+   "base": "\"@method\": GET\n\"@path\": /pricing\n\"@signature-params\": (\"@method\" \"@path\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "Names another algorithm",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"rsa-pss-sha512\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:/OkHwjl1VsLZRRoBZ9KhyXyZGK7MXxhOcNWIAfuZA34zqVt5GtWjr7/r7zYeoWjKO0CVXbMJS9+5Wotef0E5Aw==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"rsa-pss-sha512\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  },
+  {
+   "name": "Has another tag",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"something-else\"",
+     "signature": "sig1=:6ayUdhThSr9RA3wwllLe/ojeVMuB2n37Rn49u6K6afFu7Or809JWYpnx1ZkYWziyS+wPHieZonQc2Z2hb8gqDw==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"something-else\"",
+   "valid": false
+  },
+  {
+   "name": "Names a key that is not in the directory",
+   "at": "2026-12-23T10:01:00Z",
+   "request": {
+    "method": "GET",
+    "url": "https://example.com/pricing",
+    "headers": {
+     "signature-agent": "\"https://signature-agent.test\"",
+     "signature-input": "sig1=(\"@authority\");created=1798020000;expires=1798020300;keyid=\"unknown\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+     "signature": "sig1=:c1qxn1TuiwYeDx4DRT2hJ1ryRcfBQXlijAbu02LWwnNSzRKSh0cn5dlQZaTS1Th91hLsyg+DTJcvTsrmtCg9Dg==:"
+    }
+   },
+   "base": "\"@authority\": example.com\n\"@signature-params\": (\"@authority\");created=1798020000;expires=1798020300;keyid=\"unknown\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+   "valid": false
+  }
+ ]
+}
