@@ -151,9 +151,9 @@ export function whyNot(subject: Subject, { key, test }: Pick<FilterTest, "key" |
 /** What to know about a filter that is followed as far as it goes, or null. */
 export const onlyPart = (subject: Subject, key: FilterKey): string | null => (DEEP.includes(key) ? PART[subject] ?? null : null);
 const PART: Partial<Record<Subject, string>> = {
-  money: "Customers and revenue: only those whose visit is still kept.",
-  events: "Only events that belong to a visit. Your server does not tell in which visit something happened.",
-  funnels: "Only those whose first step belongs to a visit. Your server does not tell in which visit something happened.",
+  money: "Customers and revenue are counted only where the visit is still stored.",
+  events: "Only events that belong to a visit are counted. What your server sends without one is left out.",
+  funnels: "Only people whose first step belongs to a visit are counted. What your server sends without one is left out.",
 };
 export const NO_RIGHT = "Only people who may see customers can use this.", TOO_MANY = "Ten filters are the most. Take one away first.";
 

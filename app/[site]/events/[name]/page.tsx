@@ -31,7 +31,7 @@ const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 export default async function EventPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name);
   if (name === "$pageview") redirect(carry(`/${site.id}`, query));
-  const { filters, bar } = await narrowed(site, member, query, "events"), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
+  const { filters, bar, any } = await narrowed(site, member, query, "events"), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
@@ -39,6 +39,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
+  const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." />;
   return <Page title={human} back={{ href: carry(`/${site.id}/events`, query), label: "Events" }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />
@@ -46,9 +47,10 @@ export default async function EventPage({ params, searchParams }: { params: Para
       {names && <LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { start: name })}>Make a funnel</LinkButton>}
       {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
     <FilterBar {...bar} />
-    <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
-      points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />
-    {!totals.count ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." /> : <>
+    {any && nothing}
+    {!(any && nothing && !previous.count) && <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
+      points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />}
+    {nothing ? !any && nothing : <>
       <Section title="In more detail" hint={numbers && <>Half of them were {amount(numbers.middle)} or less. The average is {amount(numbers.mean)}, the lowest {amount(numbers.low)}, the highest {amount(numbers.high)}, and together they make {amount(numbers.sum)}.</>} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "event", name, by })} />}>
         <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback={splits[0].value} value={by} options={splits} /></div>
         {by === "channel" && who === "account" && <p className={ui.hint}>This is the channel that brought each {site.account_noun}. The visit in which it happened can have another one.</p>}

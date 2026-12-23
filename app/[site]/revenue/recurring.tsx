@@ -44,17 +44,19 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
   const shown = report.rows.slice(0, 100), steady = shown.some(row => row.figures.months >= STEADY), head: Head[] = [{ label }, { label: "A month", num: true }, { label: "Share", num: true }, { label: `Paying ${nouns}`, num: true }, { label: "Change", num: true }, { label: "New", num: true }, { label: "Lost", num: true }, ...(steady ? [{ label: "Lost per month", num: true }] : [])];
   const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+  // Of accounts that nobody knows anything about, a zero would be a guess. And where nobody fits, a row of zeros says less than what is in the way.
+  const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !totals.openingPayers && !moved.length;
   return <>
     <UnknownAccounts silent={silent} noun={noun} />
-    <MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />
+    {!blank && <><MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />
     <Stats>
       <Stat label="Lost per month" value={lost === null ? "Unknown" : percent(lost, 1)} delta={lost !== null && lostBefore !== null && previous.months >= STEADY ? <Delta range={range} value={lost} previous={lostBefore} lowerIsBetter share /> : undefined} note={totals.moves.lost.payers ? `${count(totals.moves.lost.payers)} ${totals.moves.lost.payers === 1 ? noun : nouns} left` : `No ${noun} left`} />
       <Stat label="Still there from the start" value={still === null ? "Unknown" : percent(still)} note={still === null ? "Nobody paid at the start" : `${percent(totals.kept / totals.opening)} without upgrades`} />
       <Stat label={`Value of ${an(noun)}`} value={life ? write(life.value) : "Too early to say"} note={life ? `Stays ${life.months < 24 ? `${Math.round(life.months)} months` : `${part(life.months / 12)} years`} at this pace` : `It takes ${ENOUGH} that left`} />
       {report.trials.over > 0 && <Stat label="Trials that went on to pay" value={percent(report.trials.paid / report.trials.over)} delta={report.previousTrials.over >= STEADY ? <Delta range={range} value={report.trials.paid / report.trials.over} previous={report.previousTrials.paid / report.previousTrials.over} share /> : undefined} note={`${count(report.trials.paid)} of ${count(report.trials.over)}`} />}
       <Stat label="In a year, as it is now" value={write(totals.closing * 12)} />
-    </Stats>
-    <Section title="What came and what went" hint={`One change a day for every ${noun}. Whoever moves from one plan to another has upgraded or downgraded, and has not left.`}>
+    </Stats></>}
+    {!blank && <Section title="What came and what went" hint={`One change a day for every ${noun}. Whoever moves from one plan to another has upgraded or downgraded, and has not left.`}>
       {!moved.length ? <p className={ui.card}>Nothing changed in this period.</p> : <div className={cx(ui.split, ui.sized)}>
         <div className={ui.card}><FlowChart label="What came and what went" points={flows} currency={site.currency} openFrom={running} /></div>
         <Table label="Recurring revenue from the start to the end" head={[{ label: "" }, { label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true }, { label: "A month", num: true }]}>
@@ -65,7 +67,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
       </div>}
       {left.short > 0 && <p className={ui.hint}>{count(left.short)} that ended within {site.short_days} days {left.short === 1 ? "is" : "are"} left out, as <Link className={ui.link} href={settings}>Settings</Link> says.</p>}
       {left.soon && <div className={ui.row}><p className={ui.hint}>{count(left.soon.short)} of the {count(left.soon.ended)} that ever ended did so within {SHORT} days. If those were tests or mistakes, they should not count as {nouns} that left.</p>{editable && <LeaveOutShort siteId={site.id} days={SHORT} />}</div>}
-    </Section>
+    </Section>}
     <Section title="Where it comes from" hint={credited ? MODELS[model].hint : by === "plan" ? `Whoever has two plans counts under both.` : by.startsWith("prop:") ? `By what each ${noun} has as its ${by.slice(5)} now.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "recurring", view: null })} />}>
       <div className={ui.picks}><QuerySelect name="split" label="Split by" fallback="plan" value={by} options={options} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/revenue`} filters={filters} of="accounts" none="Nobody paid a subscription in this period." /> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head}>

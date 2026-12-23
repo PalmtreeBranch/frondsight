@@ -75,7 +75,7 @@ describe("what an answer says about its filters", () => {
   it("the overview tells of the accounts that fit, or why it cannot", async () => {
     expect(await ask("get_overview", { "account:plan": "Pro" })).toMatchObject({ web: { visitors: 1 }, product: { active: 1, created: 1, paying: 1 }, productBefore: { active: 0, created: 0, paying: 0 } }); expect((await ask("get_overview", { "account:plan": "Pro" })).product).not.toHaveProperty("revenue");
     const place = await ask("get_overview", { country: "SE" }); expect(place).toMatchObject({ web: { visitors: 2 }, results: { revenue: 100 }, product: { paying: 1 }, notKnown: "For 2 of 3 companies nobody knows the country, so they are left out." });
-    const page = await ask("get_overview", { page: "/" }); expect(page).toMatchObject({ web: { visitors: 3 }, productLeftOut: expect.stringContaining("An account keeps its source"), filtersFollowedInPart: { page: "Customers and revenue: only those whose visit is still kept." } }); for (const name of ["product", "productBefore", "notKnown"]) expect(page).not.toHaveProperty(name);
+    const page = await ask("get_overview", { page: "/" }); expect(page).toMatchObject({ web: { visitors: 3 }, productLeftOut: expect.stringContaining("An account keeps its source"), filtersFollowedInPart: { page: "Customers and revenue are counted only where the visit is still stored." } }); for (const name of ["product", "productBefore", "notKnown"]) expect(page).not.toHaveProperty(name);
   });
   it("names the filter in the way when nothing fits, so that a wrong value is not taken for a zero", async () => {
     const says = async (name: string, filters: object, more: object = {}) => (await ask(name, filters, more)).nothingFits;

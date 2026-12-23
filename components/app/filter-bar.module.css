@@ -1,20 +1,26 @@
 /* What a page is narrowed to, and the menu that sets it. */
-.bar { display: grid; gap: 8px; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .chip { display: inline-flex; max-width: min(420px, 100%); min-height: 32px; align-items: stretch; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .chip:hover { border-color: var(--border-strong); }
 .words { display: inline-flex; min-width: 0; align-items: center; gap: 5px; border: 0; border-radius: inherit; padding: 0 4px 0 12px; background: transparent; color: var(--foreground); font: inherit; font-size: var(--text-sm); text-align: left; }
 button.words { cursor: pointer; }
-.words i { flex: none; max-width: 60%; overflow: hidden; color: var(--text-secondary); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.words i { flex: none; max-width: min(240px, 46vw); overflow: hidden; color: var(--text-secondary); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .words span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip[data-left] .words i, .chip[data-left] .words span { color: var(--text-muted); text-decoration: line-through; }
 .away { display: inline-flex; width: 30px; flex: none; align-items: center; justify-content: center; border: 0; border-radius: inherit; padding: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
 .away:hover { color: var(--foreground); }
 
-.panel { width: auto; }
+/* The panel is never higher than the room there is. The list gives way first, then the panel scrolls, and the button below stays in sight. */
+.panel { display: flex; width: min(334px, calc(100vw - 20px)); max-height: var(--radix-popover-content-available-height); flex-direction: column; overflow-y: auto; }
+:root .panel { padding: 0; }
+.menu { display: flex; min-height: 0; flex-direction: column; gap: 12px; padding: 1rem; }
+.menu > * { flex: none; }
+.foot { position: sticky; z-index: 1; bottom: 0; display: grid; margin: -8px -1rem -1rem; padding: 8px 1rem 1rem; background: var(--surface-raised); }
 .step { display: flex; min-height: 32px; align-items: center; gap: 4px; }
 .step p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list { display: grid; max-height: min(300px, 44dvh); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
-.group { display: grid; }
+.menu > .list { display: grid; max-height: 300px; flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
+.menu > .list[data-long] { min-height: 132px; }
+.group { display: grid; grid-template-columns: minmax(0, 1fr); }
 .groupName { padding: 4px 10px; color: var(--text-muted); font-size: var(--text-xs); }
 .option { display: flex; min-height: 36px; align-items: center; gap: 10px; border-radius: 10px; padding: 4px 10px; font-size: var(--text-sm); cursor: pointer; }
 .option:hover, .option[data-at="true"] { background: var(--surface-muted); }

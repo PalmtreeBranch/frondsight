@@ -72,7 +72,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {seen && !only && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
-    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay is not shown with {together.format(new Set(own.left.map(({ name }) => filterLabel(parseName(name)!.key, site.account_noun))))}. {own.left[0].why}</p>}
+    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ name }) => `“${filterLabel(parseName(name)!.key, site.account_noun)}”`)))}. {own.left[0].why}</p>}
     <UnknownAccounts silent={silent} noun={site.account_noun} />
     {product && earlier && !unsaid && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />

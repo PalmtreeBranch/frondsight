@@ -67,7 +67,7 @@ export function FilterBar({ address, more = [], besides = [], never, ...bar }: B
       {!never && <Meaning />}
       {taken.length > 1 && <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>}
     </div>
-    {reasons.map(({ reason, names }) => <p key={reason} className={ui.hint}>Without {list.format(names)}: {reason}</p>)}
+    {reasons.map(({ reason, names }) => <p key={reason} className={ui.hint}>{list.format(names.map(name => `“${name}”`))} {names.length > 1 ? "are" : "is"} not used here. {reason}</p>)}
     {[...new Set(part.map(item => item.why))].map(note => <p key={note} className={ui.hint}>{note}</p>)}
   </div>;
 }

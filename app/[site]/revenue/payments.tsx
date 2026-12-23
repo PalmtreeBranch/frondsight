@@ -30,15 +30,17 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
   const head: Head[] = [{ label: options.find(option => option.value === by)!.label }, { label: "Revenue", num: true }, { label: "Share", num: true }, { label: `New paying ${nouns}`, num: true }, ...(spent ? [{ label: "Ad spend", num: true }, { label: "Cost per new paying", num: true }, { label: "Return", num: true }] : [])];
+  // A row of zeros says less than the sentence about what is in the way.
+  const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !previous.payers && !totals.revenue && !previous.revenue;
   return <>
-    <MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} />
+    {!blank && <><MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} />
     <Stats>
       <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={previous.customers} format={part} />} />
       <Stat label={`Paying ${nouns}`} value={part(totals.payers)} delta={<Delta range={range} value={totals.payers} previous={previous.payers} format={part} />} />
       <Stat label={`Per paying ${noun}`} value={totals.payers >= .05 ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />
       <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta range={range} value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
-    </Stats>
+    </Stats></>}
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} />{!owned && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={names.map(value => ({ value, label: MODELS[value].label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No payments in this period." /> : <Table label="Revenue by source" head={head}>

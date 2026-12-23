@@ -82,8 +82,10 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
   const head: Head[] = [{ label: SOURCE_BY[by].label }, ...columns.map(column => ({ label: column.label, num: true, href: column.sort && withQuery(path, query, { sort: column.sort === sort ? null : column.sort }), sorted: !!column.sort && column.sort === sort }))];
   const into = (value: string) => { const step = narrow(by, value, filters, links); return step && withQuery(path, query, step); };
   const goals = [...new Set([...(goal ? [goal] : []), ...names.events])].slice(0, 100);
+  // A row of zeros says less than the sentence about what is in the way.
+  const blank = Object.keys(filters).length > 0 && !report.rows.length && !earlier.rows.length;
   return <>
-    <Stats>
+    {!blank && <Stats>
       <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
       {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
       {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
@@ -92,7 +94,7 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
       {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
       {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
-    </Stats>
+    </Stats>}
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>
       <div className={ui.picks}>
         <QuerySelect name="by" label="Split by" fallback="channel" value={by} options={BY} />

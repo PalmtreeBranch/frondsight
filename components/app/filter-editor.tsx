@@ -64,7 +64,7 @@ function Choose({ label, text, onText, groups, many, onPick, onEnter, busy, chil
   let line = -1;
   return <>
     <SearchField ref={field} label={label} value={text} onValueChange={onText} onKeyDown={key} role="combobox" aria-expanded="true" aria-controls={`${own}-list`} aria-autocomplete="list" aria-activedescendant={option ? `${own}-${marked}` : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={300} />
-    {(all.length > 0 || groups.some(group => group.empty)) && <div ref={box} id={`${own}-list`} role="listbox" aria-label={label} aria-multiselectable={many || undefined} aria-busy={busy} className={styles.list}>
+    {(all.length > 0 || groups.some(group => group.empty)) && <div ref={box} id={`${own}-list`} role="listbox" aria-label={label} aria-multiselectable={many || undefined} aria-busy={busy} data-long={all.length > 3 || undefined} className={styles.list}>
       {groups.map((group, i) => (group.options.length || group.empty ? <div key={group.name ?? i} role="group" aria-label={group.name} className={styles.group}>
         {group.name && <p className={styles.groupName} aria-hidden="true">{group.name}</p>}
         {group.options.map(item => { line += 1; const mine = line; return <div key={item.id} id={`${own}-${mine}`} role="option" aria-selected={many ? !!item.on : mine === marked} aria-label={[item.label, item.said, item.hint].filter(Boolean).join(", ")} data-at={mine === marked} data-on={item.on || undefined} className={styles.option} title={item.label}
@@ -150,7 +150,7 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
   const values = part && typed !== undefined && !picked.includes(typed) ? [...picked, typed] : picked, near = part ? values.length ? (offer?.rows ?? []).filter(row => row.value !== NONE && values.some(value => includes(key === "event" ? row.value : bare(key, row.value), value.toLowerCase()))) : [] : [];
   const apply = () => { if (values.length || given.length) onApply(test, values.slice(0, MOST_VALUES)); };
   const typeable = key !== "country" && key !== "visits" && key !== "device";
-  return <form className={ui.pop} onSubmit={event => { event.preventDefault(); apply(); }}>
+  return <form className={styles.menu} onSubmit={event => { event.preventDefault(); apply(); }}>
     <div className={styles.step}>{onBack && <Button type="button" variant="ghost" size="sm" iconOnly aria-label="Back to all fields" onClick={onBack}><Icon icon={ArrowLeft01Icon} /></Button>}<p className={ui.legend}>{nameOf(bar, key)}</p></div>
     {ABOUT[key] && <p className={ui.hint}>{ABOUT[key]}</p>}
     <Select label="Compare" value={test} onValueChange={value => change(value as Test)} options={tests.map(item => ({ value: item, label: key === "reached" ? (item === "not" ? "never reached" : "reached") : TESTS[item] }))} />
@@ -163,7 +163,7 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
       {(key === "page" || key === "entry" || key === "exit") && !part && <p className={ui.hint}>{BELOW}</p>}
       {barred && <p className={ui.hint}>{barred}</p>}
     </Choose>
-    <Button type="submit" size="sm" disabled={!values.length && !given.length}>{!values.length && given.length ? "Take this filter away" : "Apply"}</Button>
+    <div className={styles.foot}><Button type="submit" size="sm" disabled={!values.length && !given.length}>{!values.length && given.length ? "Take this filter away" : "Apply"}</Button></div>
   </form>;
 }
 
@@ -176,7 +176,7 @@ export function applied(tests: FilterTest[], chip: FilterTest | null, key: Filte
 /** The menu behind "Filter" and behind each chip. Without `start`, the filter of a chip, it asks first for the field: `step` is the one that was chosen. */
 export function FilterEditor({ bar, search, start, step, onStep, onApply }: { bar: Bar; search: URLSearchParams; start: FilterTest | null; step: FilterKey | null; onStep: (key: FilterKey | null) => void; onApply: (changes: Changes, name: string | null) => void }) {
   const tests = testsOf(search), key = start?.key ?? step;
-  if (!key) return <div className={ui.pop}>{tests.length >= MOST_FILTERS ? <p className={ui.hint}>{TOO_MANY}</p> : <Fields bar={bar} tests={tests} onPick={onStep} />}</div>;
+  if (!key) return <div className={styles.menu}>{tests.length >= MOST_FILTERS ? <p className={ui.hint}>{TOO_MANY}</p> : <Fields bar={bar} tests={tests} onPick={onStep} />}</div>;
   const mine = start ?? tests.find(item => item.key === key && !whyNot(bar.subject, item)) ?? { key, test: testsFor(key)[0], values: [] as string[] };
   return <Values key={key} bar={bar} start={mine} tests={tests} chip={!!start} onBack={start ? undefined : () => onStep(null)} onApply={(test, values) => { const { changes, name } = applied(tests, start, key, test, values); onApply(changes, name); }} />;
 }

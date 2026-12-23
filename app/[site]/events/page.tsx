@@ -32,10 +32,10 @@ export default async function Events({ params, searchParams }: { params: Promise
   const to = (name: string) => carry(`${path}/${encodeURIComponent(name)}`, query);
   return <Page {...page}>
     <FilterBar {...bar} />
-    <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}>
+    {(found.length > 1 || rows.length > 8 || q) && <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}>
       {found.length > 1 ? <div className={ui.tableScroll}><QueryTabs name="origin" label="Sent from" fallback="all" value={origin ?? "all"} options={[{ value: "all", label: `All ${count(rows.length)}` }, ...found.map(value => ({ value, label: `${ORIGINS[value]} ${count(rows.filter(row => row.origins.includes(value)).length)}` }))]} /></div> : <span />}
       {(rows.length > 8 || q) && <SearchBox label="Search events" placeholder="Name" />}
-    </div>
+    </div>}
     {listed.length ? <Table label="Events" head={head}>{listed.map(row => {
       const most = Math.max(...row.trend, 1);
       return <tr key={row.name}>

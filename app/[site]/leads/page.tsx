@@ -66,9 +66,11 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
   const head: Head[] = [{ label }, ...columns.map(column => ({ label: column.label, num: true, href: column.sort && withQuery(path, query, { sort: column.sort === sort ? null : column.sort, p: null }), sorted: !!column.sort && column.sort === sort }))];
   const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: null, sort: null } : null; return step && withQuery(path, query, { ...step, p: null }); };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: point.before ? { leads: point.before.leads, customers: point.before.customers } as Record<string, number> : {} }));
+  // A row of zeros says less than the sentence about what is in the way.
+  const blank = Object.keys(filters).length > 0 && !shown.length && !previous.leads;
   return <>
     {kinds.length > 1 && <div className={ui.picks}><QuerySelect name="kind" label="Kind of lead" fallback="all" value={kind ?? "all"} options={[{ value: "all", label: "All kinds" }, ...kinds.map(item => ({ value: item.key, label: item.label }))]} /></div>}
-    <MetricBoard label="Leads over time" metrics={[{ key: "leads", label: "Leads", unit: "count" }, ...(paying ? [{ key: "customers", label: "Became customers", unit: "count" as const }] : [])]} totals={{ leads: totals.leads, customers: totals.customers }} previousTotals={{ leads: previous.leads, customers: previous.customers }} points={points} period={chartPeriod(range, site.timezone)} />
+    {!blank && <><MetricBoard label="Leads over time" metrics={[{ key: "leads", label: "Leads", unit: "count" }, ...(paying ? [{ key: "customers", label: "Became customers", unit: "count" as const }] : [])]} totals={{ leads: totals.leads, customers: totals.customers }} previousTotals={{ leads: previous.leads, customers: previous.customers }} points={points} period={chartPeriod(range, site.timezone)} />
     <Stats>
       <Stat label="Signed up" value={part(totals.accounts)} delta={<Delta range={range} value={totals.accounts} previous={previous.accounts} format={part} />} note={totals.leads ? `${percent(totals.accounts / totals.leads)} of the leads` : undefined} />
       {paying && <Stat label="Leads that became customers" value={totals.leads ? percent(totals.customers / totals.leads) : "None"} delta={totals.leads && previous.leads >= 10 ? <Delta range={range} value={totals.customers / totals.leads} previous={previous.customers / previous.leads} share /> : undefined} note={totals.leads ? `${part(totals.customers)} of ${part(totals.leads)}` : undefined} />}
@@ -76,7 +78,7 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
       {has!.recurring && <Stat label="New recurring" value={write(totals.recurring)} delta={<Delta range={range} value={totals.recurring} previous={previous.recurring} format={write} />} />}
       {has!.money && <Stat label="Revenue from them" value={write(totals.revenue)} delta={<Delta range={range} value={totals.revenue} previous={previous.revenue} format={write} />} />}
       {ads && <Stat label="Cost per lead from ads" value={ads.leads >= .05 ? write(ads.spent / ads.leads) : "No leads"} note={`${write(ads.spent)} for ${part(ads.leads)}`} />}
-    </Stats>
+    </Stats></>}
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
