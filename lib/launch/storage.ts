@@ -92,23 +92,24 @@ export async function tryStorage(given: Storage, how: How = {}): Promise<Found> 
   const denied = (trouble: Trouble) => /AccessDenied|Forbidden|MethodNotAllowed/.test(trouble.code);
 
   // Which way of writing the address it speaks, and in which region it is. Both can be found out, so nobody has to know them.
-  let storage: Storage | undefined, first: Trouble | undefined;
+  let storage: Storage | undefined, first: Trouble | undefined, nearest = given;
   for (const style of given.style === "host" ? ["host", "path"] as const : ["path", "host"] as const) {
-    const tried = { ...given, style }, trouble = await look(tried, `${folder}/setup-`);
-    if (!trouble) { storage = tried; break; }
-    if (trouble.region) {
-      const there = { ...tried, region: trouble.region, endpoint: tried.endpoint.replace(tried.region, trouble.region) };
-      if (!(await look(there, `${folder}/setup-`))) { storage = there; break; }
+    let tried: Storage = { ...given, style }, trouble = await look(tried, `${folder}/setup-`);
+    if (trouble?.region) {
+      const there = { ...tried, region: trouble.region, endpoint: tried.endpoint.replace(tried.region, trouble.region) }, then = await look(there, `${folder}/setup-`);
+      // Asked in the region that it named, it says what else is wrong.
+      if (!then || (then.spoken && !then.region)) { tried = there; trouble = then; }
     }
+    if (!trouble) { storage = tried; break; }
     // The one that says most about it is told.
-    if (!first || (!first.spoken && trouble.spoken) || (!first.region && trouble.region)) first = trouble;
+    if (!first || (!first.spoken && trouble.spoken) || (!first.region && trouble.region)) { first = trouble; nearest = tried; }
   }
   // A key can lack the right to list and still have the others. Then one sentence names everything that is missing.
-  const lists = !!storage, lacks = lists ? [] : ["list"];
-  if (!lists && !denied(first!)) { text.push(first!.text); return found(false); }
-  storage ??= given;
-  if (storage.region !== given.region) { set.BACKUP_S3_REGION = storage.region; text.push(`The bucket lies in the region ${storage.region}, and not in ${given.region}.`); }
+  const lists = !!storage, lacks = lists ? [] : ["list"], hopeless = !lists && !denied(first!);
+  storage ??= nearest;
+  if (storage.region !== given.region) { set.BACKUP_S3_REGION = storage.region; text.push(hopeless ? `${storage.endpoint} is in the region ${storage.region}, and not in ${given.region}.` : `The bucket lies in the region ${storage.region}, and not in ${given.region}.`); }
   if (storage.endpoint !== given.endpoint) set.BACKUP_S3_ENDPOINT = storage.endpoint;
+  if (hopeless) { text.push(first!.text); return found(false); }
   if (storage.style !== given.style) { set.BACKUP_S3_STYLE = storage.style; text.push(`This storage wants the name of the bucket ${storage.style === "host" ? "in front of" : "behind"} its address, which is BACKUP_S3_STYLE=${storage.style}.`); }
 
   const wrote = await ask(storage, { method: "PUT", name: file, body: TEXT });

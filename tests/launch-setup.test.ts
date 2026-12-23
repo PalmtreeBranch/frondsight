@@ -147,6 +147,13 @@ describe("one part of it", () => {
     const { said, code } = await pad.run(["setup", "address"], ask); expect(code, said).toBe(0); expect(said).toContain("stats.example.com answers."); expect(said).not.toContain(next);
   }, 120_000);
 
+  it("proposes what another address of a storage says about itself, and otherwise what stands there", async () => {
+    pad.env = whole(); const { said } = await pad.run(["setup", "storage"], [[/^The address of the storage.*\[s3\.eu-1\.example\.com:\d+\]$/, "https://s3.eu-2.vault.example.org/safe"], [/^Its region, such as eu-1\. \[eu-2\]$/, ""], [/^The name of the bucket\. \[safe\]$/, ""], [/^The key\./, ""], [/^The secret/, ""],
+      // Nothing answers there. The next address says nothing about itself, so the bucket and the region stay as they are.
+      [/^Enter tries again/, "change"], [/^The address of the storage/, "storage.example.net"], [/\[eu-2\]$/, ""], [/\[safe\]$/, ""], [/^The key\./, ""], [/^The secret/, ""], [/^Enter tries again/, "later"]]);
+    expect(said).toContain("There is no host called"); expect([pad.value("BACKUP_S3_ENDPOINT"), pad.value("BACKUP_S3_REGION"), pad.value("BACKUP_S3_BUCKET")]).not.toContain("backups");
+  }, 120_000);
+
   it("puts right what the storage says about itself", async () => {
     storage.styles = ["host"]; const [first, , ...rest] = store();
     const { said } = await pad.run(["setup", "storage"], [first, [/\[eu-1\]$/, "eu-9"], ...rest]);

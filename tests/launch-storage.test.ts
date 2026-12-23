@@ -56,6 +56,14 @@ describe("a storage that is not in order", () => {
     ["an address with a typing mistake", { endpoint: "s3.eu-l.example.com" }, /^There is no host called s3\.eu-l\.example\.com\./],
   ])("is told as %s", async (_, over, text) => { const found = await look(over); expect(found).toMatchObject({ fine: false }); expect(found.said).toMatch(text); expect(found.text).toHaveLength(1); expect(left()).toEqual([]); });
 
+  it("is asked in the region that it names before anything else is said about it", async () => {
+    const wrong = { region: "eu-2" }, there = /^s3\.eu-1\.example\.com:\d+ is in the region eu-1, and not in eu-2\.\n/;
+    for (const [over, text] of [[{ bucket: "backup" }, /\nThere is no bucket called "backup" at/], [{ key: "key-of-nobody" }, /\nThe storage does not know this key\./], [{ secret: "secret/of+others=" }, /\nThe secret does not belong to this key/]] as const) {
+      const found = await look({ ...wrong, ...over }); expect(found).toMatchObject({ fine: false, set: { BACKUP_S3_REGION: "eu-1" } }); expect(found.said).toMatch(there); expect(found.said).toMatch(text); expect(found.text).toHaveLength(2);
+    }
+    made.keys["key-of-acme"].may = ["write", "read", "delete"];
+    const found = await look(wrong); expect(found).toMatchObject({ fine: false, set: { BACKUP_S3_REGION: "eu-1" } }); expect(found.said).toMatch(/^The bucket lies in the region eu-1, and not in eu-2\.\nThe key may not list in the bucket "backups"\./); expect(left()).toEqual([]);
+  });
   it("names every right that the key lacks, and what follows from it", async () => {
     const may = made.keys["key-of-acme"];
     may.may = ["write", "read", "list"];

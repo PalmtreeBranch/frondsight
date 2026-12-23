@@ -109,9 +109,10 @@ secretly() {
   return 1
 }
 # A question for a setting. The answer goes into .env at once. $4 is what Enter takes when there is nothing yet.
+# <setting> <question> <check> <what Enter takes as long as nothing stands there> <what it takes in any case>
 setting() {
   local now; now=$(value "$1")
-  question "$2" "${now:-${4:-}}" "${3:-}" || return 1
+  question "$2" "${5:-${now:-${4:-}}}" "${3:-}" || return 1
   [ "$ANSWER" = "$now" ] || keep "$1" "$ANSWER"
 }
 hidden() {
@@ -229,10 +230,12 @@ is_ip() {
 
 storage_questions() {
   tell "" "Every night a copy of the database goes to a storage that speaks S3. It is encrypted before it leaves this server. Take a storage at another company than that of the server, so that trouble with one of them does not reach both. Make a bucket there that is private, and a key that opens only this bucket."
-  AFTER=''
-  setting BACKUP_S3_ENDPOINT "The address of the storage. Its page can call it the endpoint, and it looks like s3.eu-1.example.com." is_host &&
-    setting BACKUP_S3_REGION "Its region, such as eu-1." is_word "$(region_in "$ANSWER")" &&
-    setting BACKUP_S3_BUCKET "The name of the bucket." is_word "$AFTER" &&
+  local before region new=''; before=$(value BACKUP_S3_ENDPOINT); AFTER=''
+  setting BACKUP_S3_ENDPOINT "The address of the storage. Its page can call it the endpoint, and it looks like s3.eu-1.example.com." is_host || return 1
+  # What another address says about itself goes before what was right for the old one.
+  region=$(region_in "$ANSWER"); [ "$ANSWER" = "$before" ] || new=$region
+  setting BACKUP_S3_REGION "Its region, such as eu-1." is_word "$region" "$new" &&
+    setting BACKUP_S3_BUCKET "The name of the bucket." is_word "" "$AFTER" &&
     hidden BACKUP_S3_KEY "The key. Its page can call it the access key." is_key &&
     hidden BACKUP_S3_SECRET "The secret that belongs to the key." is_key
 }
