@@ -21,7 +21,7 @@ export function RuleRow({ siteId, id, name, text, enabled, editable, badge, chil
   return <div className={ui.item}><div className={ui.itemText}><Link className={ui.rowLink} href={at}>{name}</Link>{text && <span className={ui.hint}>{text}</span>}{children}{problem && <Alert tone="danger" title={problem} />}</div>
     {badge && enabled && <Badge tone="warning">{badge}</Badge>}
     {editable ? <div className={ui.itemActions}>
-      <SavedSwitch label="On" name={`${name} is on`} on={enabled} save={on => toggleRule(siteId, id, on)} failed={setProblem} />
+      <SavedSwitch name={name} on={enabled} save={on => toggleRule(siteId, id, on)} failed={setProblem} />
       <DropdownMenu label="Manage" name={`Manage ${name}`} items={[{ label: "Edit", onSelect: () => router.push(`${at}/edit`) }, { label: "Delete", destructive: true, separatorBefore: true, onSelect: () => setOpen(true) }]} />
       <Delete siteId={siteId} id={id} name={name} open={open} setOpen={setOpen} />
     </div> : !enabled && <Badge>Off</Badge>}
@@ -31,7 +31,7 @@ export function RuleRow({ siteId, id, name, text, enabled, editable, badge, chil
 /** What can be done with an alert on its own page. */
 export function RuleActions({ siteId, id, name, enabled }: Named & { enabled: boolean }) {
   const router = useRouter(), [open, setOpen] = useState(false), [problem, setProblem] = useState<string>();
-  return <><SavedSwitch label="On" name={`${name} is on`} on={enabled} save={on => toggleRule(siteId, id, on)} failed={setProblem} />
+  return <><SavedSwitch name={name} on={enabled} save={on => toggleRule(siteId, id, on)} failed={setProblem} />
     <LinkButton variant="secondary" href={`/${siteId}/alerts/${id}/edit`}>Edit alert</LinkButton>
     <DropdownMenu label="More" name={`More for ${name}`} items={[{ label: "Delete", destructive: true, onSelect: () => setOpen(true) }]} />
     <Delete siteId={siteId} id={id} name={name} open={open} setOpen={setOpen} leave={() => router.push(`/${siteId}/alerts`)} />
