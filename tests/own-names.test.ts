@@ -260,7 +260,7 @@ describe("Certificates", () => {
     const site = await customer("a"), here = world.__frondsightNames; await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com");
     try { world.__frondsightNames = { ...here, caddy: { host: "127.0.0.1", port: 9 } }; await tend(site.id, "stats.acme.com", 2_000); expect((await nameOf(site.id, "stats.acme.com"))!).toMatchObject({ asked_at: null, waits: null, misses: 0 });
       // It never says that something is on its way when nothing is, and on an install of one's own it says where to look.
-      expect((await view(site))!).toMatchObject({ stage: "certificate", says: "stats.acme.com leads to FrondSight. We cannot get its certificate yet, and go on trying. There is nothing for you to do." });
+      expect((await view(site))!).toMatchObject({ stage: "certificate", stuck: true, says: "stats.acme.com leads to FrondSight. We cannot get its certificate yet, and go on trying. There is nothing for you to do." });
       const undo = hostedOn({ HOSTED: undefined, OWN_DOMAIN_TARGET: GOAL }); try { expect((await view(site))!.says).toBe("stats.acme.com leads to this server, but nothing here gets a certificate for it. Look whether the Caddy that comes with FrondSight runs, and what its log says."); } finally { undo(); }
     } finally { world.__frondsightNames = here; }
     await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");

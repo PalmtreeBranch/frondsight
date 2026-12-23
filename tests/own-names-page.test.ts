@@ -71,6 +71,11 @@ describe("The tab for a domain of one's own", () => {
   });
 });
 
+it("The tab does not say that a certificate is on its way when nobody gets one", async () => {
+  await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(9), checked_at: new Date() }); expect(await read(ann, "domain")).toMatch(/stats\.acme\.com Getting a certificate .* The certificate is on its way, which takes a minute at most\./);
+  await sql("update frondsight.site_names set error = 'away'"); expect(await read(ann, "domain")).toMatch(/stats\.acme\.com No certificate yet .* We cannot get its certificate yet, and go on trying\./);
+  await sql("update frondsight.site_names set error = null, waits = 'rest', misses = 1, asked_at = now()"); expect(await read(ann, "domain")).toMatch(/stats\.acme\.com No certificate yet .* but the certificate did not come\./);
+});
 it("The tab promises no new certificate while it says that one has not come", async () => {
   await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(9), certificate_until: inDays(60), checked_at: new Date() }); expect(await read(ann, "domain")).toContain("and a new one comes by itself.");
   await sql("update frondsight.site_names set certificate_until = now() + interval '5 days'"); const shown = await read(ann, "domain"); expect(shown).toContain("and a new one has not come yet."); expect(shown).not.toContain("comes by itself.");

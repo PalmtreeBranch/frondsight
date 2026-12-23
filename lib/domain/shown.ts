@@ -6,16 +6,16 @@ import { namesOf } from "./names.ts";
 import { viewOf, type NameView } from "./say.ts";
 
 /** What the page shows about the names of a site, in words. It is the same when the page opens and each time that it asks again. */
-export interface NameShown extends Pick<NameView, "name" | "stage" | "says" | "warning" | "records" | "wrong" | "at" | "asleep"> { /** A visit came through it, so nothing is left to do. */ used: boolean; /** Small print: since when, and until when. */ facts: string }
+export interface NameShown extends Pick<NameView, "name" | "stage" | "says" | "warning" | "records" | "wrong" | "at" | "asleep" | "stuck"> { /** A visit came through it, so nothing is left to do. */ used: boolean; /** Small print: since when, and until when. */ facts: string }
 export interface NamesShown { /** When this was true, so that the newer of two answers wins. */ at: number; names: NameShown[] }
 
 export async function namesShown(site: Pick<Site, "id" | "timezone">, now = new Date()): Promise<NamesShown> {
   const rows = await namesOf(site.id);
   return { at: now.getTime(), names: rows.map(row => {
-    const { name, stage, says, warning, records, wrong, at, asleep, until, seen } = viewOf(row, target(), site.timezone, now);
+    const { name, stage, says, warning, records, wrong, at, asleep, stuck, until, seen } = viewOf(row, target(), site.timezone, now);
     // While something is in the way, nobody can say that a new one comes.
     const facts = [stage === "ready" && until && !warning && `The certificate holds until ${date(until, site.timezone)}, and a new one comes by itself.`, stage !== "removed" && row.checked_at && `Looked at ${ago(row.checked_at, now.getTime()).toLowerCase()}.`];
-    return { name, stage, says, warning, records, wrong, at, asleep, used: !!seen, facts: facts.filter(Boolean).join(" ") };
+    return { name, stage, says, warning, records, wrong, at, asleep, stuck, used: !!seen, facts: facts.filter(Boolean).join(" ") };
   }) };
 }
 

@@ -41,14 +41,14 @@ export type Stage = "waiting" | "certificate" | "ready" | "broken" | "removed";
 export interface NameRecord { type: "CNAME" | "TXT"; /** What to write, and the whole name for those who are asked for it. */ name: string; whole: string; value: string }
 export interface NameView {
   name: string; stage: Stage; says: string; /** What is not in the way yet, and will be. */ warning: string; records: NameRecord[]; /** There is a record already, and it is not right. */ wrong: boolean; /** Who runs the name servers. */ at: string | null;
-  /** When the certificate ends. */ until: Date | null; /** The last visit through it. */ seen: Date | null; /** Nobody looks any more, unless somebody asks for it. */ asleep: boolean;
+  /** When the certificate ends. */ until: Date | null; /** The last visit through it. */ seen: Date | null; /** Nobody looks any more, unless somebody asks for it. */ asleep: boolean; /** Its certificate should have come by now, and did not. */ stuck: boolean;
 }
 
 /** Everything about a name in words. `target` is where its record has to lead. */
 export function viewOf(row: NameRow, target: string, timezone: string, now = new Date()): NameView {
   const { name, state, found } = row, away = row.error === "away", error = row.error === "away" ? null : row.error, { fact, way } = obstacle(row, target), against = `${fact} ${way}`, until = row.certificate_until && row.certificate_until > now ? row.certificate_until : null, day = (at: Date) => date(at, timezone);
   const cname: NameRecord = { type: "CNAME", name: shortName(name, found), whole: name, value: target }, whose: NameRecord = { type: "TXT", name: shortName(proofName(name), found), whole: proofName(name), value: proofOf(row.site_id, name) };
-  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || (stage === "broken" && state === "good") || (error === "caa" && !until) ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again });
+  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || (stage === "broken" && state === "good") || (error === "caa" && !until) ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again, stuck: stage === "certificate" && (away || row.waits === "rest") });
   if (row.gone_at) return view("removed", error === "moved" ? against : `Removed. Its place is free again on ${day(new Date(row.gone_at.getTime() + 7 * DAY))}.`);
   if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);

@@ -141,7 +141,7 @@ OWN_DOMAIN_TARGET=analytics.example.com
 
 Run `docker compose up -d`. From then on names work [as described above](#with-one-dns-record), with certificates from Let's Encrypt and without a limit of three. Caddy asks FrondSight before it gets a certificate, so nobody can have some made by letting other names lead to your server.
 
-When a name stays at "Getting a certificate", `docker compose ps` says whether Caddy runs, and `docker compose logs caddy` says what stands in its way. Most often it is a firewall: ports 80 and 443 have to be open to everybody, because Let's Encrypt looks at your server through them.
+When a name has no certificate after a few minutes, `docker compose ps` says whether Caddy runs, and `docker compose logs caddy` says what stands in its way. Most often it is a firewall: ports 80 and 443 have to be open to everybody, because Let's Encrypt looks at your server through them.
 
 ### With a proxy of your own
 

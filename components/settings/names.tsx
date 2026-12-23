@@ -47,7 +47,7 @@ function NewTag({ siteId, name, used }: { siteId: string; name: string; used: bo
 }
 
 function OneName({ siteId, shown, editable }: { siteId: string; shown: NameShown; editable: boolean }) {
-  const { name, stage, says, warning, records, wrong, at, used, facts, asleep } = shown, { busy, error, act } = useAct(), toast = useToast(), badge = stage === "ready" && warning ? { tone: "warning" as const, label: "Needs attention" } : BADGES[stage];
+  const { name, stage, says, warning, records, wrong, at, used, facts, asleep, stuck } = shown, { busy, error, act } = useAct(), toast = useToast(), badge = stage === "ready" && warning ? { tone: "warning" as const, label: "Needs attention" } : stuck ? { tone: "warning" as const, label: "No certificate yet" } : BADGES[stage];
   return <li className={`${ui.card} ${styles.name}`}>
     <div className={styles.head}>
       <div className={styles.title}><h3 id={idOf(name)} tabIndex={-1}>{name}</h3><Badge tone={badge.tone}>{badge.label}</Badge></div>
