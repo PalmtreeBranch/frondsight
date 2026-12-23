@@ -19,11 +19,11 @@ export const dynamic = "force-dynamic";
 export default async function SiteLayout({ children, params }: { children: ReactNode; params: Promise<{ site: string }> }) {
   const [{ site: id }, member] = await Promise.all([params, requireMember()]);
   const { site, role, all } = (await siteFor(member.id, id, true)) ?? notFound(), theirs = await sitesFor(member.id);
-  // The sites of one workspace stand next to each other, and with several each says which one it is in.
+  // The sites of one workspace stand next to each other, whatever order somebody gave them.
   const places = [...new Set(theirs.map(item => item.workspace_id))], sites = places.flatMap(place => theirs.filter(item => item.workspace_id === place));
   const shell = {
     siteId: site.id, email: member.email, role, adds: mayAddSite({ role, all }), nouns: plural(site.account_noun), bots: !botSettings(site).hidden,
-    sites: sites.map(item => ({ id: item.id, name: item.name, detail: [places.length > 1 && item.workspace, item.hostnames[0] && domainToUnicode(item.hostnames[0])].filter(Boolean).join(" · ") || undefined })),
+    sites: sites.map(item => ({ id: item.id, name: item.name, hosts: item.hostnames.map(domainToUnicode), place: places.length > 1 ? { id: item.workspace_id, name: item.workspace } : undefined })),
   };
   const device = <ThisDevice pushKey={pushKey()} person={member.id} sites={sites.map(item => item.id)} />;
   if (!hosted()) return <AppShell {...shell}>{device}{children}</AppShell>;

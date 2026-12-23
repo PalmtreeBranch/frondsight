@@ -2,7 +2,7 @@
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { runInNewContext } from "node:vm";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as people from "../app/actions/people.ts";
 import SiteLayout from "../app/[site]/layout.tsx";
@@ -14,8 +14,10 @@ import Home from "../app/page.tsx";
 import WorkspacePage, { generateMetadata } from "../app/workspace/[id]/page.tsx";
 import { Frame } from "../components/app/frame.tsx";
 import { Providers } from "../components/app/providers.tsx";
+import type { ListedSite, SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { orderSites } from "../lib/auth/prefs.ts";
 import * as billing from "../lib/billing/billing.ts";
 import { hosted } from "../lib/core/env.ts";
 import { supportEmail } from "../lib/operator.ts";
@@ -25,7 +27,7 @@ import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 
 interface Item { id: string; label: string; items?: Item[]; detail?: string; name?: string }
-interface Shell { workspace: { name: string; activeId: string; options: Item[]; actions?: Item[] }; nav: Item[]; sections: Item[]; activeId: string; itemHref: (id: string) => string; account: { name: string; detail?: string; menu: Item[] } }
+interface Shell { workspace: { name: string; activeId: string; options: Item[]; actions?: Item[]; panel?: (close: () => void) => ReactNode }; nav: Item[]; sections: Item[]; activeId: string; itemHref: (id: string) => string; account: { name: string; detail?: string; menu: Item[] } }
 /** What the frame was given that was drawn last. Its menus are not in a page before somebody opens them. */
 let shell: Shell;
 vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({
@@ -129,20 +131,24 @@ describe("the frame", () => {
 
 describe("the menu of a site", () => {
   const open = (who: Browser, site: string) => show(who, SiteLayout, { site });
+  /** What the name at the top opens. */
+  const list = () => { const { sites, siteId, to, after } = (shell.workspace.panel!(() => {}) as ReactElement<{ sites: ListedSite[]; siteId?: string; to: (id: string) => string; after: SwitcherLink[] }>).props; return { sites: sites.map(({ name, hosts, place }) => [name, hosts, place?.name]), ways: sites.map(site => to(site.id)), siteId, after: after.map(({ label, href }) => [label, href]) }; };
 
   it("leads from a site of a service to its workspace, and says in which one each site is", async () => {
     off = hostedOn(); const first = await workspaceIn("active", { name: "First" }), second = await workspaceIn("trial", { name: "Second" }), member = await makeMember("ann@example.com", "admin", first), ann = await signedIn(member);
-    await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(shell.workspace.options).toMatchObject([{ name: "A", detail: "a.example" }]);
-    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "Dark theme", "Sign out"]); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
-    await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
-    await open(ann, "b"); expect(shell.workspace.options.map(site => [site.name, site.detail])).toEqual([["A", "First · a.example"], ["C", "First"], ["B", "Second · räksmörgås.example"]]); expect(labels(shell.workspace.actions)).toEqual(["All sites"]); expect(shell.account.detail).toBe("Viewer");
+    await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(list()).toEqual({ sites: [["A", ["a.example"], undefined]], ways: ["/a"], siteId: "a", after: [["Add a site", `/new?workspace=${first}`]] });
+    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "Dark theme", "Sign out"]);
+    await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example", "b.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
+    await open(ann, "b"); expect(list()).toEqual({ sites: [["A", ["a.example"], "First"], ["C", [], "First"], ["B", ["räksmörgås.example", "b.example"], "Second"]], ways: ["/a", "/c", "/b"], siteId: "b", after: [["All sites", "/sites"]] }); expect(shell.account.detail).toBe("Viewer");
+    // In their own order, and those of one workspace stand next to each other all the same.
+    await orderSites(member.id, ["b", "c", "a"]); await open(ann, "a"); expect(list().sites.map(([name]) => name)).toEqual(["B", "C", "A"]); await orderSites(member.id, ["c", "b", "a"]); await open(ann, "a"); expect(list().sites.map(([name]) => name)).toEqual(["C", "A", "B"]);
   });
   it("shows no number and offers no new site while nothing can be read", async () => {
-    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(shell.workspace.actions).toBeUndefined(); expect(labels(shell.account.menu)).toContain("Workspace");
+    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(list().after).toEqual([]); expect(labels(shell.account.menu)).toContain("Workspace");
   });
   it("stays what it was on an install of one's own", async () => {
     await makeSite("shop", { name: "Shop", hostnames: ["shop.example"] }); const ann = await signedIn(await makeMember()), shown = await open(ann, "shop"); expect(shown).toContain("On the site now"); expect(shown).not.toMatch(/workspace/i);
-    expect(labels(shell.account.menu)).toEqual(["Your password", "Dark theme", "Sign out"]); expect(shell.workspace).toMatchObject({ options: [{ id: "shop", name: "Shop", detail: "shop.example" }], activeId: "shop" }); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
+    expect(labels(shell.account.menu)).toEqual(["Your password", "Dark theme", "Sign out"]); expect(list()).toEqual({ sites: [["Shop", ["shop.example"], undefined]], ways: ["/shop"], siteId: "shop", after: [["Add a site", "/new"]] });
   });
 });
 

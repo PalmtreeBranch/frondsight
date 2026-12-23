@@ -3,8 +3,11 @@ import { hostedOn, insert, makeMember, makeSite, reset, workspaceIn } from "./he
 import { signedIn } from "./signed-in.ts";
 import Home from "../app/page.tsx";
 import Sites from "../app/sites/page.tsx";
+import { keepPref, orderSites, prefsOf } from "../lib/auth/prefs.ts";
 import { sql } from "../lib/core/db.ts";
+import { openPage } from "../lib/page.ts";
 import { figuresOfAll } from "../lib/query/sites.ts";
+import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
 let off: (() => void) | undefined;
@@ -39,11 +42,14 @@ describe("all sites on one page", () => {
     const text = plain(await (await signedIn(jo)).show(Sites, {}, {})); expect(text).toMatch(/Mine.*First shop.*Visitors 1/); expect(text).toMatch(/Over.*Old shop.*reports are closed/); expect(text).not.toContain("Not yours");
   });
 
-  it("is where somebody with several sites starts, and only they", async () => {
-    const jo = await makeMember(); await makeSite("one"); expect(await (await signedIn(jo)).show(Home)).toBe("/one"); await makeSite("two"); expect(await (await signedIn(jo)).show(Home)).toBe("/sites");
+  it("is not where somebody starts: that is the site which was open last, or else the first of their own order", async () => {
+    const jo = await makeMember(), start = async (who: { id: string; session_epoch: number }) => (await signedIn(who)).show(Home); await makeSite("one"); expect(await start(jo)).toBe("/one"); await makeSite("two"); expect(await start(jo)).toBe("/one");
+    await orderSites(jo.id, ["two", "one"]); expect(await start(jo)).toBe("/two"); const open = (site: string) => signedIn(jo).then(who => who.run(() => openPage(Promise.resolve({ site }))));
+    await open("one"); expect(await start(jo)).toBe("/one"); expect(await prefsOf(jo.id)).toEqual({ order: ["two", "one"], last: "one" }); expect(await open("none")).toBe(404); expect(await start(jo)).toBe("/one");
+    await closeSite("one"); expect(await start(jo)).toBe("/two"); await reopenSite("one"); await sql("update frondsight.members set prefs = '{\"order\": \"two\", \"last\": 7}'"); expect(await start(jo)).toBe("/one");
     off = hostedOn(); const full = await workspaceIn("active"), over = await workspaceIn("active"), kim = await makeMember("kim@example.com", "admin", full); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [over, kim.id]);
-    await makeSite("a", { workspace_id: full }); await makeSite("b", { workspace_id: over }); expect(await (await signedIn(kim)).show(Home)).toBe("/sites");
-    await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [over]); forgetStanding(over); expect(await (await signedIn(kim)).show(Home)).toBe("/a");
+    await makeSite("a", { workspace_id: full }); await makeSite("b", { workspace_id: over }); await keepPref(kim.id, "last", "b"); expect(await start(kim)).toBe("/b");
+    await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [over]); forgetStanding(over); expect(await start(kim)).toBe("/a");
   });
 
   it("goes on without the figures of a site that cannot be asked or takes too long", async () => {

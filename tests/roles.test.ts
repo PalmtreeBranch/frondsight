@@ -9,6 +9,7 @@ import { changePlace, leave, makeOwner, partingFrom, removePerson, wayIn } from 
 import { chosenReaders, readers } from "../lib/alerts/notify.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
 import { listApps, readerFor } from "../lib/auth/oauth.ts";
+import { orderSites, prefsOf } from "../lib/auth/prefs.ts";
 import { mayAddSite, outOfLists, ownerOf, readersOf, refusedText, siteFor, sitesFor, workspaceFor, workspacesFor, type Role } from "../lib/auth/rights.ts";
 import { can, needs, RIGHTS, ROLES, rolesWith, type Right } from "../lib/auth/roles.ts";
 import { pool, tx } from "../lib/core/db.ts";
@@ -74,6 +75,24 @@ describe("somebody who is in for some sites", () => {
     expect(await ownerOf(workspace)).toMatchObject({ email: "ann@example.com" }); await sql("update frondsight.workspaces set owner_id = $2 where id = $1", [workspace, kim.id]); expect(await refusedText(workspace, "people")).toBe("Only an admin can do this. Ask kim@example.com."); expect(await refusedText(workspace, "manage")).toBe("Only an editor or an admin can do this. Ask kim@example.com.");
     // An owner who is no admin any more owns nothing.
     await change(workspace, kim, "viewer"); expect(await ownerOf(workspace)).toMatchObject({ id: ann.id });
+  });
+});
+
+describe("the order of sites", () => {
+  const ids = async (member: { id: string }) => (await sitesFor(member.id)).map(({ id }) => id);
+  it("is one's own, and what came since stands at the end", async () => {
+    const { workspace, other, ann } = await acme(), sam = await makeMember("sam@example.com", "viewer", workspace); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [other, ann.id]);
+    expect(await ids(ann)).toEqual(["one", "two", "three", "far"]); await orderSites(ann.id, ["three", "far", "one"]); expect(await ids(ann)).toEqual(["three", "far", "one", "two"]); expect(await ids(sam)).toEqual(["one", "two", "three"]);
+    await makeSite("four", { workspace_id: workspace }); expect(await ids(ann)).toEqual(["three", "far", "one", "two", "four"]); await closeSite("far"); expect(await ids(ann)).toEqual(["three", "one", "two", "four"]); await reopenSite("far"); expect(await ids(ann)).toEqual(["three", "far", "one", "two", "four"]);
+  });
+  it("holds only sites of theirs, each once, whatever was sent", async () => {
+    const { workspace } = await acme(), sam = await makeMember("sam@example.com", "viewer", workspace, ["one", "three"]); await orderSites(sam.id, ["far", "three", "two", "three", "nowhere", 7, null, { id: "one" }]); expect(await prefsOf(sam.id)).toEqual({ order: ["three"] }); expect(await ids(sam)).toEqual(["three", "one"]);
+    for (const none of ["one", null, undefined, {}, ["far"]]) { await orderSites(sam.id, none); expect(await prefsOf(sam.id)).toEqual({}); } expect(await ids(sam)).toEqual(["one", "three"]);
+    for (const odd of ['"one"', "{}", "7", "null", "[]", "[null, 3, [\"three\"]]"]) { await sql("update frondsight.members set prefs = jsonb_build_object('order', $2::jsonb) where id = $1", [sam.id, odd]); expect(await ids(sam), odd).toEqual(["one", "three"]); }
+  });
+  it("says so when there is no room for it, and stays as it was", async () => {
+    const { ann } = await acme(); await orderSites(ann.id, ["two"]); await sql("update frondsight.members set prefs = prefs || jsonb_build_object('much', repeat('x', 19990)) where id = $1", [ann.id]);
+    await expect(orderSites(ann.id, ["three", "two", "one"])).rejects.toThrow("The order stays as it was. There is no room to keep one for so many sites."); expect(await ids(ann)).toEqual(["two", "one", "three"]);
   });
 });
 

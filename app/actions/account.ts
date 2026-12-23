@@ -10,6 +10,7 @@ import { wayIn } from "@/lib/accounts/people.ts";
 import { newWorkspace } from "@/lib/accounts/signup.ts";
 import { onlyHosted } from "@/lib/auth/access.ts";
 import { confirmPassword, setPassword } from "@/lib/auth/password.ts";
+import * as prefs from "@/lib/auth/prefs.ts";
 import { checkPassword } from "@/lib/auth/rules.ts";
 import { endSession, requireMember, startSession } from "@/lib/auth/session.ts";
 import { run, type Result } from "./run.ts";
@@ -21,6 +22,9 @@ export const changePassword = async (form: FormData) => run(async () => {
   await confirmPassword(me.id, form.get("current"));
   await startSession((await setPassword(me.id, checkPassword(form.get("next"))))!);
 });
+
+/** The order that somebody gives their sites is theirs alone. */
+export const orderSites = async (ids: string[]) => run(async () => { const me = await requireMember(); await prefs.orderSites(me.id, ids); refresh(); });
 
 /* On a service */
 

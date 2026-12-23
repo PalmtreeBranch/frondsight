@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { keepPref } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
 import { currentMember, requireMember } from "./auth/session.ts";
 import { hosted } from "./core/env.ts";
@@ -35,6 +36,8 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   const { site, role, all } = (await siteFor(member.id, id, true)) ?? notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
+  // The start leads back to it. No page fails because that could not be written down.
+  if (member.last !== site.id) await keepPref(member.id, "last", site.id).catch(() => false);
   return { member: { ...member, role, all }, site, query, range: await periodOf(site, timeOf(query)) };
 }
 

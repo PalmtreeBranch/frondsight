@@ -5,24 +5,20 @@ import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
 import { SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
+import { SiteSwitcher, type ListedSite } from "./site-switcher";
 import { ui } from "./ui";
 import { usePolling } from "./use-polling";
 import { ROLES, type Role } from "@/lib/auth/roles.ts";
 
-export interface ShellSite { id: string; name: string; detail?: string }
-
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
-export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
+export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place, children }: { sites: ListedSite[]; siteId: string; email: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
-  const menu = [
-    ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, onSelect: () => go("/sites") }] : []),
-    ...(adds && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go(place ? `/new?workspace=${place.id}` : "/new") }] : []),
+  const after = [
+    ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, href: "/sites" }] : []),
+    ...(adds && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, href: place ? `/new?workspace=${place.id}` : "/new" }] : []),
   ];
   return <MemberShell skip="Skip to the report" activeId={active}
-    workspace={{
-      name: site?.name ?? "FrondSight", mark: <SiteTile name={site?.name ?? "U"} />, options: sites.map(item => ({ ...item, mark: <SiteTile name={item.name} /> })), activeId: siteId, onSelect: id => go(`/${id}`),
-      actions: menu.length ? menu : undefined,
-    }}
+    workspace={{ name: site?.name ?? "FrondSight", mark: <SiteTile name={site?.name ?? "U"} />, panel: close => <SiteSwitcher sites={sites} siteId={siteId} to={id => `/${id}`} after={after} onClose={close} /> }}
     nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "visits", label: "Visits", icon: icons.visits }, { id: "live", label: "Live", icon: icons.live }]}
     sections={[
       { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },

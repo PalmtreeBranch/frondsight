@@ -6,9 +6,10 @@ import { icons } from "./icons";
 import { Mark, SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { useService } from "./providers";
+import { SiteSwitcher, type ListedSite } from "./site-switcher";
 
 /** A workspace with what the menu needs of it. While it is not `open`, all that is left of a site is its settings. */
-export interface FramePlace extends Place { /** They can add a site to it. */ adds: boolean; /** What their role is called. */ role: string; open: boolean; sites: { id: string; name: string }[] }
+export interface FramePlace extends Place { /** They can add a site to it. */ adds: boolean; /** What their role is called. */ role: string; open: boolean; sites: ListedSite[] }
 
 export function FrameShell({ email, places, at, children }: { email: string; places: FramePlace[]; at?: string; children: ReactNode }) {
   const go = useGo(), pathname = usePathname(), { hosted, support } = useService();
@@ -37,13 +38,10 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
 
 type Item = { id: string; label: string; icon: ScreenShellIcon };
 /** The same on an install of one's own, which has neither workspaces to choose from nor a page for an account. */
-function OwnFrame({ email, places, known, every, items, paths, active, children }: { email: string; places: FramePlace[]; known: { id: string; name: string }[]; every: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
+function OwnFrame({ email, places, known, every, items, paths, active, children }: { email: string; places: FramePlace[]; known: ListedSite[]; every: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
   const go = useGo();
   return <MemberShell skip="Skip to the page" activeId={active}
-    workspace={{
-      name: "FrondSight", mark: <Mark />, options: known.map(({ id, name }) => ({ id, name, mark: <SiteTile name={name} /> })), activeId: "", onSelect: id => go(`/${id}`),
-      actions: places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, onSelect: () => go("/new") }] : [],
-    }}
+    workspace={{ name: "FrondSight", mark: <Mark />, panel: close => <SiteSwitcher sites={known} to={id => `/${id}`} after={places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, href: "/new" }] : []} onClose={close} /> }}
     nav={every} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
     email={email} detail={places[0]?.role} places={[]} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
     {children}
