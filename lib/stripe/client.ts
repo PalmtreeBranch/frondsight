@@ -9,7 +9,7 @@ import { listOf } from "./amounts.ts";
 
 const VERSION = "2026-12-16.endive", TRIES = 5, WAIT = 30_000, PAGE = "100";
 /** So many bytes are read in one turn on a hosted install. A hundred things on which somebody has written all that Stripe takes can be more than that, and whoever reads them reads for everybody else as well. */
-const MUCH = 64e6;
+const MUCH = 32e6;
 
 export class StripeProblem extends Error {
   readonly status: number; /** The right that is missing, or what Stripe calls the problem. */ readonly reason: string | null; /** What one turn may take was used up before there was an answer. */ readonly late: boolean;

@@ -39,7 +39,7 @@ const REACH = 120 * DAY;
 /** Events of the last minutes are asked for again, because one can turn up late. What was heard before is skipped by its id. */
 const OVERLAP = 10 * MINUTE;
 /** After a break, the events of a few hours are read at a time, and of fewer when there are more than so many, so memory never holds them all. */
-const WINDOW = 6 * 60 * MINUTE, MANY = 500;
+const WINDOW = 6 * 60 * MINUTE + OVERLAP, MANY = 500;
 /** So many of the things that the news speak of are written down at once. */
 const HANDFUL = 25;
 /** On a hosted install others wait for their turn. After the first of these times no page is begun any more, and after the second Stripe is not asked any more. */
@@ -80,23 +80,24 @@ type Ask<T> = (item: T) => Ready | null | Promise<Ready | null>;
 interface Job { events: string[]; ask(): Ready | null | Promise<Ready | null> }
 
 /** What counts of a price. Whatever its owner wrote on it is not kept. */
-const bare = ({ product, currency, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal }: any) => ({ product, currency, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal });
-interface Names { prices: Map<string, any>; products: Map<string, string | null> }
+const bare = ({ product, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal }: any) => ({ product, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal });
+interface Learned { prices: Map<string, any>; products: Map<string, string | null>; /** For how long the news can be read at once. */ span: number }
 /** What prices and products are, from one turn of a long read to the next. A turn that began by asking for them again might never get past them. */
-const names = new Map<string, Names>();
+const learned = new Map<string, Learned>();
 
 class Reader {
   /** Something was written down or learned, so the next turn begins further on than this one did. */
   moved = false;
   private readonly site: Site; private readonly link: Connection; private readonly stripe: StripeClient; private readonly until: number;
-  private readonly prices: Names["prices"];
-  private readonly products: Names["products"];
+  private readonly prices: Learned["prices"];
+  private readonly products: Learned["products"];
+  private span: number;
   private readonly again = new Set<Stage>();
 
   constructor(site: Site, link: Connection, stripe: StripeClient, until: number) {
     this.site = site; this.link = link; this.stripe = stripe; this.until = until;
-    const known = names.get(this.name());
-    this.prices = known?.prices ?? new Map(); this.products = known?.products ?? new Map();
+    const known = learned.get(this.name());
+    this.prices = known?.prices ?? new Map(); this.products = known?.products ?? new Map(); this.span = known?.span ?? WINDOW;
   }
   private name() { return `${this.site.id} ${this.link.connected_at.getTime()}`; }
   private over() { return performance.now() > this.until; }
@@ -109,9 +110,9 @@ class Reader {
   }
   /** Keeps what this turn has learned for the next one, if there is one soon. */
   leave(more: boolean) {
-    names.delete(this.name());
-    if (more) names.set(this.name(), { prices: new Map([...this.prices].slice(-500)), products: new Map([...this.products].slice(-2_000)) });
-    if (names.size > 50) names.delete(names.keys().next().value!);
+    learned.delete(this.name());
+    if (more) learned.set(this.name(), { prices: new Map([...this.prices].slice(-500)), products: new Map([...this.products].slice(-2_000)), span: this.span });
+    if (learned.size > 50) learned.delete(learned.keys().next().value!);
   }
 
   /** Before every page. What is left out of a month that is still running would be missed, so then it waits instead. */
@@ -326,27 +327,38 @@ class Reader {
 
   /** What happened since the last time, a few hours of it at once. On a hosted install it is false when the time for this turn is over and there is more to hear. */
   private async news(): Promise<boolean> {
-    for (let span = WINDOW; ;) {
+    for (;;) {
       await this.open();
-      const since = this.link.heard_at.getTime(), reach = since + span, asked = Date.now(), open = reach >= this.stripe.now(), heard = new Set(this.link.heard), events: any[] = [], isFresh = (event: any) => !heard.has(event.id);
-      let fresh = 0;
-      for await (const page of this.stripe.pages("/v1/events", { "types[]": TYPES, "created[gte]": seconds(new Date(since - OVERLAP)), ...(open ? {} : { "created[lt]": seconds(new Date(reach)) }) })) {
-        events.push(...page); fresh += page.filter(isFresh).length;
-        if (fresh > MANY && span > MINUTE) break;
+      // All that happened before `from` is written down. Of what came after it, only what `heard` names is.
+      const from = this.link.heard_at.getTime() - OVERLAP, to = from + this.span, asked = Date.now(), heard = new Set(this.link.heard), events: any[] = [], fresh = () => events.filter(event => !heard.has(event.id));
+      // So far nothing turns up late any more. A stretch ends before that and is never asked for again, or it goes up to now.
+      const safe = () => this.stripe.now() - OVERLAP - from, open = this.span > safe();
+      let cut = false;
+      for await (const page of this.stripe.pages("/v1/events", { "types[]": TYPES, "created[gte]": seconds(new Date(from)), ...(open ? {} : { "created[lt]": seconds(new Date(to)) }) })) {
+        events.push(...page);
+        if ((cut = (open ? hosted() || safe() > MINUTE : this.span > MINUTE) && fresh().length > MANY)) break;
       }
       // What time it is for Stripe is only known once it has answered. By a clock that runs ahead, everything until then would be skipped.
-      const now = asked + this.stripe.now() - Date.now();
-      // The newest come first, and what is older has to be written down before them, so a shorter stretch is read instead.
-      if (fresh > MANY && span > MINUTE) { span = Math.max(MINUTE, Math.min(span, now - since) / 4); continue; }
-      const last = open || reach >= now, end = new Date(last ? Math.max(now, since) : reach), jobs = this.jobs(events.filter(isFresh).reverse());
+      const now = asked + this.stripe.now() - Date.now(), last = open || to >= now;
+      if (cut) {
+        // So many in the last minutes alone are heard the next time.
+        if (safe() < MINUTE) return true;
+        // The newest come first, and what is older has to be written down before them, so a shorter stretch is read instead: half the time from which these are.
+        this.span = Math.min(safe(), Math.max(MINUTE, ((last ? now : to) - (timeOf(events.at(-1)?.created)?.getTime() ?? from)) / 2));
+        continue;
+      }
+      if (!last && this.span - MINUTE > safe()) continue;
+      const jobs = this.jobs(fresh().reverse());
       for (let from = 0; from < jobs.length; from += HANDFUL) {
         if (from) { if (hosted() && this.over()) return false; await this.open(); }
         await this.store("news", jobs.slice(from, from + HANDFUL), job => job.ask(), done => ({ heard: [...this.link.heard, ...done.flatMap(job => job.events)] }));
       }
-      await this.save("news", [], { heard_at: end, heard: events.filter(event => event.created * 1000 >= end.getTime() - OVERLAP - MINUTE).flatMap(event => idOf(event) ?? []) });
+      const end = last ? Math.max(now, this.link.heard_at.getTime()) : to + OVERLAP, here = new Set(events.map(event => event.id));
+      // A turn that was cut can have heard something from beyond a stretch that is shorter now, and nothing is told twice.
+      await this.save("news", [], { heard_at: new Date(end), heard: last ? events.filter(event => event.created * 1000 >= end - OVERLAP - MINUTE).flatMap(event => idOf(event) ?? []) : this.link.heard.filter(id => !here.has(id)) });
       if (last) return true;
       if (hosted() && this.over()) return false;
-      span = Math.min(WINDOW, span * 2);
+      this.span = Math.min(WINDOW, this.span * 2);
     }
   }
 

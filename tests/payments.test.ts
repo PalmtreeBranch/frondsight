@@ -298,10 +298,10 @@ describe("a workspace without room", () => {
     await startAnew(); await connect(); await through(); expect(await stored()).toEqual(whole);
   });
   it("still puts right what is there already", async () => {
-    const paid = shop.add("/v1/charges", charge(5_000, "2026-03-01")); await connect(); await through(); await fill("2026-03-02");
+    const paid = shop.add("/v1/charges", charge(5_000, "2026-03-01")), other = shop.add("/v1/charges", charge(3_000, "2026-03-02")); shop.add("/v1/refunds", refund(other, 1_000, "2026-03-03")); await connect(); await through(); await fill("2026-03-02");
     // Now the invoice for it turns up, and it takes the place of the payment. Another payment of that time finds no room.
     shop.add("/v1/invoices", invoice(null, [{ amount: 5_000, from: "2026-03-01", to: "2026-04-01", price: price(5_000), fee: true }], { payment: paid.payment_intent, billing_reason: "manual" })); shop.add("/v1/charges", charge(7_000, "2026-03-02"));
-    await disconnectStripe("s1"); await connect(); await through(); expect((await stored()).events.map(row => [row.name, row.revenue])).toEqual([["invoice_paid", 50]]); expect(await refused()).toEqual({ "2026-03-02": 1 });
+    await disconnectStripe("s1"); await connect(); await through(); expect((await stored()).events.map(row => [row.name, row.revenue]).sort()).toEqual([["invoice_paid", 50], ["payment_received", 30], ["refund", -10]]); expect(await refused()).toEqual({ "2026-03-02": 1 });
   });
   it("goes on in the next month after a full one, and then leaves out what is still missing of the old one", async () => {
     shop.add("/v1/charges", charge(1_000, "2026-12-03"), charge(2_000, "2026-12-04"), charge(3_000, "2026-11-20")); await connect(); await fill("2026-12-01");
@@ -340,6 +340,25 @@ describe("what is new on a hosted install", () => {
   it("reads a minute with more events than it likes as a whole", async () => {
     await settled(); const start = Date.now() + 5 * MINUTE; later(20 * MINUTE); for (let index = 0; index < 510; index++) paid(1_000, new Date(start + (index % 50) * 1_000));
     expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(510);
+  });
+  it("gets through an hour in which everybody pays, because it asks for nothing again that is complete", async () => {
+    await settled(); const start = Date.now() + 20 * MINUTE; later(3 * 60 * MINUTE); for (let index = 0; index < 600; index++) paid(1_000, new Date(start + index * 300)); shop.asked = [];
+    // Two hundred in a minute. With the ten minutes before each stretch, and with a stretch that has to be found each time, it would be ten pages in a turn.
+    let turns = 1; while ((await read({ forMs: -1 })).more) turns++;
+    expect(await counted()).toBe(600); expect(turns).toBeGreaterThanOrEqual(600 / 25); expect(shop.asked.length / turns).toBeLessThan(6);
+  });
+  it("hears of a rush in the last minutes the next time, and then once of all of it, also of what turns up late", async () => {
+    await settled(); later(30 * MINUTE); for (let index = 0; index < 520; index++) paid(1_000, ago((index % 480) * 1_000)); shop.asked = [];
+    for (let time = 0; time < 2; time++) { expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(0); expect(await stripeState("s1")).toMatchObject({ error: null, ok_at: expect.any(Date) }); }
+    expect(shop.asked.length).toBeLessThan(40); paid(2_000, ago(9 * MINUTE)); later(30 * MINUTE); await through(); expect(await counted()).toBe(521); shop.asked = []; await through(); expect(await counted()).toBe(521); expect(shop.asked).toHaveLength(1);
+  });
+  it("tells nothing twice when a stretch gets shorter that it has begun with", async () => {
+    vi.setSystemTime(new Date("2026-12-31T23:00:00Z")); forget(); await settled(); await fill("2026-12-20");
+    for (let index = 0; index < 450; index++) paid(1_000, new Date(Date.UTC(2026, 11, 31, 23, 5, index * 6))); const at = "2026-12-31T23:58:00Z", bill = shop.add("/v1/invoices", invoice(null, [{ amount: 7_000, from: at, to: at, price: price(7_000), fee: true }], { payments: { data: [] } })); shop.add("/v1/events", event("invoice.paid", bill, at));
+    // The invoice comes first, although it is the last thing that happened, and no payment of it is told of. Then January brings more than it takes at once.
+    vi.setSystemTime(new Date("2027-01-01T00:20:00Z")); forget(); expect(await read({ forMs: -1 })).toEqual({ more: true }); expect(await refused()).toEqual({ "2026-12-31": 25 });
+    for (let index = 0; index < 100; index++) paid(1_000, new Date(Date.UTC(2027, 0, 1, 0, 21, index * 5))); vi.setSystemTime(new Date("2027-01-01T00:30:00Z")); forget(); await through();
+    expect(await refused()).toEqual({ "2026-12-31": 451 }); expect(await counted()).toBe(100);
   });
   it("reads all plans of a customer again whose discount has changed", async () => {
     const buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" })), plan = shop.add("/v1/prices", price(10_000)); for (let index = 0; index < 3; index++) shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-06-01")); await settled(); later(30 * MINUTE);
@@ -470,6 +489,8 @@ describe("whose turn it is", () => {
       const own = await waiting(id, never); await sql(`update frondsight.workspaces set ${change} where id = $1`, [own]); if (id === "over" || id === "last") await sql("update frondsight.billing set status = 'canceled' where workspace_id = $1", [own]);
     }
     forget(); expect((await turns()).sort()).toEqual(["last", "open"]);
+    // Nor does anybody look at the others each time, or a thousand workspaces that are over would hold up everyone else.
+    expect((globalThis as any).__frondsightStandings.size).toBe(2);
   });
   it("goes to whoever has waited longest, and nobody gets ahead by asking often", async () => {
     await waiting("b", { asked_at: before(40) }); await waiting("a", { asked_at: before(90) }); await waiting("new", { asked_at: null, ok_at: null }); await waiting("eager", { asked_at: before(35), ok_at: before(35) }); await askStripeSoon("eager");
@@ -496,6 +517,8 @@ describe("whose turn it is", () => {
     expect(await again()).toEqual([gone, 1, worked]); expect(await again()).toEqual([gone, 2, worked]); expect(await stripeState("s1")).toMatchObject({ error: gone, stopped: false });
     // A workspace without room has not failed, and once it has room again, neither has the key.
     await fill("2026-12-20"); expect((await again()).slice(1)).toEqual([undefined, worked]); await makeRoom(); expect(await stripeState("s1")).toMatchObject({ error: null }); shop.keys.add(KEY); expect((await again()).slice(0, 2)).toEqual([null, undefined]);
+    // Nor has it once it works again, or once somebody has pasted it again.
+    for (const helps of [again, connect]) { shop.keys.delete(KEY); expect((await again())[1]).toBe(1); shop.keys.add(KEY); await helps(); expect(await link()).toMatchObject({ stage: null, error: null }); expect((await link()).counts).not.toHaveProperty("failed"); }
   });
   it("leaves the reading to the scheduler", async () => { await connect(); await readStripeSoon("s1"); expect(shop.asked).toEqual([]); await read(); await askStripeSoon("s1"); expect((await link()).asked_at).toBeNull(); expect((await stripeState("s1"))!.waiting).toBe(true); });
 });
@@ -566,6 +589,7 @@ describe("a Stripe that is not at its best", () => {
     const most = (bytes: number): TurnOptions => ({ client: (key, until) => stripeClient(key, async () => {}, until, bytes) }); shopWith({ sales: 210 }); await startAnew(); await connect(); await through(); const calm = await stored(); await startAnew(); await connect();
     const { turns } = await through(most(50_000)); expect(turns).toBeGreaterThan(2); expect(await stored()).toEqual(calm);
     // What is more than a turn all by itself would come again and again. That is a failure, and those take longer each time.
+    await startAnew(); await connect(); shop.trouble.push({ status: 200, text: JSON.stringify({ data: [], note: "x".repeat(33e6) }) }); expect(await read()).toEqual({ error: "Stripe sent more at once than can be read here. Write to support@example.com." });
     await startAnew(); await connect(); for (const failed of [1, 2]) { expect(await read(most(300))).toEqual({ error: "Stripe sent more at once than can be read here. Write to support@example.com." }); expect((await link()).counts).toEqual({ failed }); }
   });
   it("does not go round in circles with a list that does not go on", async () => {
