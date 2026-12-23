@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { signedIn, type Browser } from "./signed-in.ts";
+import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { addOwnName, checkOwnName, removeOwnName } from "../app/actions/names.ts";
+import { GET as asks } from "../app/api/app/[site]/names/route.ts";
+import Settings from "../app/[site]/settings/page.tsx";
+import { settledNames } from "../lib/domain/names.ts";
+import { leftOf } from "../lib/domain/say.ts";
+import { assistantPrompt, GUIDES } from "../lib/install.ts";
+import { LEAD_TAGS } from "../lib/lead-tags.ts";
+import { pathKey } from "../lib/through/path.ts";
+import { forgetStanding } from "../lib/workspace/standing.ts";
+import { homeWorkspace } from "../lib/workspace/workspaces.ts";
+import { MadeUpCaddy } from "./caddy.ts";
+import { NameServer } from "./name-server.ts";
+
+const GOAL = "names.acme.net", HERE = "203.0.113.11";
+const world = globalThis as unknown as { __frondsightNames?: object; __frondsightTarget?: object };
+let dns: NameServer, caddy: MadeUpCaddy, back: () => void, workspace: string, ann: Browser, vic: Browser;
+beforeAll(async () => { dns = await NameServer.open(); caddy = await MadeUpCaddy.open(() => true); world.__frondsightNames = { dns: dns.address, caddy: { host: "127.0.0.1", port: caddy.port }, ca: caddy.authority.cert }; back = hostedOn({ OWN_DOMAIN_TARGET: GOAL }); });
+beforeEach(async () => {
+  await reset(); dns.forget(); caddy.forget(); delete world.__frondsightTarget; dns.set(GOAL, { a: [HERE] }); dns.set("acme.com", { ns: ["ada.ns.cloudflare.com"] });
+  workspace = await workspaceIn("active"); await makeSite("shop", { workspace_id: workspace, hostnames: ["www.acme.com"] });
+  [ann, vic] = await Promise.all([signedIn(await makeMember("ann@example.com", "admin", workspace)), signedIn(await makeMember("vic@example.com", "viewer", workspace))]);
+});
+afterAll(async () => { back(); delete world.__frondsightNames; await Promise.all([dns.close(), caddy.close(), stop()]); });
+
+/** What somebody reads on a tab, without its tags. The colours of code are spans, and stand between no words. */
+const read = async (who: Browser, tab: string) => String(await who.show(Settings, { site: "shop" }, { tab })).replace(/<!--.*?-->|<\/?span[^>]*>/g, "").replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replace(/\s+/g, " ");
+const watch = async (who: Browser) => (await who.ask(asks, "/api/app/shop/names", { site: "shop" })).json();
+
+describe("The tab for a domain of one's own", () => {
+  it("leads from the first name to a tag that comes from it, on every page that shows one", async () => {
+    expect(await read(ann, "domain")).toContain("Take one that nothing of yours uses yet. It will stand in public lists of certificates."); expect(await read(ann, "install")).toContain('src="https://stats.example.com/f.js"');
+    expect(await ann.run(() => addOwnName("shop", "https://Stats.acme.com/"))).toEqual({ ok: true, name: "stats.acme.com" });
+    const waiting = await read(ann, "domain"); expect(waiting).toContain("There is no record for stats.acme.com yet."); expect(waiting).toContain("Your domain is managed at Cloudflare. Create this record there:"); expect(waiting).toContain('Set the proxy status to "DNS only".'); expect(waiting).toMatch(new RegExp(`Type CNAME Name stats .*Target ${GOAL.replaceAll(".", "\\.")}`));
+    // The record is made, and nobody presses anything.
+    dns.set("stats.acme.com", { cname: GOAL }); await sql("update frondsight.site_names set checked_at = now() - interval '9 seconds'"); const { at, names } = await watch(ann); expect(at).toBeGreaterThan(Date.now() - 60_000); expect(names).toMatchObject([{ name: "stats.acme.com", stage: "ready", used: false }]);
+    expect(await read(ann, "domain")).toContain('<script defer src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"></script>');
+    const guides = await read(ann, "install"); expect(guides).toContain('src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"'); expect(guides).not.toContain('src="https://stats.example.com/f.js"');
+    // What a server of theirs needs stays where it was.
+    expect(await read(ann, "install")).toContain("Copy https://stats.example.com/sdk/frondsight.mjs");
+    await sql("update frondsight.site_names set seen_at = now()"); expect(await read(ann, "domain")).toContain("Visits arrive through stats.acme.com.");
+    expect(await ann.run(() => removeOwnName("shop", "stats.acme.com"))).toEqual({ ok: true }); expect(await read(ann, "domain")).toMatch(/Put it back Removed\. Its place is free again on /); expect(await read(ann, "install")).toContain('src="https://stats.example.com/f.js"');
+  });
+  it("shows a viewer how it stands and whom to ask, and neither a button nor the key of the other way", async () => {
+    await ann.run(() => addOwnName("shop", "stats.acme.com")); dns.set("stats.acme.com", { cname: GOAL }); await sql("update frondsight.site_names set checked_at = now() - interval '9 seconds'"); const asked = dns.asked.length;
+    // Whoever cannot change anything does not send anybody anywhere either.
+    expect((await watch(vic)).names).toMatchObject([{ name: "stats.acme.com", stage: "waiting" }]); expect(dns.asked).toHaveLength(asked);
+    const raw = String(await vic.show(Settings, { site: "shop" }, { tab: "domain" })), shown = await read(vic, "domain"); expect(shown).toContain("There is no record for stats.acme.com yet."); expect(shown).toContain("Ask ann@example.com"); expect(shown).not.toMatch(/ (Add|Check|Remove|Put it back|Add another name) /); expect(shown).not.toContain("Through your own site"); expect(raw).not.toContain(pathKey("shop")); expect(raw).not.toContain("/p/");
+    expect(String(await ann.show(Settings, { site: "shop" }, { tab: "domain" }))).toContain(pathKey("shop"));
+    for (const act of [() => addOwnName("shop", "two.acme.com"), () => checkOwnName("shop", "stats.acme.com"), () => removeOwnName("shop", "stats.acme.com")]) expect(await vic.run(act)).toMatchObject({ ok: false, error: expect.stringContaining("Only an editor or an admin can do this.") });
+  });
+  it("says what is wrong with a name, and how many there can be", async () => {
+    const add = async (text: string) => (await ann.run(() => addOwnName("shop", text))) as { ok: boolean; error?: string; name?: string };
+    for (const [text, part] of [["acme.com", "is your website"], ["", "Write the name"], ["x".repeat(5_000), "too long"], ["stats.acme.com\0", "cannot be a name"]] as const) expect(await add(text)).toMatchObject({ ok: false, error: expect.stringContaining(part) });
+    expect(await add("one.acme.com")).toMatchObject({ ok: true }); expect(await add("One.acme.com")).toMatchObject({ ok: false, error: "one.acme.com is on the list already." });
+    for (const name of ["two.acme.com", "three.acme.com"]) await insert("site_names", { site_id: "shop", name }); expect(await add("four.acme.com")).toMatchObject({ ok: false, error: expect.stringMatching(/^A site has room for 3 names/) }); const full = await read(ann, "domain"); expect(full).toContain("Three names are the most for a site."); expect(full).not.toContain("Add another name");
+  });
+  it("lets go of a name while the workspace is locked, and takes no new one", async () => {
+    await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(9), certificate_until: inDays(80), try_at: inDays(1) }); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [workspace]); forgetStanding(workspace);
+    expect(await ann.run(() => addOwnName("shop", "two.acme.com"))).toMatchObject({ ok: false, error: expect.stringContaining("suspended") }); expect((await watch(ann)).names).toHaveLength(1); expect(await ann.run(() => removeOwnName("shop", "stats.acme.com"))).toEqual({ ok: true });
+  });
+});
+
+it("tells whoever deletes a site what stays behind at their domain", async () => {
+  await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good" }); await insert("site_names", { site_id: "shop", name: "typed.acme.com" }); await insert("site_names", { site_id: "shop", name: "old.acme.com", state: "good", gone_at: new Date() });
+  expect((await settledNames(["shop", "nobody"])).map(row => row.name)).toEqual(["stats.acme.com"]); expect(leftOf([])).toBeUndefined();
+  expect(leftOf(["stats.acme.com"])).toBe("You do not need the DNS record of stats.acme.com after that. Delete it too, and take the tag out of your pages."); expect(leftOf(["a.acme.com", "b.acme.com"])).toContain("the DNS records of a.acme.com and b.acme.com after that. Delete them too"); expect(leftOf(["a", "b", "c", "d"])).toContain("of your 4 names");
+});
+
+describe("A tag that loads from a name of one's own", () => {
+  it("keeps the cookies of the site at home, in the spelling of each platform", () => {
+    const tag = "https://stats.acme.com", all = GUIDES.map(guide => [guide.key, guide.code(tag, "shop", { own: true, leads: true })] as const);
+    for (const [key, code] of all) { if (!code.includes("data-site") && !code.includes("dataset")) continue; expect(code, key).toMatch(["next", "router", "gatsby"].includes(key) ? /crossOrigin="anonymous"/ : /crossorigin/i); expect(code.match(/crossorigin/gi), key).toHaveLength(1); }
+    for (const guide of GUIDES) expect(guide.code("https://stats.example.com", "shop", {}), guide.key).not.toMatch(/crossorigin/i);
+    expect(LEAD_TAGS.map(item => item.code("Demo", tag, "shop", true)).filter(code => code.includes("/f.js"))).toEqual(['<script defer src="https://stats.acme.com/f.js" data-site="shop" data-track="leads" crossorigin="anonymous"></script>']);
+  });
+  it("stands in the prompt for an assistant, and the address for servers stays", () => {
+    const prompt = assistantPrompt({ origin: "https://stats.example.com", tag: "https://stats.acme.com", siteId: "shop", noun: "team", signup: "signup", extras: { own: true } });
+    expect(prompt).toContain('src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"'); expect(prompt).toContain("allow https://stats.acme.com in script-src and connect-src"); expect(prompt).toContain("https://stats.example.com/sdk/frondsight.mjs"); expect(prompt).not.toContain("https://stats.example.com/f.js");
+  });
+});
+
+describe("On an install of one's own", () => {
+  const own = async (over: Record<string, string | undefined>, hostnames: string[]) => {
+    const undo = hostedOn({ HOSTED: undefined, OWN_DOMAIN_TARGET: undefined, ...over }); try { await makeSite("home", { hostnames }); ann = await signedIn(await makeMember("own@example.com", "admin", await homeWorkspace())); return String(await ann.show(Settings, { site: "home" }, { tab: "domain" })).replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " "); } finally { undo(); }
+  };
+  it("that lies below the domain of the site there is nothing left to do", async () => { const shown = await own({}, ["www.example.com"]); expect(shown).toContain("The script comes from stats.example.com already, which is below the domain of this site."); expect(shown).not.toMatch(/ Add | CNAME /); });
+  it("for another domain it says what it takes, and offers nothing that does not run", async () => { const shown = await own({}, ["acme.org"]); expect(shown).toContain("OWN_DOMAIN_TARGET=stats.example.com"); expect(shown).toContain("make a CNAME record for stats.acme.org that leads to stats.example.com"); expect(shown).not.toContain(" Add "); });
+  it("with the setting it takes names like the service, without a limit of three", async () => { const shown = await own({ OWN_DOMAIN_TARGET: GOAL }, ["acme.org"]); expect(shown).toContain("Take one that nothing of yours uses yet."); expect(shown).not.toContain("OWN_DOMAIN_TARGET"); });
+  it("that nobody outside can reach it says so", async () => { expect(await own({ PUBLIC_URL: "http://localhost:3000" }, ["acme.org"])).toContain("which only this computer or network can reach"); });
+});

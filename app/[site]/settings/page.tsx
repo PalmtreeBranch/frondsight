@@ -16,8 +16,9 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { ConnectedApps, type AppRow } from "@/components/app/connected-apps";
 import { QueryTabs } from "@/components/app/controls";
 import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/install-guide";
-import { ThroughSite } from "@/components/settings/through";
-import { passed, pathKey } from "@/lib/through/path.ts";
+import { DomainSettings } from "@/components/settings/domain";
+import { settledNames, tagOrigin } from "@/lib/domain/names.ts";
+import { leftOf } from "@/lib/domain/say.ts";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { BotsSettings } from "@/components/settings/bots";
@@ -50,10 +51,10 @@ import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "domain", label: "Custom domain" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
-const FOR_VIEWERS = ["team", "install", "claude"];
+const FOR_VIEWERS = ["team", "install", "domain", "claude"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
 const OWN_INSTALL = ["team", "server"];
 
@@ -76,11 +77,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
       <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
-      <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
+      <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
+    {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <><Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
       <WidgetSettings site={site} origin={origin} now={now} /></>}
@@ -114,14 +116,13 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
 }
 
 async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
+  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]), tag = await tagOrigin(siteId, origin);
   return <>
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
-      <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}
+      <InstallGuide siteId={siteId} origin={origin} tag={tag} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={tag} editable={editable} stopped={stopped} />}
       <p className={ui.hint}>To leave your own visits out, open your site once with <span className={ui.code}>?frondsight=ignore</span> after the address, in every browser you use. <span className={ui.code}>?frondsight=count</span> brings them back.</p></Section>
-    {editable && <Section title="Through your own site" hint="Many ad blockers stop a script that comes from another domain. When your own site passes it on, the visits that are missing today are counted.">
-      <details><summary className={ui.link}>Show how</summary><ThroughSite siteId={siteId} target={`${origin}/p/${pathKey(siteId)}`} last={passed(siteId)} now={Date.now()} /></details></Section>}
+    <Section title="From your own domain"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{tag === origin ? "Lose fewer visits to blockers" : `The script comes from ${new URL(tag).hostname}`}</strong><span className={ui.hint}>{tag === origin ? "Many of them stop a script that comes from another domain. It can come from yours." : "A blocker that only stops other domains lets it through."}</span></div><LinkButton href={`/${siteId}/settings?tab=domain`} variant="secondary">Open</LinkButton></div></div></Section>
     <Section title={`Tell it who the ${noun} is`} hint="Use the ids from your own database. Never send names, emails or phone numbers."><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("track", "report_exported", { format: "pdf" });`} /><CodeBlock language="js" filename="On sign-out" code={`frondsight("reset");`} /></Section>
     <Section title="Leads" hint="A form that is sent, a demo that is booked, a phone number that is tapped."><p>Mark those places with one attribute, and see which visits bring them and which of them become customers. <Link className={ui.link} href={`/${siteId}/leads?view=setup`}>Get the tag</Link></p></Section>
     <Section title="From your server" hint="The most reliable way to record what matters: no ad blocker or closed tab can lose it."><Keys siteId={siteId} keys={keys} kind="write" origin={origin} editable={editable} />

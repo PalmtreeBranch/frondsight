@@ -153,7 +153,7 @@ describe("A new name", () => {
     expect(await says({ a: ["104.20.23.154"] })).toContain('Set the proxy status of the record to "DNS only".');
     expect(await says({ cname: `${GOAL}.acme.com` })).toContain(`Put a full stop behind ${GOAL}.`);
     dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await says()).toContain("Write only stats into the field for the name."); dns.set("stats.acme.com.acme.com");
-    dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from pki.goog only. Ours come from letsencrypt.org. Add one more CAA record with 0 issue "letsencrypt.org".');
+    dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from pki.goog only. Ours come from letsencrypt.org. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
     expect(caddy.asked).toEqual([]);
   });
   it("on an install of one's own belongs to whoever enters it", async () => {
@@ -168,7 +168,7 @@ describe("Whose a name is", () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await removeName(a.id, "stats.acme.com");
     expect(await isAllowed("stats.acme.com")).toBe(false);
     await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
-    expect((await view(b))!).toMatchObject({ stage: "waiting", says: "stats.acme.com leads to FrondSight. One more record shows that this name is yours. Make it beside the first one.", records: [{ type: "CNAME" }, { type: "TXT", name: "_frondsight.stats", whole: "_frondsight.stats.acme.com", value: proofOf("b", "stats.acme.com") }] });
+    expect((await view(b))!).toMatchObject({ stage: "waiting", says: "stats.acme.com leads to FrondSight. One more record shows that this name is yours.", records: [{ type: "TXT", name: "_frondsight.stats", whole: "_frondsight.stats.acme.com", value: proofOf("b", "stats.acme.com") }] });
     // Neither when the first one is long forgotten, nor when it is entered once more.
     await earlier(8 * DAY); await chore.run(null, { state: {}, now: new Date(), signal: new AbortController().signal }); expect(await namesOf(a.id)).toEqual([]);
     await removeName(b.id, "stats.acme.com"); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(await isAllowed("stats.acme.com")).toBe(false);
@@ -177,7 +177,7 @@ describe("Whose a name is", () => {
   it("whoever shows it with a record gets it from the one who has it, with its certificate, and that one hears of it", async () => {
     const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
     // The answer is the same as for a name that nobody has. Somebody else's proof is none.
-    expect((await view(b))!.says).toBe("stats.acme.com leads to FrondSight. One more record shows that this name is yours. Make it beside the first one."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(box.letters).toHaveLength(0);
+    expect((await view(b))!.says).toBe("stats.acme.com leads to FrondSight. One more record shows that this name is yours."); prove(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect(box.letters).toHaveLength(0);
     prove(b); await tend(b.id, "stats.acme.com", 8_000);
     expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await tagOrigin(a.id, OURS)).toBe(OURS);
     expect((await view(a))!).toMatchObject({ stage: "removed", says: expect.stringContaining("it belongs to another site now"), records: [] });
@@ -186,7 +186,7 @@ describe("Whose a name is", () => {
   it("of two who wait for the same record, the one who shows it", async () => {
     const [a, b] = [await customer("a"), await customer("b")];
     for (const site of [a, b]) { await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); }
-    lead("stats.acme.com"); for (const site of [a, b]) { await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.records).toHaveLength(2); }
+    lead("stats.acme.com"); for (const site of [a, b]) { await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.records).toMatchObject([{ type: "TXT" }]); }
     prove(a); await tend(a.id, "stats.acme.com", 8_000); expect((await view(a))!.stage).toBe("ready"); expect((await view(b))!.stage).toBe("waiting");
     // What b saw before is worth nothing any more, also when a lets it go.
     await removeName(a.id, "stats.acme.com"); await earlier(8 * DAY); await sql("delete from frondsight.site_names where site_id = 'a'"); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting");

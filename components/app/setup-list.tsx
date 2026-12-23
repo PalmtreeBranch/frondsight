@@ -21,7 +21,7 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
   const { siteId, noun } = install, next = STEPS.find(step => !state[step]), [open, setOpen] = useState<string | null>(compact ? null : next ?? null), [wide, setWide] = useState(!compact), { busy, act } = useAct(), toast = useToast();
   const to = (path: string, label: string) => <Link className={ui.link} href={`/${siteId}/${path}`}>{label}</Link>;
   const steps: Record<(typeof STEPS)[number], { title: string; text: string; body: ReactNode }> = {
-    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} /><InstallStatus siteId={siteId} origin={install.origin} stopped={state.stopped} /></> },
+    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} tag={state.tag} /><InstallStatus siteId={siteId} origin={state.tag ?? install.origin} stopped={state.stopped} /></> },
     account: {
       title: `Say which ${noun} it is`, text: `One line after sign-in ties ${an(noun)} to the visit that brought it.`,
       body: <><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("reset"); // on sign-out`} /><p className={ui.hint}>Use the ids from your own database, never names or email addresses.</p></>,

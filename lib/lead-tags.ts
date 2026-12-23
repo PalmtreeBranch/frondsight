@@ -1,10 +1,10 @@
-import { scriptTag } from "./snippet.ts";
+import { OWN_NAME, scriptTag } from "./snippet.ts";
 
 /**
  * The places where somebody can ask for something, and the piece of code that counts it there. One attribute is enough: the
  * script knows by itself whether it is on a form, on a link, or around a calendar.
  */
-export interface LeadTag { key: string; label: string; /** What such a lead is often called. */ kind: string; file: string; language: string; hint: string; /** Said below the code: words, code, words, and so on. */ note?: (kind: string) => string[]; code: (kind: string, origin: string, siteId: string) => string }
+export interface LeadTag { key: string; label: string; /** What such a lead is often called. */ kind: string; file: string; language: string; hint: string; /** Said below the code: words, code, words, and so on. */ note?: (kind: string) => string[]; code: (kind: string, origin: string, siteId: string, /** The script comes from a name of the site's own. */ own?: boolean) => string }
 const html = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 const mark = (kind: string) => `data-frondsight-lead="${html(kind)}"`;
 /** Text inside a script on a page. The end of a tag in it would end the script. */
@@ -23,7 +23,7 @@ export const LEAD_TAGS: LeadTag[] = [
     code: kind => `<div ${mark(kind)}>\n  <!-- the code from Calendly, Cal.com, HubSpot, Typeform or Tally -->\n</div>`,
   },
   { key: "page", label: "A thank-you page", kind: "Demo request", file: "The thank-you page", language: "html", hint: "For every other form or calendar that sends people to a page of yours when they are done.", code: kind => `<script>\n  frondsight("lead", ${quoted(kind)});\n</script>` },
-  { key: "all", label: "All of these, by themselves", kind: "", file: "The script on your site", language: "html", hint: "Phone numbers and email links count as Phone and Email, and the calendars and forms of the services above as Booking and Form. Forms of your own still need their attribute, because a search box is a form too.", code: (_, origin, siteId) => scriptTag(origin, siteId, ' data-track="leads"') },
+  { key: "all", label: "All of these, by themselves", kind: "", file: "The script on your site", language: "html", hint: "Phone numbers and email links count as Phone and Email, and the calendars and forms of the services above as Booking and Form. Forms of your own still need their attribute, because a search box is a form too.", code: (_, origin, siteId, own) => scriptTag(origin, siteId, ` data-track="leads"${own ? ` ${OWN_NAME[0]}="${OWN_NAME[1]}"` : ""}`) },
 ];
 
 /** How a lead is followed until it pays, also when that happens weeks later and on another computer. */
