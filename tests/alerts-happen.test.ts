@@ -129,15 +129,17 @@ describe("somebody pays", () => {
   });
   it("adds what a day has when a site sends more than it", async () => {
     back.push(hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" })); await reset(); const { site } = await shop(), jo = await makeMember("jo@example.com", "admin", site.workspace_id), { row } = await rule("payment", { which: "all" }, { to_whom: JSON.stringify({ members: [jo.id] }) });
-    for (let n = 0; n < 200; n++) await insert("sent", { site_id: "s1", rule_id: row.id, kind: "payment", key: `x${n}`, place: "slack", at: ago(120), delivered_at: ago(120), about: "{}", try_at: null });
+    // Half of them came from an alert that somebody has deleted since, which leaves its name.
+    for (let n = 0; n < 200; n++) await insert("sent", { site_id: "s1", rule_id: n % 2 ? row.id : null, rule: "Rule", kind: "payment", key: `x${n}`, place: "slack", at: ago(120), delivered_at: ago(120), about: "{}", try_at: null });
     await happen(pays("a", 10), pays("b", 20)); await tellWhatHappened(); const [held] = (await rows()).filter(row => row.about.held); expect(held).toMatchObject({ events: 2, place: `mail:${jo.id}`, account_id: null }); expect(held.key).toMatch(/^held:\d{4}-\d\d-\d\d$/);
     await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(quiet); expect(box.letters.at(-1)!.headers.subject).toBe("2 alerts were held back"); expect(box.letters.at(-1)!.text).toContain("Shop has sent as many messages as fit into a day");
   });
   it("keeps to the mails that a workspace has for a day, each person counted, and tells every other place at once", async () => {
     back.push(hostedOn({ SMTP_URL: box.url, MAIL_FROM: "stats@example.com" })); await reset(); const { site, slack } = await shop(), people = [await makeMember("jo@example.com", "admin", site.workspace_id), await makeMember("kim@example.com", "admin", site.workspace_id)].map(({ id }) => id);
-    // Another site of theirs has sent nearly all of them. What went to a chat is not counted, and neither is what other customers sent, or what is older than a day.
+    // The alerts of another site of theirs have sent nearly all of them. What went to a chat is not counted, and neither are summaries, what other customers sent, or what is older than a day.
     await makeSite("s2", { workspace_id: site.workspace_id }); await makeSite("s3");
-    for (const [id, place, n, at] of [["s2", "mail:x", MAILS - 2, 60], ["s2", "slack", 5, 60], ["s2", "mail:y", 5, 60 * 25], ["s3", "mail:x", 5, 60]] as const) await sql("insert into frondsight.sent (site_id, kind, key, place, at, delivered_at, try_at) select $1, 'week', $2 || n, $2, $4, $4, null from generate_series(1, $3::int) n", [id, place, n, ago(at)]);
+    for (const [id, rule, place, n, at] of [["s2", "Paid", "mail:x", MAILS - 2, 60], ["s2", null, "mail:z", 5, 60], ["s2", "Paid", "slack", 5, 60], ["s2", "Paid", "mail:y", 5, 60 * 25], ["s3", "Paid", "mail:x", 5, 60]] as const)
+      await sql("insert into frondsight.sent (site_id, rule, kind, key, place, at, delivered_at, try_at) select $1, $2, case when $2::text is null then 'week' else 'payment' end, $3 || n, $3, $5, $5, null from generate_series(1, $4::int) n", [id, rule, place, n, ago(at)]);
     await rule("payment", { which: "all" }, { to_whom: JSON.stringify({ slack: true, members: people }) }); await happen(pays("a", 10)); await go(); expect([slack.seen.length, box.letters.length]).toEqual([1, 2]);
     await sql("update frondsight.sent set at = at - interval '1 hour', delivered_at = delivered_at - interval '1 hour' where site_id = 's1'"); await happen(pays("b", 20)); await go(); expect([slack.seen.length, box.letters.length]).toEqual([2, 2]);
     // The next one waits for the end of the minute, and the one after it joins that message, which has no mail that could tell of it.

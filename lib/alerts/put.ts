@@ -8,7 +8,8 @@ import type { Head, Said } from "./words.ts";
  * Turns what a rule found into rows of `sent`, one for each place. It never becomes a flood: the first message goes at once,
  * whatever follows within the minute is one message that says how many more there were, and after twenty in an hour the rest
  * is only counted, in one message when the hour is over. On the service a site has a day's worth as well, and a workspace has
- * one of mails, each person counted, because those go out under our name.
+ * one of mails, each person counted, because those go out under our name. Summaries take nothing away from either, or a Monday
+ * would leave no room for alerts. What an alert has sent is known by its name, which stays when somebody deletes it.
  */
 export const MINUTE = 60_000, HOUR = 3_600_000, HOURLY = 20, DAILY = 200, MAILS = 500;
 /** What is wrong with the site itself comes rarely, and does not wait for the end of a day because many people paid. */
@@ -34,9 +35,9 @@ async function count(db: Queryable, site: Pick<Site, "id">, rule: Head, n: numbe
     [site.id, whole ? null : rule.id, whole ? null : rule.name, whole ? "alerts" : rule.kind, what, JSON.stringify({ [what]: true, ...(mails ? { mails } : {}), type: `alert.${what}`, path, ...(event ? { event } : {}), facts: whole ? {} : { rule: { id: rule.id, name: rule.name } } }), n, unit, why, to]);
 }
 const isMail = ({ place }: { place: string }) => place.startsWith("mail:");
-/** How many mails the workspace can still send today. Nobody else has a limit. */
+/** How many mails the alerts of the workspace can still send today. Nobody else has a limit. */
 const mailsLeft = async (db: Queryable, site: Pick<Site, "id">, { places }: Target): Promise<number> => (hosted() && places.some(isMail) ? MAILS - (await db.query(`select count(*)::int as n from frondsight.sites t join frondsight.sent x on x.site_id = t.id
-  where t.workspace_id = (select workspace_id from frondsight.sites where id = $1) and x.at > now() - interval '1 day' and x.place like 'mail:%'`, [site.id])).rows[0].n : Infinity);
+  where t.workspace_id = (select workspace_id from frondsight.sites where id = $1) and x.rule is not null and x.at > now() - interval '1 day' and x.place like 'mail:%'`, [site.id])).rows[0].n : Infinity);
 /** The places that can have it now. Where mails do not fit into the day any more they are only counted, in one for each person when it is over. Null when no other place is left. */
 async function fitting(db: Queryable, site: Pick<Site, "id">, rule: Head, n: number, target: Target, left: number): Promise<Target | null> {
   const mails = target.places.filter(isMail), others = target.places.filter(way => !isMail(way));
@@ -58,7 +59,7 @@ export async function put(db: Queryable, site: Pick<Site, "id">, rule: Head, pie
       (select x.key from frondsight.sent x where x.rule_id = $1 and x.at > now() - interval '5 minutes' and ${usual} and case when x.place = 'none' then x.at > now() - interval '1 minute' else x.attempts = 0 and x.try_at > now() + interval '5 seconds' end order by x.id desc limit 1) as open,
       (select extract(epoch from now() - max(coalesce(x.delivered_at, x.at)))::float8 from frondsight.sent x where x.rule_id = $1 and x.at > now() - interval '5 minutes' and ${usual}) as ago,
       (select count(distinct x.key)::int from frondsight.sent x where x.rule_id = $1 and x.at > now() - interval '1 hour' and ${usual}) as hour,
-      ${hosted() ? `(select count(distinct x.key)::int from frondsight.sent x where x.site_id = $2 and x.rule_id is not null and x.at > now() - interval '1 day' and ${usual})` : "0"} as day`, [rule.id, ...(hosted() ? [site.id] : [])]);
+      ${hosted() ? `(select count(distinct x.key)::int from frondsight.sent x where x.site_id = $2 and x.rule is not null and x.at > now() - interval '1 day' and ${usual})` : "0"} as day`, [rule.id, ...(hosted() ? [site.id] : [])]);
   let { hour, day } = state as { hour: number; day: number }, messages = 0;
   const always = ALWAYS.has(rule.kind); let left = always ? Infinity : await mailsLeft(db, site, target);
   const add = async ({ key, said, account, event }: Piece, n: number, wait: number) => {
