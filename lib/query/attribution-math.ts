@@ -10,6 +10,9 @@ export const MODELS = {
 export type Model = keyof typeof MODELS;
 export const isModel = (value: unknown): value is Model => typeof value === "string" && Object.hasOwn(MODELS, value);
 
+/** What is counted here when no visit is known at all. */
+export const UNKNOWN = "(unknown)";
+
 const WEEK = 7 * 86_400_000;
 
 /** The share of each step, oldest first. The shares always add up to one. */

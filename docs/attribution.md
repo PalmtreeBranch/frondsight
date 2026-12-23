@@ -1,12 +1,12 @@
 # Where customers come from
 
-Three pages answer this. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Leads** starts with those who [asked for something](#leads) and shows what became of them. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
+Four pages answer this. The **Overview** is the short answer: under the visitors of each day stands what they brought, and so it does next to every channel, page, country and device, all of it credited to the first visit. A click on a figure changes which one that is, such as revenue, new customers, leads, or an event of yours under **Goal**. **Settings → Site** says which one it begins with. **Sources** starts with visits: how many people a channel, campaign or link brought, how many of them signed up, how many paid, and how much. **Leads** starts with those who [asked for something](#leads) and shows what became of them. **Revenue** starts with payments and looks back at the visits before them. Its second tab does the same for what [subscriptions](#recurring-revenue) bring in every month.
 
 ## What it needs
 
 1. [The script](tracking.md) on your website, which notes where each visit came from.
 2. The account behind the visit. `identify` after sign-in is enough. If accounts are made on your server, [send the visit along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
-3. The payments, from [Stripe](server.md#stripe), [your database](database.md) or an [event with an amount](server.md).
+3. The payments, from [Stripe](server.md#stripe) or [another provider](payments.md), [your database](database.md) or an [event with an amount](server.md).
 
 If your signup form already stores campaign tags in your own database, map those columns under `attribution`. Then accounts from before FrondSight have a source too.
 
@@ -57,7 +57,7 @@ A renewal is credited to the visits that won the customer, not to the visit when
 
 ## What ads cost, and what came back
 
-Add the cost under **Sources → Ad spend**. Choose where it is from, and the page says which export to make there. Then choose the file, or paste rows from a spreadsheet. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
+Costs of Google, Microsoft and Meta can come [by themselves](ads.md). Otherwise add them under **Sources → Ad spend**. Choose where it is from, and the page says which export to make there. Then choose the file, or paste rows from a spreadsheet. You see how they were understood before anything is saved. An amount for a whole month is spread over its days. Your own code can also [send it every day](server.md#ad-spend).
 
 The same file can come in as often as you like. The same days and campaign replace what was there, so a file with the last thirty days every Monday works well. Costs that are saved for those days in another way, such as one sum for the month, are pointed out before both count.
 
@@ -108,5 +108,5 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
 - Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
 - Payments that name no account count as later payments, and the page says how much that is.
-- Only payments in the site's currency are added up. Others are listed below the table, not converted.
+- Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.

@@ -18,7 +18,7 @@ import { text, type Query } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
-import { isRunning, type Range } from "@/lib/query/range.ts";
+import { chartPeriod, isRunning, type Range } from "@/lib/query/range.ts";
 import { average, ENOUGH, KINDS, lifetime, lossRate, type Figures, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, recurringReport, SHORT, subscriptionKeys, type RecurringBy } from "@/lib/query/recurring.ts";
 
@@ -29,7 +29,7 @@ const STEADY = 10;
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
   const noun = site.account_noun, nouns = plural(noun), settings = `/${site.id}/settings`;
-  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={`${settings}?tab=stripe`}>Connect Stripe</LinkButton><LinkButton variant="secondary" href={`${settings}?tab=database`}>Read your database</LinkButton></div>} />;
+  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={`${settings}?tab=stripe`}>Connect payments</LinkButton><LinkButton variant="secondary" href={`${settings}?tab=database`}>Read your database</LinkButton></div>} />;
   const [keys, details, links] = await Promise.all([propKeys(site.id), subscriptionKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]);
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
@@ -41,12 +41,12 @@ export async function Recurring({ site, range, query, editable }: { site: Site; 
   const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   return <>
-    <MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} zoom={range.bucket === "day" && points.length > 3} canCompare={false} before="At the start" nothing="Nothing at the start" openFrom={running} />
+    <MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />
     <Stats>
-      <Stat label="Lost per month" value={lost === null ? "Unknown" : percent(lost, 1)} delta={lost !== null && lostBefore !== null && previous.months >= STEADY ? <Delta value={lost} previous={lostBefore} lowerIsBetter share /> : undefined} note={totals.moves.lost.payers ? `${count(totals.moves.lost.payers)} ${totals.moves.lost.payers === 1 ? noun : nouns} left` : `No ${noun} left`} />
+      <Stat label="Lost per month" value={lost === null ? "Unknown" : percent(lost, 1)} delta={lost !== null && lostBefore !== null && previous.months >= STEADY ? <Delta range={range} value={lost} previous={lostBefore} lowerIsBetter share /> : undefined} note={totals.moves.lost.payers ? `${count(totals.moves.lost.payers)} ${totals.moves.lost.payers === 1 ? noun : nouns} left` : `No ${noun} left`} />
       <Stat label="Still there from the start" value={still === null ? "Unknown" : percent(still)} note={still === null ? "Nobody paid at the start" : `${percent(totals.kept / totals.opening)} without upgrades`} />
       <Stat label={`Value of ${an(noun)}`} value={life ? write(life.value) : "Too early to say"} note={life ? `Stays ${life.months < 24 ? `${Math.round(life.months)} months` : `${part(life.months / 12)} years`} at this pace` : `It takes ${ENOUGH} that left`} />
-      {report.trials.over > 0 && <Stat label="Trials that went on to pay" value={percent(report.trials.paid / report.trials.over)} delta={report.previousTrials.over >= STEADY ? <Delta value={report.trials.paid / report.trials.over} previous={report.previousTrials.paid / report.previousTrials.over} share /> : undefined} note={`${count(report.trials.paid)} of ${count(report.trials.over)}`} />}
+      {report.trials.over > 0 && <Stat label="Trials that went on to pay" value={percent(report.trials.paid / report.trials.over)} delta={report.previousTrials.over >= STEADY ? <Delta range={range} value={report.trials.paid / report.trials.over} previous={report.previousTrials.paid / report.previousTrials.over} share /> : undefined} note={`${count(report.trials.paid)} of ${count(report.trials.over)}`} />}
       <Stat label="In a year, as it is now" value={write(totals.closing * 12)} />
     </Stats>
     <Section title="What came and what went" hint={`One change a day for every ${noun}. Whoever moves from one plan to another has upgraded or downgraded, and has not left.`}>

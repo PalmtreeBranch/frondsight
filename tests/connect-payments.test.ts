@@ -1,0 +1,104 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signedIn } from "./signed-in.ts";
+import { linkProvider } from "../app/actions/payments.ts";
+import Settings from "../app/[site]/settings/page.tsx";
+import { POST } from "../app/api/payments/[site]/[provider]/route.ts";
+import { runChores } from "../lib/chores/run.ts";
+import { payments as chore } from "../lib/chores/payments.ts";
+import type { Outside } from "../lib/core/outside.ts";
+import { sign } from "../lib/core/signature.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { askProviderSoon, connectProvider, disconnectProvider, providerStates, saveHookSecret } from "../lib/payments/connect.ts";
+import { readProviders } from "../lib/payments/read.ts";
+import type { Other } from "../lib/payments/types.ts";
+import { example, FAKES, FakePolar, FakeWooCommerce, type FakeProvider } from "./fake-providers.ts";
+import { form } from "./signed-in.ts";
+import { makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+
+/* Connecting Polar, Paddle and the others, and what is read from then on. What a payment means is told in providers.test.ts and payments.test.ts. */
+
+const HERE = "https://stats.example.com", DAY = 86_400_000;
+let fakes: FakeProvider[] = [], ann: string, said: string[];
+beforeEach(async () => {
+  await reset(); (globalThis as { __frondsightLines?: unknown }).__frondsightLines = undefined; said = [];
+  (globalThis as { __frondsightOutside?: Outside }).__frondsightOutside = { instead: url => fakes.map(fake => fake.instead(url)).find(Boolean) ?? "http://127.0.0.1:9", wait: async () => {} };
+  for (const way of ["error", "warn", "log"] as const) vi.spyOn(console, way).mockImplementation((...given) => { said.push(given.map(String).join(" ")); });
+  ann = (await makeMember("ann@example.com", "admin", (await makeSite("s1")).workspace_id)).id;
+});
+afterEach(async () => { vi.restoreAllMocks(); await Promise.all(fakes.map(fake => fake.stop())); fakes = []; });
+afterAll(async () => { (globalThis as { __frondsightOutside?: Outside }).__frondsightOutside = undefined; await stop(); });
+
+const start = async <T extends FakeProvider>(fake: T): Promise<T> => { fakes.push(await fake.start()); return fake; };
+const connect = (provider: Other, given: Record<string, string>, origin = "http://localhost:3000") => connectProvider("s1", provider, given, ann, origin);
+/** Reads until there is nothing more for now. */
+async function read(told = {}, now = new Date()) { for (let turn = 0; ; turn++) { const answer = await readProviders((await siteById("s1"))!, { signal: new AbortController().signal, told, now }); if (answer.again || turn > 50) return answer; } }
+const state = async (provider: Other) => (await providerStates((await siteById("s1"))!)).find(item => item.provider === provider)!;
+const total = async () => (await sql<{ n: number; sum: number }>("select count(*)::int as n, coalesce(sum(revenue), 0)::float8 as sum from frondsight.events where site_id = 's1' and revenue is not null"))[0];
+
+it.each(Object.keys(FAKES) as Other[])("%s: pastes a key, reads everything, and then only what is new", async provider => {
+  const shop = await start(new FAKES[provider](false)), first = Date.now() - 40 * DAY; shop.sell(7, first, DAY);
+  await expect(connect(provider, Object.fromEntries(Object.entries(shop.given).map(([name, value]) => [name, name === "shop" ? value : `${value.slice(0, -4)}0000`])))).rejects.toThrow(/know|belong|key/i);
+  expect(await state(provider)).toBeUndefined();
+  await connect(provider, shop.given); expect(await state(provider)).toMatchObject({ reading: true, waiting: true, payments: 0, error: null, test: false });
+  // The keys are nowhere in the open.
+  const [row] = await sql("select to_jsonb(c) as all from frondsight.payment_connections c"); for (const [name, value] of Object.entries(shop.given)) if (name !== "shop" && name !== "client") expect(JSON.stringify(row.all)).not.toContain(value);
+  await read(); expect(await total()).toEqual({ n: 7, sum: 87.5 }); expect(await state(provider)).toMatchObject({ reading: false, waiting: false, payments: 7, refunds: 0, error: null });
+  const late = shop.sold(20, Date.now() - 60_000); shop.giveBack(late, Date.now() - 30_000);
+  await read(); expect(await total()).toMatchObject({ n: 7 });
+  await askProviderSoon("s1", provider); await read(); expect(await total()).toEqual({ n: 9, sum: 95 }); expect(await state(provider)).toMatchObject({ payments: 8, refunds: 1 });
+  await disconnectProvider("s1", provider); expect(await state(provider)).toBeUndefined(); expect(await total()).toEqual({ n: 9, sum: 95 });
+  // The same again counts nothing twice.
+  await connect(provider, shop.given); await read(); expect(await total()).toEqual({ n: 9, sum: 95 });
+  expect(said.join("\n")).not.toMatch(/buyer\d|example\.com/i);
+}, 30_000);
+
+describe("a connection", () => {
+  it("is read in the background, and tells the team once when its key stops working", async () => {
+    const shop = await start(new FakePolar());
+    await connect("polar", shop.given); await runChores("outside", { chores: [chore], fresh: true }); const before = await total(); expect(before.n).toBeGreaterThan(0); expect((await state("polar")).subscriptions).toBeGreaterThan(0);
+    shop.keys.clear();
+    await askProviderSoon("s1", "polar"); let answer = await read(); expect(await state("polar")).toMatchObject({ error: expect.stringMatching(/^Polar /), payments: before.n - (await state("polar")).refunds }); expect(answer.again).toBeGreaterThan(1);
+    // It waits longer each time, and somebody who asks does not have to.
+    const later = async () => Date.parse((await sql("select counts ->> 'next' as next from frondsight.payment_connections"))[0].next) - Date.now(), one = await later(); await askProviderSoon("s1", "polar"); answer = await read(answer.told); expect(await later()).toBeGreaterThan(one * 1.5);
+    shop.keys.set("polar_oat_".padEnd(53, "b"), { rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] }); await connect("polar", { key: "polar_oat_".padEnd(53, "b") }); await read(); expect(await state("polar")).toMatchObject({ error: null, key: "bbbb" }); expect(await total()).toEqual(before);
+  });
+  it("takes no key of a sandbox where real money is counted, and leaves nothing of a sandbox behind", async () => {
+    const shop = await start(new FakePolar(false)); shop.sell(2, Date.now() - DAY); const sandbox = `polar_oat_${"c".repeat(43)}`; shop.keys.set(sandbox, { test: true, rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] });
+    await connect("polar", { key: sandbox }); await read(); expect(await state("polar")).toMatchObject({ test: true, payments: 2 });
+    await connect("polar", shop.given); await read(); expect(await state("polar")).toMatchObject({ test: false, payments: 2 }); expect(await total()).toEqual({ n: 2, sum: 25 });
+    await expect(connect("polar", { key: sandbox })).rejects.toThrow("This key is for a sandbox, and this site already has real payments."); await disconnectProvider("s1", "polar"); await expect(connect("polar", { key: sandbox })).rejects.toThrow("sandbox");
+  });
+  it("keeps nothing of a key that was replaced while it was read", async () => {
+    const shop = await start(new FakePolar(false)); shop.sell(3, Date.now() - DAY); await connect("polar", shop.given); let once = true;
+    shop.before = async ({ path }) => { if (once && path.startsWith("/v1/orders")) { once = false; await disconnectProvider("s1", "polar"); } };
+    expect((await readProviders((await siteById("s1"))!, { signal: new AbortController().signal })).again).toBe(1); expect(await total()).toEqual({ n: 0, sum: 0 });
+  });
+  it("can be seen and made in the settings, by admins", async () => {
+    const shop = await start(new FakePolar(false)); shop.sell(2, Date.now() - DAY); const { workspace_id } = (await siteById("s1"))!, admin = await signedIn(await makeMember("bo@example.com", "admin", workspace_id)), viewer = await signedIn(await makeMember("vic@example.com", "viewer", workspace_id));
+    const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "stripe" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toContain("Other payment providers");
+    expect(await viewer.run(() => linkProvider("s1", "polar", form(shop.given)))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "nobody", form(shop.given)))).toEqual({ ok: false, error: "There is no payment provider by that name." });
+    expect(await admin.run(() => linkProvider("s1", "polar", form({ key: "sk_live_x" })))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "polar", form(shop.given)))).toEqual({ ok: true });
+    expect(await page()).toContain("Reading everything since your first day. 0 payments so far"); await read(); const now = await page(); expect(now).toContain("2 payments, 0 running and 0 ended subscriptions. Asked"); expect(now).toContain("To know at once when somebody pays"); expect(now).not.toContain(shop.given.key);
+  });
+});
+
+describe("a message", () => {
+  const SECRET = "whsec_".concat(Buffer.from("a secret of twenty-four b").toString("base64"));
+  const send = (provider: string, body: string, headers: Record<string, string>, site = "s1"): Promise<Response> => POST(new Request(`${HERE}/api/payments/${site}/${provider}`, { method: "POST", body, headers }), { params: Promise.resolve({ site, provider }) });
+  const signed = (body: string, id = "m1", secret = SECRET) => { const at = String(Math.floor(Date.now() / 1000)); return { "webhook-id": id, "webhook-timestamp": at, "webhook-signature": `v1,${sign(secret, `${id}.${at}.${body}`, "base64")}` }; };
+  it("counts once when it is signed, and is turned away without a word about why when it is not", async () => {
+    const shop = await start(new FakePolar(false)); await connect("polar", shop.given); await read();
+    const files = example("polar"), name = Object.keys(files).find(key => files[key]?.type === "order.paid" && files[key].data.total_amount > 0)!, body = JSON.stringify(files[name]), who = await signedIn(await makeMember("cy@example.com", "viewer", (await siteById("s1"))!.workspace_id)), post = (...given: Parameters<typeof send>) => who.run(() => send(...given)) as Promise<Response>;
+    const no = { error: "The signature does not match." }; for (const [provider, site] of [["polar", "s1"], ["polar", "none"], ["paddle", "s1"], ["nobody", "s1"], ["constructor", "s1"]]) { const answer = await post(provider, body, signed(body), site); expect([answer.status, await answer.json()], provider).toEqual([400, no]); }
+    await expect(saveHookSecret("s1", "polar", "a b c d e f g")).rejects.toThrow("signing secret"); await saveHookSecret("s1", "polar", SECRET); expect(await state("polar")).toMatchObject({ hook: "set", messages: 0 });
+    expect((await post("polar", `${body} `, signed(body))).status).toBe(400); expect(await total()).toEqual({ n: 0, sum: 0 });
+    for (const id of ["m1", "m1", "m2"]) expect((await post("polar", body, signed(body, id))).status).toBe(200);
+    expect(await total()).toMatchObject({ n: 1 }); expect(await state("polar")).toMatchObject({ messages: 3, payments: 1 }); await saveHookSecret("s1", "polar", ""); expect((await post("polar", body, signed(body, "m3"))).status).toBe(400);
+  });
+  it("of WooCommerce is signed with the secret that stands here, and a trial of the address does nothing", async () => {
+    const shop = await start(new FakeWooCommerce(false)); shop.sell(1, Date.now() - DAY); await connect("woocommerce", shop.given); const { secret } = await state("woocommerce"); expect(secret).toMatch(/^[\w-]{32}$/); await expect(saveHookSecret("s1", "woocommerce", "something-else")).rejects.toThrow("takes the secret that stands here");
+    const who = await signedIn(await makeMember("cy@example.com", "viewer", (await siteById("s1"))!.workspace_id)); expect((await who.run(() => send("woocommerce", "webhook_id=12", {})) as Response).status).toBe(200); expect(await total()).toEqual({ n: 0, sum: 0 });
+    // Another key for the same shop does not ask anybody to paste the secret over there once more.
+    await connect("woocommerce", shop.given); expect((await state("woocommerce")).secret).toBe(secret);
+  });
+});

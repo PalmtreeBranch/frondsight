@@ -1,8 +1,9 @@
-import { isUuid, one, Params, sql } from "../core/db.ts";
+import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { ask, askOne, workOut } from "./ask.ts";
 import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow } from "./funnel-math.ts";
-import { DIMENSIONS, notExcluded, type Dimension } from "./filters.ts";
+import { columnOf, DIMENSIONS, notExcluded, type Dimension } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export type Entity = "account" | "user" | "visitor" | "mixed";
@@ -15,8 +16,8 @@ export const SMALL_BASE = 30;
 export const MAX_STEPS = 12;
 const MAX_ROWS = 1_000_000;
 
-export const listFunnels = (siteId: string) => sql<Funnel>("select * from frondsight.funnels where site_id = $1 order by position, created_at", [siteId]);
-export const getFunnel = (siteId: string, id: string) => isUuid(id) ? one<Funnel>("select * from frondsight.funnels where site_id = $1 and id = $2", [siteId, id]) : Promise.resolve(undefined);
+export const listFunnels = (siteId: string) => ask<Funnel>(siteId, "select * from frondsight.funnels where site_id = $1 order by position, created_at", [siteId]);
+export const getFunnel = (siteId: string, id: string) => isUuid(id) ? askOne<Funnel>(siteId, "select * from frondsight.funnels where site_id = $1 and id = $2", [siteId, id]) : Promise.resolve(undefined);
 
 export function parseShape(input: any, least = 2): FunnelShape {
   if (!["account", "user", "visitor", "mixed"].includes(input?.entity)) throw new Error("Choose what the funnel counts.");
@@ -59,14 +60,16 @@ export const SPLITS = (Object.keys(DIMENSIONS) as Dimension[]).filter(key => key
 export const isSplit = (value: unknown): value is Split => typeof value === "string" && ((SPLITS as string[]).includes(value) || /^prop:.{1,64}$/.test(value));
 
 /** Reads what counts as a step in time order, and follows everybody through it. Nothing after `now` is looked at. */
-export async function runFunnel(site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, by?: Split, now = new Date()): Promise<FunnelResult> {
+export const runFunnel = (site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, by?: Split, now = new Date()): Promise<FunnelResult> => workOut(site.id, () => follow(site, funnel, range, by, now));
+
+async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, by: Split | undefined, now: Date): Promise<FunnelResult> {
   const windowMs = funnel.window_hours * 3_600_000, params = new Params(), siteParam = params.add(site.id);
   const tests = funnel.steps.map(step => conditionSql(step, params)), mask = tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ");
   const from = params.add(range.from), to = params.add(range.to), early = funnel.ordering === "any" ? params.add(new Date(range.from.getTime() - windowMs)) : from;
   const late = params.add(new Date(Math.min(range.to.getTime() + windowMs, now.getTime() + 60_000)));
   // When somebody does the same step many times in a row, only the first and the last time can change the outcome, so the
   // rest is not read. An event that fits several steps is always read, and so is everything when the order is free.
-  const rows = await sql<FunnelRow>(`
+  const rows = await ask<FunnelRow>(site.id, `
     with found as (
       select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside
       from frondsight.events e where e.site_id = ${siteParam} and e.ts >= ${early} and e.ts < ${late} and (${tests.join(" or ")}) and ${notExcluded("e")}
@@ -115,8 +118,8 @@ const ACCOUNT_COLUMN: Partial<Record<Dimension, string>> = { channel: "channel",
 
 async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Range, "from" | "to">): Promise<Map<string, string>> {
   const found = new Map<string, string>(), prop = by.startsWith("prop:") ? by.slice(5) : null, kept = prop ? null : ACCOUNT_COLUMN[by as Dimension];
-  const read = async (prefix: string, write: (params: Params) => string) => { const params = new Params(); for (const row of await sql<{ id: string; value: string | null }>(write(params), params.values)) if (row.value !== null) found.set(prefix + row.id, row.value); };
-  const visits = (column: string) => (params: Params) => `select s.${column} as id, (array_agg(s.${DIMENSIONS[by as Dimension].column} order by s.started_at) filter (where s.${DIMENSIONS[by as Dimension].column} is not null))[1] as value
+  const read = async (prefix: string, write: (params: Params) => string) => { const params = new Params(); for (const row of await ask<{ id: string; value: string | null }>(site.id, write(params), params.values)) if (row.value !== null) found.set(prefix + row.id, row.value); };
+  const visits = (column: string) => (params: Params) => `select s.${column} as id, (array_agg(${columnOf(by as Dimension, "s")} order by s.started_at) filter (where ${columnOf(by as Dimension, "s")} is not null))[1] as value
     from frondsight.sessions s where s.site_id = ${params.add(site.id)} and s.${column} is not null ${column === "visitor_id" ? `and s.started_at >= ${params.add(range.from)}::timestamptz - interval '1 day' and s.started_at < ${params.add(range.to)}` : ""} group by 1`;
   const prefix = entity === "mixed" ? "a:" : "";
   if (entity !== "visitor") {
@@ -136,9 +139,9 @@ export interface StuckRow { entity: string; accountId: string | null; since: str
 export async function stoppedAt(site: Site, funnel: FunnelShape, progress: FunnelProgress[], step: number, now = new Date(), limit = 200): Promise<StuckRow[]> {
   const stopped = progress.filter(entry => entry.reached === step + 1).sort((a, b) => b.times[step] - a.times[step]).slice(0, limit);
   const accountOf = (entity: string) => funnel.entity === "account" ? entity : funnel.entity === "mixed" && entity.startsWith("a:") ? entity.slice(2) : null;
-  const users = funnel.entity === "user" ? new Map((await sql("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, stopped.map(entry => entry.entity)])).map(row => [row.id, row.account_id])) : undefined;
+  const users = funnel.entity === "user" ? new Map((await ask(site.id, "select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, stopped.map(entry => entry.entity)])).map(row => [row.id, row.account_id])) : undefined;
   const ids = stopped.map(entry => users?.get(entry.entity) ?? accountOf(entry.entity)).filter(Boolean);
-  const accounts = new Map((await sql("select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).map(row => [row.id, row]));
+  const accounts = new Map((await ask(site.id, "select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).map(row => [row.id, row]));
   return stopped.map(entry => {
     const accountId = users?.get(entry.entity) ?? accountOf(entry.entity), account = accountId ? accounts.get(accountId) : undefined;
     const deadline = entry.entered + funnel.window_hours * 3_600_000;

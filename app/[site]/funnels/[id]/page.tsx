@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
@@ -10,20 +9,21 @@ import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
-import { itemTitle, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { itemTitle, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
 import { getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
 import { known } from "@/lib/query/known.ts";
-import { slotsOf, type Range } from "@/lib/query/range.ts";
+import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; id: string }>;
 type Names = { one: string; many: string };
@@ -32,7 +32,7 @@ const LISTED = 200;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { site, id } = await params;
-  return itemTitle(async () => (await getFunnel(site, id))?.name, "Funnel");
+  return itemTitle(site, async () => (await getFunnel(site, id))?.name, "Funnel");
 }
 
 /** An alert for whoever stops at this step from now on. It watches accounts, so it needs both steps to be about one. */
@@ -41,7 +41,7 @@ function stuckRule(funnel: Funnel, step: number): RuleDraft {
   return { name: `Stopped after "${stepLabel(funnel.steps[step]).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
 }
 
-async function DidInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
+async function didInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
   const done = await doneAfter(site, funnel, reachedStep(progress, step, true));
   return <div className={ui.card}><h3 className={ui.cardTitle}>What they did instead</h3>
     {done.length ? <><p className={ui.hint} style={{ marginBottom: 12 }}>Share of the {names.many} that stopped here.</p><ol className={cx(ui.miniSteps, ui.roomy)}>{done.map(item => <li key={item.label}><span title={item.label}>{item.label}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${item.share * 100}%` }} /></span><b>{percent(item.share)}</b></li>)}</ol></> : <p className={ui.hint}>Nothing else was recorded for them.</p>}
@@ -49,7 +49,7 @@ async function DidInstead({ site, funnel, progress, step, names }: { site: Site;
 }
 
 const driverText = (driver: Driver) => driver.kind === "event" ? driver.name : driver.kind === "channel" ? `Came from ${driver.value}` : `${driver.name} is ${driver.value}`;
-async function Common({ site, funnel, progress, names, now }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; names: Names; now: Date }) {
+async function common({ site, funnel, progress, names, now }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; names: Names; now: Date }) {
   const { thin, up, down, hours } = await drivers(site, funnel, progress, now);
   const table = (label: string, list: Driver[]) => list.length > 0 && <Table label={label} head={[{ label }, { label: capital(names.many), num: true }, { label: "Finished", num: true }, { label: "Finished without it", num: true }]}>
     {list.map(driver => <tr key={`${driver.kind}${driver.name}${driver.value}`}><td>{driverText(driver)}</td><td className={ui.num}>{count(driver.people)}</td><td className={ui.num}>{percent(driver.finished / driver.people)}</td><td className={ui.num}>{percent(driver.othersFinished / driver.others)}</td></tr>)}
@@ -60,15 +60,15 @@ async function Common({ site, funnel, progress, names, now }: { site: Site; funn
   </Section>;
 }
 
-function OverTime({ funnel, result, past, range, site, now: moment }: { funnel: Funnel; result: FunnelResult; past: FunnelResult; range: Range; site: Site; now: Date }) {
+function OverTime({ funnel, result, past, range, chosen, site, now: moment }: { funnel: Funnel; result: FunnelResult; past: FunnelResult; range: Range; /** Somebody said what the chart should be cut into. */ chosen: boolean; site: Site; now: Date }) {
   // A few starts a day give a line that jumps between 0% and 100%, so those days are put together into weeks.
-  const total = funnel.steps.length, bucket = range.bucket === "day" && range.days > 20 && result.entered / range.days < 8 ? "week" : range.bucket, slots = slotsOf({ ...range, bucket }, site.timezone), now = trend(result.progress, total, slots), then = trend(past.progress, total, slotsOf({ bucket, from: range.previousFrom, to: range.previousTo }, site.timezone));
+  const total = funnel.steps.length, bucket = !chosen && range.bucket === "day" && range.days > 20 && result.entered / range.days < 8 ? "week" : range.bucket, slots = slotsOf({ ...range, bucket }, site.timezone), now = trend(result.progress, total, slots), then = trend(past.progress, total, slotsOf({ bucket, from: range.previousFrom, to: range.previousTo }, site.timezone));
   const values = (point?: { entered: number; completed: number }) => ({ rate: point?.entered ? point.completed / point.entered : 0, entered: point?.entered ?? 0, completed: point?.completed ?? 0 });
-  const points: BoardPoint[] = now.map((point, i) => ({ ...pointLabels(point.at, bucket), day: point.at.slice(0, 10), values: values(point), previous: values(then[i]) }));
+  const points: BoardPoint[] = now.map((point, i) => ({ ...pointLabels(point.at, bucket), day: point.at.slice(0, 10), values: values(point), previous: then[i] ? values(then[i]) : {} }));
   // Who starts in a slot has until the end of the next one, plus the time to finish.
   const open = slots.findIndex((_, i) => (slots[i + 1]?.start ?? range.to.getTime()) + funnel.window_hours * 3_600_000 > moment.getTime());
   const counts: BoardMetric[] = [{ key: "entered", label: "Started", unit: "count" }, { key: "completed", label: "Finished", unit: "count" }], rate: BoardMetric = { key: "rate", label: "Finished, share", unit: "percent" };
-  return <MetricBoard label="Funnel over time" metrics={result.small ? [...counts, rate] : [rate, ...counts]} totals={values(result)} previousTotals={values(past)} points={points} zoom={bucket === "day" && points.length > 3} openFrom={open < 0 ? undefined : open} />;
+  return <MetricBoard label="Funnel over time" metrics={result.small ? [...counts, rate] : [rate, ...counts]} totals={values(result)} previousTotals={values(past)} points={points} period={{ ...chartPeriod(range, site.timezone), bucket }} openFrom={open < 0 ? null : open} />;
 }
 
 export default async function FunnelPage({ params, searchParams }: { params: Params; searchParams: Search }) {
@@ -83,17 +83,17 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
-  return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, { range: query.range, from: query.from, to: query.to }, {}), label: "Funnels" }}
+  return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, timeOf(query), {}), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : `No ${names.many} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     {result.truncated && <Alert tone="warning" title="This period is too large">Only the first million events were read. Choose a shorter period for exact numbers.</Alert>}
     <FunnelView name={funnel.name} unit={[names.one, names.many]} steps={steps} />
     {small && entered > 0 && <p className={ui.hint}>Only {count(entered)} {noun(entered)} started in this period. One more or less moves the rates a lot, so read the counts.</p>}
-    <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
+    <Table label="Steps" head={[{ label: "Step" }, { label: "Reached", num: true }, { label: "From the step before", num: true }, ...(comparable ? [{ label: range.versus === "year" ? "Compared with a year before" : "Compared with before", num: true }] : []), { label: "From the start", num: true }, { label: "Usual time", num: true }, { label: "Stopped here", num: true }, { label: "Still has time", num: true }]}>
       {steps.map((row, i) => <tr key={i} data-current={i === step && i < steps.length - 1 && lost[step] ? "" : undefined}>
         <td>{i < steps.length - 1 ? <Link href={`${withQuery(path, query, { step: String(i + 1), all: null })}#stopped`} scroll={false} className={ui.rowLink}>{i + 1}. {row.label}</Link> : <strong className={ui.rowLink}>{i + 1}. {row.label}</strong>}</td>
         <td className={ui.num}>{count(row.count)}</td><td className={ui.num}>{i ? percent(row.fromPrevious) : ""}</td>
-        {comparable && <td className={ui.num}>{i ? <Delta share value={row.fromPrevious} previous={past.steps[i].fromPrevious} /> : <Delta value={row.count} previous={past.steps[i].count} />}</td>}
+        {comparable && <td className={ui.num}>{i ? <Delta range={range} share value={row.fromPrevious} previous={past.steps[i].fromPrevious} /> : <Delta range={range} value={row.count} previous={past.steps[i].count} />}</td>}
         <td className={ui.num}>{percent(row.fromStart)}</td><td className={ui.num}>{row.medianSeconds === null ? "" : duration(row.medianSeconds)}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.dropped) : ""}</td><td className={ui.num}>{i < steps.length - 1 ? count(row.waiting) : ""}</td>
       </tr>)}
     </Table>
@@ -109,13 +109,13 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}
         </Table>{stopped.length > listed.length ? <p className={ui.hint}>The latest {listed.length} are shown. <Link className={ui.link} scroll={false} href={withQuery(path, query, { all: "1" })}>Show {lost[step] > LISTED ? `the latest ${LISTED}` : `all ${count(lost[step])}`}</Link></p> : lost[step] > listed.length && <p className={ui.hint}>The latest {listed.length} are shown. The file has all of them.</p>}</div>}
-        <Suspense fallback={<div className={ui.card}><p className={ui.hint} role="status">Looking at what they did instead…</p></div>}><DidInstead site={site} funnel={funnel} progress={progress} step={step} names={names} /></Suspense>
+        <Part instead={busy => <div className={ui.card}>{busy && <h3 className={ui.cardTitle}>What they did instead</h3>}<p className={ui.hint} role="status">{busy ?? "Looking at what they did instead…"}</p></div>}>{() => didInstead({ site, funnel, progress, step, names })}</Part>
       </div>}
     </Section></div>}
 
-    {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} site={site} now={now} /></Section>}
+    {entered > 0 && <Section title="Over time" hint={`By when they started.${still ? ` ${count(still)} ${noun(still)} still ${still === 1 ? "has" : "have"} time to finish, so the dotted part can go up.` : ""}`}><OverTime funnel={funnel} result={result} past={past} range={range} chosen={!!text(query.per)} site={site} now={now} /></Section>}
 
-    {entered > 0 && <Suspense fallback={<p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}><Common site={site} funnel={funnel} progress={progress} names={names} now={now} /></Suspense>}
+    {entered > 0 && <Part instead={busy => busy ? <Section title="What goes together with finishing"><p className={ui.hint}>{busy}</p></Section> : <p className={ui.hint} role="status">Comparing those who finished with those who stopped…</p>}>{() => common({ site, funnel, progress, names, now })}</Part>}
 
     {entered > 0 && <Section title="Who gets further" hint={by.startsWith("prop:") ? `By what each account has as its ${splitLabel} now.` : "By the first visit, or the first one that is known."} action={<div style={{ minWidth: 200 }}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={[...SPLITS.map(value => ({ value, label: DIMENSIONS[value].label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))]} /></div>}>
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>

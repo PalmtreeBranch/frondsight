@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { PUBLIC_PAGES } from "./components/public/pages.ts";
 import { publicUrl } from "./lib/core/env.ts";
+import { signupOpen } from "./lib/operator.ts";
 
 /**
  * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
@@ -9,7 +11,7 @@ export function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const policy = [
     "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+    "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join("; ");
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
@@ -26,7 +28,9 @@ export function proxy(request: NextRequest) {
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
   if (own.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  // next.config.ts keeps every page out of search engines. Here a service takes that back for the few that are there to be found, once nothing is missing and strangers can sign up.
+  if (PUBLIC_PAGES.includes(request.nextUrl.pathname) && signupOpen()) response.headers.set("x-robots-tag", "all");
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|\\.well-known/|_next/static/|_next/image/|sdk/|f\\.js$|icon\\.svg$|favicon\\.ico$).*)"] };
+export const config = { matcher: ["/((?!api/|p/|widget/|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };

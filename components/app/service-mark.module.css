@@ -1,0 +1,2 @@
+/* The letter keeps the colour of the text, because some of the eight colours are too pale for one that has to be read. */
+.mark { display: inline-grid; flex: none; place-items: center; width: var(--mark, 18px); height: var(--mark, 18px); border-radius: calc(var(--mark, 18px) * .28); background: color-mix(in oklab, var(--paint) 24%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--paint) 45%, transparent); color: var(--foreground); font-size: calc(var(--mark, 18px) * .6); font-weight: 600; line-height: 1; vertical-align: middle; }

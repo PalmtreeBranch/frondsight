@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { tx } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
@@ -179,6 +180,21 @@ describe("subscriptions from your own table", () => {
     }
   });
 
+  it("knows the row of one whose id is kept as a hash, because it is long or names a person", async () => {
+    const mail = "anna@acme.se", long = "x".repeat(700); for (const id of ["a", mail, long]) await put({ id, org_id: "o_1" });
+    const id = await connect(), states = async () => (await subs()).map(row => [row.id.length, row.status]).sort(); await read(id); await read(id);
+    expect(await states()).toEqual([[1, "active"], [64, "active"], [64, "active"]]);
+    await sql("delete from own.subs where id = $1", [long]); expect((await read(id)).subscriptions).toBe(1); expect(await states()).toEqual([[1, "active"], [64, "active"], [64, "ended"]]);
+  });
+
+  it("looks for thousands of them every six hours, because the whole table has to be gone through for that", async () => {
+    await put({ id: "a" }); const id = await connect(); await read(id);
+    await sql("insert into frondsight.subscriptions (site_id, id, line, source, status, started_at, monthly, currency) select 's1', $1 || i, $1, 'sync', 'active', now() - interval '1 day', 10, 'SEK' from generate_series(1, 2000) i", [`y:${id}:subs:`]);
+    await sql("delete from own.subs"); expect((await read(id)).warnings).toEqual([]);
+    await sql("update frondsight.source_cursors set checked_at = now() - interval '7 hours'"); expect((await read(id)).warnings).toEqual([expect.stringMatching(/none of its 2001 subscriptions is there any more/)]);
+    expect((await read(id)).warnings).toEqual([]);
+  });
+
   it("does not believe that everybody left at once", async () => {
     for (let i = 0; i < 6; i++) await put({ id: `s${i}` });
     const id = await connect();
@@ -298,6 +314,24 @@ describe("next to Stripe", () => {
     await disconnectStripe("s1");
     await read(id);
     expect(await one("st:sub_1")).toMatchObject({ source: "sync", monthly: 7, account_id: "o_a" });
+  });
+
+  it("looks at your whole table again, also when a read was running while Stripe was disconnected", async () => {
+    await put({ id: "a", stripe_id: "sub_1", price: 7 }); await put({ id: "b", updated_at: days(-50) });
+    const id = await connect(mapping());
+    await read(id); await stripe("sub_1");
+    expect(await one("st:sub_1")).toMatchObject({ source: "stripe", monthly: 500 });
+    await sql("insert into frondsight.stripe_connections (site_id, key_enc, key_end, heard_at) values ('s1', '', 'test', now())");
+    // This read knows from where it goes on, and has to wait for its rows until Stripe is gone.
+    await put({ id: "c", updated_at: days(-20) });
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    await client.query("begin; lock table own.subs in access exclusive mode");
+    const running = syncSource(id);
+    await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 50 });
+    await disconnectStripe("s1"); await client.query("commit"); await client.end();
+    expect((await running).error).toBeUndefined();
+    await read(id);
+    expect((await subs()).map(row => [row.id, row.source, row.monthly])).toEqual([["st:sub_1", "sync", 7], ["b", "sync", 100], ["c", "sync", 100]]);
   });
 
   it("follows the row that runs when several name the same one", async () => {

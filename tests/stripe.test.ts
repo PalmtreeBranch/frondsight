@@ -158,6 +158,12 @@ describe("the past", () => {
     expect((await sql("select count(*) as n, sum(revenue) as total from frondsight.events"))[0]).toEqual({ n: 250, total: (250 * 1000 + 250 * 251 / 2) / 100 });
   });
 
+  it("goes on after the last thing that has a name, and then tells Postgres how much there is", async () => {
+    await makeSite(); await connect(); const looked = async () => (await sql("select analyze_count::int as n from pg_stat_user_tables where schemaname = 'frondsight' and relname = 'stripe_customers'"))[0].n as number, before = await looked(), [one, two] = [customer("2026-01-02"), customer("2026-01-01")]; shop.add("/v1/customers", one, two);
+    shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); expect(await read()).toEqual({ more: false });
+    expect(shop.asked.slice(0, 2)).toEqual(["/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
+  });
+
   it("counts an invoice that was paid in two parts, and one that was paid outside Stripe", async () => {
     await makeSite(); const buyer = shop.add("/v1/customers", customer("2026-10-01", { account_id: "org_a" })), plan = price(100000), sub = shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-10-01"));
     const parts = invoice(sub, [{ amount: 100000, from: "2026-10-01", to: "2026-11-01", price: plan }], { payment: "pi_part1", paid_at: "2026-10-20" }), [one] = parts.payments.data;
@@ -226,6 +232,15 @@ describe("what is new", () => {
     vi.setSystemTime(new Date("2027-02-01T00:20:00Z")); change({ status: "canceled", ended_at: seconds("2027-02-01T00:00:10Z") }, "customer.subscription.deleted"); later(30); await read();
     expect((await told(sub.id)).at(-1)).toBe(`2027-02-01 subscription_ended {"plan":"Pro","before":599}`);
     expect(await sql("select status, ends_at, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", ends_at: new Date("2027-02-01T00:00:00Z"), ended_at: new Date("2027-02-01T00:00:10Z") }]);
+  });
+
+  it("goes by the last of two things that were said about the same customer or plan", async () => {
+    const { buyer, sub, plans } = await begin(), was = structuredClone(sub), between = structuredClone(sub);
+    later(20); between.items.data[0].quantity = 3; sub.items.data[0].price = plans.pro; buyer.metadata = { account_id: "org_c" };
+    shop.add("/v1/events", event("customer.updated", { ...buyer, metadata: { account_id: "org_b" } }, ago(9 * MINUTE)), event("customer.updated", buyer, ago(8 * MINUTE)), event("customer.subscription.updated", between, ago(7 * MINUTE), { items: was.items }), event("customer.subscription.updated", sub, ago(5 * MINUTE), { items: between.items }));
+    await read();
+    expect(await money()).toEqual(["2026-11-01 invoice_paid 299 org_c", "2026-12-01 invoice_paid 299 org_c"]);
+    expect((await sql("select at, monthly from frondsight.subscription_changes order by at desc limit 1"))[0]).toEqual({ at: new Date("2026-12-22T12:15:00Z"), monthly: 599 });
   });
 
   it("puts a payment right when its invoice turns up later, and follows refunds", async () => {
@@ -297,6 +312,17 @@ describe("what is new", () => {
     later(20); const pays = charge(1000, real().toISOString()); shop.add("/v1/events", event("charge.succeeded", pays, real()));
     later(10); await read();
     expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(1);
+    // A few hours end just before now, where something can still turn up late. By its own clock that would be long ago.
+    later(365); await read(); const late = new Date(real().getTime() - 7 * MINUTE); shop.add("/v1/events", event("charge.succeeded", charge(2000, late.toISOString()), late));
+    later(30); await read();
+    expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(2);
+  });
+
+  it("hears of everything up to now, however much it is", async () => {
+    await begin(); shop.trouble.push({ status: 200, text: JSON.stringify({ data: [], note: "x".repeat(33e6) }) }); expect(await read()).toEqual({ more: false }); later(30);
+    for (let index = 0; index < 620; index++) { const at = ago(index * 500); shop.add("/v1/events", event("charge.succeeded", charge(1000, at.toISOString()), at)); }
+    expect(await read()).toEqual({ more: false });
+    expect((await money()).filter(line => line.includes("payment_received"))).toHaveLength(620);
   });
 
   it("finds the account by any id that is known here, and by the visit before a purchase", async () => {

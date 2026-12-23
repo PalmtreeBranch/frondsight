@@ -1,5 +1,6 @@
 import { quoteIdent as q } from "../core/db.ts";
 import type { Reader } from "./connection.ts";
+import { Fault } from "./faults.ts";
 import { isLog, NAMED_BY, snake } from "./names.ts";
 import { soldAgain } from "./offers.ts";
 
@@ -44,6 +45,13 @@ const PRICES = /(^|_)(plan|plan_name|plan_key|plan_code|plan_slug|tier|package|p
 const MANY = 40;
 
 type Row = Record<string, string | null>;
+/** A list of texts that the database writes as JSON. Whoever stands behind the address of a customer can write anything. */
+function listed(text: string | null): string[] {
+  let list: unknown;
+  try { list = JSON.parse(text ?? "null") ?? []; } catch { /* Then it is none. */ }
+  if (!Array.isArray(list) || !list.every(item => typeof item === "string")) throw new Fault("strange", "A list was expected.");
+  return list;
+}
 const group = <T extends Row>(rows: T[]) => { const map = new Map<string, T[]>(); for (const row of rows) { const list = map.get(row.oid!); if (list) list.push(row); else map.set(row.oid!, [row]); } return map; };
 
 /** Every table of the product, or only the ones named, from the catalog that every user of a database can read. */
@@ -68,7 +76,7 @@ export async function readCatalog(reader: Reader, only?: string[]): Promise<{ ta
     const spread = new Map((await read<Row>("select schemaname || '.' || tablename || '.' || attname as name, n_distinct::text as spread from pg_stats where schemaname || '.' || tablename = any($1::text[])", [kept.map(row => row.name)])).map(row => [row.name!, Number(row.spread)]));
 
     return { cut, tables: kept.map((row): Table => {
-      const own = columns.get(row.oid!) ?? [], known = (indexes.get(row.oid!) ?? []).map(index => ({ single: index.single === "true", columns: (JSON.parse(index.columns ?? "[]") ?? []) as string[] })), rows = Number(row.rows);
+      const own = columns.get(row.oid!) ?? [], known = (indexes.get(row.oid!) ?? []).map(index => ({ single: index.single === "true", columns: listed(index.columns) })), rows = Number(row.rows);
       const single = known.filter(index => index.single && index.columns.length > 0), first = new Set(known.map(index => index.columns[0]));
       return {
         name: row.name!, view: row.view === "true", rows: rows < 0 || (rows === 0 && row.view === "true") ? null : rows, guarded: row.guarded === "true", policy: row.policy === "true",
@@ -102,7 +110,7 @@ export async function readKinds(reader: Reader, tables: Table[]): Promise<void> 
     const asked = wanted.slice(0, 40), sized = unsized.slice(0, 80);
     if (asked.length) {
       const [row] = await read<Row>(`select ${asked.map(({ table, column }, i) => `(select json_agg(v) from (select distinct left(x::text, 60) as v from (select ${q(column.name)} as x from ${relation(table.name)} limit 3000) s where x is not null limit ${MANY}) d)::text as v${i}`).join(", ")}`);
-      asked.forEach(({ column }, i) => { const values = JSON.parse(row[`v${i}`] ?? "null") as string[] | null; if (values && values.length < MANY) column.values = values.sort(); else if (values) column.spread = Math.max(column.spread ?? 0, MANY * 10); });
+      asked.forEach(({ column }, i) => { const values = row[`v${i}`] && listed(row[`v${i}`]); if (values && values.length < MANY) column.values = values.sort(); else if (values) column.spread = Math.max(column.spread ?? 0, MANY * 10); });
     }
     if (sized.length) {
       const [row] = await read<Row>(`select ${sized.map((table, i) => `(select count(*) from (select 1 from ${relation(table.name)} limit 10000) s)::text as n${i}`).join(", ")}`);

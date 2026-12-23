@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
-import { clientIp } from "../lib/ingest/client.ts";
+import { clientIp, guardedIp } from "../lib/ingest/client.ts";
 import { PEER_HEADER, peersKnown, rememberPeers } from "../lib/core/peer.ts";
 
 /** Whose address counts decides who shares a rate limit, so nobody may choose their own. */
@@ -9,6 +9,27 @@ const PUBLIC = "81.2.69.142", forged = "6.6.6.6";
 const seen = (peer: string, extra: Record<string, string> = {}) => clientIp(new Headers({ [PEER_HEADER]: peer, ...extra }));
 beforeEach(() => { rememberPeers(); vi.spyOn(console, "warn").mockImplementation(() => {}); });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+describe("the address that limits for signing in go by", () => {
+  const guarded = (peer: string, extra: Record<string, string> = {}) => guardedIp(new Headers({ [PEER_HEADER]: peer, ...extra }));
+  const named = { "cf-connecting-ip": forged, "x-forwarded-for": "162.158.1.1" };
+  it("believes on a service no header of Cloudflare's that nobody named", () => {
+    vi.stubEnv("HOSTED", "on");
+    expect(guarded("127.0.0.1", named)).toBe("162.158.1.1");
+    expect(guarded("162.158.1.1", { "cf-connecting-ip": forged })).toBe("162.158.1.1");
+    // The visits of a site that stands behind Cloudflare still get their address there.
+    expect(seen("127.0.0.1", named)).toBe(forged);
+  });
+  it("believes the header that the operator named", () => {
+    vi.stubEnv("HOSTED", "on"); vi.stubEnv("CLIENT_IP_HEADER", "cf-connecting-ip");
+    expect(guarded("127.0.0.1", { "cf-connecting-ip": PUBLIC, "x-forwarded-for": forged })).toBe(PUBLIC);
+    expect(guarded("127.0.0.1", { "cf-connecting-ip": "nonsense", "x-forwarded-for": PUBLIC })).toBe(PUBLIC);
+  });
+  it("is the same as everywhere else on an install of one's own", () => {
+    const sent: Record<string, string>[] = [named, { "cf-connecting-ip": PUBLIC }, { "x-forwarded-for": `${forged}, ${PUBLIC}` }];
+    for (const extra of sent) for (const peer of ["127.0.0.1", "162.158.1.1", PUBLIC]) expect(guarded(peer, extra)).toBe(seen(peer, extra));
+  });
+});
 
 describe("the address of a visitor", () => {
   it("is the connection itself when nothing private stands in front", () => {
@@ -43,6 +64,19 @@ describe("the address of a visitor", () => {
     expect(seen("127.0.0.1", { "cf-connecting-ip": forged, "x-forwarded-for": "81.2.69.200" })).toBe("81.2.69.200");
     expect(seen("162.158.1.1", { "cf-connecting-ip": "nonsense" })).toBe("162.158.1.1");
     expect(console.warn).not.toHaveBeenCalled();
+  });
+  it("stays the one our proxy saw, however long a list the visitor sends", () => {
+    const long = Array.from({ length: 400 }, () => forged).join(", ");
+    expect(long.length).toBeGreaterThan(3_000);
+    expect(seen("127.0.0.1", { "x-forwarded-for": `${long}, ${PUBLIC}` })).toBe(PUBLIC);
+    // The cut can fall into the middle of an address. What is left of it stands at the front, where nobody looks.
+    for (let extra = 0; extra < 12; extra++) expect(seen("127.0.0.1", { "x-forwarded-for": `${long}${" ".repeat(extra)}, ${PUBLIC}` })).toBe(PUBLIC);
+  });
+  it("is not what a program that runs at Cloudflare says about itself", () => {
+    // Anybody can run one, it comes from Cloudflare's addresses, and it can set every header but this one.
+    const worker = { "cf-worker": "example.com", "cf-connecting-ip": forged };
+    expect(seen("162.158.1.1", worker)).toBe("162.158.1.1");
+    expect(seen("172.18.0.3", { ...worker, "x-forwarded-for": "2606:4700:10::1" })).toBe("2606:4700:10::1");
   });
   it("cannot be written by the visitor on a real connection", async () => {
     expect(peersKnown()).toBe(true);

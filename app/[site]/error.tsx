@@ -1,11 +1,13 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { startTransition } from "react";
+import { Mailto } from "@/components/app/mailto";
+import { useService } from "@/components/app/providers";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { ui } from "@/components/app/ui";
-export default function ErrorPage({ reset }: { reset: () => void }) {
-  const router = useRouter();
-  // The report is made on the server, so it has to be asked for again. Drawing the old answer once more would fail the same way.
-  return <div className={ui.page}><Alert tone="danger" title="This report could not be made">Nothing was lost. The server log says what went wrong.</Alert><div><Button variant="secondary" onClick={() => startTransition(() => { router.refresh(); reset(); })}>Try again</Button></div></div>;
+import { busyText } from "@/lib/query/busy.ts";
+export default function ErrorPage({ error, retry }: { error: { digest?: string }; retry: () => void }) {
+  const { hosted, support } = useService(), busy = busyText(error);
+  // The button goes with the press, and the focus stays with what comes in its place.
+  const again = () => { document.getElementById("content")?.focus({ preventScroll: true }); retry(); };
+  return <div className={ui.page}>{busy ? <Alert tone="info" title={busy} /> : <Alert tone="danger" title="This report could not be made">Nothing was lost. {hosted ? support && <>If it happens again, write to <Mailto address={support} />.</> : "The server log says what went wrong."}</Alert>}<div><Button variant="secondary" onClick={again}>Try again</Button></div></div>;
 }

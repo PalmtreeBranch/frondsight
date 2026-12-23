@@ -24,7 +24,7 @@ To look around first, add a site with six months of made-up data:
 docker compose exec app node scripts/frondsight.ts demo
 ```
 
-If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker-compose.yml`, and start again. [Hosting](docs/hosting.md) puts it on a domain with a certificate, and covers updates, backups and running without Docker.
+If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker-compose.yml`, and start again. [Hosting](docs/hosting.md) puts it on a domain with a certificate, and covers updates, backups and running without Docker. To offer it to many customers, read [Running it as a service](docs/service.md).
 
 ## What you get
 
@@ -46,7 +46,7 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
 
-**The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices and a live view. [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
+**The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
 
 It works with ids, not people: no names, emails, IP addresses or session recordings. [What is stored](docs/privacy.md).
 
@@ -56,10 +56,18 @@ Use one of these, or all of them together. They meet in the account id.
 
 | | |
 | --- | --- |
-| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 3 KB, without cookies. |
+| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 4 KB, without cookies. |
 | [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
 | [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |
+| [What happened on which day](docs/notes.md) | Notes on the charts: your own, releases from GitHub and GitLab, feeds, and posts on Hacker News, Bluesky and X. |
+| [What ads cost](docs/ads.md) | Costs of Google Ads, Microsoft Advertising and Meta by themselves, those of others from a file or a program of yours. |
+| [What people type at Google](docs/search-console.md) | Search terms from Google Search Console, the place you stand on, and an estimate of what each term earned. |
+| [A page for people without an account](docs/sharing.md) | A link to the overview of a site: read only, with or without amounts of money, with a password if you want one. Also small figures for your own website, such as how many people are there now. |
+| [Single visits](docs/visits.md) | Who came, from where, what they opened and did, one visit at a time under made-up names. |
+| [Who is likely to pay](docs/score.md) | Five steps for accounts that never paid, learned from what your customers did before they paid, with the signs for and against. |
+| [What another tool counted before](docs/history.md) | From DataFast, Plausible, Google Analytics, Umami or a table of your own, as sums by day, so your charts do not begin at zero. |
+| [Polar, Paddle, Dodo Payments, Creem, WooCommerce, Shopify](docs/payments.md) | The same, with a key from there. New, and not yet tried against real accounts. |
 
 ## Good to know
 

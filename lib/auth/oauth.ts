@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hmac, randomToken, safeEqual, sha256 } from "../core/secret.ts";
-import { listSites, siteById, type Site } from "../core/sites.ts";
+import { hosted } from "../core/env.ts";
+import { siteById, sitesOf, type Site } from "../core/sites.ts";
+import { lockedText, standing } from "../workspace/standing.ts";
 import { siteForKey } from "./keys.ts";
+import { siteFor, workspaceFor } from "./rights.ts";
 
 /**
  * Sign-in for apps such as claude.ai: OAuth with PKCE, the way the MCP specification asks for it.
@@ -101,10 +104,18 @@ export async function readAsk(query: Record<string, unknown>, origin: string): P
   return { ask: { app: app.id, name: app.name, redirect, state, challenge: word("code_challenge")! }, back: answerAt(redirect, origin, state, { error: "access_denied", error_description: "The person said no." }) };
 }
 
-/** Somebody said yes. The address that comes back takes a code to the app, good for five minutes and for one use. */
-export async function letIn(ask: Ask, origin: string, memberId: string, siteId: string | null): Promise<string> {
-  const code = `fs_code_${randomToken(32)}`;
-  await sql("insert into frondsight.oauth_grants (client_id, member_id, site_id, code_hash, code_expires_at, code_challenge, redirect_uri) values ($1, $2, $3, $4, now() + interval '5 minutes', $5, $6)", [ask.app, memberId, siteId, sha256(code), ask.challenge, ask.redirect]);
+/** What an app is let in to: one site, or every site of a workspace, also those that come later. */
+export type Reach = { site: string } | { workspace: string };
+
+/** Somebody said yes. The address that comes back takes a code to the app, good for five minutes and for one use. Throws text for the reader when what they chose is not theirs to open. */
+export async function letIn(ask: Ask, origin: string, memberId: string, reach: Reach): Promise<string> {
+  // This comes out of a browser, so it can be anything.
+  const { site: siteId = null, workspace: workspaceId = "" } = Object(reach) as { site?: string; workspace?: string }, code = `fs_code_${randomToken(32)}`;
+  const workspace = siteId === null ? (await workspaceFor(memberId, workspaceId))?.workspace.id : (await siteFor(memberId, siteId, true))?.site.workspace_id;
+  if (!workspace) throw new Error(`This ${siteId === null ? "workspace" : "site"} no longer exists. Choose another one.`);
+  const now = await standing(workspace);
+  if (!now.reports) throw new Error(lockedText(now));
+  await sql("insert into frondsight.oauth_grants (client_id, member_id, workspace_id, site_id, code_hash, code_expires_at, code_challenge, redirect_uri) values ($1, $2, $3, $4, $5, now() + interval '5 minutes', $6, $7)", [ask.app, memberId, workspace, siteId, sha256(code), ask.challenge, ask.redirect]);
   return answerAt(ask.redirect, origin, ask.state, { code });
 }
 
@@ -133,8 +144,8 @@ export async function tokensForCode(given: { code: string; app: string; redirect
     // A code works once. When it comes a second time something is wrong, so what it opened is closed.
     if (grant.turn > 0) { await close(db, grant.id); return; }
     if (grant.late) return;
-    // Connecting the same app again takes the place of the earlier connection.
-    await db.query("delete from frondsight.oauth_grants where client_id = $1 and member_id = $2 and id <> $3", [grant.client_id, grant.member_id, grant.id]);
+    // Connecting the same app again takes the place of the earlier connection. Two for one site each can stand side by side, but none that reaches further than what was chosen now.
+    await db.query("delete from frondsight.oauth_grants where client_id = $1 and member_id = $2 and workspace_id = $3 and id <> $4 and (site_id is null or $5::text is null or site_id = $5)", [grant.client_id, grant.member_id, grant.workspace_id, grant.id, grant.site_id]);
     return handOut(db, grant, 1);
   });
   if (!tokens) throw new Refusal("invalid_grant", "The code is wrong, has been used, or is older than five minutes. Connect again.");
@@ -162,26 +173,32 @@ export const endByToken = (token: string, app: string) => sql("delete from frond
 
 /* Reading */
 
-export interface Reader { /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to every site, so each question has to say which one it is about. */ every: boolean }
+export interface Reader { /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to every site, so each question has to say which one it is about. */ every: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string }
 
-/** Who may read the reports: a read key opens its own site, a connected app what somebody chose for it. */
+/** `key` counts for a self-hosted install. On a service all readers of a workspace share one limit, or a second key would double it. */
+async function reader(workspaceId: string, key: string, sites: Site[], every: boolean): Promise<Reader | undefined> {
+  const now = await standing(workspaceId);
+  return now.state === "closed" ? undefined : { key: hosted() ? workspaceId : key, sites, every, ...(now.reports ? {} : { locked: lockedText(now) }) };
+}
+
+/** Who may read the reports: a read key opens its own site, a connected app what somebody chose for it. That whoever chose is still in the workspace is seen to by the database, which ends their connections with their place. */
 export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const token = /^Bearer\s+(fs_app_\S+)$/i.exec(headers.get("authorization") || "")?.[1];
-  if (!token) { const site = await siteForKey(headers, "read"); return site && { key: site.id, sites: [site], every: false }; }
-  const grant = await one<{ id: string; site_id: string | null; member_id: string; stale: boolean }>("select id, site_id, member_id, (not used or last_used_at is null or last_used_at < now() - interval '1 minute') as stale from frondsight.oauth_grants where access_hash = $1 and access_expires_at > now()", [sha256(token)]);
+  const own = (site: Site | undefined) => site && reader(site.workspace_id, site.id, [site], false);
+  if (!token) return own(await siteForKey(headers, "read"));
+  const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; stale: boolean }>("select id, site_id, workspace_id, member_id, (not used or last_used_at is null or last_used_at < now() - interval '1 minute') as stale from frondsight.oauth_grants where access_hash = $1 and access_expires_at > now()", [sha256(token)]);
   if (!grant) return undefined;
   if (grant.stale) await sql("update frondsight.oauth_grants set last_used_at = now(), used = true where id = $1", [grant.id]);
-  if (!grant.site_id) return { key: grant.member_id, sites: await listSites(), every: true };
-  const site = await siteById(grant.site_id);
-  return site && { key: site.id, sites: [site], every: false };
+  return grant.site_id ? own(await siteById(grant.site_id)) : reader(grant.workspace_id, grant.member_id, await sitesOf(grant.workspace_id), true);
 }
 
 /* Looking after */
 
 export interface App { id: string; name: string; redirect_uri: string; site_id: string | null; member_id: string; email: string; created_at: Date; last_used_at: Date | null }
 /** The apps that can read this site now. */
-export const listApps = (siteId: string) => sql<App>(`select g.id, c.name, g.redirect_uri, g.site_id, g.member_id, m.email, g.created_at, g.last_used_at from frondsight.oauth_grants g join frondsight.oauth_clients c on c.id = g.client_id
-  join frondsight.members m on m.id = g.member_id where (g.site_id = $1 or g.site_id is null) and g.turn > 0 and g.refresh_expires_at > now() order by g.created_at desc, g.id`, [siteId]);
+export const listApps = (siteId: string) => sql<App>(`select g.id, c.name, g.redirect_uri, g.site_id, g.member_id, m.email, g.created_at, g.last_used_at from frondsight.sites s
+  join frondsight.oauth_grants g on g.workspace_id = s.workspace_id and (g.site_id = s.id or g.site_id is null) join frondsight.oauth_clients c on c.id = g.client_id
+  join frondsight.members m on m.id = g.member_id where s.id = $1 and g.turn > 0 and g.refresh_expires_at > now() order by g.created_at desc, g.id`, [siteId]);
 
 /** Forgets codes that nobody used, connections that ran out, and apps that nobody let in. */
 export async function dropOldApps() {

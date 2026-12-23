@@ -1,4 +1,4 @@
-import { clientIp } from "../ingest/client.ts";
+import { guardedIp } from "../ingest/client.ts";
 import { addressGroup, limits } from "../ingest/ratelimit.ts";
 
 /** Reads a body with a hard limit, so a large upload is refused before it is held in memory. */
@@ -19,7 +19,7 @@ export async function readBody(request: Request, limit: number): Promise<string 
 }
 
 export const json = (body: unknown, status = 200, headers: HeadersInit = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
-export const callerOf = (request: Request) => addressGroup(clientIp(request.headers));
+export const callerOf = (request: Request) => addressGroup(guardedIp(request.headers));
 export const parse = (text: string): any => { try { return JSON.parse(text); } catch { return undefined; } };
 /** Wrong keys are slowed down per address. The keys are far too long to guess, but every try costs a look in the database. */
 export function noKey(kind: string, request: Request, signIn?: string): Response {

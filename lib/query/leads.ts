@@ -1,7 +1,7 @@
-import { one, sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import type { Props } from "../ingest/privacy.ts";
 import type { Origin } from "../labels.ts";
+import { ask, askOne } from "./ask.ts";
 import { credit, median, type Model } from "./attribution-math.ts";
 import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, share, spendIn, UNKNOWN, wayTo, type Lead, type SourceBy } from "./attribution.ts";
 import type { Filters } from "./filters.ts";
@@ -97,9 +97,9 @@ async function judge(site: Site, range: Range, { by, model, filters, kind }: Req
 }
 
 export async function leadReport(site: Site, range: Range, question: LeadQuestion = {}, now = new Date()): Promise<LeadReport> {
-  const { by = "channel", model = "first", filters = {}, kind = null } = question, ask = { by, model, filters, kind };
+  const { by = "channel", model = "first", filters = {}, kind = null } = question, asked = { by, model, filters, kind };
   const [report, past, cost] = await Promise.all([
-    judge(site, range, ask, now), judge(site, before(range), { ...ask, by: "kind" }, new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()))),
+    judge(site, range, asked, now), judge(site, before(range), { ...asked, by: "kind" }, new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()))),
     isSourceBy(by) ? spendIn(site, range, by, filters) : null,
   ]);
   const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0), rows = report.rows.map(row => ({ ...row, cost: cost ? cost.get(row.value) ?? 0 : null }));
@@ -111,12 +111,12 @@ export async function leadReport(site: Site, range: Range, question: LeadQuestio
 }
 
 /** The kinds a site has, the most common first. Each goes by the spelling that was used most. */
-export const leadKinds = (siteId: string) => sql<{ key: string; label: string; count: number }>(
+export const leadKinds = (siteId: string) => ask<{ key: string; label: string; count: number }>(siteId,
   `select kind_key as key, mode() within group (order by kind) as label, count(*) as count from frondsight.leads l where site_id = $1 and not exists (select 1 from frondsight.accounts x where x.site_id = l.site_id and x.id = l.account_id and x.excluded) group by 1 order by 3 desc, 1 limit 100`, [siteId]);
 /** The details that leads were sent with, the most common first. */
-export const leadKeys = async (siteId: string) => (await sql<{ key: string }>(
+export const leadKeys = async (siteId: string) => (await ask<{ key: string }>(siteId,
   "select key, count(*) from (select props from frondsight.leads where site_id = $1 order by at desc limit 5000) l, jsonb_object_keys(l.props) as key group by 1 order by 2 desc, 1 limit 40", [siteId])).map(row => row.key);
-export const hasLeads = async (siteId: string) => !!(await one("select 1 from frondsight.leads where site_id = $1 limit 1", [siteId]));
+export const hasLeads = async (siteId: string) => !!(await askOne(siteId, "select 1 from frondsight.leads where site_id = $1 limit 1", [siteId]));
 
 export interface LeadRow {
   id: string; at: Date; origin: Origin; kind: string; kindKey: string; status: string | null; page: string | null; props: Props; accountId: string | null; accountProps: Record<string, unknown> | null; userId: string | null;
@@ -127,10 +127,10 @@ export interface LeadRow {
 }
 const FROM = { channel: "channel", source: "utm_source", medium: "utm_medium", campaign: "utm_campaign", content: "utm_content", term: "utm_term", referrer: "referrer_host" };
 /** These leads with everything that is known about them, in the order they are asked for. */
-export const leadRows = (siteId: string, ids: string[]) => sql<LeadRow>(
+export const leadRows = (siteId: string, ids: string[]) => ask<LeadRow>(siteId,
   `select l.id, l.at, l.source as origin, l.kind, l.kind_key as "kindKey", l.status, l.path as page, l.props, l.account_id as "accountId", a.props as "accountProps", l.user_id as "userId", l.account_id is not null and l.account_id is distinct from s.account_id as tied,
      ${Object.entries(FROM).map(([name, column]) => `case when l.channel is null then s.${column} else l.${column} end as ${name}`).join(", ")}, case when l.channel is null then s.entry_path else l.landing_path end as entry, s.country, s.device
-   from unnest($2::text[]) with ordinality as x (id, place) join frondsight.leads l on l.site_id = $1 and l.id = x.id left join frondsight.sessions s on s.id = l.session_id left join frondsight.accounts a on a.site_id = l.site_id and a.id = l.account_id
+   from unnest($2::text[]) with ordinality as x (id, place) join frondsight.leads l on l.site_id = $1 and l.id = x.id left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id left join frondsight.accounts a on a.site_id = l.site_id and a.id = l.account_id
    order by x.place`, [siteId, ids]);
 /** Everything one account asked for, the first one first. */
-export const accountLeads = async (siteId: string, accountId: string) => leadRows(siteId, (await sql<{ id: string }>("select id from frondsight.leads where site_id = $1 and account_id = $2 order by at, id limit 100", [siteId, accountId])).map(row => row.id));
+export const accountLeads = async (siteId: string, accountId: string) => leadRows(siteId, (await ask<{ id: string }>(siteId, "select id from frondsight.leads where site_id = $1 and account_id = $2 order by at, id limit 100", [siteId, accountId])).map(row => row.id));

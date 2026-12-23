@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { gatherStatistics, tx } from "../lib/core/db.ts";
 import { kindKey } from "../lib/ingest/leads.ts";
 import { toldBy, type Fact, type Subscription } from "../lib/ingest/subscriptions.ts";
+import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 
 /** A made-up product with six months of history, so every report has something to show. Nothing in it is real. */
 export async function demo(now = new Date()): Promise<{ id: string; accounts: number; visits: number }> {
-  const id = "demo", day = 86_400_000;
+  const id = "demo", day = 86_400_000, workspace = await homeWorkspace();
   let state = 20_261;
   const random = () => { state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296; return state / 4_294_967_296; };
   const chance = (p: number) => random() < p, between = (a: number, b: number) => a + random() * (b - a);
@@ -87,7 +88,8 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     for (const told of toldBy({ ...sub, source: "stripe", currency: "EUR" }, past, now)) event(told.at.getTime(), told.name, "stripe", { account: sub.accountId!, props: told.props });
   };
 
-  const plans = { Starter: 49, Pro: 129, Business: 349 }, total = 260;
+  /** What each plan costs. A twelfth of a year is a whole number too, or the rounded amounts in a report would not add up. */
+  const plans = { Starter: { month: 49, year: 480 }, Pro: { month: 129, year: 1260 }, Business: { month: 349, year: 3420 } }, total = 260;
   for (let n = 0; n < total; n++) {
     const account = uuid(), user = uuid(), from = pick(sources), country = pick(countries), start = now.getTime() - (between(0, 1) ** 1.35) * 172 * day - 2 * 3_600_000;
     const good = ({ Referral: .14, Email: .16, Podcast: .2, "AI assistants": .08, "Paid search": -.1, "Paid social": -.2 } as Record<string, number>)[from.channel] ?? 0;
@@ -123,9 +125,9 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
         if (chance(.4)) visit(t + 3 * 3_600_000, { channel: "Direct" }, appPages, 2 + Math.floor(random() * 4), who);
         if (chance(.05)) event(t + 4 * 3_600_000, "report_exported", "browser", { user, account, props: { format: "pdf" } });
       }
-      // Two weeks for free from the day it goes live. After that every month, or ten months at once for a whole year.
-      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => (yearly ? Math.round(plans[plan] * 10 / 12 * 10_000) / 10_000 : plans[plan]);
-      const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan] * (yearly ? 10 : 1), props: { plan, interval, customer: customerId } }); };
+      // Two weeks for free from the day it goes live. After that every month, or a whole year at once for less.
+      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => plans[plan][interval] / (yearly ? 12 : 1);
+      const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan][interval], props: { plan, interval, customer: customerId } }); };
       const trialEnds = at + 14 * day, stays = chance(.8 + good), over = Math.min(stays ? at + lifetime : trialEnds, lifetime < 14 * day ? trialEnds : Infinity), began = { id: `sub_demo${n}`, accountId: account, customerId, startedAt: new Date(at), trialEndsAt: new Date(trialEnds), props: { interval } };
       const facts: Fact[] = [{ at: began.startedAt, monthly: 0, plan, how: "start" }], tell = (when: number, monthly: number) => facts.push({ at: new Date(when), monthly, plan, how: "seen" });
       if (over > trialEnds) {
@@ -153,9 +155,20 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
   // Calls from the ad that led to nothing, or not yet.
   for (let i = 0; i < 46; i++) { const at = now.getTime() - between(.1, 88) * day; lead(at, "Phone call", { from: sources.find(([source]) => source.campaign === "autumn-video")![0], status: reached(at), props: { minutes: Math.round(between(1, 6)) } }); }
 
+  // Bots that read the pages, by the hour. Those of the assistants come more often from month to month, and two files are not there.
+  const crawls = new Map<string, unknown[]>(), readers: [bot: string, proof: string, aDay: number, grows: boolean][] = [
+    ["chatgpt-user", "list", 19, true], ["oai-searchbot", "list", 9, true], ["gptbot", "list", 14, false], ["claude-user", "list", 7, true], ["claudebot", "list", 11, false], ["claude-searchbot", "list", 4, true], ["perplexity-user", "list", 4, true], ["perplexitybot", "list", 3, true],
+    ["googlebot", "list", 24, false], ["bingbot", "list", 9, false], ["applebot", "list", 3, false], ["bytespider", "list", 5, false], ["ccbot", "list", 1, false], ["ahrefsbot", "list", 8, false], ["semrushbot", "name", 5, false], ["linkedinbot", "name", 2, false], ["slackbot", "none", 1, false], ["gptbot", "failed", 1, false],
+  ], read: [string, number][] = [["/", 20], ["/pricing", 14], ["/restaurants", 7], ["/features", 7], ["/robots.txt", 6], ["/sitemap.xml", 4], ["/blog/missed-calls-cost", 6], ["/blog/opening-hours", 4], ["/docs/connect-a-number", 5], ["/llms.txt", 3], ["/careers", 1]];
+  for (let back = 89; back >= 0; back--) for (const [bot, proof, aDay, grows] of readers) for (let left = Math.round(aDay * between(.5, 1.5) * (grows ? 1.4 - back / 75 : 1)); left > 0; ) {
+    const at = now.getTime() - back * day - between(0, 1) * day, hour = new Date(Math.floor(at / 3_600_000) * 3_600_000), path = pick(read), status = ["/llms.txt", "/careers"].includes(path) ? 404 : 200, hits = Math.min(left, Math.ceil(between(0, 4))), key = `${hour.getTime()} ${bot} ${proof} ${path}`, row = crawls.get(key);
+    if (row) row[6] = Number(row[6]) + hits; else crawls.set(key, [id, hour, bot, proof, path, status, hits]);
+    left -= hits;
+  }
+
   await tx(async db => {
     await db.query("delete from frondsight.sites where id = $1", [id]);
-    await db.query("insert into frondsight.sites (id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id]);
+    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden) values ($1, $2, 'Demo', '{demo.example}', 'Europe/Stockholm', 'EUR', 'plan', true)", [id, workspace]);
     const many = async (table: string, columns: string, types: string[], rows: unknown[][]) => {
       for (let i = 0; i < rows.length; i += 5000) { const part = rows.slice(i, i + 5000); await db.query(`insert into frondsight.${table} (${columns}) select * from unnest(${types.map((type, c) => `$${c + 1}::${type}[]`).join(", ")})`, types.map((_, c) => part.map(row => row[c]))); }
     };
@@ -174,6 +187,7 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
     }
     spend.push([id, new Date(now.getTime() - 75 * day).toISOString().slice(0, 10), now.toISOString().slice(0, 10), "Podcast", "Other campaign", "kitchen-table", "autumn-season", "autumn-season", null, 900]);
     await many("spend", "site_id, first_day, last_day, channel, auto_channel, utm_source, utm_campaign, title, campaign_id, amount", ["text", "date", "date", "text", "text", "text", "text", "text", "text", "numeric"], spend);
+    await many("crawls", "site_id, hour, bot, proof, path, status, hits", ["text", "timestamptz", "text", "text", "text", "int", "int"], [...crawls.values()]);
     await many("campaigns", "site_id, id, title, name", ["text", "text", "text", "text"], Object.entries(numbers).map(([name, [number, title]]) => [id, number, title, name]));
     await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel) values ($1, 'utm_source', 'is', 'kitchen-table', 'Podcast')", [id]);
     for (const [name, page, source, medium, campaign, content] of [["Podcast, autumn season", "", "kitchen-table", "sponsor", "autumn-season", null], ["Newsletter, autumn", "pricing", "newsletter", "email", "autumn-update", "top-button"], ["Welcome email, video", "", "newsletter", "email", "getting-started", "video"], ["Instagram ad, kitchen rush", "", "instagram", "paid_social", "autumn-video", "kitchen-rush"]])
@@ -183,8 +197,9 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
       ["Pricing to paying customer", "mixed", 1440, [{ page: "/pricing", label: "Viewed pricing" }, { event: "signup_completed" }, { event: "first_real_call" }, { event: "invoice_paid" }]],
     ];
     for (const [i, [name, entity, hours, steps]] of funnels.entries()) await db.query("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6)", [id, name, entity, hours, JSON.stringify(steps), i]);
+    for (const [back, kind, body] of [[74, "note", "The podcast episode is out"], [48, "release", "Version 2.3"], [20, "release", "Version 2.4"], [9, "note", "New prices"]] as const) await db.query("insert into frondsight.notes (site_id, day, kind, body, made_by) values ($1, $2, $3, $4, 'person')", [id, new Date(now.getTime() - back * day).toISOString().slice(0, 10), kind, body]);
     await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, 'Stuck before connecting a number', 'stuck', $2), ($1, 'Gone quiet', 'quiet', $3)", [id, JSON.stringify({ after: { event: "test_call_made" }, until: { event: "number_connected" }, hours: 48 }), JSON.stringify({ event: "any", days: 7 })]);
   });
-  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads"]);
+  await gatherStatistics(["events", "sessions", "accounts", "users", "spend", "subscriptions", "subscription_changes", "leads", "crawls"]);
   return { id, accounts: total, visits };
 }

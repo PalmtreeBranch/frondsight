@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
-import { clientIp } from "../ingest/client.ts";
+import { guardedIp } from "../ingest/client.ts";
 import { addressGroup, limits } from "../ingest/ratelimit.ts";
 
-const address = async () => addressGroup(clientIp(await headers()));
+const address = async () => addressGroup(guardedIp(await headers()));
 
 /**
  * Slows down guessing. The address limit stops one machine. The limit per email stops many machines on one account, and is

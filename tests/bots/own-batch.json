@@ -1,0 +1,115 @@
+[
+  {
+    "url": "https://example.com/pricing",
+    "method": "GET",
+    "ua": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.4; +https://openai.com/gptbot",
+    "ip": "132.196.86.7",
+    "status": 200,
+    "time": "2026-12-23T10:00:00Z"
+  },
+  {
+    "url": "https://example.com/pricing",
+    "method": "GET",
+    "ua": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.4; +https://openai.com/gptbot",
+    "ip": "203.0.113.9",
+    "status": 200,
+    "time": "2026-12-23T10:00:01Z"
+  },
+  {
+    "url": "https://example.com/docs/start?ref=1",
+    "method": "GET",
+    "ua": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+    "ip": "216.73.216.10",
+    "status": 404,
+    "time": "2026-12-23T10:00:02Z"
+  },
+  {
+    "url": "https://example.com/",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+    "ip": "::ffff:18.97.43.80",
+    "status": 200,
+    "time": "2026-12-23T10:00:03Z"
+  },
+  {
+    "url": "https://example.com/",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "ip": "34.27.226.157",
+    "status": 200,
+    "time": "2026-12-23T10:00:04Z"
+  },
+  {
+    "url": "https://example.com/robots.txt",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
+    "ip": "5.255.253.1",
+    "status": 200,
+    "time": "2026-12-23T10:00:05Z"
+  },
+  {
+    "url": "https://example.com/llms.txt",
+    "method": "GET",
+    "ua": "Slackbot 1.0 (+https://api.slack.com/robots)",
+    "ip": "203.0.113.10",
+    "status": 200,
+    "time": "2026-12-23T10:00:06Z"
+  },
+  {
+    "url": "https://example.com/pricing",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (compatible; ExaUser/1.0; +https://exauser.crawler.exa.ai)",
+    "ip": "203.0.113.11",
+    "status": 200,
+    "time": "2026-12-23T10:00:07Z",
+    "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:",
+    "signatureInput": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+    "signatureAgent": "\"https://signature-agent.test\""
+  },
+  {
+    "url": "https://example.com/other",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (compatible; ExaUser/1.0; +https://exauser.crawler.exa.ai)",
+    "ip": "203.0.113.11",
+    "status": 200,
+    "time": "2026-12-23T10:00:08Z",
+    "signature": "sig1=:RlccxtKBVh/3PUeqhrxR9EkdBtIgiMTdAjO9FsTuAwNBosebX1fmJvmg7osfKwXAFYmzMj0PFzzEZHPtxLnxBQ==:",
+    "signatureInput": "sig1=(\"@authority\" \"@method\" \"@path\" \"signature-agent\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+    "signatureAgent": "\"https://signature-agent.test\""
+  },
+  {
+    "url": "https://example.com/",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    "ip": "198.51.100.7",
+    "status": 200,
+    "time": "2026-12-23T10:00:09Z"
+  },
+  {
+    "url": "https://example.com/",
+    "method": "GET",
+    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    "ip": "198.51.100.8",
+    "status": 200,
+    "time": "2026-12-23T10:00:10Z",
+    "signature": "sig1=:AAAA:",
+    "signatureInput": "sig1=(\"@authority\");created=1798020000;expires=1798020300;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"Zm9yLXRlc3RzLW9ubHk=\";tag=\"web-bot-auth\"",
+    "signatureAgent": "\"https://chatgpt.com\""
+  },
+  {
+    "url": "https://example.com/logo.png",
+    "method": "GET",
+    "ua": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.4; +https://openai.com/gptbot",
+    "ip": "132.196.86.7",
+    "status": 200,
+    "time": "2026-12-23T10:00:11Z"
+  },
+  {
+    "url": "https://another-site.example/",
+    "method": "GET",
+    "ua": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.4; +https://openai.com/gptbot",
+    "ip": "132.196.86.7",
+    "status": 200,
+    "time": "2026-12-23T10:00:12Z"
+  }
+]

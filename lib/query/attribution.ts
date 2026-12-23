@@ -1,7 +1,8 @@
-import { Params, sql } from "../core/db.ts";
+import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { collapse, credit, median, MODELS, type Model } from "./attribution-math.ts";
-import { filterSql, notExcluded, sessionWhere, type FilterKey, type Filters } from "./filters.ts";
+import { ask } from "./ask.ts";
+import { collapse, credit, median, MODELS, UNKNOWN, type Model } from "./attribution-math.ts";
+import { columnOf, filterSql, NONE, notExcluded, passes, sessionWhere, testsOf, type Dimension, type FilterKey, type Filters } from "./filters.ts";
 import { isoDate, type Range } from "./range.ts";
 
 /**
@@ -14,49 +15,55 @@ import { isoDate, type Range } from "./range.ts";
  * signup are people using the product and are left out. What your own signup recorded counts as more certain than a visit, so
  * it takes the place of the visit it belongs to.
  */
-const column = (name: string) => (alias: string) => `${alias}.${name}`;
 /** The saved campaign link whose tags a visit carries. When several fit, the most exact one, and then the one to the page the visit began on. */
-const link = (page: string) => (alias: string) => `(select link.id::text from frondsight.links link where link.site_id = ${alias}.site_id and link.utm_source = ${alias}.utm_source
+const link = (alias: string, page: string) => `(select link.id::text from frondsight.links link where link.site_id = ${alias}.site_id and link.utm_source = ${alias}.utm_source
   and ${["utm_medium", "utm_campaign", "utm_content", "utm_term"].map(tag => `(link.${tag} is null or link.${tag} = ${alias}.${tag})`).join(" and ")}
   order by num_nonnulls(link.utm_medium, link.utm_campaign, link.utm_content, link.utm_term) desc, coalesce(nullif(rtrim(substring(link.url from '^[a-z]+://[^/?#]+([^?#]*)'), '/'), ''), '/') = ${alias}.${page} desc nulls last, link.created_at limit 1)`;
 
-type Expression = (alias: string) => string;
-export const SOURCE_BY: Record<"channel" | "referrer" | "utm_source" | "utm_medium" | "utm_campaign" | "utm_content" | "utm_term" | "entry" | "country" | "device" | "link", { label: string; visit: Expression; account: Expression | null }> = {
-  channel: { label: "Channel", visit: column("channel"), account: column("channel") },
-  referrer: { label: "Referring site", visit: column("referrer_host"), account: column("referrer_host") },
-  utm_source: { label: "Campaign source", visit: column("utm_source"), account: column("utm_source") },
-  utm_medium: { label: "Campaign medium", visit: column("utm_medium"), account: column("utm_medium") },
-  utm_campaign: { label: "Campaign", visit: column("utm_campaign"), account: column("utm_campaign") },
-  utm_content: { label: "Ad or link", visit: column("utm_content"), account: column("utm_content") },
-  utm_term: { label: "Search term", visit: column("utm_term"), account: column("utm_term") },
-  entry: { label: "First page", visit: column("entry_path"), account: column("landing_path") },
-  country: { label: "Country", visit: column("country"), account: null },
-  device: { label: "Device", visit: column("device"), account: null },
-  link: { label: "Campaign link", visit: link("entry_path"), account: link("landing_path") },
-};
+/** What the visits on a path can be asked: anything they are filtered by, and the saved link they came over. */
+export type StepBy = Dimension | "link";
+const visitSql = (by: StepBy, alias: string) => (by === "link" ? link(alias, "entry_path") : columnOf(by, alias));
+/** Accounts and leads say less than a visit. What is not in here, such as the country, they cannot say at all. */
+const OWN: Partial<Record<FilterKey, string>> = { channel: "channel", referrer: "referrer_host", utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", utm_content: "utm_content", utm_term: "utm_term", entry: "landing_path" };
+
+/** The ways to split a report about sources, in the order they are offered. */
+export const SOURCE_BY = {
+  channel: { label: "Channel" }, referrer: { label: "Referring site" }, utm_source: { label: "Campaign source" }, utm_medium: { label: "Campaign medium" }, utm_campaign: { label: "Campaign" }, utm_content: { label: "Ad or link" }, utm_term: { label: "Search term" },
+  entry: { label: "First page" }, country: { label: "Country" }, device: { label: "Device" }, link: { label: "Campaign link" },
+} as const satisfies Partial<Record<StepBy, { label: string }>>;
 export type SourceBy = keyof typeof SOURCE_BY;
 export const isSourceBy = (value: unknown): value is SourceBy => typeof value === "string" && Object.hasOwn(SOURCE_BY, value);
 /** Money can also be split by a property of the account, such as its plan. The visits have no say in that. */
 export type MoneyBy = SourceBy | `prop:${string}`;
 export const isMoneyBy = (value: unknown): value is MoneyBy => isSourceBy(value) || (typeof value === "string" && /^prop:./.test(value) && value.length <= 80);
 
-/** The visit carried no such value, for example no campaign. */
-export const NONE = "(none)";
-/** No visit is known at all. */
-export const UNKNOWN = "(unknown)";
+export { NONE, UNKNOWN };
 
 const DAY = 86_400_000, MAX_PEOPLE = 50_000, MAX_STEPS = 100;
 
-/** `inside` says whether the step passes the filters. Steps outside keep their share, so narrowing a report never moves credit. */
-interface Step { at: number; channel: string; value: string; direct: boolean; inside: boolean }
+/** One thing on somebody's way: a visit, a lead that says where it came from, or what their signup recorded. */
+export interface Step {
+  at: number; channel: string; direct: boolean;
+  /** What it says to every question, in the order they were asked. Null when it cannot know, as a signup knows no country. */
+  values: (string | null)[];
+  /** Whether it passes every filter, one by one. Null where it cannot know. `blank` says where it could, and says nothing. */
+  passed: (boolean | null)[]; blank: boolean[];
+  /** Whether it passes them all. A step outside keeps its share, so narrowing a report never moves credit. */
+  inside: boolean;
+  /** The id of the visit, when this was one and the ids were asked for. */
+  visit: string | null;
+}
 export interface Person { who: string; born: number | null; fixed: string | null; steps: Step[]; recorded: Step | null; stored: Step | null }
-interface Payment { who: string | null; slot: string; revenue: number; gross: number; fresh: number; refunds: number; /** When this one became a customer. */ won: number | null }
+export interface Payment { who: string | null; slot: string; revenue: number; gross: number; fresh: number; refunds: number; /** When this one became a customer. */ won: number | null }
 /** Somebody who became a customer in the period. `monthly` is what their subscriptions are worth a month when it ends. */
-interface Customer { who: string; at: number; monthly: number }
+export interface Customer { who: string; at: number; monthly: number }
 /** Somebody who raised a hand. `who` is their account, else their user, else the visitor. `own` is where the lead itself says it came from. */
 export interface Lead { id: string; at: number; who: string | null; own: Step | null }
-interface Question { by: MoneyBy; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean }
-interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; signups: string[]; goals: Map<string, number>; leads: Lead[]; truncated: boolean }
+/** One way to split a report, or several visits' values at once. */
+type Asked = MoneyBy | readonly StepBy[];
+const stepsBy = (by: Asked): readonly StepBy[] => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]);
+interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean }
+interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; /** Accounts that signed up, and when. */ signups: Map<string, number>; goals: Map<string, number>; leads: Lead[]; truncated: boolean }
 
 /** Milliseconds, as JavaScript counts them. */
 export const epoch = (value: string) => `(extract(epoch from ${value}) * 1000)::float8`;
@@ -75,7 +82,7 @@ const moneySql = (site: Site, only?: string) => `money as (
     where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x group by who)`;
 /** When everybody who became a customer before `to` did so. */
 export async function wonBefore(site: Site, to: Date): Promise<Map<string, number>> {
-  return new Map((await sql<{ who: string; at: number }>(`with ${moneySql(site)} select who, ${epoch("at")} as at from won where at >= $2`, [site.id, new Date(0), to, site.currency])).map(row => [row.who, row.at]));
+  return new Map((await ask<{ who: string; at: number }>(site.id, `with ${moneySql(site)} select who, ${epoch("at")} as at from won where at >= $2`, [site.id, new Date(0), to, site.currency])).map(row => [row.who, row.at]));
 }
 /** What the subscriptions of a customer are worth a month at the end of the range. */
 const MONTHLY = `left join lateral (
@@ -89,29 +96,34 @@ export async function boughtBy(site: Site, who: string[], to: Date): Promise<Map
   if (!who.length) return new Map();
   const values = [site.id, new Date(0), to, site.currency, who], money = moneySql(site, "$5");
   const [customers, payments] = await Promise.all([
-    sql<{ who: string; won: number; monthly: number }>(`with ${money} select w.who, ${epoch("w.at")} as won, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY} where w.at >= $2`, values),
-    sql<{ who: string; at: number; revenue: number }>(`with ${money} select who, ${epoch("ts")} as at, revenue from money where ts >= $2 order by ts`, values),
+    ask<{ who: string; won: number; monthly: number }>(site.id, `with ${money} select w.who, ${epoch("w.at")} as won, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY} where w.at >= $2`, values),
+    ask<{ who: string; at: number; revenue: number }>(site.id, `with ${money} select who, ${epoch("ts")} as at, revenue from money where ts >= $2 order by ts`, values),
   ]);
   const found = new Map<string, Bought>(customers.map(({ who: id, ...row }) => [id, { ...row, payments: [] }]));
   for (const { who: id, ...payment } of payments) found.get(id)?.payments.push(payment);
   return found;
 }
 
-const ACCOUNT_COLUMNS: Partial<Record<FilterKey, string>> = { channel: "channel", referrer: "referrer_host", utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", utm_content: "utm_content", utm_term: "utm_term", entry: "landing_path" };
-/** What accounts and leads say themselves about where they came from. They know no country and no device. */
-function ownSql(params: Params, alias: string, by: MoneyBy, filters: Filters) {
-  const field = by.startsWith("prop:") ? null : SOURCE_BY[by as SourceBy], entries = Object.entries(filters) as [FilterKey, string][];
-  const tests = entries.map(([key, value]) => { const name = ACCOUNT_COLUMNS[key] && `${alias}.${ACCOUNT_COLUMNS[key]}`; return !name ? "false" : value === NONE ? `${name} is null` : `${name} = ${params.add(value)}`; });
-  return { value: field?.account ? field.account(alias) : "null::text", inside: `coalesce(${tests.join(" and ") || "true"}, false)` };
+/** What a step says, as columns. `value` is the expression for a question, `column` the one for a filter, and null what it cannot know. */
+const list = (type: string, items: string[]) => `array[${items.join(", ")}]::${type}[]`;
+/** What accounts and leads say themselves about where they came from. Of what they cannot know, only a filter that leaves something out lets them pass. */
+function ownSql(params: Params, alias: string, by: Asked, filters: Filters) {
+  const tests = testsOf(filters).map(item => { const name = OWN[item.key]; return { name, sql: `coalesce(${passes(params, name ? `${alias}.${name}` : null, item)}, false)` }; });
+  const values = stepsBy(by).map(item => (item === "link" ? `coalesce(${link(alias, "landing_path")}, '${NONE}')` : OWN[item] ? `coalesce(${alias}.${OWN[item]}, '${NONE}')` : "null"));
+  return `${list("text", values)} as values, ${list("boolean", tests.map(({ name, sql }) => (name ? sql : "null")))} as passed, ${list("boolean", tests.map(({ name }) => (name ? `${alias}.${name} is null` : "false")))} as blank, ${tests.map(({ sql }) => sql).join(" and ") || "true"} as inside`;
 }
-const stepOf = (row: { at: number; channel: string; value: string | null; inside: boolean }): Step => ({ at: row.at, channel: row.channel, value: row.value ?? NONE, direct: row.channel === "Direct", inside: row.inside });
+/** The same from a row of sessions, which knows everything. */
+const visitSaid = (params: Params, by: Asked, filters: Filters) =>
+  `${list("text", stepsBy(by).map(item => `coalesce(${visitSql(item, "s")}, '${NONE}')`))} as values, ${list("boolean", filterSql(params, filters, "s").map(test => `coalesce(${test}, false)`))} as passed`;
+type StepRow = Pick<Step, "at" | "channel" | "values" | "passed"> & Partial<Pick<Step, "blank" | "inside" | "visit">>;
+const stepOf = ({ at, channel, values, passed, blank = [], inside = passed.every(Boolean), visit = null }: StepRow): Step => ({ at, channel, values, direct: channel === "Direct", passed, blank, inside, visit });
 
 /** The leads of a period, the latest first. `test` narrows them, and `extra` reads more columns. */
-export async function leadsIn<More = unknown>(site: Site, range: Pick<Range, "from" | "to">, by: MoneyBy, filters: Filters = {}, test?: (params: Params) => string, extra?: (params: Params) => string): Promise<(Lead & More)[]> {
+export async function leadsIn<More = unknown>(site: Site, range: Pick<Range, "from" | "to">, by: Asked, filters: Filters = {}, test?: (params: Params) => string, extra?: (params: Params) => string): Promise<(Lead & More)[]> {
   const params = new Params(), where = `l.site_id = ${params.add(site.id)} and l.at >= ${params.add(range.from)} and l.at < ${params.add(range.to)} and ${notExcluded("l")}${test ? ` and ${test(params)}` : ""}`, own = ownSql(params, "l", by, filters);
-  const rows = await sql(
-    `select l.id, ${epoch("l.at")} as at, coalesce('a:' || l.account_id, 'u:' || l.user_id, 'v:' || l.visitor_id) as who, l.channel, ${own.value} as value, ${own.inside} as inside${extra ? `, ${extra(params)}` : ""} from frondsight.leads l where ${where} order by l.at desc, l.id limit ${MAX_PEOPLE + 1}`, params.values);
-  return rows.map(({ channel, value, inside, ...lead }) => ({ ...lead, own: channel ? stepOf({ at: lead.at, channel, value, inside }) : null })) as (Lead & More)[];
+  const rows = await ask(site.id,
+    `select l.id, ${epoch("l.at")} as at, coalesce('a:' || l.account_id, 'u:' || l.user_id, 'v:' || l.visitor_id) as who, l.channel, ${own}${extra ? `, ${extra(params)}` : ""} from frondsight.leads l where ${where} order by l.at desc, l.id limit ${MAX_PEOPLE + 1}`, params.values);
+  return rows.map(({ channel, values, passed, blank, inside, ...lead }) => ({ ...lead, own: channel ? stepOf({ at: lead.at, channel, values, passed, blank, inside }) : null })) as (Lead & More)[];
 }
 /** What led to a lead. When nothing is known before it, what its account says about itself is the best there is. */
 export function wayTo(lead: Lead, people: Map<string, Person>): Step[] {
@@ -119,21 +131,22 @@ export function wayTo(lead: Lead, people: Map<string, Person>): Step[] {
   return path.length ? path : lead.own ? [lead.own] : person?.recorded ? [person.recorded] : [];
 }
 
-async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads }: Question): Promise<Loaded> {
+/** Everything that happened in a period, and the way everybody took who had a part in it. When nothing is asked about the way, nobody is followed. */
+export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false }: Question): Promise<Loaded> {
   const money = moneySql(site), values = [site.id, range.from, range.to, site.currency];
   const [payments, customers, created, goals, leads] = await Promise.all([
-    sql<Payment>(
+    ask<Payment>(site.id,
       `with ${money}
        select m.who, to_char(date_trunc('${range.bucket}', m.ts at time zone $5), 'YYYY-MM-DD"T"HH24:MI') as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
          coalesce(sum(m.revenue) filter (where m.ts = f.at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, ${epoch("min(w.at)")} as won
        from money m left join firsts f using (who) left join won w using (who) where m.ts >= $2 group by 1, 2`, [...values, site.timezone]),
-    sql<Customer>(
+    ask<Customer>(site.id,
       `with ${money}
        select w.who, ${epoch("w.at")} as at, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY}
        where w.at >= $2 order by w.at desc`, values),
-    signups ? sql<{ id: string; at: number }>(
+    signups ? ask<{ id: string; at: number }>(site.id,
       `select id, ${epoch("created_at")} as at from frondsight.accounts where site_id = $1 and not excluded and created_at >= $2 and created_at < $3 order by created_at desc limit ${MAX_PEOPLE + 1}`, [site.id, range.from, range.to]) : [],
-    goal ? sql<{ who: string; at: number }>(
+    goal ? ask<{ who: string; at: number }>(site.id,
       `select who, ${epoch("min(ts)")} as at from (select coalesce('a:' || e.account_id, 'u:' || e.user_id, 'v:' || e.visitor_id) as who, e.ts from frondsight.events e
          where e.site_id = $1 and e.name = $4 and e.ts >= $2 and e.ts < $3 and ${notExcluded("e")}) x where who is not null group by who order by 2 desc limit ${MAX_PEOPLE + 1}`, [site.id, range.from, range.to, goal]) : [],
     withLeads ? leadsIn(site, range, by, filters) : [],
@@ -145,28 +158,28 @@ async function load(site: Site, range: Range, { by, filters = {}, goal, signups,
   for (const row of created) reach(`a:${row.id}`, row.at);
   for (const row of goals) reach(row.who, row.at);
   for (const lead of leads) if (lead.who) reach(lead.who, lead.at);
-  const { people, truncated } = await follow(site, until, by, filters);
-  return { people, payments, customers, signups: created.map(row => `a:${row.id}`).filter(who => people.has(who)), goals: new Map(goals.map(row => [row.who, row.at])), leads: leads.slice(0, MAX_PEOPLE), truncated: truncated || leads.length > MAX_PEOPLE };
+  const alone = !by.length && !visits && !Object.keys(filters).length, { people, truncated } = alone ? { people: new Map<string, Person>(), truncated: created.length > MAX_PEOPLE || goals.length > MAX_PEOPLE } : await follow(site, until, by, filters, visits);
+  return { people, payments, customers, signups: new Map(created.map(row => [`a:${row.id}`, row.at] as const).filter(([who]) => alone || people.has(who))), goals: new Map(goals.map(row => [row.who, row.at])), leads: leads.slice(0, MAX_PEOPLE), truncated: truncated || leads.length > MAX_PEOPLE };
 }
 
 /**
  * Follows everybody back from a moment of theirs: every visit before it, every lead that says where it came from, and what
  * their signup recorded. Accounts begin with "a:", users without one with "u:", and visitors with "v:".
  */
-export async function follow(site: Site, until: Map<string, number>, by: MoneyBy, filters: Filters = {}): Promise<{ people: Map<string, Person>; truncated: boolean }> {
+export async function follow(site: Site, until: Map<string, number>, by: Asked, filters: Filters = {}, withIds = false): Promise<{ people: Map<string, Person>; truncated: boolean }> {
   const truncated = until.size > MAX_PEOPLE, wanted = [...until].slice(0, MAX_PEOPLE), people = new Map<string, Person>();
   for (const [who] of wanted) people.set(who, { who, born: null, fixed: null, steps: [], recorded: null, stored: null });
-  const prop = by.startsWith("prop:") ? by.slice(5) : null, field = prop === null ? SOURCE_BY[by as SourceBy] : null, ids = (kind: string) => wanted.filter(([who]) => who.startsWith(kind));
+  const prop = typeof by === "string" && by.startsWith("prop:") ? by.slice(5) : null, ids = (kind: string) => wanted.filter(([who]) => who.startsWith(kind));
   const accounts = ids("a:");
   if (accounts.length) {
     const params = new Params(), where = `a.site_id = ${params.add(site.id)} and a.id = any(${params.add(accounts.map(([who]) => who.slice(2)))})`, own = ownSql(params, "a", by, filters);
-    const rows = await sql(
-      `select a.id, ${epoch("a.created_at")} as born, coalesce(${epoch("coalesce(a.created_at, a.first_seen_at)")}, 0) as at, a.channel, ${own.value} as value, ${prop === null ? "null::text" : `a.props ->> ${params.add(prop)}`} as fixed, a.attributed_by, ${own.inside} as inside
+    const rows = await ask(site.id,
+      `select a.id, ${epoch("a.created_at")} as born, coalesce(${epoch("coalesce(a.created_at, a.first_seen_at)")}, 0) as at, a.channel, ${own}, ${prop === null ? "null::text" : `a.props ->> ${params.add(prop)}`} as fixed, a.attributed_by
        from frondsight.accounts a where ${where}`, params.values);
     for (const row of rows) {
       const person = people.get(`a:${row.id}`)!;
       person.born = row.born; person.fixed = prop === null ? null : row.fixed ?? NONE;
-      if (row.channel) person[fromPath(row.attributed_by) || row.born === null ? "stored" : "recorded"] = stepOf(row as Parameters<typeof stepOf>[0]);
+      if (row.channel) person[fromPath(row.attributed_by) || row.born === null ? "stored" : "recorded"] = stepOf(row as StepRow);
     }
   }
   await Promise.all(([["a:", "account_id"], ["u:", "user_id"], ["v:", "visitor_id"]] as const).map(async ([kind, idColumn]) => {
@@ -174,18 +187,18 @@ export async function follow(site: Site, until: Map<string, number>, by: MoneyBy
     if (!list.length) return;
     // A database counts finer than a thousandth of a second, so the end is rounded up to still hold the moment itself.
     const given = [list.map(([id]) => id.slice(2)), list.map(([, at]) => new Date(Math.ceil(at))), list.map(([id]) => { const at = people.get(id)!.born; return at === null ? null : new Date(at); })];
-    const ask = () => { const params = new Params(), siteId = params.add(site.id); return { params, siteId, wanted: `unnest(${params.add(given[0])}::text[], ${params.add(given[1])}::timestamptz[], ${params.add(given[2])}::timestamptz[]) as p (id, until, born)` }; };
-    type Row = Parameters<typeof stepOf>[0] & { who: string };
-    const visits = ask(), tests = filterSql(visits.params, filters, "s"), leads = ask(), own = ownSql(leads.params, "l", by, filters);
+    const question = () => { const params = new Params(), siteId = params.add(site.id); return { params, siteId, wanted: `unnest(${params.add(given[0])}::text[], ${params.add(given[1])}::timestamptz[], ${params.add(given[2])}::timestamptz[]) as p (id, until, born)` }; };
+    type Row = StepRow & { who: string };
+    const visits = question(), said = visitSaid(visits.params, by, filters), leads = question(), own = ownSql(leads.params, "l", by, filters);
     const found = await Promise.all([
-      sql<Row>(
-        `select x.who, ${epoch("s.started_at")} as at, s.channel, ${field ? field.visit("s") : "null::text"} as value, coalesce(${tests.join(" and ") || "true"}, false) as inside from (
+      ask<Row>(site.id,
+        `select x.who, ${epoch("s.started_at")} as at, s.channel, ${said}${withIds ? ", s.id::text as visit" : ""} from (
            select '${kind}' || p.id as who, s.id, row_number() over (partition by p.id order by s.started_at, s.id) as i, row_number() over (partition by p.id order by s.started_at desc, s.id desc) as j
            from ${visits.wanted} join frondsight.sessions s on s.site_id = ${visits.siteId} and s.${idColumn} = p.id and s.started_at <= p.until and (s.channel <> 'Direct' or p.born is null or s.started_at <= p.born)) x
-         join frondsight.sessions s on s.id = x.id where x.i = 1 or x.j < ${MAX_STEPS} order by s.started_at, s.id`, visits.params.values),
+         join frondsight.sessions s on s.site_id = ${visits.siteId} and s.id = x.id where x.i = 1 or x.j < ${MAX_STEPS} order by s.started_at, s.id`, visits.params.values),
       // A lead of a visitor nobody knows by name has a visit, and that visit says where it came from.
-      kind === "v:" ? [] : sql<Row>(
-        `select '${kind}' || p.id as who, ${epoch("l.at")} as at, l.channel, ${own.value} as value, ${own.inside} as inside from ${leads.wanted}
+      kind === "v:" ? [] : ask<Row>(site.id,
+        `select '${kind}' || p.id as who, ${epoch("l.at")} as at, l.channel, ${own} from ${leads.wanted}
          join frondsight.leads l on l.site_id = ${leads.siteId} and l.${idColumn} = p.id and l.channel is not null and l.at <= p.until and (l.channel <> 'Direct' or p.born is null or l.at <= p.born)`, leads.params.values),
     ]);
     for (const row of found[0]) people.get(row.who)!.steps.push(stepOf(row));
@@ -206,7 +219,11 @@ export function pathOf(person: Person, end: number): Step[] {
     const { recorded, born } = person;
     let near = -1;
     steps.forEach((step, i) => { if (Math.abs(step.at - born) <= DAY && (near < 0 || Math.abs(step.at - born) <= Math.abs(steps[near].at - born))) near = i; });
-    if (near >= 0) steps[near] = { ...recorded, at: steps[near].at, inside: recorded.inside || steps[near].inside && recorded.channel === steps[near].channel, value: recorded.value === NONE && steps[near].channel === recorded.channel ? steps[near].value : recorded.value };
+    if (near >= 0) {
+      // What it does not know, only the visit can say. What it leaves empty, the visit may say when both came from the same kind of place.
+      const visit = steps[near], same = visit.channel === recorded.channel, passed = recorded.passed.map((passes, n) => (passes === null || (same && recorded.blank[n]) ? visit.passed[n] : passes));
+      steps[near] = { ...recorded, at: visit.at, visit: visit.visit, passed, inside: passed.every(Boolean), values: recorded.values.map((value, n) => (value === null || (same && value === NONE) ? visit.values[n] : value)) };
+    }
     else { steps.push({ ...recorded, at: Math.min(born, end) }); steps.sort((a, b) => a.at - b.at); }
   }
   return steps.length ? steps : person.stored ? [person.stored] : [];
@@ -216,16 +233,16 @@ export function pathOf(person: Person, end: number): Step[] {
 export function share(person: Person | undefined, path: Step[], model: Model, narrowed: boolean, add: (value: string, share: number) => void) {
   if (person?.fixed) return add(person.fixed, 1);
   if (!path.length) { if (!narrowed) add(UNKNOWN, 1); return; }
-  credit(path, model).forEach((weight, i) => { if (weight && path[i].inside) add(path[i].value, weight); });
+  credit(path, model).forEach((weight, i) => { if (weight && path[i].inside) add(path[i].values[0] ?? UNKNOWN, weight); });
 }
 
 /** What was spent in the range, per value. A row that covers more days than the range counts for its part of them. */
 export async function spendIn(site: Site, range: Range, by: MoneyBy, filters: Filters = {}): Promise<Map<string, number> | null> {
   const known = ["channel", "utm_source", "utm_campaign"];
-  if (!known.includes(by) || Object.keys(filters).some(key => !known.includes(key))) return null;
+  if (!known.includes(by) || testsOf(filters).some(({ key }) => !known.includes(key))) return null;
   const params = new Params(), siteId = params.add(site.id), first = params.add(isoDate(range.from, site.timezone)), last = params.add(isoDate(new Date(range.to.getTime() - 1000), site.timezone));
-  const tests = Object.entries(filters).map(([key, value]) => (value === NONE ? ` and ${key} is null` : ` and ${key} = ${params.add(value)}`)).join("");
-  const rows = await sql<{ value: string | null; amount: number }>(
+  const tests = testsOf(filters).map(item => ` and ${passes(params, item.key, item)}`).join("");
+  const rows = await ask<{ value: string | null; amount: number }>(site.id,
     `select ${by} as value, sum(amount * (least(last_day, ${last}::date) - greatest(first_day, ${first}::date) + 1) / (last_day - first_day + 1))::float8 as amount
      from frondsight.spend where site_id = ${siteId} and first_day <= ${last}::date and last_day >= ${first}::date${tests} group by 1`, params.values);
   return rows.length ? new Map(rows.map(row => [row.value ?? NONE, row.amount])) : null;
@@ -250,9 +267,9 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   const [loaded, visits, cost, paid] = await Promise.all([
     load(site, range, { by, filters, goal, signups: true, leads: true }),
-    sql<{ value: string; visitors: number; total: number; direct: number }>(
-      `with base as (select s.visitor_id, s.channel, ${SOURCE_BY[by].visit("s")} as value from frondsight.sessions s where ${where})
-       select coalesce(value, '${NONE}') as value, count(distinct visitor_id) as visitors, (select count(distinct visitor_id) from base) as total, (select count(distinct visitor_id) from base where channel = 'Direct') as direct from base group by 1`, params.values),
+    ask<{ value: string; visitors: number; total: number; direct: number }>(site.id,
+      `with each as (select s.visitor_id, coalesce(${visitSql(by, "s")}, '${NONE}') as value, bool_or(s.channel = 'Direct') as direct from frondsight.sessions s where ${where} group by 1, 2)
+       select value, count(*) as visitors, (select count(distinct visitor_id) from each) as total, (select count(distinct visitor_id) from each where direct) as direct from each group by 1`, params.values),
     spendIn(site, range, by, filters), spendIn(site, range, "channel", filters),
   ]);
   const { people, payments, customers, signups, goals, leads, truncated } = loaded, rows = new Map<string, SourceFigures & { value: string }>();
@@ -261,7 +278,7 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   for (const visit of visits) row(visit.value).visitors = visit.visitors;
   for (const [value, amount] of cost ?? []) row(value).cost = amount;
   const add = (key: "leads" | "signups" | "goals" | "customers" | "recurring" | "revenue", amount: number) => (value: string, part: number) => { row(value)[key] += amount * part; totals[key] += amount * part; };
-  for (const who of signups) { const person = people.get(who)!; share(person, pathOf(person, person.born!), model, narrowed, add("signups", 1)); }
+  for (const [who] of signups) { const person = people.get(who)!; share(person, pathOf(person, person.born!), model, narrowed, add("signups", 1)); }
   for (const lead of leads) share(lead.who ? people.get(lead.who) : undefined, wayTo(lead, people), model, narrowed, add("leads", 1));
   for (const [who, at] of goals) { const person = people.get(who); if (person) share(person, pathOf(person, at), model, narrowed, add("goals", 1)); }
   for (const { who, at, monthly } of customers) { const person = people.get(who), path = person ? pathOf(person, at) : []; share(person, path, model, narrowed, add("customers", 1)); if (monthly) share(person, path, model, narrowed, add("recurring", monthly)); }
@@ -282,7 +299,7 @@ export interface MoneyTotals { revenue: number; fresh: number; repeat: number; r
 
 /** `fresh` is what new customers paid the first time, `repeat` every payment after that. */
 export async function moneyTotals(site: Site, range: Range): Promise<MoneyTotals> {
-  return (await sql<MoneyTotals>(
+  return (await ask<MoneyTotals>(site.id,
     `with ${moneySql(site)}
      select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = f.at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from f.at), 0) as repeat,
        coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, (select count(*) from won where at >= $2) as customers
@@ -312,9 +329,9 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   const joined = "frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = $1 and e.revenue is not null and e.ts >= $2 and e.ts < $3 and not coalesce(a.excluded, false)";
   const [{ people, payments, customers, truncated }, cost, paid, totals, previous, slots, otherCurrencies, recent] = await Promise.all([
     load(site, range, { by }), spendIn(site, range, by), spendIn(site, range, "channel"), moneyTotals(site, range), moneyTotals(site, { ...range, from: range.previousFrom, to: range.previousTo }),
-    sql<{ at: string }>(`select to_char(slot, 'YYYY-MM-DD"T"HH24:MI') as at from generate_series(date_trunc('${range.bucket}', $1::timestamptz at time zone $3), date_trunc('${range.bucket}', ($2::timestamptz - interval '1 second') at time zone $3), interval '1 ${range.bucket}') as slot order by slot`, [range.from, range.to, site.timezone]),
-    sql<{ currency: string; revenue: number }>(`select e.currency, sum(e.revenue)::float8 as revenue from ${joined} and e.currency <> $4 group by 1 order by 1`, values),
-    sql(`select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, a.props from ${joined} and e.currency = $4 order by e.ts desc, e.id desc limit 25`, values),
+    ask<{ at: string }>(site.id, `select to_char(slot, 'YYYY-MM-DD"T"HH24:MI') as at from generate_series(date_trunc('${range.bucket}', $1::timestamptz at time zone $3), date_trunc('${range.bucket}', ($2::timestamptz - interval '1 second') at time zone $3), interval '1 ${range.bucket}') as slot order by slot`, [range.from, range.to, site.timezone]),
+    ask<{ currency: string; revenue: number }>(site.id, `select e.currency, sum(e.revenue)::float8 as revenue from ${joined} and e.currency <> $4 group by 1 order by 1`, values),
+    ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, a.props from ${joined} and e.currency = $4 order by e.ts desc, e.id desc limit 25`, values),
   ]);
   const names = Object.keys(MODELS) as Model[], rows = new Map<string, MoneyReport["rows"][number]>(), byPath = new Map<string, { steps: string[]; customers: number; revenue: number; days: number[] }>();
   const series = new Map(slots.map(({ at }) => [at, { at, revenue: 0, fresh: 0, repeat: 0 }]));
@@ -350,14 +367,14 @@ export interface PathStep { at: Date; channel: string; source: string | null; me
 
 /** The way one account took until it became a customer, or until today when it has not. */
 export async function accountPath(site: Site, accountId: string): Promise<{ steps: PathStep[]; more: number; born: Date | null; firstPaid: Date | null }> {
-  const [account] = await sql(
+  const [account] = await ask(site.id,
     `select a.created_at, a.first_seen_at, a.channel, a.referrer_host, a.utm_source, a.utm_medium, a.utm_campaign, a.landing_path, a.attributed_by,
        least((select min(ts) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.revenue > 0),
          (select min(c.at) from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id where s.site_id = a.site_id and s.account_id = a.id and c.monthly > 0 and c.how <> 'planned' and c.at <= now())) as first_paid
      from frondsight.accounts a where a.site_id = $1 and a.id = $2`, [site.id, accountId]);
   if (!account) return { steps: [], more: 0, born: null, firstPaid: null };
   const from = (table: string, at: string, page: string, lead: string) => `select ${at} as at, channel, utm_source as source, utm_medium as medium, utm_campaign as campaign, referrer_host as referrer, ${page} as page, ${lead} as lead from frondsight.${table} where site_id = $1 and account_id = $2 and channel is not null`;
-  const visits = await sql(
+  const visits = await ask(site.id,
     `select *, count(*) over () as total from (${from("sessions", "started_at", "entry_path", "null::text")} union all ${from("leads", "at", "landing_path", "kind")}) x
      where at <= coalesce($3, now()) and (channel <> 'Direct' or $4::timestamptz is null or at <= $4) order by at limit ${MAX_STEPS}`, [site.id, accountId, account.first_paid, account.created_at]);
   const born = account.created_at as Date | null, own = { channel: account.channel, source: account.utm_source, medium: account.utm_medium, campaign: account.utm_campaign, referrer: account.referrer_host, page: account.landing_path };

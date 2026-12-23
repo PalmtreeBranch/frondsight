@@ -113,7 +113,7 @@ describe("with a database", () => {
     expect(await spendIn(site, range, "country")).toBe(null);
     expect(await spendIn(site, range, "channel", { device: "Mobile" })).toBe(null);
     const groups = await listSpend("s1");
-    expect(groups).toEqual(expect.arrayContaining([{ channel: "Paid search", source: "google", campaign: null, title: null, from: "2026-12-02", to: "2026-12-02", amount: 30, rows: 1 }]));
+    expect(groups).toEqual(expect.arrayContaining([{ channel: "Paid search", source: "google", campaign: null, title: null, from: "2026-12-02", to: "2026-12-02", amount: 30, rows: 1 }].map(group => expect.objectContaining(group))));
     await deleteSpend("s1", { channel: "Paid search", source: "google", campaign: null });
     expect(await listSpend("s1")).toHaveLength(2);
     expect((await sourceReport(site, range)).ads).toEqual({ spent: 250, earned: 0 });
@@ -239,7 +239,7 @@ it("writes campaign links that land in the channel they are for", () => {
   expect(taggedUrl("http://localhost:3000/x", { utm_source: "a" })).toBe("http://localhost:3000/x?utm_source=a");
   for (const address of ["", "javascript:alert(1)", "mailto:x", "nothing", "ftp://x.se"]) expect(() => taggedUrl(address, { utm_source: "a" })).toThrow(/full address/);
   const channel = (value: string) => { const place = PLACES.find(item => item.value === value)!; return classify({ source: place.source || "acme", medium: place.medium }); };
-  expect(PLACES.map(place => [place.value, channel(place.value)])).toEqual([["email", "Email"], ["linkedin", "Organic social"], ["instagram", "Organic social"], ["facebook", "Organic social"], ["tiktok", "Organic social"], ["x", "Organic social"], ["youtube", "Organic social"], ["google_ad", "Paid search"], ["microsoft_ad", "Paid search"], ["meta_ad", "Paid social"], ["linkedin_ad", "Paid social"], ["tiktok_ad", "Paid social"], ["partner", "Partner"], ["podcast", "Other campaign"], ["print", "Other campaign"], ["other", "Other campaign"]]);
+  expect(PLACES.map(place => [place.value, channel(place.value)])).toEqual([["email", "Email"], ["linkedin", "Organic social"], ["instagram", "Organic social"], ["facebook", "Organic social"], ["tiktok", "Organic social"], ["x", "Organic social"], ["x_profile", "Organic social"], ["reddit", "Organic social"], ["youtube", "Organic social"], ["google_ad", "Paid search"], ["microsoft_ad", "Paid search"], ["meta_ad", "Paid social"], ["linkedin_ad", "Paid social"], ["tiktok_ad", "Paid social"], ["partner", "Partner"], ["podcast", "Other campaign"], ["print", "Other campaign"], ["other", "Other campaign"]]);
   expect(ruleFor([{ id: "1", field: "utm_source", op: "is", value: "acme", channel: "Podcast" }], { utm_source: "ACME" })).toBe("Podcast");
   expect(ruleFor([{ id: "1", field: "utm_campaign", op: "starts", value: "Spring Sale", channel: "Spring" }], { utm_campaign: "spring-sale-2" })).toBe("Spring");
   expect(parseRules([{ field: "utm_source", op: "is", value: "x", channel: "paid SEARCH" }, { field: "utm_source", op: "is", value: "y", channel: "Podcast" }]).map(rule => rule.channel)).toEqual(["Paid search", "Podcast"]);
@@ -257,5 +257,5 @@ it("offers a line for each ad platform whose visits land where its costs do", ()
 
 it("writes tables that a spreadsheet cannot run", () => {
   expect(toCsv(["a", "b"], [['=HYPERLINK("http://x")', -5], ["+1", null], ["plain, text", 1 / 3], [new Date(0), "@x"]])).toBe('\ufeffa,b\r\n"\'=HYPERLINK(""http://x"")",-5\r\n\'+1,\r\n"plain, text",0.33\r\n1970-01-01T00:00:00.000Z,\'@x\r\n');
-  expect(withQuery("/s", { by: "x", range: "7d", empty: "", many: ["a"] }, { by: null, channel: "Paid search" })).toBe("/s?range=7d&channel=Paid+search");
+  expect(withQuery("/s", { by: "x", range: "7d", empty: "", many: ["a", "b"], one: ["c", "d"] }, { by: null, one: null, channel: "Paid search" })).toBe("/s?range=7d&many=a&many=b&channel=Paid+search");
 });

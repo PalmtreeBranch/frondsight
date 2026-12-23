@@ -1,0 +1,70 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { signedIn } from "./signed-in.ts";
+import { makeBotKey, saveBots } from "../app/actions/bots.ts";
+import BotsPage from "../app/[site]/bots/page.tsx";
+import Settings from "../app/[site]/settings/page.tsx";
+import { GET as stateOf } from "../app/api/app/[site]/bots/route.ts";
+import { POST as crawls } from "../app/api/v1/crawls/route.ts";
+import { POST as events } from "../app/api/v1/events/route.ts";
+import { POST as erase } from "../app/api/v1/erase/route.ts";
+import { siteForKey } from "../lib/auth/keys.ts";
+import { written } from "../lib/bots/count.ts";
+import { botSettings } from "../lib/bots/settings.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+
+beforeEach(reset);
+afterAll(stop);
+const words = (page: unknown) => String(page).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const start = async () => { const site = await makeSite("s1"); await sql("update frondsight.sites set hostnames = '{example.com}' where id = 's1'"); forgetSite("s1"); return { ann: await signedIn(await makeMember("ann@example.com", "admin", site.workspace_id)), vic: await signedIn(await makeMember("vic@example.com", "viewer", site.workspace_id)) }; };
+const post = (path: string, key: string, body: string) => new Request(`https://stats.example.com/api/v1/${path}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body });
+const came = (bot: string, path: string, hits: number, { ago = 2, proof = "list", status = 200 } = {}) => insert("crawls", { site_id: "s1", hour: new Date(Math.floor(Date.now() / 3_600_000 - ago) * 3_600_000), bot, proof, path, status, hits });
+
+describe("the page Bots", () => {
+  it("says how to connect it, and shows whoever may do that where", async () => {
+    const { ann, vic } = await start(), page = String(await ann.show(BotsPage, { site: "s1" })); expect(page).toContain("See which assistants read your site"); expect(page).toContain("/s1/settings?tab=bots");
+    const other = String(await vic.show(BotsPage, { site: "s1" })); expect(other).toContain("See which assistants read your site"); expect(other).not.toContain("tab=bots");
+  });
+  it("shows who came, for what, what they read and what they missed, and leaves out what only claimed to be a bot", async () => {
+    const { ann } = await start(); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/", 20); await came("gptbot", "/llms.txt", 5, { status: 404 }); await came("googlebot", "/blog/one", 30); await came("ccbot", "/", 1_000, { proof: "failed" }); await came("gptbot", "/pricing", 10, { ago: 24 * 40 });
+    const all = words(await ann.show(BotsPage, { site: "s1" }));
+    expect(all).toMatch(/Pages fetched 95 /); expect(all).toMatch(/Answers 40 /); expect(all).toMatch(/Training 25 /); expect(all).toMatch(/OpenAI .* 65 /); expect(all).toContain("1,000 more said they were a bot and could not be confirmed. Show them"); expect(all).not.toContain("Common Crawl");
+    expect(all).toMatch(/Not found .* \/llms\.txt 5 \/llms\.txt is a short list/); expect(all).toMatch(/robots\.txt Nobody asked for it 0/);
+    expect(words(await ann.show(BotsPage, { site: "s1" }, { unconfirmed: "1" }))).toMatch(/Pages fetched 1,095 .*This counts 1,000 that said they were a bot/);
+    const answers = words(await ann.show(BotsPage, { site: "s1" }, { class: "answer" })); expect(answers).toMatch(/Pages fetched 40 /); expect(answers).toContain("A person asked"); expect(answers).not.toContain("/blog/one");
+    // A company and a purpose together: only what is both, and nothing when there is no such bot.
+    expect(words(await ann.show(BotsPage, { site: "s1" }, { class: "training", bot: "company:openai" }))).toMatch(/Only OpenAI \. Show all .*Pages fetched 25 /);
+    expect(words(await ann.show(BotsPage, { site: "s1" }, { class: "answer", bot: "googlebot" }))).toContain("No Googlebot came in this period.");
+    expect(words(await ann.show(BotsPage, { site: "s1" }, { q: "/blog/*" }))).toMatch(/\/blog\/one 30/); expect(words(await ann.show(BotsPage, { site: "s1" }, { q: "/none%" }))).toContain("No bot asked for “/none%” in this period.");
+    for (const query of [{ class: "constructor" }, { bot: "x" }, { bot: ["gptbot", "ccbot"] }, { p: "99" }, { q: ["a"] }] as Record<string, string>[]) expect(words(await ann.show(BotsPage, { site: "s1" }, query)), JSON.stringify(query)).toMatch(/Pages fetched 95 /);
+  });
+  it("names pages that no assistant has read, once a connection is a week old", async () => {
+    const { ann } = await start(); await came("chatgpt-user", "/read", 3); await insert("events", { site_id: "s1", name: "$pageview", source: "browser", path: "/unread", ts: new Date(Date.now() - 7_200_000) });
+    expect(words(await ann.show(BotsPage, { site: "s1" }))).not.toContain("Never read"); await came("ccbot", "/old", 1, { ago: 24 * 9 }); expect(words(await ann.show(BotsPage, { site: "s1" }))).toMatch(/Never read by search or answers .* \/unread 1/);
+  });
+  it("answers the same for Claude", async () => {
+    await start(); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/llms.txt", 5, { status: 404 }); await came("ccbot", "/", 7, { proof: "failed" }); const site = (await siteById("s1"))!, ask = (name: string, args = {}) => reportByName(name)!.run(site, args) as Promise<any>;
+    expect(await ask("get_bots")).toMatchObject({ connected: true, unconfirmed: 7, totals: { fetches: 45 }, companies: [{ company: "OpenAI", fetches: 45, bots: [{ id: "chatgpt-user", class: "answer" }, { id: "gptbot", shareWithError: 1 }] }] });
+    expect(await ask("get_bots", { bot: "company:openai", class: "training" })).toMatchObject({ totals: { fetches: 5 } }); expect(await ask("get_bots", { unconfirmed: true })).toMatchObject({ totals: { fetches: 52 }, unconfirmed: 0 }); await expect(ask("get_bots", { bot: "nobody" })).rejects.toThrow("There is no bot or company by that name");
+    expect(await ask("get_bot_pages", { missing: true })).toMatchObject({ pagesInAll: 1, pages: [{ path: "/llms.txt", fetches: 5, bots: ["GPTBot"], answers: [{ status: 404, fetches: 5 }] }] });
+  });
+});
+
+describe("the settings for bots", () => {
+  it("make a key that tells about bots and opens nothing else", async () => {
+    const { ann } = await start(), made = await ann.run(() => makeBotKey("s1")) as { ok: true; key: string }, { key } = made; expect(key).toMatch(/^fs_write_/);
+    expect(await siteForKey(new Headers({ authorization: `Bearer ${key}` }), "write")).toBeUndefined();
+    expect((await events(post("events", key, JSON.stringify({ event: "x", userId: "u" })))).status).toBe(401); expect((await erase(post("erase", key, JSON.stringify({ accountId: "a" })))).status).toBe(401);
+    const log = JSON.stringify({ url: "https://example.com/pricing", method: "GET", status: 200, ua: "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)", ip: "203.0.113.9", time: new Date().toISOString() });
+    const answer = await ann.run(() => crawls(post("crawls?site=https://example.com", key, log))) as Response; expect([answer.status, await answer.json()]).toMatchObject([200, { visits: 1 }]); await written(true);
+    const state = await (await ann.ask(stateOf, "/api/app/s1/bots", { site: "s1" })).json(); expect(state).toMatchObject({ latest: [{ name: "GPTBot", proof: "failed", path: "/pricing" }], heard: { visits: 1 } }); expect(JSON.stringify(state)).not.toContain("203.0.113.9");
+    expect(words(await ann.show(Settings, { site: "s1" }, { tab: "install" }))).toContain("Visits of bots");
+  });
+  it("show every way with its steps, and keep what is left out", async () => {
+    const { ann, vic } = await start(), page = words(await ann.show(Settings, { site: "s1" }, { tab: "bots" })); for (const text of ["See which bots read your site", "What is counted", "Cloudflare", "Make a key", "Create a Logpush job", "curl -A"]) expect(page).toContain(text);
+    expect(await ann.run(() => saveBots("s1", { off: ["kind:seo", "company:openai", "nonsense"], hidden: true }))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true });
+    expect(await ann.run(() => saveBots("s1", { proven: "yes", off: "all" } as never))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true });
+    expect(await vic.run(() => saveBots("s1", { off: [] }))).toMatchObject({ ok: false }); expect(words(await ann.show(Settings, { site: "s1" }, { tab: "bots" }))).toMatch(/OpenAI Not counted Count again SEO tools Not counted/);
+  });
+});

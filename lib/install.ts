@@ -58,6 +58,53 @@ export const GUIDES: Guide[] = [
   { key: "svelte", label: "SvelteKit", file: "src/app.html", language: "html", where: "In the head, above %sveltekit.head%.", code: html },
   { key: "astro", label: "Astro", file: "src/layouts/Layout.astro", language: "html", where: "In the head of your layout.", note: "is:inline keeps Astro from bundling the scripts.", code: (origin, siteId, extras) => html(origin, siteId, extras).replace("<script>", "<script is:inline>").replace("<script defer", "<script is:inline defer") },
   {
+    key: "router", label: "React Router or Remix", file: "app/root.tsx", language: "tsx", where: "In the head of app/root.tsx, above <Meta />. Page changes inside the app are counted too.",
+    code: (origin, siteId, extras) => `export function Layout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
+        <script defer src="${origin}/f.js" data-site="${siteId}"${written(attributes(extras))} />
+        <Meta />
+        <Links />
+      </head>
+      <body>
+        {children}
+        <ScrollRestoration />
+        <Scripts />
+      </body>
+    </html>
+  );
+}`,
+  },
+  { key: "angular", label: "Angular", file: "src/index.html", language: "html", where: "In the head of src/index.html. Page changes inside the app are counted too.", code: html },
+  {
+    key: "gatsby", label: "Gatsby", file: "gatsby-ssr.tsx", language: "tsx", where: "In gatsby-ssr.tsx, in the root of the project.",
+    note: "If there is an onRenderBody already, add the two scripts to it. Gatsby leaves them out of gatsby develop, so try it with gatsby build and gatsby serve.",
+    code: (origin, siteId, extras) => `import * as React from "react";
+import type { GatsbySSR } from "gatsby";
+
+export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) => {
+  setHeadComponents([
+    <script key="frondsight-queue" dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />,
+    <script key="frondsight" defer src="${origin}/f.js" data-site="${siteId}"${written(attributes(extras))} />,
+  ]);
+};`,
+  },
+  {
+    key: "vitepress", label: "VitePress", file: ".vitepress/config.ts", language: "ts", where: "In the configuration, beside what stands there already.",
+    code: (origin, siteId, extras) => `export default defineConfig({
+  head: [
+    ["script", {}, ${JSON.stringify(QUEUE)}],
+    ["script", { defer: "", src: "${origin}/f.js", "data-site": "${siteId}"${attributes(extras).map(([name, value]) => `, "${name}": "${value}"`).join("")} }],
+  ],
+});`,
+  },
+  { key: "static", label: "Hugo, Jekyll or Eleventy", file: "The base layout", language: "html", where: "In the head of the layout that all pages share, such as baseof.html in Hugo or _layouts/default.html in Jekyll.", code: html },
+  { key: "laravel", label: "Laravel", file: "resources/views/layouts/app.blade.php", language: "html", where: "In the head of the layout that all pages share.", code: html },
+  { key: "rails", label: "Ruby on Rails", file: "app/views/layouts/application.html.erb", language: "html", where: "In the head of the layout. Page changes by Turbo are counted too.", note: "If config/initializers/content_security_policy.rb sets a policy, let this address in for scripts and connections, and give the first line its nonce.", code: html },
+  { key: "django", label: "Django", file: "templates/base.html", language: "html", where: "In the head of the template that all pages extend.", code: html },
+  {
     key: "wordpress", label: "WordPress", file: "functions.php", language: "php", where: "At the end of functions.php in your child theme. A plugin that adds code to the header works as well: paste only the two script lines there.",
     note: "If a caching plugin combines scripts, leave f.js out of it.",
     code: (origin, siteId, extras) => `add_action('wp_head', function () { ?>\n${indent(html(origin, siteId, extras), "  ")}\n<?php });`,
@@ -65,6 +112,14 @@ export const GUIDES: Guide[] = [
   { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Send the order from your server, or connect Stripe.", code: html },
   { key: "webflow", label: "Webflow", file: "Head code", language: "html", where: "In the site settings under Custom code, Head code. Then publish the site.", code: html },
   { key: "framer", label: "Framer", file: "Start of head", language: "html", where: "In the project settings under Custom code, Add script. Put it at the start of the head, let it run once, and publish the site.", code: html },
+  { key: "wix", label: "Wix", file: "Custom code", language: "html", where: "In the dashboard under Settings, Custom code. Choose all pages, load it once, and place it in the head.", note: "Wix lets sites with a plan and a domain of their own add code.", code: html },
+  { key: "squarespace", label: "Squarespace", file: "Code injection", language: "html", where: "Search the settings for Code injection, and paste it into the field for the header.", note: "Not every plan of Squarespace has code injection.", code: html },
+  { key: "ghost", label: "Ghost", file: "Site header", language: "html", where: "In the admin under Settings, Code injection, Site header.", code: html },
+  { key: "bubble", label: "Bubble", file: "Script/meta tags in header", language: "html", where: "In the settings of the app under SEO / metatags. Then deploy to live.", note: "It needs a paid plan of Bubble.", code: html },
+  { key: "carrd", label: "Carrd", file: "Embed", language: "html", where: "Add an element of the type Embed. Choose Code as its type and Hidden, Head as its style. Then publish the site.", note: "It needs a plan of Carrd with embeds.", code: html },
+  { key: "hubspot", label: "HubSpot", file: "Site header HTML", language: "html", where: "In the settings under Content, Pages, Site header HTML.", code: html },
+  { key: "bigcommerce", label: "BigCommerce", file: "Script Manager", language: "html", where: "In the admin under Storefront, Script Manager. Place it in the header of all pages, with the category Analytics.", code: html },
+  { key: "builder", label: "Lovable, Bolt, v0 or Replit", file: "Paste this into the chat", language: "text", where: "Tell the assistant that builds your site. Afterwards publish the site again.", code: (origin, siteId, extras) => `Put these two lines in the head of every page, exactly as they are. Do not bundle, rename or shorten them.\n\n${html(origin, siteId, extras)}` },
   {
     key: "gtm", label: "Google Tag Manager", file: "Custom HTML tag", language: "html", where: "In a new Custom HTML tag that fires on Initialization, all pages.",
     note: "Tag Manager removes data attributes from script tags, so this version sets them with code. Ad blockers often stop Tag Manager itself, so the script in the page counts more.",
@@ -79,8 +134,8 @@ export const GUIDES: Guide[] = [
 ];
 
 /** Everything a coding assistant needs to know to put FrondSight into a project, with the rules about personal data. */
-export function assistantPrompt({ origin, siteId, noun, signup, extras }: { origin: string; siteId: string; noun: string; signup: string; extras: Extras }): string {
-  return `Add FrondSight, our self-hosted analytics, to this project.
+export function assistantPrompt({ origin, siteId, noun, signup, extras, hosted }: { origin: string; siteId: string; noun: string; signup: string; extras: Extras; /** Somebody else runs it, so it is not a server of theirs. */ hosted?: boolean }): string {
+  return `Add FrondSight, our ${hosted ? "" : "self-hosted "}analytics, to this project.
 
 1. Put these two tags in the head of every page, in the place this framework uses for that:
 

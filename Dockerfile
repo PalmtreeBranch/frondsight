@@ -12,7 +12,7 @@ COPY --from=build /app/.next/standalone ./
 # The commands in scripts/frondsight.ts run straight from their source.
 COPY --from=build /app/lib ./lib
 COPY --from=build /app/scripts ./scripts
-RUN mkdir /data && chown node:node /data
+RUN mkdir -p /data/places && chown -R node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000

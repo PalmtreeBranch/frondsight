@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { numberEnv } from "../core/env.ts";
+import { hosted, numberEnv } from "../core/env.ts";
 import { PEER_HEADER, peersKnown } from "../core/peer.ts";
 import { isCloudflare } from "./cloudflare.ts";
 
@@ -19,29 +19,6 @@ export function parseUa(ua: string, width?: number) {
   return { os, browser, device };
 }
 
-let zones: Map<string, string> | undefined;
-/** Time zone to country, from the runtime's own region data. Zones shared by several countries stay unknown. */
-export function countryFromZone(zone: string | undefined): string | null {
-  if (!zone) return null;
-  if (!zones) {
-    zones = new Map();
-    const seen = new Map<string, number>();
-    const A = 65;
-    for (let i = 0; i < 26; i++) for (let j = 0; j < 26; j++) {
-      const code = String.fromCharCode(A + i, A + j);
-      let list: string[] | undefined;
-      try {
-        const locale = new Intl.Locale(`und-${code}`) as Intl.Locale & { getTimeZones?: () => string[]; timeZones?: string[] };
-        list = locale.getTimeZones?.() ?? locale.timeZones;
-      } catch { continue; }
-      for (const name of list ?? []) { zones.set(name, code); seen.set(name, (seen.get(name) ?? 0) + 1); }
-    }
-    for (const [name, count] of seen) if (count > 1) zones.delete(name);
-    for (const [name, code] of Object.entries({ "Europe/Stockholm": "SE", "Europe/Oslo": "NO", "Europe/Copenhagen": "DK", "Europe/Helsinki": "FI", "Europe/London": "GB", "Europe/Berlin": "DE", "Europe/Paris": "FR", "Europe/Madrid": "ES", "Europe/Rome": "IT", "Europe/Amsterdam": "NL", "Asia/Kolkata": "IN", "Asia/Calcutta": "IN" })) zones.set(name, code);
-  }
-  return zones.get(zone) ?? null;
-}
-
 export function countryFromHeaders(headers: Headers): string | null {
   for (const name of ["x-vercel-ip-country", "cf-ipcountry", "cloudfront-viewer-country", "x-country-code", "x-geo-country"]) {
     const value = headers.get(name)?.trim().toUpperCase();
@@ -57,18 +34,37 @@ const PRIVATE = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[0
 export const isPrivate = (ip: string) => PRIVATE.test(ip.replace(/^::ffff:(?=\d)/i, ""));
 let warned = false;
 
+/** Visitors whose address was said by the server of a customer, which passes their visits on. See `lib/through/path.ts`. */
+const behind = new WeakMap<Headers, string>();
 /**
- * The visitor's address. CLIENT_IP_HEADER names a header that your proxy always overwrites. Cloudflare has such a header,
- * and it counts by itself when the request came from one of Cloudflare's own addresses. Nobody else can use it.
+ * What is known of a visitor behind such a server: the name of the browser and the address, and nothing else that it sent along.
+ * Without an address the visitor is somebody at an address that nobody has, so at least no country is made up for them.
  */
-export function clientIp(headers: Headers): string {
-  const own = process.env.CLIENT_IP_HEADER?.trim();
-  if (own) { const ip = /^[a-z0-9-]+$/i.test(own) ? plainIp(headers.get(own)) : null; if (ip) return ip; }
-  const ip = throughProxies(headers);
-  return (isCloudflare(ip) && plainIp(headers.get("cf-connecting-ip"))) || ip;
+export function visitorBehind(headers: Headers, address: string | null | undefined): { headers: Headers; address: string | null } {
+  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null, browser = headers.get("user-agent");
+  if (browser) clean.set("user-agent", browser);
+  behind.set(clean, known ?? "0.0.0.0");
+  return { headers: clean, address: known };
 }
 
-const forwarded = (headers: Headers) => (headers.get("x-forwarded-for") || "").slice(0, 2_000).split(",").map(part => part.trim()).filter(Boolean);
+const named = (headers: Headers) => { const own = process.env.CLIENT_IP_HEADER?.trim() ?? ""; return /^[a-z0-9-]+$/i.test(own) ? plainIp(headers.get(own)) : null; };
+
+/**
+ * The visitor's address. CLIENT_IP_HEADER names a header that your proxy always overwrites. Cloudflare has such a header,
+ * and it counts by itself when the request came from one of Cloudflare's own addresses. The programs that anybody can run
+ * there come from the same addresses. They carry `cf-worker`, which they cannot take away.
+ */
+export function clientIp(headers: Headers): string {
+  const told = behind.get(headers); if (told) return told;
+  const own = named(headers); if (own) return own;
+  const ip = throughProxies(headers);
+  return (!headers.has("cf-worker") && isCloudflare(ip) && plainIp(headers.get("cf-connecting-ip"))) || ip;
+}
+/** The same for the limits that guard an account. A service stands behind Cloudflare only when CLIENT_IP_HEADER says so, so there nobody is believed because of where they come from. */
+export const guardedIp = (headers: Headers): string => (hosted() ? named(headers) ?? throughProxies(headers) : clientIp(headers));
+
+/** The end is what counts: every proxy adds what it saw behind whatever a visitor wrote, however long that is. */
+const forwarded = (headers: Headers) => (headers.get("x-forwarded-for") || "").slice(-2_000).split(",").map(part => part.trim()).filter(Boolean);
 
 /**
  * A visitor can write anything into X-Forwarded-For, so only the entries added by your own proxies count: TRUSTED_PROXY_HOPS

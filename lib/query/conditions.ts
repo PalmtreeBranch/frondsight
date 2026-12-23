@@ -42,15 +42,18 @@ export function humanEvent(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A page without the slash that many people write at its end. Pages are stored without it, see `scrubPath`. */
+export const bare = (page: string) => page.replace(/(.)\/+$/, "$1");
+
 export function conditionSql(condition: Condition, params: Params, alias = "e"): string {
   const parts: string[] = [];
   if (condition.page) {
     parts.push(`${alias}.name = '$pageview'`);
     if (condition.page.endsWith("*")) {
       const prefix = condition.page.slice(0, -1);
-      const bare = prefix.replace(/\/$/, "");
-      parts.push(`(starts_with(${alias}.path, ${params.add(prefix)})${prefix.endsWith("/") && bare ? ` or ${alias}.path = ${params.add(bare)}` : ""})`);
-    } else parts.push(`${alias}.path = ${params.add(condition.page)}`);
+      const itself = prefix.replace(/\/$/, "");
+      parts.push(`(starts_with(${alias}.path, ${params.add(prefix)})${prefix.endsWith("/") && itself ? ` or ${alias}.path = ${params.add(itself)}` : ""})`);
+    } else parts.push(`${alias}.path = ${params.add(bare(condition.page))}`);
   } else parts.push(`${alias}.name = ${params.add(condition.event)}`);
   for (const { key, op, value = "" } of condition.filters ?? []) {
     const field = `${alias}.props ->> ${params.add(key)}`;

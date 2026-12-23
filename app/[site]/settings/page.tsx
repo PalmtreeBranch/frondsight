@@ -1,3 +1,11 @@
+import { SingleVisits } from "@/components/settings/single-visits";
+import { ScoreSettings } from "@/components/settings/score";
+import { scoreOn } from "@/lib/insights/score.ts";
+import { ratingOf } from "@/lib/insights/shown.ts";
+import { isIP } from "node:net";
+import { Exclusions } from "@/components/settings/exclusions";
+import { clientIp, isPrivate } from "@/lib/ingest/client.ts";
+import { leftOutLately, writeLeftOut, type Why } from "@/lib/ingest/left-out.ts";
 import { domainToUnicode } from "node:url";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -8,57 +16,86 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { ConnectedApps, type AppRow } from "@/components/app/connected-apps";
 import { QueryTabs } from "@/components/app/controls";
 import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/install-guide";
-import { DeleteSite, DeliveryForm, Keys, PasswordForm, SiteForm, StripeForm, Team, type KeyRow } from "@/components/app/settings-forms";
-import { NoDatabase, SourceBuilder } from "@/components/app/source-builder";
-import { AnotherSource, SourceCard, type SourceRow } from "@/components/app/source-card";
-import { ConnectStripe, StripeCard, type StripeRow } from "@/components/app/stripe-card";
+import { ThroughSite } from "@/components/settings/through";
+import { passed, pathKey } from "@/lib/through/path.ts";
+import { LinkButton } from "@/components/app/link-button";
 import { cx, Page, Section, ui } from "@/components/app/ui";
-import { emailReady } from "@/lib/alerts/notify.ts";
-import { listKeys } from "@/lib/auth/keys.ts";
+import { BotsSettings } from "@/components/settings/bots";
+import { DatabaseSettings } from "@/components/settings/database";
+import { Keys, type KeyRow } from "@/components/settings/keys";
+import { NotificationSettings } from "@/components/settings/notifications";
+import { countingOf } from "@/lib/money/counted.ts";
+import { DeleteSite, SiteForm } from "@/components/settings/site";
+import { OtherPayments } from "@/components/settings/payments";
+import { Sharing } from "@/components/settings/sharing";
+import { Widgets } from "@/components/settings/widgets";
+import { LOOKS } from "@/lib/share/looks.ts";
+import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
+import { StripeSettings } from "@/components/settings/stripe";
+import { TeamSettings } from "@/components/settings/team";
+import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
-import type { Member } from "@/lib/auth/session.ts";
+import type { Insider } from "@/lib/auth/rights.ts";
+import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
-import { one, sql } from "@/lib/core/db.ts";
-import { decrypt } from "@/lib/core/secret.ts";
+import { askOne } from "@/lib/query/ask.ts";
+import { hosted } from "@/lib/core/env.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
-import { ago, count, dateTime } from "@/lib/format.ts";
+import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
 import { known } from "@/lib/query/known.ts";
-import { RIGHTS } from "@/lib/stripe/client.ts";
-import { keyPage, stripeState } from "@/lib/stripe/connect.ts";
-import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
-import { sourceNames } from "@/lib/sync/connection.ts";
-import { listSources, sourceStatus } from "@/lib/sync/run.ts";
+import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
+import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Stripe" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
 const FOR_VIEWERS = ["team", "install", "claude"];
+/** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
+const OWN_INSTALL = ["team", "server"];
+
+/** How many visits each list left out in the last week, in words. */
+const lately = async (siteId: string) => { const hits = await leftOutLately(siteId), words = (why: Why) => (hits[why] ? `Left out ${several(hits[why], "time")} in the last seven days.` : ""); return { paths: words("page"), addresses: words("address"), countries: words("country"), hosts: words("host") }; };
+
+/** What was made for the site's own website, with what each one shows. */
+async function WidgetSettings({ site, origin, now }: { site: Site; origin: string; now: number }) {
+  const [choices, widgets] = await Promise.all([choicesOf(site), listWidgets(site.id)]), label = (key: string) => choices.find(choice => choice.key === key)?.label;
+  return <Widgets siteId={site.id} site={site.name} origin={origin} choices={choices} widgets={widgets.map(({ id, name, wish, seen }) => ({ id, name, wish, text: `${[LOOKS[wish.look].label, wish.figures.map(label).filter(Boolean).join(", ")].filter(Boolean).join(": ")}. ${seen ? `Last seen ${ago(seen, now).toLowerCase()}, give or take an hour.` : "Nobody has seen it yet."}` }))} />;
+}
 
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin();
-  const tabs = editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
-  const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow & { kind: "read" | "write" } => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now) })) : [];
-  return <Page narrow title="Settings"><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
-    {tab === "site" && <><SiteForm key={site.id} events={(await known(site.id)).events} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days }} />
-      <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>Removes all of its data for good.</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
-    {tab === "install" && <Install siteId={site.id} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
-    {tab === "database" && <Database siteId={site.id} timezone={site.timezone} noun={site.account_noun} now={now} />}
-    {tab === "stripe" && <Stripe site={site} origin={origin} now={now} />}
+  const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin(), ownAddress = clientIp(await headers());
+  const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
+  const maker = (key: ApiKey) => (!hosted() || !key.created_by ? undefined : key.created_by === member.id ? "you" : key.maker ?? "somebody who has left");
+  const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
+  return <Page narrow title="Settings" lead={hosted() && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
+    {tab === "site" && <><SiteForm key={site.id} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
+      <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
+      <SingleVisits siteId={site.id} on={site.single_visits} />
+      <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
+      <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
+    {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
+    {tab === "database" && <DatabaseSettings site={site} member={member} />}
+    {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
+    {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
+    {tab === "bots" && <BotsSettings site={site} origin={origin} />}
+    {tab === "sharing" && <><Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
+      <WidgetSettings site={site} origin={origin} now={now} /></>}
     {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
-    {tab === "notifications" && <Section title="Where messages go" hint="Alerts, and a summary of last week on Monday morning."><DeliveryForm siteId={site.id} emails={site.alert_emails} weekly={site.weekly_summary} slack={!!site.slack_webhook_enc} unreadable={!!site.slack_webhook_enc && !decrypt(site.slack_webhook_enc)} emailReady={emailReady()} /></Section>}
-    {tab === "team" && <><Section title="People" hint="Everyone here can see every site of this install."><Team me={member.id} editable={editable} origin={origin} members={await sql("select id, email, role from frondsight.members order by created_at")} /></Section><Section title="Your password"><PasswordForm /></Section></>}
+    {tab === "notifications" && <NotificationSettings site={site} member={member} />}
+    {tab === "team" && <TeamSettings site={site} member={member} />}
     {tab === "server" && <Section title="This server" hint="What usually goes wrong when FrondSight is put online, looked up just now."><div className={ui.group}>{(await serverChecks(await headers())).map(check => <div key={check.name} className={ui.item}><div className={ui.itemText}><strong>{check.name}</strong><span className={ui.hint}>{check.text}</span></div>{check.state === "good" ? <Badge tone="success">Good</Badge> : check.state === "look" ? <Badge tone="warning">Look at this</Badge> : <Badge>Not set up</Badge>}</div>)}</div></Section>}
   </Page>;
 }
 
-async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Member; keys: KeyRow[]; now: number }) {
+async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Insider; keys: KeyRow[]; now: number }) {
   const editable = member.role === "admin", address = mcpAddress(origin), apps = (await listApps(siteId)).filter(app => editable || app.member_id === member.id);
   const rows = apps.map((app): AppRow => {
     const { host, local } = receiver(app.redirect_uri), title = local ? app.name || "An app on a computer" : host;
-    return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
+    return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : hosted() ? "every site of this workspace" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
   });
   return <>
     <Section title="Ask from Claude" hint="Claude can read every report here, so you can ask why a funnel drops instead of clicking through it. It can never change or send anything.">
@@ -76,81 +113,18 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
   </>;
 }
 
-async function Stripe({ site, origin, now }: { site: Site; origin: string; now: number }) {
-  const state = await stripeState(site.id), minutes = stripeMinutes(), page = keyPage(), rights = RIGHTS.map(right => right.name), noun = site.account_noun, other = state?.currencies.filter(code => code !== site.currency) ?? [];
-  const read = (stage: Stage) => (state!.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state!.stage) && !state!.counts[stage] ? null : state!.counts[stage] ?? 0);
-  const row: StripeRow | undefined = state && {
-    key: state.key, test: state.test, reading: !!state.stage, error: state.error,
-    said: state.stage ? "Reading everything since your first day" : `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"} and ${count(state.subscriptions)} running ${state.subscriptions === 1 ? "subscription" : "subscriptions"}. Asked ${ago(state.ok_at, now).toLowerCase()}, with the key that ends in ${state.key}.`,
-    lines: state.stage || !state.payments
-      ? [{ label: "Customers", count: read("customers"), note: "Only their ids" }, { label: "Subscriptions", count: read("subscriptions") }, { label: "Checkouts", count: read("checkouts") }, { label: "Invoices", count: read("invoices") }, { label: "Payments", count: read("charges") }, { label: "Refunds", count: read("refunds") }]
-      : [{ label: "Payments", count: state.payments }, { label: "Refunds", count: state.refunds }, { label: "Subscriptions", count: state.subscriptions + state.ended, note: `${count(state.subscriptions)} running, ${count(state.ended)} ended` }],
-  };
+async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
+  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
   return <>
-    <Section title="Stripe" hint={`Payments, refunds and subscriptions since your first day, and every ${minutes === 1 ? "minute" : `${minutes} minutes`} what is new. The key can only read, so nothing in Stripe can change. Names, emails and cards are never stored.`}>
-      {row ? <StripeCard siteId={site.id} state={row} keyPage={page} rights={rights} /> : <ConnectStripe siteId={site.id} keyPage={page} rights={rights} />}
-      {state && other.length > 0 && <Alert tone="warning" title={`Payments in ${new Intl.ListFormat("en").format(other)} are not added up`}>Reports count in {site.currency}, and amounts in another currency are left out rather than mixed. {!state.currencies.includes(site.currency) && <>If {other[0]} is what you sell in, make it the currency of this site <Link className={ui.link} href={`/${site.id}/settings`}>under Site</Link>.</>}</Alert>}
-      {state && !state.stage && state.without.length > 0 && <Alert tone="info" title="The key may not read customers">So a payment finds its {noun} only when the subscription or the checkout says whose it is. To let the customer say it too, set Customers to Read in Stripe, and paste the key once more.</Alert>}
-      {state && !state.stage && state.alone > 0 && <Alert tone="info" title={state.alone === state.payments ? `No payment has found its ${noun} yet` : `${count(state.alone)} of ${count(state.payments)} payments have not found their ${noun}`}>
-        They count as revenue, but nobody can tell which visit led to them. Write your own {noun} id on the customer in Stripe, in the metadata, as <span className={ui.code}>account_id</span>. Earlier payments of that customer follow by themselves.</Alert>}
-    </Section>
-    <Webhook site={site} origin={origin} now={now} connected={!!state} />
-  </>;
-}
-
-/** The second way. It says at once when something was paid, and knows nothing of what happened before. */
-async function Webhook({ site, origin, now, connected }: { site: Site; origin: string; now: number; connected: boolean }) {
-  const saved = site.stripe_secret_enc;
-  return <Section title="Webhook" hint={connected ? "Only needed when half an hour is too long to wait for a payment. Next to the key, nothing counts twice." : "Tells about each payment the moment it happens, but nothing from before, and nothing about recurring revenue. The key above does both."}>
-    {await heardFrom(site.id, saved, now)}
-    <details open={!!saved || undefined}><summary className={ui.link}>{saved ? "How it is set up" : "Set up a webhook"}</summary><div className={ui.stack}>
-      <ol className={cx(ui.card, ui.numbered)}>
-        <li>Open <a className={ui.link} href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noreferrer">Webhooks</a> in Stripe and create an event destination for your own account.</li>
-        <li>Take <strong>Snapshot</strong> as the payload format. Stripe suggests Thin, which holds no amounts. Then choose these events:<CodeBlock language="text" filename="Events" code={"invoice.paid\ncheckout.session.completed\ncheckout.session.async_payment_succeeded\ncharge.refunded\ncustomer.created\ncustomer.updated"} /></li>
-        <li>Choose <strong>Webhook endpoint</strong> and give it this address. Stripe has to be able to reach it, so one on your own computer does not work:<CodeBlock language="text" filename="Endpoint URL" code={`${origin}/api/stripe/${site.id}`} /></li>
-        <li>Stripe now shows a signing secret. Paste it below.</li>
-      </ol>
-      {!connected && <p className={ui.hint}>Write your own {site.account_noun} id in the metadata as <span className={ui.code}>account_id</span>, on the customer, the subscription or the checkout. That is how a payment finds its {site.account_noun}. Payments from a form of your own, without a checkout or an invoice, are left out here, and read with the key.</p>}
-      <StripeForm siteId={site.id} saved={!!saved} /></div></details>
-  </Section>;
-}
-
-/** Whether the webhook has been heard from. A test payment that is left out on purpose should not look like a broken connection. */
-async function heardFrom(siteId: string, saved: string | null, now: number) {
-  if (!saved) return null;
-  if (!decrypt(saved)) return <Alert tone="danger" title="The saved secret cannot be read any more">APP_SECRET on the server is not the one it was saved with. Until you paste the signing secret again, payments are turned away.</Alert>;
-  const [[live], [test], [thin]] = await Promise.all([signals(siteId, "stripe_live"), signals(siteId, "stripe_test"), signals(siteId, "stripe_thin")]);
-  if (thin && ![live, test].some(other => other && other.last_at > thin.last_at)) return <Alert tone="danger" title="Stripe sends a format without amounts">The endpoint in Stripe has the payload format Thin, so no payment is counted. Make a new one with Snapshot and paste its signing secret here.</Alert>;
-  return <>
-    {live ? <Alert tone="success" title="The webhook works">Last heard from: {ago(live.last_at, now).toLowerCase()}.</Alert> : !test && <Alert tone="info" title="Nothing from Stripe in the last seven days">It speaks up when a payment comes in. To try it before that, set it up in a Stripe sandbox first and pay with a test card.</Alert>}
-    {test && <Alert tone={live ? "info" : "success"} title={live ? "Test payments are left out" : "The connection works"}>{live ? "" : "Stripe has only sent test events so far. "}Test payments never count as revenue.</Alert>}
-  </>;
-}
-
-async function Install({ siteId, origin, signup, noun, keys, editable }: { siteId: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([one("select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
-  return <>
-    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 3 KB."}>
+    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
-      <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{!seen!.n && <InstallStatus siteId={siteId} origin={origin} editable={editable} />}
+      <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}
       <p className={ui.hint}>To leave your own visits out, open your site once with <span className={ui.code}>?frondsight=ignore</span> after the address, in every browser you use. <span className={ui.code}>?frondsight=count</span> brings them back.</p></Section>
+    {editable && <Section title="Through your own site" hint="Many ad blockers stop a script that comes from another domain. When your own site passes it on, the visits that are missing today are counted.">
+      <details><summary className={ui.link}>Show how</summary><ThroughSite siteId={siteId} target={`${origin}/p/${pathKey(siteId)}`} last={passed(siteId)} now={Date.now()} /></details></Section>}
     <Section title={`Tell it who the ${noun} is`} hint="Use the ids from your own database. Never send names, emails or phone numbers."><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("track", "report_exported", { format: "pdf" });`} /><CodeBlock language="js" filename="On sign-out" code={`frondsight("reset");`} /></Section>
     <Section title="Leads" hint="A form that is sent, a demo that is booked, a phone number that is tapped."><p>Mark those places with one attribute, and see which visits bring them and which of them become customers. <Link className={ui.link} href={`/${siteId}/leads?view=setup`}>Get the tag</Link></p></Section>
     <Section title="From your server" hint="The most reliable way to record what matters: no ad blocker or closed tab can lose it."><Keys siteId={siteId} keys={keys} kind="write" origin={origin} editable={editable} />
       <CodeBlock language="js" filename="analytics.mjs" code={`// Copy ${origin}/sdk/frondsight.mjs into your project\nimport { createFrondSight } from "./frondsight.mjs";\n\nexport const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key: process.env.FRONDSIGHT_WRITE_KEY });\n\nanalytics.track("${signup}", { accountId: org.id, userId: user.id });\nawait analytics.flush(); // before a serverless function returns`} /></Section>
   </>;
-}
-
-async function Database({ siteId, timezone, noun, now }: { siteId: string; timezone: string; noun: string; now: number }) {
-  const [sources, streams] = await Promise.all([listSources(siteId), sourceStatus(siteId)]), variables = sourceNames(), words = { noun, nouns: plural(noun), timezone };
-  const rows = sources.map((source): SourceRow => {
-    const started = source.last_started_at?.getTime() ?? 0, read = source.last_ok_at?.getTime() ?? 0, reading = source.enabled && !source.last_error && (!read || (started > read && now - started < 30 * 60_000));
-    return { id: source.id, name: source.name, url_env: source.url_env, mapping: source.mapping, enabled: source.enabled, reading, error: source.last_error, warnings: source.warnings, rows: Object.fromEntries(streams.filter(row => row.source_id === source.id).map(row => [row.stream, row.rows_synced])),
-      state: reading ? (read ? "Reading now" : "Reading for the first time") : read ? `Last read ${ago(source.last_ok_at, now).toLowerCase()}, ${dateTime(source.last_ok_at!, timezone)}` : "Not read yet" };
-  });
-  const unused = variables.filter(name => !sources.some(source => source.url_env === name));
-  return <Section title="Read from your own Postgres" hint="What already happened in your product becomes history here, without changing your code. The connection only reads.">
-    {rows.map(source => <SourceCard key={source.id} {...words} siteId={siteId} source={source} variables={variables} />)}
-    {rows.length === 0 ? (variables.length ? <SourceBuilder {...words} siteId={siteId} variables={variables} /> : <NoDatabase />) : unused.length > 0 && <AnotherSource key={rows.length} {...words} siteId={siteId} variables={unused} />}
-  </Section>;
 }

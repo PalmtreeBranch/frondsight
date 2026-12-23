@@ -1,0 +1,133 @@
+/** Connecting a company that takes payments, other than Stripe: the key is tried, kept encrypted, and what it brings is read in the background. */
+import { isPublic } from "../checks.ts";
+import { runSoon } from "../chores/soon.ts";
+import { one, sql, type Queryable } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
+import { decrypt, encrypt, randomToken } from "../core/secret.ts";
+import { siteById, type Site } from "../core/sites.ts";
+import { dropEvents } from "../ingest/event.ts";
+import { limitKey, limits } from "../ingest/ratelimit.ts";
+import { dropSubscriptions } from "../ingest/subscriptions.ts";
+import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
+import { providerBy } from "./all.ts";
+import { customerOf } from "./common.ts";
+import { fromProvider, PAYMENTS } from "./names.ts";
+import type { Link, Made, Other, PaymentProvider } from "./types.ts";
+
+/** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
+export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number }
+export interface Connection {
+  id: string; site_id: string; provider: Other; name: string | null; key_enc: string | null; key_end: string | null; key_until: Date | null; secret_enc: string | null; settings: Record<string, string>; test: boolean;
+  connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[]; /** `past` while everything since the first day is read, `settle` while the past of subscriptions is put together, null after that. */ stage: "past" | "settle" | null;
+  after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[];
+}
+export const connections = (siteId: string) => sql<Connection>("select * from frondsight.payment_connections where site_id = $1 order by connected_at", [siteId]);
+export const connection = (siteId: string, provider: Other) => one<Connection>("select * from frondsight.payment_connections where site_id = $1 and provider = $2", [siteId, provider]);
+
+/** The keys of a connection, open. Null when they cannot be read any more, because APP_SECRET is another one. */
+export function linkOf({ key_enc, secret_enc, settings, test }: Pick<Connection, "key_enc" | "secret_enc" | "settings" | "test">): Link | null {
+  const key = key_enc && decrypt(key_enc);
+  return key ? { key, secret: secret_enc && decrypt(secret_enc), settings, test } : null;
+}
+/** Where a provider sends its messages. */
+export const hookAddress = (origin: string, siteId: string, provider: Other) => `${origin}/api/payments/${encodeURIComponent(siteId)}/${provider}`;
+
+/** Subscriptions go, because nobody would say any more when one ends. Payments stay, unless they were only for trying out. */
+async function forget(db: Queryable, siteId: string, provider: Other, all: boolean) {
+  const ids = (await db.query("select id from frondsight.subscriptions where site_id = $1 and source = $2", [siteId, provider])).rows.map(row => row.id as string);
+  for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
+  if (!all) return;
+  await dropEvents(db, "site_id = $1 and source = $2", [siteId, provider]);
+  tallyRoom(db, -(await db.query(`delete from frondsight.stripe_customers where site_id = $1 and made_by is null and starts_with(customer_id, $2) returning ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")])).rows.reduce((sum, row) => sum + row.bytes, 0));
+}
+const known = (id: unknown): PaymentProvider => { const provider = providerBy(id); if (!provider) throw new Error("There is no payment provider by that name."); return provider; };
+/** How long somebody waits for the answer whether a key is good. */
+const PATIENCE = 20_000;
+
+/** Takes our web address away over there. Whoever cannot be reached sends to an address that says no from now on. */
+async function unhook(provider: PaymentProvider, row: Connection | undefined) {
+  const link = row?.counts.hook && linkOf(row);
+  if (link) await provider.hook.drop?.(link, row.counts.hook!).catch(() => {});
+}
+
+/** Tries a key and keeps it. What it brings in is read afterwards, by `readProviders`. `origin` is the address of this install. */
+export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string, origin: string): Promise<void> {
+  const provider = known(id), site = await siteById(siteId, true), typed = Object.fromEntries(provider.fields.map(({ name }) => [name, String(given[name] ?? "").trim().slice(0, 500)])), wrong = provider.wrong(typed);
+  if (wrong) throw new Error(wrong);
+  if (!site) throw new Error("This site no longer exists.");
+  if (hosted()) {
+    // A full month may still connect. The read says itself that it waits.
+    const no = await refusal(site, "payments");
+    if (no && no.reason !== "full") throw new Error(no.text);
+    if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
+  }
+  const end = AbortSignal.timeout(PATIENCE), checked = await provider.check(typed, { signal: end }).catch(error => { throw end.aborted ? new Error(`${provider.name} did not answer in time. Try again in a moment.`) : error; });
+  const { link } = checked, before = await connection(site.id, provider.id);
+  if (link.test && !before?.test && (before || await one("select 1 from frondsight.events where site_id = $1 and source = $2 limit 1", [site.id, provider.id])))
+    throw new Error("This key is for a sandbox, and this site already has real payments. Add another site for trying things out, and paste it there.");
+  // A new key for the same shop goes on where the old one stopped. One for another shop starts at the beginning.
+  const same = !!before && !!checked.shop && before.counts.shop === checked.shop && before.test === link.test, out = isPublic(origin);
+  await unhook(provider, before);
+  let made: Made | undefined;
+  // Payments are read with the key as well, so a web address that could not be made is no reason to refuse it.
+  if (provider.hook.make && (out || provider.hook.queue)) made = await provider.hook.make(link, out ? hookAddress(origin, site.id, provider.id) : null).catch(() => undefined);
+  const secret = made?.secret ?? link.secret ?? (provider.hook.ours ? (before?.secret_enc && decrypt(before.secret_enc)) || randomToken() : null), shop = checked.shop ?? made?.shop, counts: Counts = { ...(shop ? { shop } : {}), ...(made ? { hook: made.id } : {}) };
+  await storing(site, async db => {
+    const now = (await db.query("select * from frondsight.payment_connections where site_id = $1 and provider = $2 for update", [site.id, provider.id])).rows[0] as Connection | undefined;
+    if (now && !same) await forget(db, site.id, provider.id, now.test);
+    await db.query(
+      `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()))
+       on conflict (site_id, provider) do update set name = excluded.name, key_enc = excluded.key_enc, key_end = excluded.key_end, key_until = excluded.key_until, settings = excluded.settings, test = excluded.test, without = excluded.without, created_by = excluded.created_by,
+         connected_at = greatest(date_trunc('milliseconds', now()), c.connected_at + interval '1 millisecond'), asked_at = null, error = null,
+         ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}'"}`,
+      [site.id, provider.id, checked.name, encrypt(link.key), link.key.slice(-4), checked.until, secret ? encrypt(secret) : null, JSON.stringify({ ...link.settings, ...made?.settings }), link.test, checked.without, JSON.stringify(counts), by]);
+  }, { slow: true, together: true });
+  await runSoon(PAYMENTS, site.id);
+}
+
+/** Payments stay, except the ones from a sandbox. */
+export async function disconnectProvider(siteId: string, id: unknown): Promise<void> {
+  const provider = known(id), site = await siteById(siteId, true);
+  if (!site) return;
+  await unhook(provider, await connection(site.id, provider.id));
+  await storing(site, async db => {
+    const row = (await db.query("delete from frondsight.payment_connections where site_id = $1 and provider = $2 returning *", [site.id, provider.id])).rows[0] as Connection | undefined;
+    if (row) await forget(db, site.id, provider.id, row.test);
+  }, { slow: true, together: true });
+}
+
+/** Has it asked as soon as somebody is free, also when it failed and should wait. */
+export async function askProviderSoon(siteId: string, id: unknown): Promise<void> {
+  if (await one("update frondsight.payment_connections set asked_at = null, counts = counts - 'next' where site_id = $1 and provider = $2 returning 1", [siteId, known(id).id])) await runSoon(PAYMENTS, siteId);
+}
+
+/** What the messages are signed with, pasted by a person. Without one they are turned away. */
+export async function saveHookSecret(siteId: string, id: unknown, given: string): Promise<void> {
+  const provider = known(id), secret = given.trim();
+  if (secret && (secret.length < 8 || secret.length > 300 || /\s/.test(secret))) throw new Error("This does not look like a signing secret. Copy all of it, without spaces.");
+  if (provider.hook.ours) throw new Error(`${provider.name} takes the secret that stands here, and gives none of its own.`);
+  if (!(await one("update frondsight.payment_connections set secret_enc = $3, heard = '{}', counts = counts - 'messages' where site_id = $1 and provider = $2 returning 1", [siteId, provider.id, secret ? encrypt(secret) : null]))) throw new Error(`${provider.name} is not connected any more.`);
+}
+
+export interface ProviderState {
+  provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; reading: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
+  asked: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows whose they are. */ alone: number; subscriptions: number; ended: number;
+  /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
+}
+export async function providerStates(site: Site): Promise<ProviderState[]> {
+  const rows = await connections(site.id);
+  if (!rows.length) return [];
+  const [sums, subs, no] = await Promise.all([
+    sql<{ source: Other; payments: number; refunds: number; alone: number }>(`select e.source, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and e.account_id is null)::int as alone from frondsight.events e where e.site_id = $1 and ${fromProvider("e")} group by e.source`, [site.id]),
+    sql<{ source: Other; running: number; ended: number }>("select source, count(*) filter (where status <> 'ended')::int as running, count(*) filter (where status = 'ended')::int as ended from frondsight.subscriptions where site_id = $1 group by source", [site.id]),
+    hosted() ? refusal(site, "payments") : undefined,
+  ]);
+  return rows.map(row => {
+    const sum = sums.find(item => item.source === row.provider), sub = subs.find(item => item.source === row.provider), secret = row.secret_enc && decrypt(row.secret_enc);
+    return {
+      provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, without: row.without,
+      payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, alone: sum?.alone ?? 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
+      hook: row.secret_enc && !secret ? "broken" : row.counts.hook ? "made" : secret ? "set" : "none", secret: providerBy(row.provider)?.hook.ours ? secret : null, messages: row.counts.messages ?? 0, heard: row.heard_at,
+    };
+  });
+}

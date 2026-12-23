@@ -111,6 +111,22 @@ export const KINDS: Kind[] = ["accounts", "subscriptions", "events", "leads"];
 export const lineKey = (source: string, name = "") => `y:${source}:${name && `${name}:`}`;
 export const linesOf = (mapping: Mapping | undefined): Line[] => KINDS.flatMap(kind => (mapping?.[kind] ?? []).map(stream => ({ kind, stream }) as Line));
 
+type Dated = EventStream | LeadStream;
+const isStart = ({ time }: Dated, { column, op, value }: Where) => column === time && op === "gt" && /^\d{4}-\d\d-\d\d$/.test(String(value));
+/** The first day, such as "2026-01-31", from which all events and leads are read. Null when one of them is read from its beginning. */
+export function startOf(mapping: Mapping): string | null {
+  const starts = [...(mapping.events ?? []), ...(mapping.leads ?? [])].map(line => String(line.where?.find(item => isStart(line, item))?.value ?? "")).sort();
+  return starts[0] || null;
+}
+/** Reads events and leads from a day on, as a condition of each line, in place of an earlier start. With null they are read from their beginning. */
+export function startFrom(mapping: Mapping, day: string | null): Mapping {
+  const from = <T extends Dated>(line: T): T => {
+    const { where = [], ...rest } = line, left = [...where.filter(item => !isStart(line, item)), ...(day ? [{ column: line.time, op: "gt", value: day }] : [])];
+    return { ...rest, ...(left.length ? { where: left } : {}) } as T;
+  };
+  return { ...mapping, ...(mapping.events ? { events: mapping.events.map(from) } : {}), ...(mapping.leads ? { leads: mapping.leads.map(from) } : {}) };
+}
+
 const fail = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
 const OPS: WhereOp[] = ["eq", "neq", "in", "not_in", "is_null", "not_null", "gt", "lt"];

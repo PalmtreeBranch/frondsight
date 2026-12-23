@@ -130,6 +130,9 @@ describe("what goes together with finishing", () => {
     const funnel = shape([{ page: "/" }], { entity: "mixed" }), { progress } = await runFunnel(site, funnel, range, undefined, now), next = await doneAfter(site, funnel, reachedStep(progress, 0));
     expect(next.map(item => [item.label, item.count]).sort()).toEqual([["Signup", 1], ["Viewed /app", 1], ["Viewed /blog/one", 1], ["Viewed /pricing", 1]]);
     expect((await doneAfter(site, { ...funnel, steps: [{ page: "/*" }] }, reachedStep(progress, 0))).map(item => item.label)).toEqual(["Signup"]);
+    // Many people write a slash at the end. Pages are stored without it.
+    const slash = { ...funnel, steps: [{ page: "/" }, { page: "/pricing/" }] }; expect((await runFunnel(site, slash, range, undefined, now)).steps.map(step => step.count)).toEqual([2, 1]);
+    expect((await doneAfter(site, slash, reachedStep(progress, 0))).map(item => item.label).sort()).toEqual(["Signup", "Viewed /app", "Viewed /blog/one"]);
   });
 
   it("counts a difference in standard errors", () => {

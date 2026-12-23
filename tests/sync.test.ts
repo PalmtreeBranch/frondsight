@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { admin, makeSite, reset, sql, stop } from "./helpers.ts";
+import { admin, makeSite, own, reset, sql, stop } from "./helpers.ts";
 import { checkSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 import { syncSource } from "../lib/sync/run.ts";
 
-/** A role belongs to the whole server, so the tests use one of their own. */
-const ROLE = "frondsight_test_reader";
+/** Looks like the user that FrondSight makes for itself. */
+const ROLE = own("frondsight_reader");
 
 const mapping = parseMapping({
   accounts: [
@@ -27,12 +27,12 @@ beforeAll(async () => {
     create table shop.milestones (id uuid primary key default gen_random_uuid(), org_id text, name text, note text, occurred_at timestamptz, observed_at timestamptz);
     create table shop.invoices (id int primary key, org_id text, method text, ore int, paid_at timestamptz, updated_at timestamptz);
     alter table shop.milestones enable row level security;`);
-  await admin("do $$ begin if exists (select 1 from pg_roles where rolname = 'frondsight_test_reader') then execute 'drop owned by frondsight_test_reader'; execute 'drop role frondsight_test_reader'; end if; end $$");
-  const url = new URL(process.env.TEST_DATABASE_URL!); url.username = "frondsight_test_reader"; url.password = "secret";
+  await admin(`do $$ begin if exists (select 1 from pg_roles where rolname = '${ROLE}') then execute 'drop owned by ${ROLE}'; execute 'drop role ${ROLE}'; end if; end $$`);
+  const url = new URL(process.env.TEST_DATABASE_URL!); url.username = ROLE; url.password = "secret";
   process.env.SOURCE_TEST_URL = url.href;
 });
 beforeEach(async () => { await reset(); await admin("truncate shop.orgs, shop.attribution, shop.milestones, shop.invoices"); });
-afterAll(async () => { await admin("drop owned by frondsight_test_reader; drop role frondsight_test_reader; drop schema shop cascade"); await stop(); });
+afterAll(async () => { await admin(`drop owned by ${ROLE}; drop role ${ROLE}; drop schema shop cascade`); await stop(); });
 
 const setup = async () => { await makeSite(); return (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Shop', 'SOURCE_TEST_URL', $1) returning id", [JSON.stringify(mapping)]))[0].id as string; };
 
@@ -102,7 +102,7 @@ it("respects an account you excluded by hand, and reports a broken source withou
   await syncSource(id);
   expect((await sql("select excluded, props from frondsight.accounts where id = 'o1'"))[0]).toEqual({ excluded: true, props: { seats: 9 } });
   const good = process.env.SOURCE_TEST_URL!;
-  process.env.SOURCE_TEST_URL = good.replace("frondsight_test_reader:secret", "nobody_here:hunter2");
+  process.env.SOURCE_TEST_URL = good.replace(`${ROLE}:secret`, "nobody_here:hunter2");
   const broken = await syncSource(id);
   process.env.SOURCE_TEST_URL = good;
   expect(broken.error).toBeTruthy();

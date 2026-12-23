@@ -1,0 +1,151 @@
+# FrondSight as a service with many customers, on one server. ./service.sh starts it, and docs/service.md explains it.
+name: frondsight-service
+
+x-service: &service
+  restart: unless-stopped
+  # Docker keeps every line of a log for ever, unless it is told how much is enough.
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+x-app: &app
+  <<: *service
+  image: ${COMPOSE_PROJECT_NAME}-app
+  env_file: .env
+  depends_on:
+    db: { condition: service_healthy }
+  # The image has a volume there. With APP_SECRET set, nothing is ever written to it.
+  tmpfs: /data
+  healthcheck: { start_period: 2m, start_interval: 1s }
+  stop_grace_period: 70s
+
+x-settings: &settings
+  HOSTED: "on"
+  PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
+  APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
+  DATABASE_HOST: db
+  DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+  BACKUP_DAYS: ${BACKUP_DAYS:-35}
+  # Regions and cities. The worker fetches their file once a month, and web only reads it.
+  PLACES: ${PLACES:-dbip}
+  # Node takes half of the memory by itself, and a download of a large site needs more.
+  NODE_OPTIONS: --max-old-space-size-percentage=75
+  # Whoever gets into the app must not get at the backups as well.
+  BACKUP_KEY: ""
+  BACKUP_S3_KEY: ""
+  BACKUP_S3_SECRET: ""
+
+x-backups: &backups
+  PGBACKREST_STANZA: main
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/data
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /${BACKUP_S3_FOLDER:-frondsight}
+  PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?Set BACKUP_S3_ENDPOINT in .env}
+  PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION:?Set BACKUP_S3_REGION in .env}
+  PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET:?Set BACKUP_S3_BUCKET in .env}
+  PGBACKREST_REPO1_S3_KEY: ${BACKUP_S3_KEY:?Set BACKUP_S3_KEY in .env}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${BACKUP_S3_SECRET:?Set BACKUP_S3_SECRET in .env}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${BACKUP_S3_STYLE:-path}
+  PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+  PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_KEY:?Set BACKUP_KEY in .env}
+  # Small files go together into one, and of large ones only the parts that changed.
+  PGBACKREST_REPO1_BUNDLE: "y"
+  PGBACKREST_REPO1_BLOCK: "y"
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_PROCESS_MAX: "2"
+  PGBACKREST_START_FAST: "y"
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_LOG_LEVEL_CONSOLE: warn
+
+services:
+  # Shows the pages, and takes in what the customers' sites send.
+  web:
+    <<: *app
+    build: ../..
+    environment: { <<: *settings, SCHEDULER: "off" }
+    volumes: ["places:/data/places:ro"]
+    mem_limit: ${WEB_MEMORY:-2g}
+
+  # Reads databases and Stripe, sends alerts, and looks after the workspaces and this server.
+  worker:
+    <<: *app
+    environment: *settings
+    volumes:
+      # To see how full the disk of the database is. What lies on it belongs to another user and stays closed.
+      - db:/disk:ro
+      - places:/data/places
+    mem_limit: ${WORKER_MEMORY:-1500m}
+
+  db:
+    <<: *service
+    build: postgres
+    image: ${COMPOSE_PROJECT_NAME}-db
+    command:
+      - postgres
+      - -cshared_buffers=${DB_BUFFERS:-1GB}
+      - -ceffective_cache_size=${DB_CACHE:-2GB}
+      - -ceffective_io_concurrency=200
+      - -crandom_page_cost=1.1
+      - -cwal_compression=lz4
+      # Tidies up a table after every 50th row that is new or gone, and not after every fifth. The large ones never got their turn.
+      - -cautovacuum_vacuum_scale_factor=0.02
+      - -cautovacuum_vacuum_insert_scale_factor=0.02
+      - -cautovacuum_analyze_scale_factor=0.02
+      # An error stands in the log without the row it was about.
+      - -clog_error_verbosity=terse
+      # What is written goes to the storage for the backups, after five minutes at the latest.
+      - -carchive_mode=${DB_ARCHIVE:-on}
+      - -carchive_command=pgbackrest archive-push %p
+      - -carchive_timeout=300
+    environment:
+      <<: *backups
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # With checksums, a backup notices a broken disk. And the order of texts is that of Postgres, which no update of the system changes.
+      POSTGRES_INITDB_ARGS: --data-checksums --locale-provider=builtin --locale=C.UTF-8
+    volumes: &files
+      - db:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    shm_size: 1g
+    mem_limit: ${DB_MEMORY:-3g}
+    # Before it ends, it writes down what it still holds in memory.
+    stop_grace_period: 3m
+    healthcheck:
+      # Over the network, because on the very first start it answers through the socket for a moment, and then starts again.
+      test: ["CMD", "pg_isready", "-qh", "127.0.0.1", "-U", "frondsight"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10m
+      start_interval: 1s
+
+  # Makes a backup every night and a whole one every week.
+  backup:
+    <<: *service
+    image: ${COMPOSE_PROJECT_NAME}-db
+    entrypoint: backup
+    user: postgres
+    environment:
+      <<: *backups
+      PGBACKREST_LOG_LEVEL_CONSOLE: info
+      BACKUP_DAYS: ${BACKUP_DAYS:-35}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+    volumes: *files
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 1g
+
+  # Gets the certificate, and holds what comes in while the app restarts.
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    environment: { DOMAIN: "${DOMAIN}" }
+    # Over IPv6, Docker hides who is visiting, and everybody would count as one visitor. So this answers on IPv4 only, and
+    # a browser that tried IPv6 first goes on to that by itself.
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy:/data
+    mem_limit: 512m
+
+volumes:
+  db:
+  places:
+  socket:
+  caddy:

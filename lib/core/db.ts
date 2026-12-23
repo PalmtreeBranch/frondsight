@@ -1,6 +1,6 @@
 import pg from "pg";
 import { connect, travelsOpen, waysTo } from "./connect.ts";
-import { numberEnv } from "./env.ts";
+import { hosted, numberEnv } from "./env.ts";
 import { migrations } from "./migrations.ts";
 
 /** int8 and numeric come back as numbers here: every value we store is far below 2^53. */
@@ -23,6 +23,9 @@ const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
  */
 const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
+/** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). */
+export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", 10, 1, 200);
+
 export function pool(): pg.Pool {
   if (holder.__frondsightPool) return holder.__frondsightPool;
   const { DATABASE_URL, DATABASE_HOST, DATABASE_PASSWORD } = process.env;
@@ -30,7 +33,7 @@ export function pool(): pg.Pool {
   const created = new pg.Pool({
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
-    max: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
+    max: poolSize(), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
     ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
   });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
@@ -83,13 +86,35 @@ export async function gatherStatistics(tables?: string[]): Promise<void> {
   } catch (error) { console.warn("[frondsight] the database did not gather its statistics, so pages can be slow at first:", error instanceof Error ? error.message : error); }
 }
 
+/** What grows with every visitor, and how many rows of a site are too many to be taken for none. */
+const GROWING = ["events", "sessions", "accounts", "users", "leads"], MANY = 5_000;
+/**
+ * Postgres looks again by itself when a tenth of a table is new. Until then it takes a site that is new among many others for
+ * an empty one and compares each of its visits with each of its events, so its pages give up after a minute. This asks what
+ * Postgres believes, which costs next to nothing, and lets it look again only where that is far from true.
+ */
+export async function getToKnow(siteId: string): Promise<void> {
+  const unknown: string[] = [];
+  for (const name of GROWING) {
+    const [{ "QUERY PLAN": [{ Plan: plan }] }] = await sql(`explain (format json) select 1 from frondsight.${name} where site_id = $1`, [siteId]);
+    if (plan["Plan Rows"] < MANY / 10 && (await one(`select count(*) as n from (select 1 from frondsight.${name} where site_id = $1 limit ${MANY}) found`, [siteId]))!.n === MANY) unknown.push(name);
+  }
+  if (unknown.length) await gatherStatistics(unknown);
+}
+
 /** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */
 const plain = (values: unknown[]) => values.map(value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "") : value));
+
+/** Postgres quotes the row that did not fit. On a hosted install that is a customer's data, and an error ends up in a log. */
+function withoutRow(error: unknown): never {
+  if (hosted() && error instanceof Error) { delete (error as pg.DatabaseError).detail; delete (error as pg.DatabaseError).where; }
+  throw error;
+}
 
 export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
   await ready();
   if (holder.__frondsightPooler) return (await tx(db => db.query(text, values))).rows as T[];
-  return (await pool().query(text, plain(values))).rows as T[];
+  return (await pool().query(text, plain(values)).catch(withoutRow)).rows as T[];
 }
 
 export async function one<T = Row>(text: string, values: unknown[] = []): Promise<T | undefined> {
@@ -97,55 +122,84 @@ export async function one<T = Row>(text: string, values: unknown[] = []): Promis
 }
 
 const RETRY = new Set(["40P01", "40001"]);
-
-/**
- * Runs `run` in a transaction. When two transactions wait for each other, Postgres stops one of them, and that one is simply
- * run again, so `run` must not keep anything from an earlier try. `slow` is for work on a whole table.
- */
-export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> {
-  await ready();
+/** When two transactions wait for each other, Postgres stops one of them. That one is simply run again. */
+async function again<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const client = await pool().connect();
-    let broken: Error | undefined;
-    try {
-      await client.query(begin(options.slow));
-      const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig) });
-      await client.query("commit");
-      return result;
-    } catch (error) {
-      await client.query("rollback").catch((failed: Error) => { broken = failed; });
-      if (attempt >= 3 || !RETRY.has((error as { code?: string })?.code ?? "")) throw error;
-    } finally {
-      // A connection that could not roll back is closed instead of being handed to the next request.
-      client.release(broken);
-    }
+    try { return await run(); }
+    catch (error) { if (attempt >= 3 || !RETRY.has((error as { code?: string })?.code ?? "")) withoutRow(error); }
     await new Promise(resolve => setTimeout(resolve, 20 * 2 ** attempt * (1 + Math.random())));
   }
 }
 
-export async function migrate(): Promise<void> {
+/**
+ * A connection out of the pool, for a while. When it is lost, whoever waits for an answer is told. Then it says so once more
+ * to everybody who listens, and in Node an error that nobody listens to can end the process.
+ */
+async function lend<T>(run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool().connect();
-  try {
-    await client.query(begin(true));
-    // Two containers starting together must not both create the schema.
-    await client.query("select pg_advisory_xact_lock(718203991)");
-    // A restricted role may own the schema without the right to create one, so look first.
-    const exists = await client.query("select 1 from pg_namespace where nspname = 'frondsight'");
-    if (!exists.rowCount) await client.query("create schema frondsight");
-    await client.query("create table if not exists frondsight.migrations (id text primary key, ran_at timestamptz not null default now())");
-    const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id));
-    for (const migration of migrations) {
-      if (done.has(migration.id)) continue;
-      await client.query({ text: migration.sql, query_timeout: SLOW_LIMIT } as pg.QueryConfig);
-      await client.query("insert into frondsight.migrations (id) values ($1)", [migration.id]);
-    }
-    await client.query("commit");
-  } catch (error) {
-    await client.query("rollback").catch(() => {});
+  let broken: Error | undefined;
+  const lost = (error: Error) => { broken ??= error; };
+  client.on("error", lost);
+  try { return await run(client); }
+  catch (error) {
+    await client.query("rollback").catch(lost);
     throw error;
   } finally {
-    client.release();
+    // A connection that could not roll back is closed instead of being handed to the next request.
+    client.release(broken);
+    if (!broken) client.off("error", lost);
   }
+}
+
+/** Runs `run` in a transaction, and once more after a deadlock, so `run` must not keep anything from an earlier try. `slow` is for work on a whole table. */
+export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> {
+  await ready();
+  return again(() => lend(async client => {
+    await client.query(begin(options.slow));
+    const result = await run({ query: (text, values = []) => client.query({ text, values: plain(values), ...(options.slow ? { query_timeout: SLOW_LIMIT + 5_000 } : {}) } as pg.QueryConfig).catch(withoutRow) });
+    await client.query("commit");
+    return result;
+  }));
+}
+
+/**
+ * The tables of a visit, in the order in which it takes them. Whoever changes several of them takes them all at once and in the
+ * same order, or the two wait for each other. No migration makes an index on one of them (indexes.ts).
+ */
+const VISIT = ["erased", "sessions", "events", "accounts", "sites"];
+
+/**
+ * During an update the version from before still takes in visits. The migration waits for them only for a moment at a time, since
+ * all that come later stand in line behind it, and then tries again. A report that reads for a minute can hold it up that long.
+ */
+export async function migrate(): Promise<void> {
+  for (const until = Date.now() + 120_000; ;) {
+    try { return await lend(change); }
+    catch (error) {
+      const busy = (error as { code?: string })?.code === "55P03";
+      if (!busy && !RETRY.has((error as { code?: string })?.code ?? "") || Date.now() > until) withoutRow(error);
+      await new Promise(resolve => setTimeout(resolve, (busy ? 1_000 : 100) * (1 + Math.random() * 2)));
+    }
+  }
+}
+async function change(client: pg.PoolClient): Promise<void> {
+  await client.query(begin(true));
+  // Two containers starting together must not both create the schema.
+  await client.query("select pg_advisory_xact_lock(718203991)");
+  // A restricted role may own the schema without the right to create one, so look first.
+  const exists = await client.query("select 1 from pg_namespace where nspname = 'frondsight'");
+  if (!exists.rowCount) await client.query("create schema frondsight");
+  await client.query("create table if not exists frondsight.migrations (id text primary key, ran_at timestamptz not null default now())");
+  const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id)), missing = migrations.filter(({ id }) => !done.has(id));
+  if (missing.length && done.size) {
+    const there = new Set((await client.query("select tablename as name from pg_tables where schemaname = 'frondsight' and tablename = any($1)", [VISIT])).rows.map(row => row.name));
+    await client.query(`set local lock_timeout = '3s'; lock table ${VISIT.filter(name => there.has(name)).map(name => `frondsight.${name}`).join(", ")} in access exclusive mode; set local lock_timeout = 0`);
+  }
+  for (const migration of missing) {
+    await client.query({ text: migration.sql, query_timeout: SLOW_LIMIT } as pg.QueryConfig);
+    await client.query("insert into frondsight.migrations (id) values ($1)", [migration.id]);
+  }
+  await client.query("commit");
 }
 
 /** Collects bind values so a query can be assembled from parts without ever putting a value in its text. */

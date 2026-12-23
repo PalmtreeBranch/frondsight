@@ -4,10 +4,11 @@ import { goneAmong } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
 import { cleanId } from "../ingest/privacy.ts";
 import { linkVisit, visitKey, visitOf } from "../ingest/visit.ts";
+import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
 
-const detailsOf = (object: any): any[] => [object?.metadata, object?.subscription_details?.metadata, object?.parent?.subscription_details?.metadata, object?.lines?.data?.[0]?.metadata].filter(Boolean);
+const detailsOf = (object: any): any[] => [object?.metadata, object?.subscription_details?.metadata, object?.parent?.subscription_details?.metadata, object?.lines?.data?.[0]?.metadata].filter(data => data && typeof data === "object");
 /** Your account id, from wherever your checkout put it. */
 function accountIn(object: any): unknown {
   for (const data of detailsOf(object)) { const value = data.account_id ?? data.accountId ?? data.org_id ?? data.orgId ?? data.organization_id ?? data.organizationId; if (value) return value; }
@@ -19,7 +20,7 @@ function accountIn(object: any): unknown {
  * known here, that says enough. A short one is left alone, because the user with number 12 is not the account with number 12.
  */
 async function knownIn(db: Queryable, siteId: string, object: any): Promise<string | null> {
-  const values = [...new Set(detailsOf(object).flatMap(data => Object.values(data)).filter((value): value is string => typeof value === "string" && value.length >= 8 && value.length <= 128))].slice(0, 50);
+  const values = [...new Set(detailsOf(object).flatMap(data => Object.values(data)).filter((value): value is string => typeof value === "string" && value.length >= 8 && value.length <= 128 && !value.includes("\0")))].slice(0, 50);
   if (!values.length) return null;
   const { rows } = await db.query("select id from frondsight.accounts where site_id = $1 and id = any($2) union select account_id from frondsight.users where site_id = $1 and id = any($2) and account_id is not null limit 2", [siteId, values]);
   return rows.length === 1 ? rows[0].id : null;
@@ -29,11 +30,13 @@ async function knownIn(db: Queryable, siteId: string, object: any): Promise<stri
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string) {
   if (from === to) return;
   await touchAccount(db, siteId, { id: to, trusted: true });
-  for (const table of ["events", "sessions", "users", "leads", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
+  for (const table of ["events", "sessions", "leads", "subscriptions"]) await db.query(`update frondsight.${table} set account_id = $3 where site_id = $1 and account_id = $2`, [siteId, from, to]);
+  const { rows: people } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.account_id = $2 returning ${grown("users", "u", "before.id = u.id")}`, [siteId, from, to]);
   await db.query(`update frondsight.accounts a set created_at = coalesce(a.created_at, b.created_at), first_seen_at = least(a.first_seen_at, b.first_seen_at), last_seen_at = greatest(a.last_seen_at, b.last_seen_at), made_by = null
     from frondsight.accounts b where a.site_id = $1 and a.id = $3 and b.site_id = $1 and b.id = $2`, [siteId, from, to]);
   await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = $2", [siteId, from]);
-  await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, from]);
+  const { rows: gone } = await db.query(`delete from frondsight.accounts where site_id = $1 and id = $2 returning ${sizeOf("accounts")} as bytes`, [siteId, from]);
+  tallyRoom(db, people.reduce((sum, row) => sum + row.grown, 0) - gone.reduce((sum, row) => sum + row.bytes, 0));
   await attributeAccounts(db, siteId, to);
 }
 
@@ -44,7 +47,14 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
  */
 export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}) {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id;
-  if (before !== accountId || (link.made_by && !database)) await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do update set account_id = excluded.account_id, made_by = excluded.made_by", [siteId, customer, accountId, database]);
+  if (before !== accountId || (link.made_by && !database)) {
+    const { rows } = await db.query(link
+      ? `update frondsight.stripe_customers c set account_id = $3, made_by = $4 where c.site_id = $1 and c.customer_id = $2 returning ${grown("stripe_customers", "c", "before.customer_id = c.customer_id")}`
+      : `insert into frondsight.stripe_customers as c (site_id, customer_id, account_id, made_by) values ($1, $2, $3, $4) on conflict (site_id, customer_id) do nothing returning ${sizeOf("stripe_customers", "c")} as grown`, [siteId, customer, accountId, database]);
+    // Somebody else has just written the same customer down. Its room counts once, so it is looked at again.
+    if (!rows.length) return linkCustomer(db, siteId, customer, accountId, { corrected, database });
+    tallyRoom(db, rows[0].grown);
+  }
   // Payments can arrive before the event that says whose they are.
   const old = corrected && before && before !== accountId ? before : null;
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);

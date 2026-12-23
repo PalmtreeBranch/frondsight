@@ -1,20 +1,24 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { SESSION_DAYS } from "../billing/plans.ts";
 import { one } from "../core/db.ts";
-import { publicUrl } from "../core/env.ts";
+import { hosted, publicUrl } from "../core/env.ts";
 import { hmac, safeEqual } from "../core/secret.ts";
 import { signInPath } from "./rules.ts";
 
-export interface Member { id: string; email: string; role: "admin" | "viewer"; session_epoch: number }
+/** Somebody who can sign in. What they may do depends on the workspace, see rights.ts. */
+export interface Member { id: string; email: string; session_epoch: number }
 
-const COOKIE = "frondsight_session", DAYS = 30;
+const COOKIE = "frondsight_session";
 
 export async function startSession(member: Pick<Member, "id" | "session_epoch">) {
-  const body = Buffer.from(JSON.stringify({ m: member.id, e: member.session_epoch, x: Date.now() + DAYS * 86_400_000 })).toString("base64url");
+  const body = Buffer.from(JSON.stringify({ m: member.id, e: member.session_epoch, x: Date.now() + SESSION_DAYS * 86_400_000 })).toString("base64url");
   const secure = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim() === "https" || publicUrl().startsWith("https://");
-  (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: DAYS * 86_400 });
+  (await cookies()).set(COOKIE, `${body}.${hmac(body, "session")}`, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: SESSION_DAYS * 86_400 });
 }
 
+/** The sign-in of this browser as it stands in its cookie, for what has to come back to the same browser. */
+export const sessionText = async () => (await cookies()).get(COOKIE)?.value ?? "";
 export const endSession = async () => { (await cookies()).delete(COOKIE); };
 
 export async function currentMember(): Promise<Member | undefined> {
@@ -25,18 +29,16 @@ export async function currentMember(): Promise<Member | undefined> {
   let payload: { m: string; e: number; x: number };
   try { payload = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return undefined; }
   if (!(payload.x > Date.now())) return undefined;
-  const member = await one<Member>("select id, email, role, session_epoch from frondsight.members where id = $1", [payload.m]);
+  const member = await one<Member>("select id, email, session_epoch from frondsight.members where id = $1", [payload.m]);
   // Changing a password raises the epoch, which signs every other device out.
   return member && member.session_epoch === payload.e ? member : undefined;
 }
 
-export async function hasMembers(): Promise<boolean> {
-  return !!(await one("select 1 from frondsight.members limit 1"));
+/** A new install of one's own, where whoever opens it first becomes the admin. A service has no such moment. */
+export async function needsSetup(): Promise<boolean> {
+  return !hosted() && !(await one("select 1 from frondsight.members limit 1"));
 }
 
-export async function requireMember(role?: "admin"): Promise<Member> {
-  const member = await currentMember();
-  if (!member) redirect((await hasMembers()) ? signInPath((await headers()).get("x-path")) : "/setup");
-  if (role === "admin" && member.role !== "admin") throw new Error("Only an admin can do this.");
-  return member;
+export async function requireMember(): Promise<Member> {
+  return (await currentMember()) ?? redirect((await needsSetup()) ? "/setup" : signInPath((await headers()).get("x-path")));
 }

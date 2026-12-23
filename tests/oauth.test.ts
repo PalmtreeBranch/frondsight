@@ -1,25 +1,39 @@
 import { createHash, randomBytes } from "node:crypto";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { makeSite, reset, sql, stop } from "./helpers.ts";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signedIn, type Browser } from "./signed-in.ts";
+import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { allowApp } from "../app/actions/apps.ts";
+import Authorize from "../app/oauth/authorize/page.tsx";
 import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, tokensForCode, type Ask, type Tokens } from "../lib/auth/oauth.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { setPassword } from "../lib/auth/password.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
+import { closeWorkspace } from "../lib/workspace/close.ts";
+import { forgetStanding } from "../lib/workspace/standing.ts";
+import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { VERSION } from "../lib/version.ts";
 import manifest from "../package.json" with { type: "json" };
+
+// Closing a workspace asks Stripe about its plan first, and that is not there.
+vi.mock("../lib/billing/billing.ts", async original => ({ ...(await original<object>()), closeCheckout: async () => {}, cancelPlan: async () => {} }));
 
 const HOME = "https://stats.example.com", BACK = "https://claude.ai/api/mcp/auth_callback";
 const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
 const proof = () => { const verifier = randomBytes(32).toString("base64url"); return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") }; };
-const person = async (email = "jo@example.com", role = "admin") => (await sql("insert into frondsight.members (email, password_hash, role) values ($1, 'x', $2) returning id", [email, role]))[0].id as string;
+const person = async (email = "jo@example.com", role: "admin" | "viewer" = "admin") => (await makeMember(email, role)).id;
 const app = async (redirect_uris: unknown = [BACK], client_name: unknown = "Claude") => (await registerApp({ redirect_uris, client_name })).client_id;
 const query = (client_id: string, challenge: string, more: Record<string, unknown> = {}) => ({ client_id, redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s 1&2", resource: `${HOME}/api/mcp`, ...more });
-/** From registering to the first tokens, the way an app goes through it. */
+const every = async () => ({ workspace: await homeWorkspace() });
+/** From registering to the first tokens, the way an app goes through it. Without a site it is let in to all of them. */
 async function connect(member: string, siteId: string | null, client?: string) {
-  const id = client ?? (await app()), { verifier, challenge } = proof(), asked = await readAsk(query(id, challenge), HOME), url = new URL(await letIn(asked.ask!, HOME, member, siteId)), code = url.searchParams.get("code")!;
+  const id = client ?? (await app()), { verifier, challenge } = proof(), asked = await readAsk(query(id, challenge), HOME), url = new URL(await letIn(asked.ask!, HOME, member, siteId ? { site: siteId } : await every())), code = url.searchParams.get("code")!;
   return { id, verifier, code, url, tokens: await tokensForCode({ app: id, code, redirect: BACK, verifier }) };
 }
 const why = async (work: Promise<unknown>) => { try { await work; } catch (error) { return (error as { kind?: string }).kind; } return "went through"; };
+
+/** The page that asks shows here what it would let somebody choose from. */
+vi.mock("@/components/app/consent", () => ({ Consent: ({ app, host, email, choices, ask }: Record<string, unknown>) => `[${JSON.stringify({ app, host, email, choices, ask })}]` }));
+const offered = async (who: Browser, asked: Record<string, string>) => { const shown = String(await who.show(Authorize, {}, asked)), found = /\[\{.*\}\]/s.exec(shown.replaceAll("&quot;", '"')); return found ? JSON.parse(found[0])[0] : shown; };
 
 beforeEach(reset);
 afterAll(stop);
@@ -86,7 +100,7 @@ describe("asking somebody", () => {
   });
   it("keeps the query that an address already has", async () => {
     const own = "https://app.example/cb?tenant=a%20b&x", id = await app([own]), { challenge } = proof(), asked = await readAsk(query(id, challenge, { redirect_uri: undefined }), HOME);
-    expect(await letIn(asked.ask!, HOME, await person(), null)).toMatch(/^https:\/\/app\.example\/cb\?tenant=a%20b&x&code=fs_code_/);
+    expect(await letIn(asked.ask!, HOME, await person(), await every())).toMatch(/^https:\/\/app\.example\/cb\?tenant=a%20b&x&code=fs_code_/);
   });
 });
 
@@ -95,8 +109,8 @@ describe("tokens", () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(), one = await connect(me, "s1");
     expect(one.url.searchParams.get("state")).toBe("s 1&2"); expect(one.url.searchParams.get("iss")).toBe(HOME); expect(one.tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "reports" });
     expect(await readerFor(bearer(one.tokens.access_token))).toMatchObject({ key: "s1", every: false, sites: [{ id: "s1" }] });
-    const every = await connect(me, null), reader = await readerFor(bearer(every.tokens.access_token)); expect(reader).toMatchObject({ key: me, every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
-    await sql("update frondsight.oauth_grants set access_expires_at = now()"); expect(await readerFor(bearer(every.tokens.access_token))).toBeUndefined();
+    const all = await connect(me, null), reader = await readerFor(bearer(all.tokens.access_token)); expect(reader).toMatchObject({ key: me, every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
+    await sql("update frondsight.oauth_grants set access_expires_at = now()"); expect(await readerFor(bearer(all.tokens.access_token))).toBeUndefined();
   });
   it("stores no code and no token", async () => {
     await makeSite(); const { code, tokens } = await connect(await person(), null), kept = JSON.stringify(await sql("select * from frondsight.oauth_grants"));
@@ -104,7 +118,7 @@ describe("tokens", () => {
   });
   it("wants the same app, address and verifier, and a code that is fresh", async () => {
     await makeSite(); const me = await person(), id = await app(), other = await app(), { verifier, challenge } = proof(), ask: Ask = { app: id, name: "", redirect: BACK, challenge };
-    const code = new URL(await letIn(ask, HOME, me, null)).searchParams.get("code")!, given = { app: id, code, redirect: BACK, verifier };
+    const code = new URL(await letIn(ask, HOME, me, await every())).searchParams.get("code")!, given = { app: id, code, redirect: BACK, verifier };
     for (const wrong of [{ app: other }, { redirect: "https://claude.ai/other" }, { verifier: proof().verifier }, { verifier: "" }, { verifier: challenge }, { code: "fs_code_x" }, { code: "" }]) expect(await why(tokensForCode({ ...given, ...wrong }))).toBe("invalid_grant");
     await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '1 second'"); expect(await why(tokensForCode(given))).toBe("invalid_grant");
     await sql("update frondsight.oauth_grants set code_expires_at = now() + interval '1 minute'"); expect(await why(tokensForCode(given))).toBe("went through");
@@ -115,7 +129,7 @@ describe("tokens", () => {
     expect(await why(tokensForCode(again))).toBe("invalid_grant"); expect(await readerFor(bearer(tokens.access_token))).toBeUndefined(); expect(await why(renewTokens({ app: id, token: tokens.refresh_token }))).toBe("invalid_grant");
   });
   it("gives one pair when two ask with one code at the same moment", async () => {
-    await makeSite(); const me = await person(), id = await app(), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge }, HOME, me, null)).searchParams.get("code")!;
+    await makeSite(); const me = await person(), id = await app(), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge }, HOME, me, await every())).searchParams.get("code")!;
     const said = await Promise.all([1, 2, 3].map(() => why(tokensForCode({ app: id, code, redirect: BACK, verifier })))); expect(said.filter(text => text === "went through")).toHaveLength(1);
   });
   it("renews, and the old token goes with the turn", async () => {
@@ -150,9 +164,15 @@ describe("looking after connections", () => {
     await makeSite(); const me = await person(), you = await person("sam@example.com", "viewer"), first = await connect(me, null), theirs = await connect(you, null, first.id), second = await connect(me, "s1", first.id);
     expect(await readerFor(bearer(first.tokens.access_token))).toBeUndefined(); expect(await readerFor(bearer(theirs.tokens.access_token))).toBeDefined(); expect(await readerFor(bearer(second.tokens.access_token))).toBeDefined();
   });
+  it("lets the same app read two sites, each by a connection of its own", async () => {
+    await makeSite("s1"); await makeSite("s2"); const me = await person(), one = await connect(me, "s1"), two = await connect(me, "s2", one.id), open = async (...all: { tokens: Tokens }[]) => Promise.all(all.map(async ({ tokens }) => !!(await readerFor(bearer(tokens.access_token)))));
+    expect(await open(one, two)).toEqual([true, true]); const again = await connect(me, "s1", one.id); expect(await open(one, two, again)).toEqual([false, true, true]);
+    // Whoever lets it read everything needs the others no more, and whoever then chooses one site does not leave the rest open.
+    const all = await connect(me, null, one.id); expect(await open(two, again, all)).toEqual([false, false, true]); const less = await connect(me, "s2", one.id); expect(await open(all, less)).toEqual([false, true]);
+  });
   it("lists what can read a site now", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(); await connect(me, "s1"); await connect(me, "s2"); await connect(me, null);
-    await letIn({ app: await app(), name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, null);
+    await letIn({ app: await app(), name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, await every());
     expect((await listApps("s1")).map(item => item.site_id).sort()).toEqual([null, "s1"].sort()); expect((await listApps("s1"))[0]).toMatchObject({ name: "Claude", email: "jo@example.com", redirect_uri: BACK });
   });
   it("ends with the site, the person, their password and a goodbye", async () => {
@@ -166,10 +186,73 @@ describe("looking after connections", () => {
   it("forgets what ran out, and apps nobody let in", async () => {
     await makeSite(); const me = await person(), live = await connect(me, null), idle = await app(), old = await app(), ended = await connect(me, null);
     await sql("update frondsight.oauth_clients set created_at = now() - interval '91 days' where id = any($1)", [[old, live.id]]); await sql("update frondsight.oauth_clients set used_at = now() - interval '91 days' where id = $1", [ended.id]); await sql("update frondsight.oauth_grants set refresh_expires_at = now() - interval '1 day' where client_id = $1", [ended.id]);
-    await letIn({ app: idle, name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, null); await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '2 hours' where turn = 0");
+    await letIn({ app: idle, name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, await every()); await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '2 hours' where turn = 0");
     await dropOldApps(); expect((await sql("select id from frondsight.oauth_clients")).map(row => row.id).sort()).toEqual([live.id, idle].sort()); expect((await sql("select client_id from frondsight.oauth_grants")).map(row => row.client_id)).toEqual([live.id]);
     await sql("insert into frondsight.oauth_clients (id, name, redirect_uris, created_at) select 'flood_' || n, '', '{}', now() - interval '2 hours' + n * interval '1 second' from generate_series(1, 2100) n");
     await dropOldApps(); expect((await sql("select count(*) as n from frondsight.oauth_clients where id like 'flood%'"))[0].n).toBeLessThanOrEqual(2000); expect(await sql("select 1 from frondsight.oauth_clients where id = $1", [live.id])).toHaveLength(1);
+  });
+});
+
+describe("the page that asks, on an install of one's own", () => {
+  it("offers every site first, or the only one there is, and never speaks of a workspace", async () => {
+    const jo = await makeMember("jo@example.com", "viewer"), me = await signedIn(jo), id = await app(), asked = query(id, proof().challenge, { resource: undefined }), every = { reach: { workspace: jo.workspace }, label: "Every site, also new ones" }, all = { app: "Claude", host: "claude.ai", email: "jo@example.com", ask: false };
+    delete (asked as Record<string, unknown>).resource; const given = asked as Record<string, string>;
+    expect(await offered(me, given)).toEqual({ ...all, choices: [every] }); await makeSite("s1"); expect(await offered(me, given)).toEqual({ ...all, choices: [{ reach: { site: "s1" }, label: "Test" }] });
+    await makeSite("s2", { name: "Shop" }); expect(await offered(me, given)).toEqual({ ...all, choices: [every, { reach: { site: "s1" }, label: "Test" }, { reach: { site: "s2" }, label: "Shop" }] });
+    expect(await offered(await signedIn(), given)).toBe("/login"); expect(await offered(me, { ...given, client_id: "fs_client_x" })).toContain("This app cannot connect");
+  });
+  it("lets the app in to what was chosen, and to nothing that is not there", async () => {
+    const me = await signedIn(await makeMember()), id = await app(), { challenge } = proof(), asked = Object.fromEntries(Object.entries(query(id, challenge)).filter(([key]) => key !== "resource")) as Record<string, string>, allow = (reach: unknown, who = me) => who.run(() => allowApp(asked, reach as never)); await makeSite("s1");
+    expect(await allow({ site: "s1" })).toMatchObject({ ok: true, address: expect.stringMatching(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=fs_code_/) }); expect((await allow({ workspace: await homeWorkspace() })).ok).toBe(true);
+    for (const junk of [{ site: "s2" }, { site: "" }, { site: ["s1"] }, { site: 7 }]) expect(await allow(junk)).toEqual({ ok: false, error: "This site no longer exists. Choose another one." });
+    for (const junk of [undefined, null, "s1", 7, [], {}, { workspace: "s1" }, { workspace: "00000000-0000-4000-8000-000000000000" }, { site: null, workspace: {} }]) expect(await allow(junk)).toEqual({ ok: false, error: "This workspace no longer exists. Choose another one." });
+    for (const junk of [undefined, null, 7, "x", []]) expect(await me.run(() => allowApp(junk as never, { site: "s1" }))).toEqual({ ok: false, error: expect.stringMatching(/^FrondSight does not know this app/) }); expect(await allow({ site: "s1" }, await signedIn())).toBe("/login");
+    expect((await sql("select site_id from frondsight.oauth_grants order by created_at")).map(row => row.site_id)).toEqual(["s1", null]);
+  });
+});
+
+describe("apps on a service", () => {
+  let off = () => {}, one: string, two: string, jo: string, sam: string;
+  const reach = async (member: string, to: Parameters<typeof letIn>[3], client?: string) => { const id = client ?? (await app()), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge }, HOME, member, to)).searchParams.get("code")!; return { id, ...(await tokensForCode({ app: id, code, redirect: BACK, verifier })) }; };
+  const reads = async (token: string) => { const found = await readerFor(bearer(token)); return found && { key: found.key, every: found.every, sites: found.sites.map(site => site.id), ...(found.locked ? { locked: found.locked } : {}) }; };
+  beforeEach(async () => {
+    off = hostedOn(); [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })]; jo = (await makeMember("jo@example.com", "admin", one)).id; await makeMember("jo@example.com", "viewer", two); sam = (await makeMember("sam@example.com", "admin", two)).id;
+    await makeSite("s1", { workspace_id: one, name: "Shop" }); await makeSite("s2", { workspace_id: one, name: "Blog" }); await makeSite("s3", { workspace_id: two, name: "App" });
+  });
+  afterEach(() => off());
+
+  it("read the workspace or the site that was chosen, and share its limit", async () => {
+    const all = await reach(jo, { workspace: one }), site = await reach(jo, { site: "s3" }); expect(await reads(all.access_token)).toEqual({ key: one, every: true, sites: ["s1", "s2"] }); expect(await reads(site.access_token)).toEqual({ key: two, every: false, sites: ["s3"] });
+    expect((await reads(await createKey("s1", "x", "read")))!.key).toBe(one); expect((await reads(await createKey("s2", "x", "read")))!.key).toBe(one); await makeSite("s4", { workspace_id: one }); await makeSite("s5", { workspace_id: two }); expect((await reads(all.access_token))!.sites).toEqual(["s1", "s2", "s4"]);
+  });
+  it("are not let in to what somebody may not see, or cannot see right now", async () => {
+    const id = await app(), ask = { app: id, name: "", redirect: BACK, challenge: proof().challenge }, say = (member: string, to: Parameters<typeof letIn>[3]) => letIn(ask, HOME, member, to).catch(error => error.message);
+    for (const site of ["s1", "none"]) expect(await say(sam, { site })).toBe("This site no longer exists. Choose another one."); for (const workspace of [one, "x"]) expect(await say(sam, { workspace })).toBe("This workspace no longer exists. Choose another one.");
+    await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [two]); forgetStanding(two); for (const to of [{ site: "s3" }, { workspace: two }]) expect(await say(sam, to)).toMatch(/^This workspace is suspended\./); expect(await sql("select 1 from frondsight.oauth_grants")).toEqual([]);
+  });
+  it("have a connection for each workspace, and a new one only takes the place of that", async () => {
+    const first = await reach(jo, { workspace: one }), other = await reach(jo, { workspace: two }, first.id), again = await reach(jo, { site: "s1" }, first.id); expect([await reads(first.access_token), (await reads(other.access_token))!.sites, (await reads(again.access_token))!.sites]).toEqual([undefined, ["s3"], ["s1"]]);
+  });
+  it("are listed where they can read, with nobody of another workspace", async () => {
+    await reach(jo, { workspace: one }); await reach(jo, { workspace: two }); await reach(sam, { site: "s3" }); await reach(jo, { site: "s2" }); const list = async (site: string) => (await listApps(site)).map(item => [item.email, item.site_id]);
+    expect(await list("s1")).toEqual([["jo@example.com", null]]); expect(await list("s2")).toEqual([["jo@example.com", "s2"], ["jo@example.com", null]]); expect(await list("s3")).toEqual([["sam@example.com", "s3"], ["jo@example.com", null]]);
+  });
+  it("lose what their person loses", async () => {
+    const here = await reach(jo, { workspace: one }), there = await reach(jo, { site: "s3" }); await sql("delete from frondsight.workspace_members where member_id = $1 and workspace_id = $2", [jo, two]);
+    expect(await reads(there.access_token)).toBeUndefined(); expect(await why(renewTokens({ app: there.id, token: there.refresh_token }))).toBe("invalid_grant"); expect((await reads(here.access_token))!.sites).toEqual(["s1", "s2"]);
+  });
+  it("hear why the reports are shut, and nothing at all once the workspace is closed", async () => {
+    const all = await reach(jo, { workspace: one }), key = await createKey("s1", "x", "read"), call = async (token: string, method: string, params?: object) => ((await answerMcp((await readerFor(bearer(token)))!, { jsonrpc: "2.0", id: 1, method, params }, new Headers())) as any); await insert("notices", { workspace_id: one, kind: "x", period: "x" });
+    expect((await call(all.access_token, "initialize")).body.result.instructions).toContain("every site of this workspace"); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [one]); forgetStanding(one);
+    for (const [token, name] of [[all.access_token, "get_overview"], [all.access_token, "list_sites"], [key, "get_overview"]]) { const { status, body } = await call(token, "tools/call", { name, arguments: { site: "s1" } }); expect(status).toBe(200); expect(body.result).toEqual({ isError: true, content: [{ type: "text", text: "This workspace is suspended. Write to support@example.com to sort it out." }] }); }
+    expect((await call(all.access_token, "tools/list")).body.result.tools.length).toBeGreaterThan(3); await closeWorkspace(one); expect([await reads(all.access_token), await reads(key)]).toEqual([undefined, undefined]);
+  });
+  it("ask which workspace is meant when somebody is in several", async () => {
+    const id = await app(), given = query(id, proof().challenge) as Record<string, string>, me = await signedIn((await sql("select id, session_epoch from frondsight.members where id = $1", [jo]))[0] as never), you = await signedIn((await sql("select id, session_epoch from frondsight.members where id = $1", [sam]))[0] as never);
+    expect(await offered(me, given)).toEqual({ app: "Claude", host: "claude.ai", email: "jo@example.com", ask: true, choices: [
+      { reach: { workspace: one }, label: "Every site in One, also new ones" }, { reach: { site: "s1" }, label: "Shop, in One" }, { reach: { site: "s2" }, label: "Blog, in One" }, { reach: { workspace: two }, label: "Every site in Two, also new ones" }, { reach: { site: "s3" }, label: "App, in Two" }] });
+    expect(await offered(you, given)).toMatchObject({ ask: false, choices: [{ reach: { site: "s3" }, label: "App" }] }); expect(await you.run(() => allowApp(given, { site: "s1" }))).toEqual({ ok: false, error: "This site no longer exists. Choose another one." }); expect((await you.run(() => allowApp(given, { site: "s3" }))).ok).toBe(true);
+    await sql("delete from frondsight.workspace_members where member_id = $1", [sam]); expect(await offered(you, given)).toContain("There is no site here that you can read.");
   });
 });
 

@@ -1,0 +1,23 @@
+{
+  "name": "FrondSight",
+  "dataset": "http_requests",
+  "enabled": true,
+  "destination_conf": "https://analytics.example.com/api/v1/crawls?header_Authorization=Bearer%20fs_...",
+  "filter": "{\"where\":{\"or\":[{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"http\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"bot\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"Bot\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"pider\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"-User\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"-Agent\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"meta-\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"Google-\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"GoogleO\"},{\"key\":\"ClientRequestUserAgent\",\"operator\":\"contains\",\"value\":\"-Google\"}]}}",
+  "max_upload_bytes": 5000000,
+  "max_upload_records": 1000,
+  "output_options": {
+    "field_names": [
+      "ClientIP",
+      "ClientRequestHost",
+      "ClientRequestMethod",
+      "ClientRequestPath",
+      "ClientRequestSource",
+      "ClientRequestUserAgent",
+      "EdgeResponseStatus",
+      "EdgeStartTimestamp",
+      "RayID"
+    ],
+    "timestamp_format": "rfc3339"
+  }
+}

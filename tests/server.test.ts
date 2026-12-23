@@ -90,6 +90,9 @@ describe("this server", () => {
     expect(await says("Https", { ...good, "x-forwarded-proto": "http" }, { PUBLIC_URL: "http://analytics.example.com" })).toMatch("look: This address is not encrypted");
     expect(await says("Background work", good)).toMatch("good");
     expect(await says("Background work", good, { SCHEDULER: "off", CRON_SECRET: "" })).toMatch(/^look: .*nothing syncs/);
+    await sql("insert into frondsight.chores (id, failed, error, next_at) values ('rates', 3, 'Nobody answered in time.', now())");
+    const work = (await serverChecks(new Headers({ host: "analytics.example.com" }))).filter(check => check.name === "Background work");
+    expect(work.map(check => `${check.state}: ${check.text}`).slice(1)).toEqual([`look: "rates" goes wrong again and again, and is tried again by itself. It says: Nobody answered in time.`]);
     expect(await says("Email", good, { SMTP_URL: "", MAIL_FROM: "" })).toMatch("off: Set SMTP_URL");
     expect(await says("Email", good, { SMTP_URL: "smtp://localhost", MAIL_FROM: "a@example.com" })).toMatch("good");
     expect(await says("Database", good)).toMatch(/^good: Postgres \d+.*FrondSight takes up \d/);
@@ -98,7 +101,7 @@ describe("this server", () => {
 
 describe("setting up", () => {
   it("ticks off what has been done", async () => {
-    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, recurring: false, funnel: false, alert: false, lead: null, refused: [] };
+    const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, paid: false, recurring: false, past: false, funnel: false, alert: false, lead: null, refused: [] };
     expect(await setupState(site)).toEqual(none);
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://other.example/" }, from());
     await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: ["other.example"] }));
@@ -107,7 +110,7 @@ describe("setting up", () => {
     await recordIdentify(site, { accountId: "org_1" });
     expect(await setupState(site)).toMatchObject({ account: true, money: false });
     await recordServerEvents(site, [{ event: "invoice_paid", accountId: "org_1", revenue: 10 }]);
-    expect(await setupState(site)).toMatchObject({ account: true, money: true, funnel: false, alert: false, lead: null });
+    expect(await setupState(site)).toMatchObject({ account: true, money: true, paid: true, recurring: false, funnel: false, alert: false, lead: null });
     await recordBrowserHit(site, { s: "s1", n: "lead", u: "https://example.com/", p: { kind: "Phone" } }, from());
     expect(await setupState(site)).toMatchObject({ lead: { kind: "Phone", at: expect.stringMatching(/^\d{4}-/) } });
   });

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { isNear, waysTo } from "../lib/core/connect.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { close, connect, isNear, waysTo } from "../lib/core/connect.ts";
 import { explainDatabaseError } from "../lib/core/pg-errors.ts";
+import { openSource } from "../lib/sync/connection.ts";
+import { columns, done, failure, leave, listen, questions, READY, row, WELCOME } from "./strangers.ts";
 
 const modes = (address: string) => waysTo(address).map(way => new URL(way).searchParams.get("sslmode"));
 
@@ -17,6 +19,35 @@ it("reads sslmode the way psql does, and never weakens what was asked for", () =
   for (const strict of ["sslmode=verify-full", "sslmode=verify-ca", "sslmode=require&sslrootcert=/data/ca.crt", "sslmode=disable", "sslmode=no-verify", "ssl=true"]) { const address = `postgres://a:b@db.example.com/x?${strict}`; expect(waysTo(address)).toEqual([address]); }
   // A password with symbols that nobody encoded is left to the driver, which says what is wrong with it.
   expect(waysTo("postgres://a:p#ss/w@db.example.com:5432/x")).toHaveLength(1);
+});
+
+describe("a server that never hangs up", () => {
+  afterEach(async () => { await leave(); vi.unstubAllEnvs(); });
+  /** In the clear, as inside a network of your own. It answers `select 1` and nothing else, and it never closes a line. */
+  const deaf = (welcome = WELCOME) => listen(socket => { socket.allowHalfOpen = true; questions(socket as never, question => {
+    if (question === "startup") socket.write(welcome);
+    else if (/^Q(begin|commit|rollback)/.test(question)) socket.write(Buffer.concat([done("BEGIN"), ...(question.includes(";") ? [done("SET")] : []), READY]));
+    else if (question === "Qselect 1") socket.write(Buffer.concat([columns("a"), row("1"), done(), READY]));
+  }); });
+  const took = async (work: Promise<unknown>) => { const from = performance.now(); await work.catch(() => {}); return performance.now() - from; };
+  it("holds nobody up for longer than two seconds", async () => {
+    const { client } = await connect(`postgres://a:b@127.0.0.1:${await deaf()}/x`);
+    expect(await took(close(client))).toBeLessThan(2_900);
+    const refused = `postgres://a:b@127.0.0.1:${await deaf(failure("28P01", "no"))}/x?sslmode=disable`;
+    expect(await took(connect(refused))).toBeLessThan(2_900);
+    await expect(connect(refused)).rejects.toThrow("no");
+  });
+  it("does not have to answer a second time when it left a question open", async () => {
+    vi.stubEnv("SOURCE_DEAF_URL", `postgres://a:b@127.0.0.1:${await deaf()}/x`);
+    const reader = await openSource("SOURCE_DEAF_URL", -4_500);
+    expect(await reader.read("select 1")).toEqual([{ a: "1" }]);
+    // Half a second for the question, and none for taking it back.
+    const from = performance.now();
+    await expect(reader.read("select 2")).rejects.toThrow("Query read timeout");
+    await expect(reader.read("select 1")).rejects.toThrow("Query read timeout");
+    await reader.end();
+    expect(performance.now() - from).toBeLessThan(1_500);
+  });
 });
 
 describe("what to do about an error", () => {

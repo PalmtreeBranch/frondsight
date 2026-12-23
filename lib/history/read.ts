@@ -1,0 +1,85 @@
+import { Params } from "../core/db.ts";
+import type { Site } from "../core/sites.ts";
+import { ask } from "../query/ask.ts";
+import { passes, testsOf, type FilterKey, type Filters } from "../query/filters.ts";
+import { isoDate, type Bucket, type Range } from "../query/range.ts";
+import { COUNTS, moveDay, shared, type Counts, type Days, type Kind, type Source } from "./rows.ts";
+
+/**
+ * What the sums of days add to a report: those of another tool, and those that FrondSight made of its own visits before they
+ * became too old. A sum knows one thing at a time, so a question about two of them, such as Sweden on a phone, has no answer in
+ * here. Nobody can tell either whether somebody came back on another day, so visitors are counted by day.
+ */
+export const OTHERS = "(others)";
+/** What a list can be about: whatever a report can be narrowed by, and the hosts of the site. */
+export type ListKey = FilterKey | "host";
+
+const TAG_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
+/** Which kind of row knows a filter or a list, and in which column. No tool tells regions and cities by day. */
+const PLACE = {
+  channel: ["source", "channel"], referrer: ["source", "referrer_host"], ...Object.fromEntries(TAG_KEYS.map(tag => [tag, ["source", tag]])),
+  ...Object.fromEntries((["entry", "exit", "country", "device", "browser", "os", "page", "event", "host"] as const).map(kind => [kind, [kind, "value"]])),
+} as Partial<Record<ListKey, [kind: Kind, column: string]>>;
+
+/**
+ * The one kind of row that can answer, or null when sums have to stay out: every filter and the list have to be about the same
+ * thing. Rows of a page or an event say nothing about the rest of a visit, and no sum knows the hour.
+ */
+export function kindFor(filters: Filters, per: Bucket, list?: ListKey): Kind | null {
+  const kinds = new Set(testsOf(filters).map(({ key }) => PLACE[key]?.[0]));
+  if (per === "hour" || kinds.has("page") || kinds.has("event")) return null;
+  if (list) kinds.add(PLACE[list]?.[0]);
+  return kinds.size > 1 || kinds.has(undefined) ? null : [...kinds][0] ?? "all";
+}
+
+/** The days that lie wholly in a period, in the time zone of the site. A sum cannot be cut, so half a day has none. The last one is before the first when there is none. */
+export function wholeDays({ from, to }: Pick<Range, "from" | "to">, timeZone: string): [first: string, last: string] {
+  const day = (at: Date) => isoDate(at, timeZone), first = day(from);
+  return [day(new Date(from.getTime() - 1)) === first ? moveDay(first, 1) : first, moveDay(day(to), -1)];
+}
+
+export interface Asked { filters?: Filters; /** What a point of the chart stands for. */ per?: Bucket; /** The list that is asked for. */ list?: ListKey }
+/** What a rest row is for a test: some value, and never one that somebody asks for. So "is not" and "does not contain" let it through. */
+const tested = (column: string) => (column === "channel" ? "(case when d.rest then coalesce(d.channel, chr(1)) else d.channel end)" : `(case when d.rest then chr(1) else d.${column} end)`);
+/** The channel of a rest row is known when the tool told it. */
+const shown = (column: string) => (column === "value" ? `case when d.rest then '${OTHERS}' else d.value end` : column === "channel" ? `case when d.rest then coalesce(d.channel, '${OTHERS}') else d.channel end` : `d.${column}`);
+
+export interface PastSql {
+  /** What stands behind "from", with `d` for a row. Without an answer no row passes. */ from: string;
+  /** What the list shows of a row: null for what is not known, and for referrers and tags also where there was none. */ value: string;
+  /** The same as `from`, for the visitors that a share is a part of. Ask for it only when it is used, because it adds to `params`. */ whole(): string;
+}
+/** The rows that count for a question, for a statement of your own. */
+export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, { filters = {}, per = "day", list }: Asked = {}): PastSql {
+  const [first, last] = wholeDays(range, site.timezone), tests = testsOf(filters), kind = kindFor(filters, per, list), column = (list && PLACE[list]?.[1]) ?? "value";
+  const of = (kind: Kind | null) => `frondsight.imported d join frondsight.imports i on i.id = d.import_id and i.ready and (i.days is null or i.days @> d.day) where ${kind === null || last < first ? "false"
+    : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...tests.map(test => passes(params, tested(PLACE[test.key]![1]), test))].join(" and ")}`;
+  // With a filter the whole is everybody who passes, and without one it is every visitor. A list that has no answer here is only about visits, and so is its whole.
+  return { from: of(kind), value: shown(column), whole: () => of(kind && (tests.length ? kind : "all")) };
+}
+
+/** For a "union all" of the visits that pass, called `s`, and the sums beside them: the same six columns on both sides, and what a report makes of the two together. */
+export const OWN = `count(distinct s.visitor_id) as visitors, count(*) as visits, coalesce(sum(s.pageviews), 0) as pageviews,
+    count(*) filter (where s.pageviews <= 1 and s.custom_events = 0) as bounces, coalesce(sum(extract(epoch from s.last_at - s.started_at)), 0) as seconds, 0 as imported`;
+export const PAST = "coalesce(sum(d.visitors), 0), coalesce(sum(d.visits), 0), coalesce(sum(d.pageviews), 0), coalesce(sum(d.bounces), 0), coalesce(sum(d.seconds), 0), coalesce(sum(d.visitors), 0)";
+/** `imported` is how many of the visitors were counted by day. Nobody knows what they did next, so a rate has `visitors - imported` below the line. */
+export const BOTH = `coalesce(sum(visitors), 0)::bigint as visitors, coalesce(sum(visits), 0)::bigint as visits, coalesce(sum(pageviews), 0)::bigint as pageviews,
+    coalesce(sum(bounces) / nullif(sum(visits), 0), 0)::float8 as "bounceRate", coalesce(sum(seconds) / nullif(sum(visits), 0), 0)::float8 as duration, coalesce(sum(imported), 0)::bigint as imported`;
+
+const SUMS = COUNTS.map(name => `coalesce(sum(d.${name}), 0)::bigint as ${name}`).join(", ");
+/** Everything together, or with `chart` one row for each point that has something, and with `list` one for each value, the most visitors first. For whoever adds the two up in a program. `seconds` is how long all visits took together. */
+export interface PastRow extends Counts { /** As in a chart: 2026-11-01T00:00. */ at?: string; /** Null when it is not known. */ value?: string | null }
+export async function pastSums(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, { chart = false, ...asked }: Asked & { chart?: boolean } = {}): Promise<PastRow[]> {
+  const params = new Params(), { from, value } = pastSql(params, site, range, asked), slot = `date_trunc('${asked.per ?? "day"}', d.day::timestamp)`;
+  const by = [...(chart ? [`to_char(${slot}, 'YYYY-MM-DD"T"HH24:MI') as at`] : []), ...(asked.list ? [`${value} as value`] : [])];
+  return ask<PastRow>(site.id, `select ${[...by, SUMS].join(", ")} from ${from}${by.length ? ` group by ${by.map((_, i) => i + 1).join(", ")} order by ${chart ? "1, " : ""}visitors desc, pageviews desc${asked.list ? `, ${chart ? 2 : 1}` : ""}` : ""}`, params.values);
+}
+
+/** Who counted which days of a period, the oldest first, for a line under the chart. Empty when all of it are visits. */
+export async function whoCounted(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">): Promise<{ source: Source; days: Days }[]> {
+  const [first, last] = wholeDays(range, site.timezone);
+  if (last < first) return [];
+  const rows = await ask<{ source: Source; from: string; to: string }>(site.id, `select i.source, lower(r.days)::text as from, (upper(r.days) - 1)::text as to from frondsight.imports i
+    cross join lateral unnest(coalesce(i.days, datemultirange(daterange(i.first_day, i.last_day, '[]')))) as r (days) where i.site_id = $1 and i.ready and r.days && daterange($2, $3, '[]') order by 2`, [site.id, first, last]);
+  return rows.map(({ source, from, to }) => ({ source, days: shared([[from, to]], [[first, last]]) }));
+}

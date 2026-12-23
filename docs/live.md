@@ -1,0 +1,33 @@
+# Live
+
+Who is on the site at this moment, where they are and what they do. It updates every five seconds.
+
+A page that is only being read sends nothing. So a visitor counts as there for five minutes after the last thing they did.
+
+## The map
+
+Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. **Globe** shows the same on a ball that you can turn. The arrow keys go from place to place, and the lists below have every figure as well.
+
+A visitor stands in the middle of their city or their region when more than 100,000 people live there, and otherwise in the middle of their country. Without [regions and cities](hosting.md#regions-and-cities) only the country is known.
+
+## Who is here
+
+One row for each visitor: the page they are on, where they came from, and how long they have been there. The names and faces are made up, because FrondSight does not know who anybody is. The same visitor keeps their name, and gets a new one the next day unless they [agreed to be recognised](tracking.md#returning-visitors). Whoever is signed in stands there with their account.
+
+Choose somebody to see everything they did in this visit, and to follow along.
+
+## Look at one part
+
+Choose a page, a source, a country, a device or a browser, and everything on the page is about these visitors only. The choice stands in the address, so a link shows somebody else the same.
+
+## The last eight hours
+
+The strip below the map has one bar for every quarter of an hour. Choose one, drag along the strip, or press play to watch the day again. It shows how many people were there and where, and not who.
+
+## A screen on the wall
+
+**Full screen** is made for a screen that everybody in the room can read. It shows how many are there, what today has brought, and what happens as it happens: "Somebody from Sweden signed up". It never shows accounts, pages or made-up names. **Sound** plays a short tone for a signup and another for a payment that is not a renewal, and **Amounts** adds what was paid. Both are off until you switch them on, on that screen.
+
+## From outside
+
+`get_live` and `get_live_history` give [Claude](claude.md) and your own code the same figures, with the same filters.

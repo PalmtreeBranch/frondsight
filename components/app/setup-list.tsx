@@ -21,13 +21,13 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
   const { siteId, noun } = install, next = STEPS.find(step => !state[step]), [open, setOpen] = useState<string | null>(compact ? null : next ?? null), [wide, setWide] = useState(!compact), { busy, act } = useAct(), toast = useToast();
   const to = (path: string, label: string) => <Link className={ui.link} href={`/${siteId}/${path}`}>{label}</Link>;
   const steps: Record<(typeof STEPS)[number], { title: string; text: string; body: ReactNode }> = {
-    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} /><InstallStatus siteId={siteId} origin={install.origin} /></> },
+    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} /><InstallStatus siteId={siteId} origin={install.origin} stopped={state.stopped} /></> },
     account: {
       title: `Say which ${noun} it is`, text: `One line after sign-in ties ${an(noun)} to the visit that brought it.`,
       body: <><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("reset"); // on sign-out`} /><p className={ui.hint}>Use the ids from your own database, never names or email addresses.</p></>,
     },
     server: { title: "Bring in what happens in your product", text: "What already happened becomes history here, from the first day.", body: <p>{to("settings?tab=database", "Read it from your Postgres database")}, without changing your code, or {to("settings?tab=install", "send events from your server")}.</p> },
-    money: { title: "Bring in payments", text: "Shows which source leads to money, and not only to visits.", body: <p>{to("settings?tab=stripe", "Connect Stripe")} with a key that can only read, and everything since your first sale is here. What you invoice yourself can be {to("settings?tab=database", "read from your database")}, or sent from your server as an event with an amount.</p> },
+    money: { title: "Bring in payments", text: "Shows which source leads to money, and not only to visits.", body: <p>{to("settings?tab=stripe", "Connect Stripe, Polar, Paddle or another provider")}, and everything since your first sale is here. What you invoice yourself can be {to("settings?tab=database", "read from your database")}, or sent from your server as an event with an amount.</p> },
     funnel: { title: "Build a funnel", text: `Shows where ${nouns} stop on their way to value.`, body: <p>{to("funnels/new", "Start from a suggestion")} made from the events you already have.</p> },
     alert: { title: "Get told when somebody gets stuck", text: "A message in Slack or by email, while there is still time to help.", body: <p>{to("alerts", "Make an alert")}, for example for a new {noun} that has not finished setup within two days.</p> },
   };
@@ -44,5 +44,6 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
       </button>
       {on && <div className={cx(ui.stack, ui.checkBody)}>{step.body}</div>}
     </li>; })}</ol>}
+    {wide && !state.past && <p className={ui.hint}>Coming from DataFast, Plausible or another tool? {to("import", "Bring your history")}, and your charts begin where theirs did.</p>}
   </section>;
 }

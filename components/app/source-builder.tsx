@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { lookAtSource, saveSource, testSource } from "@/app/actions/site";
+import { lookAtSource, saveSource, testSource } from "@/app/actions/sources";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -13,27 +13,31 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 import { an, count, date, dateTime, money } from "@/lib/format.ts";
 import { STATUS } from "@/lib/names.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
+import { asReader } from "@/lib/sync/address.ts";
 import type { Table as SourceTable } from "@/lib/sync/catalog.ts";
 import type { SourceCheck } from "@/lib/sync/check.ts";
 import { compare } from "@/lib/sync/compare.ts";
-import { fullName, linesOf, type AccountStream, type EventStream, type LeadStream, type Mapping, type SubscriptionStream } from "@/lib/sync/mapping.ts";
+import { fullName, linesOf, parseMapping, startFrom, startOf, type AccountStream, type EventStream, type LeadStream, type Mapping, type SubscriptionStream } from "@/lib/sync/mapping.ts";
 import { tableOf } from "@/lib/sync/names.ts";
 import type { Example } from "@/lib/sync/readers.ts";
 import { customerTables, followable, freeName, merge, suggest, toldBySubscription, type Followed, type Note, type Site, type Suggested } from "@/lib/sync/suggest.ts";
 import { conditionWords, describeAccount, describeEvent, describeLead, describeSubscription, eventLabel, isOpen, leadLabel, listed, listLines, nameOf, plainTable, sayOnce } from "@/lib/sync/words.ts";
 import { useAct } from "./act";
-import { useToast } from "./providers";
+import { useService, useToast } from "./providers";
+import { AddressField, Beginning, hasOwn, placeText, ReaderSteps, sameDatabase, titleOf, understand, type NewUser } from "./source-address";
 import { AddLine, EventFields, Keep, LeadFields } from "./source-line";
 import { SubscriptionFields } from "./source-worth";
 import { cx, Table, ui } from "./ui";
 
-export interface SourceInfo { id: string; name: string; url_env: string; mapping: Mapping }
+export interface SourceInfo { id: string; name: string; url_env: string; address: string | null; mapping: Mapping }
 interface Found { tables: SourceTable[]; cut: boolean; site: Site; /** What was read from this address before it was disconnected. */ former?: Mapping }
 /** `first` keeps a line where it is, also after it has been switched off. */
 type Line<T> = Suggested<T> & { first: boolean };
 interface Draft { table: string | null; accounts: Line<AccountStream>[]; subscriptions: Line<SubscriptionStream>[]; events: Line<EventStream>[]; leads: Line<LeadStream>[] }
-interface Answer { /** The address and mapping it is about. */ of: string; check: SourceCheck; grants: string; login: string }
+interface Answer { /** The address and mapping it is about. */ of: string; mapping: Mapping; check: SourceCheck; grants: string; login: string }
 interface Words { noun: string; nouns: string; timezone: string }
+/** What every form for a database has to know. On a service `ip` is where it calls from, and `plan` the page on which one is chosen. */
+export interface Setting extends Words { siteId: string; variables: string[]; ip?: string; plan?: string }
 
 // One that is only off because the subscriptions tell it is wanted as soon as they do not.
 const first = <T,>(item: Suggested<T>): Line<T> => ({ ...item, on: item.on || item.note === "told", first: item.on });
@@ -47,7 +51,12 @@ const ticked = <T,>(items: Line<T>[]) => items.filter(item => item.on).map(item 
 /** Only the kinds that are read, so that it stays short as text. */
 const mappingOf = (draft: Draft): Mapping => Object.fromEntries(Object.entries({ accounts: ticked(draft.accounts), subscriptions: ticked(draft.subscriptions), events: ticked(draft.events).filter(stream => !isTold(draft, stream)), leads: ticked(draft.leads) }).filter(([, list]) => list.length));
 const write = (mapping: Mapping) => JSON.stringify(mapping, null, 2);
-function read(text: string): Mapping | undefined { try { const data = JSON.parse(text); return data && typeof data === "object" && !Array.isArray(data) ? data : undefined; } catch { return undefined; } }
+/** What somebody wrote by hand, or what is wrong with it. */
+function read(text: string): { mapping?: Mapping; wrong?: string } {
+  let data;
+  try { data = JSON.parse(text); } catch { return { wrong: "This is not valid JSON yet." }; }
+  try { parseMapping(data); return { mapping: data }; } catch (error) { return { wrong: (error as Error).message }; }
+}
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** "SOURCE_BILLING_URL" is most likely the database of the billing. */
 const nameFor = (variable = "") => { const word = variable.replace(/^SOURCE_|_?URL$/g, "").replace(/_+/g, " ").toLowerCase(); return !word || word === "database" ? "Production database" : `${capital(word)}${/ (database|db)$/.test(` ${word}`) ? "" : " database"}`; };
@@ -157,8 +166,8 @@ function Stored({ row, noun, timezone }: Omit<Words, "nouns"> & { row: Example }
   </span>;
 }
 
-function Preview({ answer, mapping, tables, stale, ...words }: Words & { answer: Answer; mapping?: Mapping; tables: SourceTable[]; stale: boolean }) {
-  const { check } = answer, counts = new Map(check.counts.map(row => [row.stream, row])), examples = new Map(check.examples.map(item => [item.stream, item.row]));
+function Preview({ answer: { check, mapping }, tables, stale, ...words }: Words & { answer: Answer; tables: SourceTable[]; stale: boolean }) {
+  const counts = new Map(check.counts.map(row => [row.stream, row])), examples = new Map(check.examples.map(item => [item.stream, item.row]));
   const valuesOf = (stream: EventStream) => (typeof stream.event === "string" ? undefined : tableOf(tables, stream.table)?.columns.find(column => column.name === (stream.event as { column: string }).column)?.values);
   const rows = listLines(mapping, words.nouns, valuesOf).filter(row => counts.has(row.name));
   return <div className={cx(ui.stack, stale && ui.pending)}>
@@ -169,7 +178,10 @@ function Preview({ answer, mapping, tables, stale, ...words }: Words & { answer:
   </div>;
 }
 
-/** Made in this browser and never sent to the server. Letters and digits only, so it fits into an address as it is. */
+/** Puts the reader back into a field, with what is wrong in it ready to be replaced. */
+const retype = (field: HTMLInputElement | null) => { field?.focus(); field?.select(); };
+
+/** Made in this browser. Letters and digits only, so it fits into an address as it is. */
 function newPassword(): string { const signs = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; return Array.from(crypto.getRandomValues(new Uint32Array(24)), n => signs[n % signs.length]).join(""); }
 
 /** The way to a database user that can read what was picked and nothing else. */
@@ -199,49 +211,93 @@ function Changes({ before, after, moved, noun, forget, onForget }: { before: Map
     {(brought || told) && <Checkbox label={told ? "Also remove what they brought" : `Also remove the ${brought} they brought`} description={told ? `${brought ? `Their ${brought}, and what` : "What"} they said about each ${noun}: ${listed(stale, "and")}. Leave this off to keep it as it was last read.` : "Leave this off to keep them in your reports."} checked={forget} onCheckedChange={on => onForget(on === true)} />}</div>}</Alert>;
 }
 
+/** Said once a wait has become a long one. */
+function Patience({ busy, children }: { busy: boolean; children: string }) {
+  const [long, setLong] = useState(false);
+  useEffect(() => { if (!busy) return; const timer = setTimeout(() => setLong(true), 4_000); return () => { clearTimeout(timer); setLong(false); }; }, [busy]);
+  return <span className={ui.hint} role="status">{busy && long && children}</span>;
+}
+
 /**
  * Picks what to read from a database. The tables are looked up, what seems useful is ticked, and one real row of each line
  * shows what would be stored. Nothing is copied before that.
  */
-export function SourceBuilder({ siteId, source, variables, onDone, ...words }: Words & { siteId: string; source?: SourceInfo; variables: string[]; onDone?: () => void }) {
-  const [env, setEnv] = useState(source?.url_env ?? variables[0] ?? "SOURCE_DATABASE_URL"), [name, setName] = useState(source?.name ?? nameFor(env)), [found, setFound] = useState<Found>(), [draft, setDraft] = useState<Draft>();
-  const [text, setText] = useState<string>(), [answer, setAnswer] = useState<Answer>(), [forget, setForget] = useState(false), [odd, setOdd] = useState(false), looking = useAct(), { busy, error, setError, act } = useAct(), toast = useToast();
-  const written = text ?? (draft ? write(mappingOf(draft)) : ""), of = `${env}\n${written}`, fresh = answer?.of === of, ready = fresh && answer.check.ok, mapping = useMemo(() => read(written), [written]), before = source?.mapping ?? found?.former, choices = [...new Set([...variables, ...(source ? [source.url_env] : [])])];
-  // What is read now is where a change starts, and with another address the choices so far. A new connection starts from what its own tables suggest.
-  const kept = useRef(source?.mapping);
-  const look = (start = kept.current) => { looking.act(() => lookAtSource(siteId, source?.id ?? null, env), next => { setFound(next); setDraft(prepare(next, start ?? next.former)); setText(undefined); setAnswer(undefined); }); };
-  useEffect(() => { if (source) look(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const move = (next: string) => { if (source && draft) kept.current = mappingOf(draft); if (name === nameFor(env)) setName(nameFor(next)); setEnv(next); setFound(undefined); setDraft(undefined); setError(undefined); };
-  const preview = () => { const open = text === undefined && draft && unfinished(draft); if (open) setError(open); else test(); };
-  const test = () => act(() => testSource(siteId, { url_env: env, mapping: written }), async result => {
-    setAnswer({ ...result, of });
+export function SourceBuilder({ siteId, source, variables, ip, plan, elsewhere, onDone, ...words }: Setting & { source?: SourceInfo; /** Begins with another address, and not with the tables. */ elsewhere?: boolean; onDone?: (saved?: boolean) => void }) {
+  const { hosted } = useService(), stored = source?.address ?? null, /** The button that opened this is gone. */ opened = !source && !!onDone;
+  // Which database is meant: the name of a setting, and on a service the address itself. Empty there means the one that is stored.
+  const [env, setEnv] = useState(hosted ? "" : source?.url_env || variables[0] || "SOURCE_DATABASE_URL"), [asking, setAsking] = useState(hosted && (elsewhere || !stored)), [named, setName] = useState(source?.name), name = named ?? (hosted ? titleOf(env) : nameFor(env)), [found, setFound] = useState<Found>(), [draft, setDraft] = useState<Draft>();
+  const [text, setText] = useState<string>(), [answer, setAnswer] = useState<Answer>(), [forget, setForget] = useState(false), [odd, setOdd] = useState<string>(), [user, setUser] = useState<NewUser>(() => ({ made: newPassword(), ours: false, typed: "", renew: false })), looking = useAct(), { busy, error, setError, act } = useAct(), toast = useToast();
+  const written = text ?? (draft ? write(mappingOf(draft)) : ""), of = `${env}\n${written}`, fresh = answer?.of === of, before = source?.mapping ?? found?.former, choices = [...new Set([...variables, ...(source?.url_env ? [source.url_env] : [])])];
+  // A service only keeps the address of a user who can do nothing but read, so the way to Connect leads through making one.
+  const making = hosted && fresh && !!env && !!answer.check.mighty && (answer.check.ok || answer.check.denied), ready = fresh && answer.check.ok && !making;
+  // The button that was pressed is often gone afterwards. The field takes over when something is wrong with the address, and otherwise the line that says what was found.
+  const [next, setNext] = useState<{ to: "field" | "told" }>(), field = useRef<HTMLInputElement>(null), secret = useRef<HTMLInputElement>(null), hand = useRef<HTMLTextAreaElement>(null), told = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (next?.to === "field") retype(field.current); else if (next) told.current?.focus(); }, [next]);
+  const misread = () => (hosted && asking && (env.trim() || !stored) ? understand(env).wrong : undefined), refuse = (why: string) => { looking.setError(why); setNext({ to: "field" }); };
+  // What is read now is where a change starts, and with another address the choices so far. A new connection starts from what its own tables suggest, unless somebody chose already and only signs in to the same database as another user.
+  const kept = useRef<{ mapping?: Mapping; at?: string }>({ mapping: source?.mapping });
+  const look = (start?: Mapping, pressed = true) => {
+    const wrong = misread(), { mapping, at } = kept.current, from = start ?? (source || (at && sameDatabase(at, placeText(env))) ? mapping : undefined);
+    if (wrong) return refuse(wrong);
+    looking.act(() => lookAtSource(siteId, source?.id ?? null, env), result => { setFound(result); setDraft(prepare(result, from ?? result.former)); setText(undefined); setAnswer(undefined); setAsking(false); if (pressed) setNext({ to: "told" }); }, refuse);
+  };
+  useEffect(() => { if (source && !asking) look(undefined, false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const move = (next: string) => { if (draft) kept.current = { mapping: mappingOf(draft), at: hosted ? placeText(env) : undefined }; setEnv(next); setFound(undefined); setDraft(undefined); setError(undefined); };
+  const preview = () => { const wrong = misread(), open = text === undefined && draft && unfinished(draft); if (wrong) refuse(wrong); else if (open) setError(open); else test(); };
+  const test = (asked = written) => act(() => testSource(siteId, { id: source?.id, url_env: env, mapping: asked }), async result => {
+    setAnswer({ ...result, of: `${env}\n${asked}`, mapping: JSON.parse(asked) });
+    if (result.check.user) setAsking(false);
+    if (result.check.mighty && !result.check.reader) setUser(now => ({ ...now, ours: true }));
     // With the right to read, the lists can show what a column holds.
     if (answer?.check.denied && !result.check.denied && draft && text === undefined) { const next = await lookAtSource(siteId, source?.id ?? null, env).catch(() => undefined); if (next?.ok) { setFound(next); setDraft(now => now && prepare(next, mappingOf(now))); } }
   });
+  /** From here on the user signs in that the SQL has made. As long as that does not work, everything stays as it was. */
+  const change = () => {
+    const { check, login } = answer!, own = hasOwn(check, user), next = asReader(env, own ? user.typed : user.made);
+    act(() => testSource(siteId, { id: source?.id, url_env: next, mapping: written }), result => {
+      if (!result.check.user) { setError(`${login} cannot sign in${own ? "" : " yet"}. ${result.check.problems[0] ?? ""} ${own ? "If nobody knows its password any more, say so above and run the SQL." : "If the SQL above has not run, run it first."}`); return own ? retype(secret.current) : undefined; }
+      setEnv(next); setAnswer({ ...result, of: `${next}\n${written}`, mapping: answer!.mapping });
+    });
+  };
+  /** Goes on with what was written by hand, or says at the text what is wrong with it. */
+  const byHand = (then: (mapping: Mapping) => void) => { const { mapping, wrong } = read(written); setOdd(wrong); if (mapping) then(mapping); else hand.current?.focus(); };
+  /** Also for the lines that are off, so that one which is ticked later begins on the same day. */
+  const begin = (day: string | null) => {
+    if (text !== undefined || !draft) return byHand(mapping => { const begun = write(startFrom(mapping, day)); setText(begun); test(begun); });
+    const { events = [], leads = [] } = startFrom({ events: draft.events.map(item => item.stream), leads: draft.leads.map(item => item.stream) }, day), begun = { ...draft, events: draft.events.map((item, i) => ({ ...item, stream: events[i] })), leads: draft.leads.map((item, i) => ({ ...item, stream: leads[i] })) };
+    setDraft(begun); test(write(mappingOf(begun)));
+  };
   const seen = useRef<HTMLDivElement>(null);
   // The button is below everything, and what it shows starts above it.
   useEffect(() => { if (answer) seen.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [answer]);
-  const save = () => act(() => saveSource(siteId, source?.id ?? null, { name, url_env: env, mapping: written, forget }), () => { toast(source ? "Changes saved" : "Database connected", "Reading it now, and every few minutes from here on."); onDone?.(); });
-  const asForm = () => { const typed = read(written); setOdd(!typed); if (typed && found) { setDraft(prepare(found, typed)); setText(undefined); } };
-  return <form className={ui.stack} onSubmit={event => { event.preventDefault(); if (!written) look(); else if (ready) save(); else preview(); }}>
+  const save = () => act(() => saveSource(siteId, source?.id ?? null, { name, url_env: env, mapping: written, forget }), () => { toast(source ? "Changes saved" : "Database connected", hosted ? undefined : "Reading it now, and every few minutes from here on."); onDone?.(true); if (!source) document.getElementById("content")?.focus({ preventScroll: true }); });
+  // As long as nobody has changed the text, the form is still there as it was, also when it is not finished.
+  const asForm = () => { if (draft && written === write(mappingOf(draft))) setText(undefined); else byHand(mapping => { setDraft(prepare(found!, mapping)); setText(undefined); }); };
+  return <form className={ui.stack} onSubmit={event => { event.preventDefault(); if (!written) look(); else if (ready) save(); else if (making) change(); else preview(); }}>
     <div className={cx(ui.card, ui.form)}>
-      <div className={ui.fields}><Input label="Name" value={name} onChange={event => setName(event.target.value)} maxLength={60} required />
-        <Select label="Address from" value={env} options={choices.map(value => ({ value, label: value }))} onValueChange={move} description="The address stays on the server and is never shown." /></div>
-      {looking.error && <Alert tone="danger" title={looking.error} />}
-      <div className={ui.row}>{!found && <Button type={written ? "button" : "submit"} variant={written ? "secondary" : "primary"} loading={looking.busy} onClick={written ? () => look(mapping) : undefined}>Look at the tables</Button>}
-        {found && <span className={ui.hint} role="status">{found.tables.length ? <>{count(found.tables.length)} {found.tables.length === 1 ? "table" : "tables"} found{found.cut && ", the largest ones"}. {source ? "What you read now is ticked." : found.former ? "You read this database before, so what you read then is ticked. What it left in your reports does not count twice." : "What looks useful is ticked."} Nothing is copied before you {source ? "save" : "connect"}.</> : "This database has no tables of its own yet."}</span>}
-        {!found && text === undefined && <Button variant="ghost" onClick={() => setText(kept.current ? write(kept.current) : "")}>{source ? "Edit as text" : "Paste a mapping"}</Button>}
-        {!written && onDone && <Button variant="ghost" onClick={onDone}>Cancel</Button>}</div>
+      {hosted && (asking ? <AddressField input={field} autoFocus={opened} value={env} onChange={next => { setEnv(next); looking.setError(undefined); }} kept={stored} ip={ip} error={looking.error} />
+        : <div className={ui.stack} style={{ gap: 6 }}><span className={ui.legend}>Address</span><div className={ui.address}><span>{env ? placeText(env) : stored}</span><Button variant="ghost" size="sm" aria-label="Change the address" disabled={busy || looking.busy} onClick={() => { move(env); looking.setError(undefined); setAsking(true); setNext({ to: "field" }); }}>Change</Button></div></div>)}
+      {(!asking || !!written) && <div className={ui.fields}><Input label="Name" autoFocus={!hosted && opened} value={name} onChange={event => setName(event.target.value)} maxLength={60} required />
+        {!hosted && <Select label="Address from" value={env} options={choices.map(value => ({ value, label: value }))} onValueChange={move} description="The address stays on the server and is never shown." />}</div>}
+      {!(hosted && asking) && looking.error && <Alert tone="danger" title={looking.error} />}
+      <div className={ui.row}>{!found && <Button type={written ? "button" : "submit"} variant={written ? "secondary" : "primary"} loading={looking.busy} onClick={written ? () => byHand(look) : undefined}>Look at the tables</Button>}
+        {found && <span ref={told} tabIndex={-1} style={{ outline: "none" }} className={ui.hint} role="status">{found.tables.length ? <>{count(found.tables.length)} {found.tables.length === 1 ? "table" : "tables"} found{found.cut && ", the largest ones"}. {source ? "What you read now is ticked." : found.former ? "You read this database before, so what you read then is ticked. What it left in your reports does not count twice." : "What looks useful is ticked."} Nothing is copied before you {source ? "save" : "connect"}.</> : "This database has no tables of its own yet."}</span>}
+        {!found && text === undefined && <Button variant="ghost" onClick={() => setText(kept.current.mapping ? write(kept.current.mapping) : "")}>{source ? "Edit as text" : "Paste a mapping"}</Button>}
+        {!written && onDone && <Button variant="ghost" onClick={() => onDone()}>Cancel</Button>}
+        {hosted && <Patience busy={looking.busy}>A large database can take up to a minute.</Patience>}</div>
     </div>
-    {text !== undefined ? <div className={cx(ui.card, ui.form)}><Textarea label="Mapping" value={text} onChange={event => { setText(event.target.value); setOdd(false); }} rows={20} spellCheck={false} placeholder='{ "accounts": [...], "subscriptions": [...], "events": [...], "leads": [...] }' description="The same choices as JSON. Only the columns named here ever leave your database." error={odd ? "This is not valid JSON yet." : undefined} style={{ fontFamily: "var(--font-code)", fontSize: 13 }} /></div>
+    {text !== undefined ? <div className={cx(ui.card, ui.form)}><Textarea ref={hand} label="Mapping" autoFocus value={text} onChange={event => { setText(event.target.value); setOdd(undefined); }} rows={20} spellCheck={false} placeholder='{ "accounts": [...], "subscriptions": [...], "events": [...], "leads": [...] }' description="The same choices as JSON. Only the columns named here ever leave your database." error={odd} style={{ fontFamily: "var(--font-code)", fontSize: 13 }} /></div>
       : found && draft && found.tables.length > 0 && <>
         <Customers key={draft.table} {...words} found={found} draft={draft} onChange={accounts => setDraft({ ...draft, accounts })} onChoose={table => setDraft(prepare(found, undefined, table))} />
         <Kinds {...words} found={found} draft={draft} words={answer?.check.words ?? []} onChange={change => setDraft({ ...draft, ...change })} /></>}
-    {answer && written && <div ref={seen} className={ui.seen}><Preview {...words} answer={answer} mapping={mapping} tables={found?.tables ?? []} stale={!fresh} /></div>}
-    {fresh && before && ready && mapping && <Changes before={before} after={mapping} moved={!!source && env !== source.url_env} noun={words.noun} forget={forget} onForget={setForget} />}
-    {fresh && <Rights answer={answer} variable={env} />}
+    {answer && written && <div ref={seen} className={ui.seen}><Preview {...words} answer={answer} tables={found?.tables ?? []} stale={!fresh} /></div>}
+    {hosted && written && answer?.check.ok && <Beginning past={answer.check.past} from={startOf(answer.mapping)} plan={plan} busy={busy} stale={!fresh} onStart={begin} />}
+    {before && ready && <Changes before={before} after={answer.mapping} moved={!!source && (hosted ? !!env && !sameDatabase(placeText(env), stored ?? "") : env !== source.url_env)} noun={words.noun} forget={forget} onForget={setForget} />}
+    {fresh && (making ? <ReaderSteps check={answer.check} grants={answer.grants} user={user} onChange={next => { setUser(next); setError(undefined); }} input={secret} />
+      : hosted && answer.check.mighty ? <Alert tone="warning" title={`${answer.check.user} can change your data now`}>It could only read when you connected this database. Take that right away from it again, or change the address above to that of a user who can only read.</Alert>
+      : <Rights answer={answer} variable={env} />)}
     {error && <Alert tone="danger" title={error} />}
-    {written && <div className={cx(ui.row, ui.between)}><div className={ui.row}><Button type="submit" loading={busy}>{ready ? (source ? "Save changes" : "Connect database") : answer ? "Preview again" : "Preview what is read"}</Button>{onDone && <Button variant="secondary" disabled={busy} onClick={onDone}>Cancel</Button>}</div>
+    {written && <div className={cx(ui.row, ui.between)}><div className={ui.row}><Button type="submit" loading={busy}>{ready ? (source ? "Save changes" : "Connect database") : making ? (answer.check.reader && !user.ours ? "Check this user" : "Check the new user") : answer ? "Preview again" : "Preview what is read"}</Button>{onDone && <Button variant="secondary" disabled={busy} onClick={() => onDone()}>Cancel</Button>}{hosted && <Patience busy={busy}>Counting the rows of a large database can take two minutes.</Patience>}</div>
       {found && (text === undefined ? <Button variant="ghost" onClick={() => setText(written)}>Edit as text</Button> : <Button variant="ghost" onClick={asForm}>Back to the form</Button>)}</div>}
   </form>;
 }

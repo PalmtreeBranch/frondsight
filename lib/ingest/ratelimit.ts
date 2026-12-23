@@ -1,3 +1,5 @@
+import { hosted } from "../core/env.ts";
+
 /**
  * Token buckets, in memory. One process is the normal way to run this, so there is nothing to share.
  *
@@ -24,21 +26,46 @@ export class Limiter {
   }
 }
 
+const HOUR = 60, DAY = 1_440, registerFew = new Limiter(60, 300, 1), registerMany = new Limiter(1_000, 1_000, 1);
 /** Generous for people, tight for scripts. Behind one office address there can be many people. */
-export const limits = {
-  hits: new Limiter(240, 480, 50_000), siteHits: new Limiter(6_000, 12_000, 1_000),
-  events: new Limiter(1_200, 2_400, 1_000), identify: new Limiter(1_200, 2_400, 1_000), erase: new Limiter(60, 60, 1_000), reports: new Limiter(120, 120, 1_000), spend: new Limiter(60, 60, 1_000),
+const all = () => ({
+  hits: new Limiter(240, 480, 50_000), siteHits: new Limiter(6_000, 12_000),
+  events: new Limiter(1_200, 2_400), identify: new Limiter(1_200, 2_400), erase: new Limiter(60, 60), reports: new Limiter(120, 120), spend: new Limiter(60, 60),
   stripe: new Limiter(600, 1_200, 1_000), badKey: new Limiter(60, 120),
   signInAddress: new Limiter(10, 20), signInEmail: new Limiter(30, 60), setup: new Limiter(10, 20), password: new Limiter(5, 10), preview: new Limiter(120, 120),
-  register: new Limiter(10, 30), registerAll: new Limiter(60, 300, 1), token: new Limiter(60, 120),
-};
+  register: new Limiter(10, 30), get registerAll() { return hosted() ? registerMany : registerFew; }, token: new Limiter(60, 120),
+
+  /** Pages that somebody shared: numbers that have to be worked out anew, by link, and tries at a password, by address and by link. */
+  shared: new Limiter(20, 40), shareTry: new Limiter(10 / HOUR, 10), shareTries: new Limiter(300 / HOUR, 300),
+
+  // Only a hosted install asks these.
+  /** What one address sends with the script while the month of its site is over the plan. By site and address. */
+  overPlan: new Limiter(20, 100),
+  /** Pages and their numbers, by workspace. */
+  pages: new Limiter(1_000, 1_000),
+  /** Signing up and asking for a new password, by address. */
+  signupAddress: new Limiter(5, 10),
+  /** Mails that a stranger can make us send, by `mailKey` of whoever gets them, and all links for signing up together. */
+  mailTo: new Limiter(10 / DAY, 5), mailAll: new Limiter(600 / HOUR, 600, 1),
+  /** Opening links from mails, and making workspaces, by address. */
+  link: new Limiter(20, 40), workspaces: new Limiter(5 / DAY, 5),
+  /** The rest is by workspace. */
+  invite: new Limiter(50 / DAY, 50), inviteTrial: new Limiter(10 / DAY, 10), connect: new Limiter(10, 20), checkout: new Limiter(20 / DAY, 10), download: new Limiter(60 / HOUR, 30), alertMail: new Limiter(500 / DAY, 500),
+  /** Messages to web addresses and channels. */ hooks: new Limiter(2_000 / DAY, 2_000),
+});
+// Pages and routes each have a copy of this file. Without one place for both, whoever is turned away here would go on there.
+const holder = globalThis as unknown as { __frondsightLimits?: ReturnType<typeof all> };
+export const limits = (holder.__frondsightLimits ??= all());
+
+/** What the limits for hits, events, identify, spend, erase and reports count by. The sites of one customer share theirs, or fifty sites would bring fifty times as much. */
+export const limitKey = (site: { id: string; workspace_id: string }) => (hosted() ? site.workspace_id : site.id);
 
 const warned = new Map<string, number>();
 /** Says once every ten minutes that a site hits its ceiling, so nobody wonders where the numbers went. */
 export function warnFull(siteId: string, now = Date.now()) {
   if (now - (warned.get(siteId) ?? 0) < 600_000) return;
-  if (warned.size > 1_000) warned.clear();
-  warned.set(siteId, now);
+  warned.delete(siteId); warned.set(siteId, now);
+  if (warned.size > 1_000) warned.delete(warned.keys().next().value!);
   console.warn(`[frondsight] ${siteId}: more than 6,000 browser events in a minute. The rest are turned away.`);
 }
 

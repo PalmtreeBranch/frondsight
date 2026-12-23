@@ -2,6 +2,39 @@
 
 Update with `git pull` and `docker compose up -d --build`. The tables change by themselves when the app starts.
 
+Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that version still takes in visits and shows reports, but it can add no site and connect no app. To go back for good, restore the backup under the older version.
+
+## Next
+
+- FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
+- Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
+- More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
+- Each site has one main figure, such as revenue or an event of your own. Every list of the overview says what its rows brought: leads, signups, customers and revenue.
+- Alerts and summaries also go to channels in Slack, Discord and Teams, to programs of your own, and as messages to your phone or browser. [Messages](docs/messages.md) says how.
+- The page Bots is new: which assistants, search engines and other bots read your site, which pages, and what they looked for in vain. Your own server tells it, by one file or one setting at Cloudflare. [Visits of bots](docs/bots.md) has the steps.
+- Payments and subscriptions can come from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify too, beside Stripe. [Payments from other providers](docs/payments.md) has the steps. They were tried against made-up servers only, so compare the totals.
+- Notes stand on the chart of the overview: what you write down, releases and commits from GitHub and GitLab, new entries of a feed, posts on Hacker News and Bluesky that link to you, and the first visitors from another site. A note says what the 48 hours after it brought. [Notes](docs/notes.md) says how. GitHub, GitLab, Hacker News and Bluesky were tried against made-up servers only.
+- What ads cost comes in by itself: from Google Ads and Microsoft Advertising with a script for your ad account, and from Meta with a token of yours. The files of seven ad platforms are recognised by their columns. Costs and visits that call one campaign by two names can be joined, and the page says so when costs stop coming. None of it has been tried with a real ad account yet.
+- Search terms from Google Search Console stand under Sources: clicks, times shown, click rate and position, held against the period before, with an estimate of what each term earned. Connect by signing in with Google or with the key of a service account. It has not been tried with a real Google account yet.
+- Settings has a tab "Exclusions": pages, hosts, IP addresses and countries that are not counted.
+- Widgets for your own website: who is there now, the last 30 minutes, 7 days or 30 days, as one line to copy. They run no script and set no cookie.
+- `data-frondsight-seen="pricing_seen"` on any part of a page counts an event when somebody has scrolled to it.
+- FrondSight can say how likely each account is to pay, learned from what your own customers did before they paid. It says how good that is, and gives no figure when it is no better than chance. Switch it on in Settings.
+- A page "Visits" lists single visits under made-up names, and shows each from its first page on: what was opened and for how long, what was done, and what came of it. It can be switched off for a site.
+- Sixteen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Laravel, Rails and the builders that work by chat.
+- Connecting the same assistant for a second site no longer ends its connection to the first one.
+- A page with all sites, each with its visitors, revenue and a small chart. Whoever has several sites starts there.
+- A site that sells in several currencies can have all of them counted in its own, by the last rate that the European Central Bank had published before the day. A refund takes the rate of its payment.
+- A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
+- The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.
+- The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.
+- Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
+- Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.
+- The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
+- Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
+- Reports of a site with a long history are faster when they are filtered by page or event.
+- An alert no longer comes twice for the same account when old events were deleted in between.
+
 ## 0.2.0
 
 **Where customers come from**

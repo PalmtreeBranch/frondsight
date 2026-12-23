@@ -12,11 +12,12 @@ interface Question { title: string; text: string; confirm: string; action: () =>
 
 /** What is about to go, what that means, and two buttons. */
 export function ConfirmDialog({ title, text, confirm, action, done, open, onOpenChange, trigger, children }: Question & { open: boolean; onOpenChange: (open: boolean) => void; trigger?: ReactNode; children?: ReactNode }) {
-  const { busy, error, setError, act } = useAct(), toast = useToast(), gone = useRef(false);
+  const { busy, error, setError, act } = useAct(), toast = useToast(), gone = useRef(false), menu = useRef<HTMLElement | null>(null);
   return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}>
     {trigger}
-    {/* The button that opened this has often left with its row, so the page itself takes the focus. */}
-    <DialogContent title={title} description={text} onCloseAutoFocus={event => { if (!gone.current) return; gone.current = false; event.preventDefault(); document.querySelector("main")?.focus({ preventScroll: true }); }}>
+    {/* The button that opened this has often left with its row, so the page itself takes the focus. The item of a menu has left as well, and there the button of the menu is still where it was. */}
+    <DialogContent title={title} description={text} onOpenAutoFocus={() => { menu.current = document.getElementById(document.activeElement?.closest("[role=menu]")?.getAttribute("aria-labelledby") ?? ""); }}
+      onCloseAutoFocus={event => { const to = gone.current ? document.querySelector("main") : menu.current; gone.current = false; if (!to) return; event.preventDefault(); to.focus({ preventScroll: true }); }}>
       <div className={ui.form}>{children}{error && <Alert tone="danger" title={error} />}
         <div className={ui.row}><Button variant="danger" loading={busy} onClick={() => act(action, () => { gone.current = true; onOpenChange(false); if (done) toast(done); })}>{confirm}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
       </div>

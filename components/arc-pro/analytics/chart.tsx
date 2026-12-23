@@ -5,10 +5,12 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { motionTokensV2 as motionTokens } from "@/components/arc/lib/motion-tokens";
+import { Marks } from "@/components/app/chart-marks";
+import type { Mark } from "@/components/app/series-math.ts";
 import styles from "./analytics.module.css";
 
 /** How a metric is named and written. The screens supply these, so the chart knows nothing about the data. */
-export interface Metric { key: string; label: string; unit: "count" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; format: (value: number) => string; axis: (value: number) => string }
+export interface Metric { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; format: (value: number) => string; axis: (value: number) => string }
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
 export const instant = { duration: 0 } as const;
@@ -70,9 +72,9 @@ export function useEdgeFade<T extends HTMLElement>(axis: "y" | "x" = "y") {
 
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_400, 28_800, 86_400];
 
-/** Round numbers for the axis: whole ones for counts, clock ones for time, and never more than 100% for a share. */
-export function niceScale(min: number, max: number, unit: Metric["unit"]) {
-  const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / 3;
+/** Round numbers for the axis: whole ones for counts, clock ones for time, and never more than 100% for a share. `steps` is about how many there are. */
+export function niceScale(min: number, max: number, unit: Metric["unit"], steps = 3) {
+  const lo = min < 0 ? min : unit === "percent" ? Math.max(0, min - (max - min) * .8) : 0, raw = (max - lo || 1) / steps;
   const mag = Math.max(unit === "count" ? 1 : 0, 10 ** Math.floor(Math.log10(raw)));
   const step = (unit === "seconds" ? TIME_STEPS : (unit === "count" && mag === 1 ? [1, 2, 3, 4, 5, 10] : [1, 2, 2.5, 5, 10]).map(m => m * mag)).find(s => s >= raw * .9999) ?? raw;
   const ticks = [Math.floor(lo / step + 1e-9) * step], fewest = unit === "count" && max < 3 ? Math.max(2, Math.ceil(max) + 1) : 4;
@@ -84,7 +86,7 @@ export function niceScale(min: number, max: number, unit: Metric["unit"]) {
 /** Monotone cubic path: smooth without overshooting past the real data points. */
 export const smoothPath = (pts: [number, number][]) => smoothParts(pts).join(" ");
 /** The same path with one part per point, so it can be cut where the numbers are not final yet. */
-function smoothParts(pts: [number, number][]): string[] {
+export function smoothParts(pts: [number, number][]): string[] {
   if (pts.length < 3) return pts.map(([x, y], i) => (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
   const n = pts.length;
   const slope = pts.slice(1).map(([x, y], i) => (y - pts[i][1]) / (x - pts[i][0]));
@@ -102,17 +104,50 @@ function smoothParts(pts: [number, number][]): string[] {
   return parts;
 }
 
-export interface ChartPoint { label: string; long: string; value: number; previous: number }
+export interface ChartPoint { label: string; long: string; value: number; /** Missing where the earlier period was over already. */ previous?: number }
+
+/** What stands as bars beneath the line, on a scale of its own. The parts of a bar stack from the bottom up, and what is less than nothing hangs down. */
+export interface ChartBars { label: string; unit: Metric["unit"]; format: (value: number) => string; axis: (value: number) => string; parts: string[]; points: { total: number; parts: number[]; previous?: number }[] }
 
 const W = 1000;
 const H = 240;
+const BAND = 72;
+
+/** The top of the bars: the next round number, and a whole one for things that are counted. */
+export function roundTop(max: number, unit: Metric["unit"]) {
+  if (max <= 0) return 1;
+  const mag = 10 ** Math.floor(Math.log10(max) + 1e-9), top = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(step => step * mag).find(step => step >= max * .9999) ?? max;
+  return unit === "count" ? Math.max(1, Math.ceil(top)) : top;
+}
+
+/** One path for each part, and one for the marks of the earlier period, all in pixels of a band that is `width` wide. */
+function barPaths(bars: ChartBars, width: number) {
+  const slot = width / bars.points.length, wide = Math.min(24, slot > 6 ? slot - 2 : slot * .7), all = bars.points.flatMap(point => [point.total, ...point.parts, point.previous ?? 0]);
+  const highest = Math.max(0, ...bars.points.map(point => point.parts.reduce((sum, part) => sum + Math.max(0, part), 0)), ...bars.points.map(point => point.previous ?? 0)), bottom = Math.min(0, ...all), top = highest || !bottom ? roundTop(highest, bars.unit) : 0;
+  const y = (value: number) => ((top - value) / (top - bottom)) * BAND, zero = y(0), parts = bars.parts.map(() => ""), n = (value: number) => value.toFixed(1);
+  let marks = "";
+  bars.points.forEach((point, i) => {
+    const middle = (i + .5) * slot, x0 = middle - wide / 2, x1 = middle + wide / 2, last = point.parts.findLastIndex(part => part > 0);
+    let up = zero;
+    point.parts.forEach((part, k) => {
+      if (!part) return;
+      // Next to nothing is drawn as something. Between two parts there is a gap, as long as there is room for one.
+      const high = Math.max(1.5, Math.abs(part) / (top - bottom) * BAND), sign = part > 0 ? 1 : -1, from = part > 0 ? up - (up < zero && high > 4 ? 2 : 0) : zero, to = part > 0 ? up - high : zero + high, r = part < 0 || k === last ? Math.min(4, wide / 2, Math.abs(from - to)) : 0;
+      parts[k] += `M${n(x0)} ${n(from)}V${n(to + sign * r)}${r ? `Q${n(x0)} ${n(to)} ${n(x0 + r)} ${n(to)}` : ""}H${n(x1 - r)}${r ? `Q${n(x1)} ${n(to)} ${n(x1)} ${n(to + sign * r)}` : ""}V${n(from)}Z`;
+      if (part > 0) up = to;
+    });
+    if (point.previous) marks += `M${n(x0 - 1)} ${n(y(point.previous))}H${n(x1 + 1)}`;
+  });
+  return { parts, marks, ticks: [...new Set([top, 0, ...(zero < BAND * .75 ? [bottom] : [])])].map(value => ({ value, top: (y(value) / BAND) * 100 })), zero: (zero / BAND) * 100, empty: !all.some(Boolean) };
+}
 
 /**
- * The main chart: an area for the current period and a dashed line for the previous one. Hover or arrow keys inspect a
+ * The main chart: an area for the current period and a dashed line for the earlier one, which `before` names. Hover or arrow keys inspect a
  * day; dragging across the plot (or Shift with the arrows, then Enter) selects days to zoom into. The line is dotted from
- * the point `openFrom`, where the numbers can still change.
+ * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
+ * needs a second axis, and `about` says in words what the two make together at a point.
  */
-export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }: { points: ChartPoint[]; metric: Metric; compare: boolean; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -133,20 +168,22 @@ export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }
   if (lastKey !== viewKey) { setLastKey(viewKey); setActive(null); setDrag(null); }
 
   const chart = useMemo(() => {
-    const values = points.flatMap(p => (compare ? [p.value, p.previous] : [p.value]));
+    const values = points.flatMap(p => (compare && p.previous !== undefined ? [p.value, p.previous] : [p.value]));
     const scale = niceScale(Math.min(...values), Math.max(...values), metric.unit);
-    const x = (i: number) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * W);
+    // With bars, a point stands over the middle of its bar.
+    const x = (i: number) => (points.length === 1 ? W / 2 : bars ? ((i + .5) / points.length) * W : (i / (points.length - 1)) * W);
     const y = (v: number) => H - ((v - scale.min) / (scale.max - scale.min || 1)) * H;
-    const line = (key: "value" | "previous") => smoothParts(points.map((p, i) => [x(i), y(p[key])])), parts = line("value"), cut = Math.max(0, (openFrom ?? points.length) - 1);
+    const line = (key: "value" | "previous") => smoothParts(points.flatMap((p, i): [number, number][] => (p[key] === undefined ? [] : [[x(i), y(p[key])]]))), parts = line("value"), cut = Math.max(0, (openFrom ?? points.length) - 1);
     const open = parts.length > cut + 1 ? [`M${x(cut).toFixed(1)} ${y(points[cut].value).toFixed(1)}`, ...parts.slice(cut + 1)].join(" ") : "";
-    return { scale, x, y, current: parts.slice(0, cut + 1).join(" "), open, previous: line("previous").join(" "), area: `${parts.join(" ")} L${W} ${H} L0 ${H} Z` };
-  }, [points, compare, metric.unit, openFrom]);
+    return { scale, x, y, current: parts.slice(0, cut + 1).join(" "), open, previous: line("previous").join(" "), area: `${parts.join(" ")} L${x(points.length - 1).toFixed(1)} ${H} L${x(0).toFixed(1)} ${H} Z` };
+  }, [points, compare, metric.unit, openFrom, !bars]); // eslint-disable-line react-hooks/exhaustive-deps
+  const band = useMemo(() => bars && barPaths(compare ? bars : { ...bars, points: bars.points.map(({ total, parts }) => ({ total, parts })) }, plotWidth), [bars, compare, plotWidth]);
 
   const indexAt = useCallback((clientX: number) => {
     const box = plotRef.current!.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
-    return Math.round(ratio * (points.length - 1));
-  }, [points.length]);
+    return bars ? Math.min(points.length - 1, Math.floor(ratio * points.length)) : Math.round(ratio * (points.length - 1));
+  }, [points.length, !bars]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -186,50 +223,68 @@ export function MainChart({ points, metric, compare, viewKey, openFrom, onZoom }
   const labelEvery = Math.max(1, Math.ceil(points.length / labelCount));
   const left = (i: number) => (chart.x(i) / W) * 100;
   const rescale = reduce ? instant : motionTokens.spring.smooth;
-  const delta = focus && focus.previous ? ((focus.value - focus.previous) / focus.previous) * 100 : 0;
+  const was = compare ? focus?.previous : undefined, delta = focus && was ? ((focus.value - was) / was) * 100 : 0;
+  const bar = active === null ? undefined : bars?.points[active], barWas = compare ? bar?.previous : undefined, open = active !== null && active >= (openFrom ?? points.length), more = active === null ? null : about?.(active);
+  /** With more than one part, each that is something gets a line, and the whole comes last. */
+  const split = bars && bar && bars.parts.length > 1 ? bars.parts.flatMap((label, k) => (bar.parts[k] ? [{ label, k, value: bar.parts[k] }] : [])) : [];
 
-  return <div className={styles.plot}>
-    <div className={styles.yAxis} aria-hidden="true">
-      {[...chart.scale.ticks].reverse().map(t => <span key={t}>{metric.axis(t)}</span>)}
+  return <div className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks?.length ? "" : undefined}>
+    {marks?.length && onMark ? <Marks marks={marks} points={points} width={plotWidth} left={i => (left(i) / 100) * plotWidth} onMark={onMark} /> : null}
+    <div className={styles.yAxes} aria-hidden="true">
+      <div className={styles.yAxis}>{[...chart.scale.ticks].reverse().map(t => <span key={t}>{metric.axis(t)}</span>)}</div>
+      {band && <div className={styles.yBars}>{band.ticks.map(tick => <span key={tick.value} style={{ top: `${tick.top}%` }}>{bars!.axis(tick.value)}</span>)}</div>}
     </div>
     <div ref={plotRef} className={styles.chartArea} tabIndex={0} role="img" aria-describedby={descId}
-      aria-label={`${metric.label} over time. Arrow keys inspect a point; hold Shift to select a range, then Enter to zoom.`}
+      aria-label={`${metric.label}${bars ? ` and ${bars.label.toLowerCase()}` : ""} over time. Arrow keys inspect a point; hold Shift to select a range, then Enter to zoom.`}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
       onPointerLeave={event => { if (event.pointerType === "mouse" && !dragging.current) setActive(null); }}
       onKeyDown={onKey} onBlur={() => { setActive(null); setDrag(null); }}>
-      <div className={styles.grid} aria-hidden="true">{chart.scale.ticks.map(t => <span key={t} />)}</div>
-      <AnimatePresence initial={false}>
-        <motion.svg key={viewKey} className={styles.svg} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true"
-          initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: reduce ? 0 : motionTokens.duration.standard, ease: motionTokens.ease.standard }}>
-          {/* Compare rescales the axis, so the paths morph to the new scale in place instead of snapping. */}
-          <motion.path className={styles.area} initial={false} animate={{ d: chart.area }} transition={rescale} />
-          <motion.path className={styles.previous} initial={false} animate={{ d: chart.previous, opacity: compare ? 1 : 0 }} transition={rescale} />
-          <motion.path className={styles.line} initial={false} animate={{ d: chart.current }} transition={rescale} />
-          {chart.open && <motion.path className={styles.line} data-open="" initial={false} animate={{ d: chart.open }} transition={rescale} />}
-        </motion.svg>
-      </AnimatePresence>
+      <div className={styles.linePlot}>
+        <div className={styles.grid} aria-hidden="true">{chart.scale.ticks.map(t => <span key={t} />)}</div>
+        <AnimatePresence initial={false}>
+          <motion.svg key={viewKey} className={styles.svg} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true"
+            initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0 : motionTokens.duration.standard, ease: motionTokens.ease.standard }}>
+            {/* Compare rescales the axis, so the paths morph to the new scale in place instead of snapping. */}
+            <motion.path className={styles.area} initial={false} animate={{ d: chart.area }} transition={rescale} />
+            <motion.path className={styles.previous} initial={false} animate={{ d: chart.previous, opacity: compare ? 1 : 0 }} transition={rescale} />
+            <motion.path className={styles.line} initial={false} animate={{ d: chart.current }} transition={rescale} />
+            {chart.open && <motion.path className={styles.line} data-open="" initial={false} animate={{ d: chart.open }} transition={rescale} />}
+          </motion.svg>
+        </AnimatePresence>
+        {points.length === 1 && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
+        {was !== undefined && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(was) / H) * 100}%` }} aria-hidden="true" />}
+        {focus && <span className={styles.dot} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />}
+      </div>
+      {band && <div className={styles.barPlot} aria-hidden="true">
+        <span className={styles.barTop} /><span className={styles.barZero} style={{ top: `${band.zero}%` }} />
+        {band.empty ? <span className={styles.barEmpty}>Nothing in this period</span> : <svg className={styles.svg} viewBox={`0 0 ${plotWidth} ${BAND}`} preserveAspectRatio="none">
+          {band.parts.map((path, k) => path && <path key={k} className={styles.barPart} data-part={k} d={path} />)}
+          {band.marks && <path className={styles.barMark} d={band.marks} />}
+        </svg>}
+      </div>}
       {drag && drag.from !== drag.to && <span className={styles.selection} style={{ left: `${left(Math.min(drag.from, drag.to))}%`, width: `${left(Math.max(drag.from, drag.to)) - left(Math.min(drag.from, drag.to))}%` }} aria-hidden="true" />}
-      {points.length === 1 && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
       {focus && <>
         <span className={styles.crosshair} style={{ left: `${left(active!)}%` }} aria-hidden="true" />
-        {compare && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.previous) / H) * 100}%` }} aria-hidden="true" />}
-        <span className={styles.dot} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />
         <div className={styles.tooltip} data-side={left(active!) > 55 ? "left" : "right"} style={{ left: `${left(active!)}%` }}>
-          <span className={styles.tooltipDate}>{focus.long}{active! >= (openFrom ?? points.length) && ", not over yet"}</span>
+          <span className={styles.tooltipDate}>{focus.long}{open && ", not over yet"}</span>
           <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{metric.format(focus.value)}</b></span>
-          {compare && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />Previous<b>{metric.format(focus.previous)}</b></span>}
-          {compare && focus.previous > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the previous period</span>}
+          {was !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />{before}<b>{metric.format(was)}</b></span>}
+          {was !== undefined && was > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the {before.toLowerCase()}</span>}
+          {split.map(part => <span key={part.k} className={styles.tooltipRow}><i className={styles.barSwatch} data-part={part.k} />{part.label}<b>{bars!.format(part.value)}</b></span>)}
+          {bar && split.length !== 1 && <span className={styles.tooltipRow}>{split.length ? <i className={styles.barSwatch} data-part="none" /> : <i className={styles.barSwatch} data-part={0} />}{bars!.label}<b>{bars!.format(bar.total)}</b></span>}
+          {barWas !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} data-mark="" />{before}<b>{bars!.format(barWas)}</b></span>}
+          {more && <span className={styles.tooltipDate}>{more}</span>}
         </div>
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${active! >= (openFrom ?? points.length) ? ", not over yet" : ""}: ${metric.format(focus.value)}${compare ? `, previous ${metric.format(focus.previous)}` : ""}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more ? `. ${more}` : ""}` : ""}</span>
     </div>
     <div className={styles.xAxis} aria-hidden="true">
       {points.map((p, i) => {
         if (i % labelEvery !== 0 && i !== points.length - 1) return null;
         if (i !== points.length - 1 && points.length - 1 - i < labelEvery * .6) return null;
         const pct = left(i);
-        return <span key={i} style={{ left: `${pct}%`, transform: `translateX(${i === 0 ? 0 : i === points.length - 1 ? -100 : -50}%)` }}>{p.label}</span>;
+        return <span key={i} style={{ left: `${pct}%`, transform: `translateX(${pct < 4 ? 0 : pct > 96 ? -100 : -50}%)` }}>{p.label}</span>;
       })}
     </div>
   </div>;

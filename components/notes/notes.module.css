@@ -1,0 +1,8 @@
+/* A note stands in a list as wide as the page and in a box that is not much wider than a phone. */
+.item { flex-wrap: wrap; }
+.item > :first-child { flex: 1 1 210px; }
+.effect { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.effect th, .effect td { border-bottom: 1px solid var(--border-subtle); padding: 7px 0 7px 12px; font-weight: 400; text-align: right; }
+.effect thead th { color: var(--text-muted); }
+.effect tr > :first-child { padding-left: 0; color: var(--text-secondary); text-align: left; }
+.said { margin: 0; border-left: 2px solid var(--border); padding-left: 12px; color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-line; }

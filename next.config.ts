@@ -10,15 +10,23 @@ const config: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   serverExternalPackages: ["pg", "nodemailer"],
+  // The script again, for a site that passes it on by itself. See `lib/through/path.ts`.
+  rewrites: async () => [{ source: "/p/:key/f.js", destination: "/f.js" }],
   async headers() {
     const shared = [{ key: "access-control-allow-origin", value: "*" }, { key: "cross-origin-resource-policy", value: "cross-origin" }];
     return [
-      { source: "/:path*", headers: [
+      // Everything but a widget, which is made to stand in somebody else's page and brings rules of its own.
+      { source: "/((?!widget/).*)", headers: [
         { key: "x-frame-options", value: "DENY" }, { key: "x-content-type-options", value: "nosniff" }, { key: "referrer-policy", value: "same-origin" },
         { key: "x-robots-tag", value: "noindex" }, { key: "permissions-policy", value: "camera=(), microphone=(), geolocation=()" },
       ] },
       { source: "/f.js", headers: [...shared, { key: "cache-control", value: "public, max-age=3600, stale-while-revalidate=86400" }] },
+      { source: "/p/:key/f.js", headers: [{ key: "cache-control", value: "public, max-age=3600" }] },
       { source: "/sdk/:path*", headers: shared },
+      // A proxy in between that keeps an old one would keep it on every phone.
+      { source: "/sw.js", headers: [{ key: "cache-control", value: "no-cache, no-store, must-revalidate" }] },
+      // The name of a picture changes with what is in it. Only of a picture: "/pictures/sources" would be a page that asks people to sign in.
+      { source: "/pictures/:file([\\w-]+\\.[0-9a-f]{8}\\.(?:webp|png))", headers: [{ key: "cache-control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
 };

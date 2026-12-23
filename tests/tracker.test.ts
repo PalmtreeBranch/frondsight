@@ -135,6 +135,8 @@ describe("the script on a website", () => {
     expect(buy.a.href).toBe(`https://buy.stripe.com/abc?prefilled_promo_code=X&client_reference_id=${page.window.frondsight.visit}`);
     expect(page.window.frondsight.visit).toBe(`fs_visit_${page.sent[0].k}`); expect(other.a.href).toBe("https://other.example/pay");
     const own = link("https://buy.stripe.com/abc?client_reference_id=org7"); page.fire("click", own.event); expect(own.a.href).toMatch(/=org7$/);
+    const polar = link("https://buy.polar.sh/polar_cl_x?discount_code=X"); page.fire("click", polar.event); expect(polar.a.href).toBe(`https://buy.polar.sh/polar_cl_x?discount_code=X&reference_id=${page.window.frondsight.visit}`);
+    const near = link("https://buy.polar.sh.example/x"); page.fire("click", near.event); expect(near.a.href).toBe("https://buy.polar.sh.example/x");
     const plain = link("https://buy.stripe.com/abc"); open("https://shop.example/").fire("click", plain.event); expect(plain.a.href).toBe("https://buy.stripe.com/abc");
   });
   it("counts clicks only of the kinds that were named", () => {
@@ -205,4 +207,24 @@ describe("leads", () => {
     // The form also hands on the visit, so that the server can tell about the same lead.
     const [trail] = read(leadTrail(kind, "account").form); page.fire("submit", { target: trail }); expect(trail.children[0].value).toBe(page.window.frondsight.visit);
   });
+});
+
+describe("a part of a page that somebody sees", () => {
+  // A clock and a window that the test moves. The script only gets told what is in sight.
+  const before = "var waits=[],watched=new Set(),told,changed;setTimeout=(run,ms)=>ms?waits.push(run):(run(),0);clearTimeout=n=>{waits[n-1]=null};innerHeight=800;IntersectionObserver=class{constructor(f){told=f}observe(x){watched.add(x)}unobserve(x){watched.delete(x)}disconnect(){watched.clear()}};MutationObserver=class{constructor(f){changed=f}observe(){}};";
+  const show = (page: any, target: any, ratio: number, height = 100) => page.window.told([{ target, intersectionRatio: ratio, intersectionRect: { height } }]), pass = (page: any) => { for (const run of page.window.waits.splice(0)) run?.(); };
+  const names = (page: any) => page.sent.map((message: any) => message.n).filter((name: string) => name !== "$pageview");
+
+  it("counts once in a page view, after a second in sight, with its properties", () => {
+    const part = el("section", { "data-frondsight-seen": "pricing_seen", "data-frondsight-prop-place": "home" }), page = open("https://shop.example/", { before, body: el("body", {}, part) }); expect(page.window.watched.size).toBe(1);
+    show(page, part, 0.4); pass(page); expect(names(page)).toEqual([]); show(page, part, 0.5); show(page, part, 0.3); pass(page); expect(names(page)).toEqual([]);
+    show(page, part, 0.5); show(page, part, 0.9); pass(page); expect(names(page)).toEqual(["pricing_seen"]); expect(page.sent.at(-1).p).toEqual({ place: "home" }); expect(page.window.watched.size).toBe(0);
+    page.window.changed(); pass(page); expect(page.window.watched.size).toBe(0); page.go("/other"); expect(page.window.watched.size).toBe(1); show(page, part, 1); pass(page); expect(names(page)).toEqual(["pricing_seen", "pricing_seen"]); expect(page.sent.at(-1).u).toBe("https://shop.example/other");
+  });
+  it("finds parts that arrive later, takes a tall one for seen when it fills the window, and forgets it on the next page", () => {
+    const parts: any[] = [], body = { querySelectorAll: () => parts }, page = open("https://shop.example/", { before, body }); expect(page.window.watched.size).toBe(0);
+    const tall = el("article", { "data-frondsight-seen": "article_read" }); parts.push(tall); page.window.changed(); page.window.changed(); expect(page.window.waits).toHaveLength(1); pass(page); expect(page.window.watched.size).toBe(1);
+    show(page, tall, 0.05, 300); pass(page); expect(names(page)).toEqual([]); show(page, tall, 0.1, 400); page.go("/next"); pass(page); expect(names(page)).toEqual([]); show(page, tall, 0.1, 400); pass(page); expect(names(page)).toEqual(["article_read"]);
+  });
+  it("does nothing in a browser that cannot tell", () => { expect(names(open("https://shop.example/", { body: el("body", {}, el("p", { "data-frondsight-seen": "x" })) }))).toEqual([]); });
 });

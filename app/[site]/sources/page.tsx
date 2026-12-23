@@ -1,3 +1,4 @@
+import { SearchTerms } from "@/components/search/terms";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SignpostIcon } from "@hugeicons/core-free-icons";
@@ -9,11 +10,15 @@ import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/
 import { LinkActions, LinkBuilder } from "@/components/app/link-builder";
 import { LinkButton } from "@/components/app/link-button";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
+import { Sorting } from "@/components/app/sorting";
+import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
-import { one, sql } from "@/lib/core/db.ts";
+import { sql } from "@/lib/core/db.ts";
+import { sortingText } from "@/lib/core/rules.ts";
+import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
-import { count, money, part, percent } from "@/lib/format.ts";
+import { count, money, part, percent, several } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
 import { CHANNELS } from "@/lib/ingest/channel.ts";
@@ -28,29 +33,34 @@ import { humanEvent } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, readFilters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { before, isoDate, type Range } from "@/lib/query/range.ts";
+import { countMetaCosts, metaState } from "@/lib/ads/meta.ts";
+import { differentNames, joinedNames, WHY } from "@/lib/ads/names.ts";
+import { costSources, type CostSource } from "@/lib/ads/quiet.ts";
+import { dayText } from "@/lib/history/plan.ts";
 import { listSpend } from "@/lib/spend.ts";
 
 export const metadata: Metadata = { title: "Sources" };
-const VIEWS = [{ value: "sources", label: "Sources" }, { value: "links", label: "Campaign links" }, { value: "spend", label: "Ad spend" }, { value: "rules", label: "Channel rules" }];
+const VIEWS = [{ value: "sources", label: "Sources" }, { value: "search", label: "Search terms" }, { value: "links", label: "Campaign links" }, { value: "spend", label: "Ad spend" }, { value: "rules", label: "Channel rules" }];
 const CREDIT = Object.entries(MODELS).map(([value, { label }]) => ({ value, label }));
 const BY = Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label }));
 
 export default async function Sources({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), view = VIEWS.find(item => item.value === text(query.view))?.value ?? "sources", editable = member.role === "admin";
-  return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{view === "sources" && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
+  const { site, member, range, query } = await openPage(params, searchParams), view = VIEWS.find(item => item.value === text(query.view))?.value ?? "sources", editable = member.role === "admin", sorting = sortingText(site);
+  return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{(view === "sources" || view === "search") && <FilterMenu siteId={site.id} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
-    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
+    {sorting && <Sorting siteId={site.id} text={sorting} />}
+    {view === "sources" ? <Report site={site} range={range} query={query} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} /> : view === "links" ? <Links site={site} range={range} editable={editable} /> : view === "spend" ? <Spend site={site} editable={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 
 async function Report({ site, range, query }: { site: Site; range: Range; query: Record<string, string | string[] | undefined> }) {
   const by = isSourceBy(query.by) ? query.by : "channel", model = isModel(query.credit) ? query.credit : "first", filters = readFilters(query), goal = text(query.goal)?.slice(0, 80) || null, path = `/${site.id}/sources`;
   const [has, names, links] = await Promise.all([
-    one("select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
+    askOne(site.id, "select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
     known(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
   ]);
   if (!has!.visits && !has!.accounts) return <EmptyState icon={<Icon icon={SignpostIcon} size={20} />} title="No visits recorded yet" description="Put the script on your site, and every visit shows up here with the place it came from." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Add the script</LinkButton>} />;
-  const ask = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, ask), sourceReport(site, before(range), ask)]);
+  const wanted = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, wanted), sourceReport(site, before(range), wanted)]);
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const paying = has!.money || has!.recurring;
@@ -72,13 +82,13 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
   return <>
     <FilterChips />
     <Stats>
-      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta value={totals.visitors} previous={past.visitors} />} />
-      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta value={totals.leads} previous={past.leads} format={part} />} />}
-      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta value={totals.goals} previous={past.goals} format={part} />} />}
-      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta value={totals.signups} previous={past.signups} format={part} />} />}
-      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta value={totals.customers} previous={past.customers} format={part} />} />}
-      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
-      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
+      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
+      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
+      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
+      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta range={range} value={totals.signups} previous={past.signups} format={part} />} />}
+      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
+      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
+      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>
@@ -114,20 +124,34 @@ async function Links({ site, range, editable }: { site: Site; range: Range; edit
   </>;
 }
 
+/** The three whose costs can come by themselves, and what stands there before the first ones came. */
+const BY_ITSELF = [["google", "Google Ads", "A script in your ad account can send its costs every day."], ["microsoft", "Microsoft Advertising", "A script in your ad account can send its costs every day."], ["meta", "Meta (Facebook and Instagram)", "Its costs can come every night, with a token that you make at Meta."]] as const;
 async function Spend({ site, editable }: { site: Site; editable: boolean }) {
-  const [groups, origin] = await Promise.all([listSpend(site.id), requestOrigin()]), today = isoDate(new Date(), site.timezone), channels = [...new Set(["Paid search", "Paid social", ...CHANNELS.filter(name => name !== "Direct"), ...site.channel_rules.map(rule => rule.channel)])];
+  const [groups, origin, sources, meta, amounts, { offers }, joined] = await Promise.all([listSpend(site.id), requestOrigin(), costSources(site), metaState(site.id), countMetaCosts(site.id), differentNames(site.id), joinedNames(site.id)]);
+  const today = isoDate(new Date(), site.timezone), channels = [...new Set(["Paid search", "Paid social", ...CHANNELS.filter(name => name !== "Direct"), ...site.channel_rules.map(rule => rule.channel)])], write = (amount: number) => money(amount, site.currency);
+  const how = (one: CostSource | undefined, never: string) => (!one ? never : one.last ? `Costs until ${dayText(one.last)}. ${write(one.amount)} in the last 30 days${one.campaigns ? `, for ${several(one.campaigns, "campaign")}` : ""}.` : "Nothing was spent so far."), others = sources.filter(one => one.by === "program" && !BY_ITSELF.some(([platform]) => platform === one.platform)), together = joined.filter(({ kept }) => !kept), seen = groups.some(group => group.clicks !== null || group.impressions !== null);
+  const row: MetaRow = { label: meta.label, connected: meta.connected, accounts: meta.accounts.map(({ id, name, currency, chosen, last }) => ({ id, name, currency, chosen, last: last && dayText(last) })), problem: meta.problem?.text ?? null, reading: meta.reading, rest: meta.rest && `The campaigns add up to less than the account on ${several(meta.rest.days, "day")}. The rest, ${write(meta.rest.amount)}, stands as a cost without a campaign.`, doubled: meta.doubled.map(one => `${[one.channel, one.source, one.campaign].filter(Boolean).join(", ")}: ${one.amount === null ? "" : `${write(one.amount)}, `}${one.from === one.to ? dayText(one.from) : `${dayText(one.from)} to ${dayText(one.to)}`}`), costs: amounts };
   return <>
-    {editable && <Section title="Bring in what you paid" hint={`Then Sources and Revenue show what a new customer costs and what you get back. Amounts are in ${site.currency}.`} action={<SpendForm siteId={site.id} currency={site.currency} channels={channels} today={today} />}><SpendImport siteId={site.id} currency={site.currency} channels={channels} today={today} /></Section>}
-    <Section title="Saved">{groups.length ? <Table label="Ad spend" head={[{ label: "Channel" }, { label: "Source" }, { label: "Campaign" }, { label: "Days" }, { label: "Amount", num: true }, { label: "", num: true }]}>
-      {groups.map(group => <tr key={JSON.stringify([group.channel, group.source, group.campaign])}><td>{group.channel}</td><td>{group.source ?? <span className={ui.muted}>None</span>}</td><td><span className={ui.itemText}><span className={ui.truncate}>{group.campaign ?? <span className={ui.muted}>None</span>}</span>{group.title && <span className={ui.hint}>{group.title} in the ad account</span>}</span></td><td className={ui.nowrap}>{group.from === group.to ? group.from : `${group.from} to ${group.to}`}</td><td className={ui.num}>{money(group.amount, site.currency)}</td><td className={ui.num}>{editable && <RemoveSpend siteId={site.id} group={{ channel: group.channel, source: group.source, campaign: group.campaign }} />}</td></tr>)}
+    <Section title="Costs that come by themselves" hint="What ads cost stands beside what they brought when both have the same campaign." action={<Link className={ui.link} href={`/${site.id}/sources?view=links`}>The line for your ads</Link>}><div className={ui.group}>
+      {BY_ITSELF.map(([platform, name, never]) => { const one = sources.find(source => source.platform === platform), on = platform === "meta" && meta.connected; return <AdSource key={platform} siteId={site.id} name={name} source={one?.source ?? null} said={on && meta.reading ? "Reading the costs. This takes a few minutes." : how(one, on ? "Connected. Nothing was spent so far." : never)} quiet={one?.quiet ?? null} waited={editable && one?.by === "program"} open={editable ? (on ? "Manage" : "Set up") : undefined}>
+        {editable && (platform === "meta" ? <MetaAds key={row.accounts.map(({ id, chosen }) => `${id}${chosen}`).join()} siteId={site.id} row={row} /> : <CostScript siteId={site.id} platform={platform} name={name} origin={origin} />)}</AdSource>; })}
+      {others.map(one => <AdSource key={one.source ?? ""} siteId={site.id} name={one.label} source={one.source} said={how(one, "")} quiet={one.quiet} waited={editable} />)}
+    </div></Section>
+    {editable && offers.length > 0 && <Section title="Costs and visits with different names" hint="What an ad cost stands in one line, and what it brought in another. Nothing is joined before you say so.">
+      <div className={ui.group}>{offers.slice(0, 10).map(offer => <NameOffer key={JSON.stringify([offer.kind, offer.source, offer.says])} siteId={site.id} offer={{ kind: offer.kind, says: offer.says, source: offer.source, cost: `${write(offer.amount)}${offer.kind === "campaign" && offer.source ? ` at ${offer.source}` : ""}, ${offer.from === offer.to ? dayText(offer.from) : `${dayText(offer.from)} to ${dayText(offer.to)}`}.`, names: offer.visits.slice(0, 20).map(({ name, visitors, why }) => ({ name, said: `${several(visitors, "visitor")} came with ${name}. ${WHY[why]}` })) }} />)}</div>
+      {offers.length > 10 && <p className={ui.hint}>The most expensive 10 of {count(offers.length)} are shown.</p>}</Section>}
+    {editable && <Section title="Bring in a file" hint={`What you download at an ad platform, or a table of your own. Amounts are in ${site.currency}.`} action={<SpendForm siteId={site.id} currency={site.currency} channels={channels} today={today} />}><SpendImport siteId={site.id} currency={site.currency} channels={channels} today={today} /></Section>}
+    <Section title="Saved">{groups.length ? <Table label="Ad spend" head={[{ label: "Channel" }, { label: "Source" }, { label: "Campaign" }, { label: "Days" }, ...(seen ? [{ label: "Shown", num: true }, { label: "Clicks", num: true }, { label: "Per click", num: true }] : []), { label: "Amount", num: true }, { label: "", num: true }]}>
+      {groups.map(group => <tr key={JSON.stringify([group.channel, group.source, group.campaign])}><td>{group.channel}</td><td>{group.source ?? <span className={ui.muted}>None</span>}</td><td><span className={ui.itemText}><span className={ui.truncate}>{group.campaign ?? <span className={ui.muted}>None</span>}</span>{group.title && <span className={ui.hint}>{group.title} in the ad account</span>}</span></td><td className={ui.nowrap}>{group.from === group.to ? group.from : `${group.from} to ${group.to}`}</td>{seen && <><td className={ui.num}>{group.impressions !== null && count(group.impressions)}</td><td className={ui.num}>{group.clicks !== null && count(group.clicks)}</td><td className={ui.num}>{!!group.clicks && write(group.clicked / group.clicks)}</td></>}<td className={ui.num}>{write(group.amount)}</td><td className={ui.num}>{editable && <RemoveSpend siteId={site.id} group={{ channel: group.channel, source: group.source, campaign: group.campaign }} />}</td></tr>)}
     </Table> : <p className={ui.card}>No ad spend yet.{editable ? "" : " Only an admin can add it."}</p>}</Section>
-    {editable && <Section title="Send it every day instead" hint="With a write key from Settings, Tracking. The same day and campaign sent again replaces the amount."><CodeBlock language="bash" filename="Terminal" code={`curl ${origin}/api/v1/spend \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '{"rows":[{"date":"${today}","source":"google","campaign":"spring-launch","amount":250}]}'`} /></Section>}
+    {editable && together.length > 0 && <Section title="Joined names" hint="These costs are called what your visits are called."><div className={ui.group}>{together.map(({ id, says, name }) => <div key={id} className={ui.item}><span className={ui.itemText}>{says} counts as {name}</span><PartNames siteId={site.id} id={id} label={`${says} counts as ${name}`} /></div>)}</div></Section>}
+    {editable && <Section title="Send it from a program of your own" hint="With a write key from Settings, Tracking. The same day and campaign sent again replaces the amount, and 0 takes it away."><CodeBlock language="bash" filename="Terminal" code={`curl ${origin}/api/v1/spend \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '{"rows":[{"date":"${today}","source":"google","campaign":"spring-launch","amount":250,"clicks":120,"impressions":4100}]}'`} /></Section>}
   </>;
 }
 
 async function Rules({ site, editable }: { site: Site; editable: boolean }) {
   const since = new Date(Date.now() - 90 * 86_400_000);
-  const unsorted = await sql<Unsorted>(
+  const unsorted = await ask<Unsorted>(site.id,
     `select * from (select 'utm_source' as field, utm_source as value, count(distinct visitor_id)::int as visitors, min(channel) as channel from frondsight.sessions where site_id = $1 and started_at > $2 and channel = 'Other campaign' and utm_source is not null group by 2
      union all select 'referrer_host', referrer_host, count(distinct visitor_id)::int, min(channel) from frondsight.sessions where site_id = $1 and started_at > $2 and channel = 'Referral' and referrer_host is not null and utm_source is null group by 2) x order by visitors desc, value limit 8`, [site.id, since]);
   return <Section title="Channel rules" hint={`Visits are sorted into channels such as ${CHANNELS.slice(1, 3).map(name => name.toLowerCase()).join(", ")} and ${CHANNELS[3].toLowerCase()} on their own. Add a rule for what only you know, such as a podcast you sponsor. Rules are tried from the top, and also change visits from before.`}>
