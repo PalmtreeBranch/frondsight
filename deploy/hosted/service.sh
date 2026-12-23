@@ -295,7 +295,7 @@ rewind() {
 
 restore() {
   begin; alone restore
-  local at= newest= life= there= old last here= back=
+  local at= newest= life= there= old last here= back= what
   [ -z "${1:-}" ] || at=$(moment "$1")
   [ -z "${2:-}" ] || newest=$(moment "$2")
   [ -z "$newest" ] || (($(seconds "$newest") >= $(seconds "$at"))) || fail "The second moment is the last one that was in order. It cannot be before the first."
@@ -313,7 +313,13 @@ restore() {
   call "" :runs
   if [ -z "$there" ] || ! answers; then
     reach "$at"; [ -z "$newest" ] || reach "$newest"
-    sure "This closes the service, and its database goes back to $([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage"). What came later goes away." || fail "Nothing was changed."
+    what=$([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage")
+    # On a new server nothing goes away. That is said only when it is certain.
+    case "$(once --entrypoint sh db -c 'test -s /var/lib/postgresql/data/PG_VERSION || echo none')" in
+      none) what="There is no database on this server. This brings it back from the storage, as it was at $what." ;;
+      *) what="This closes the service, and its database goes back to $what. What came later goes away." ;;
+    esac
+    sure "$what" || fail "Nothing was changed."
     compose stop web worker backup
     say "$at|$newest|$life" > $BEGUN
     if [ -z "$newest" ]; then
