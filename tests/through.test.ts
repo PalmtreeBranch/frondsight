@@ -138,11 +138,18 @@ const isRight = (visit: Arrived, address: string) => { expect(visit).toMatchObje
 describe.runIf(php)("the text for PHP, in PHP", () => {
   let child: ChildProcess | undefined;
   afterAll(() => { child?.kill(); });
+  /** Starts it at a port that was free a moment ago, and at another one when somebody else was faster. It says itself when it is ready. */
+  async function start(folder: string): Promise<string> {
+    for (;;) {
+      const free = await serverOf(() => null); await new Promise(done => free.server.close(done));
+      const next = child = spawn("php", ["-S", `127.0.0.1:${free.port}`, "-t", folder], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PHP_CLI_SERVER_WORKERS: "1" } });
+      if (await new Promise<boolean>(done => { next.stderr!.on("data", part => { if (/ started/.test(String(part))) done(true); }); next.once("exit", () => done(false)); })) return `http://127.0.0.1:${free.port}`;
+    }
+  }
   it("passes on the script and a visit", async () => {
-    const { seen, server, port } = await standIn(), at = port > 40_000 ? port - 7_919 : port + 7_919, folder = await mkdtemp(join(tmpdir(), "through-")); await writeFile(join(folder, "stats.php"), textOf("php", port));
-    child = spawn("php", ["-S", `127.0.0.1:${at}`, "-t", folder], { stdio: "ignore", env: { ...process.env, PHP_CLI_SERVER_WORKERS: "1" } }); const url = `http://127.0.0.1:${at}/stats.php`;
-    let script: Response | undefined; for (let i = 0; i < 50 && !script; i++) script = await fetch(url).catch(() => new Promise<undefined>(wait => setTimeout(wait, 100, undefined)));
-    expect(script!.status).toBe(200); expect(script!.headers.get("content-type")).toMatch(/javascript/); expect(script!.headers.get("cache-control")).toBe("public, max-age=3600"); expect(script!.headers.get("set-cookie")).toBeNull(); expect(await script!.text()).toBe("script()");
+    const { seen, server, port } = await standIn(), folder = await mkdtemp(join(tmpdir(), "through-")); await writeFile(join(folder, "stats.php"), textOf("php", port));
+    const url = `${await start(folder)}/stats.php`, script = await fetch(url);
+    expect(script.status).toBe(200); expect(script.headers.get("content-type")).toMatch(/javascript/); expect(script.headers.get("cache-control")).toBe("public, max-age=3600"); expect(script.headers.get("set-cookie")).toBeNull(); expect(await script.text()).toBe("script()");
     expect((await fetch(url, VISIT)).status).toBe(202); isRight(seen.at(-1)!, "203.0.113.9"); const { "x-forwarded-for": _, ...plain } = VISIT.headers; expect((await fetch(url, { ...VISIT, headers: plain })).status).toBe(202); isRight(seen.at(-1)!, "127.0.0.1");
     server.closeAllConnections(); await new Promise(done => server.close(done)); const away = await fetch(url); expect(away.status).toBe(502); expect(away.headers.get("cache-control")).toBe("no-store"); expect(await away.text()).toBe("");
   });
