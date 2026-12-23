@@ -11,10 +11,10 @@ import { removeLead } from "../lib/ingest/leads.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
 import { closeSite, closeWorkspace, removeClosed } from "../lib/workspace/close.ts";
-import { writeToAdmins } from "../lib/workspace/notices.ts";
+import { tellGone, writeToAdmins } from "../lib/workspace/notices.ts";
 
 vi.mock("../lib/billing/billing.ts", async original => ({ ...(await original<object>()), endSubscription: vi.fn(async () => {}) }));
-vi.mock("../lib/workspace/notices.ts", () => ({ writeToAdmins: vi.fn(async () => true) }));
+vi.mock("../lib/workspace/notices.ts", async original => ({ ...(await original<object>()), writeToAdmins: vi.fn(async () => true), tellGone: vi.fn(async () => "sent") }));
 
 let off = () => {};
 beforeEach(async () => { off = hostedOn(); await reset(); });
@@ -127,7 +127,7 @@ describe("a restore to an earlier moment", () => {
   });
 
   it("can be done twice, and goes on after it was stopped", async () => {
-    await makeMoment(); await liveOn(); const file = await exported();
+    await makeMoment(); await liveOn(); const file = await exported(); vi.clearAllMocks();
     await reset(); await makeMoment();
     vi.mocked(endSubscription).mockRejectedValueOnce(new Error("Stripe did not answer."));
     await expect(applyHere(file)).rejects.toThrow("Stripe did not answer.");
@@ -136,7 +136,7 @@ describe("a restore to an earlier moment", () => {
     const once = await everything();
     expect((await applyHere(file)).slice(1, 3)).toEqual(["  nothing that is still here", ""]); expect(await everything()).toEqual(once);
     // Nobody hears a second time that their workspace was deleted.
-    expect(writeToAdmins).not.toHaveBeenCalled();
+    expect(writeToAdmins).not.toHaveBeenCalled(); expect(tellGone).not.toHaveBeenCalled();
   });
 
   it("does not repeat the damage: what is missing without having been deleted stays, with its people and keys", async () => {

@@ -14,6 +14,9 @@ import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { VERSION } from "../lib/version.ts";
 import manifest from "../package.json" with { type: "json" };
 
+// Closing a workspace asks Stripe about its plan first, and that is not there.
+vi.mock("../lib/billing/billing.ts", async original => ({ ...(await original<object>()), closeCheckout: async () => {}, cancelPlan: async () => {} }));
+
 const HOME = "https://stats.example.com", BACK = "https://claude.ai/api/mcp/auth_callback";
 const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
 const proof = () => { const verifier = randomBytes(32).toString("base64url"); return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") }; };
