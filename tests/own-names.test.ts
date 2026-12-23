@@ -188,6 +188,14 @@ describe("A new name", () => {
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from pki.goog only. Ours come from letsencrypt.org. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
     expect(caddy.asked).toEqual([]);
   });
+  it("is what the look says that began last, and not the one that ends last", async () => {
+    const site = await customer("a"), here = world.__frondsightNames as object, slow = await NameServer.open({ [GOAL]: { a: [HERE] }, "acme.com": { ns: ["ada.ns.cloudflare.com"] }, "stats.acme.com": { silent: true } }); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com");
+    try { world.__frondsightNames = { ...here, dns: slow.address }; const long = look(site.id, "stats.acme.com"); await vi.waitFor(() => expect(slow.asked).toContain("cname stats.acme.com"));
+      // Meanwhile the record is made, and somebody presses Check.
+      world.__frondsightNames = here; lead("stats.acme.com"); await look(site.id, "stats.acme.com"); slow.set("stats.acme.com"); await long; expect(slow.asked.filter(question => question === "cname stats.acme.com").length).toBeGreaterThan(1);
+    } finally { world.__frondsightNames = here; await slow.close(); }
+    expect(await nameOf(site.id, "stats.acme.com")).toMatchObject({ state: "good", error: null });
+  });
   it("on an install of one's own belongs to whoever enters it", async () => {
     const undo = hostedOn({ HOSTED: undefined, OWN_DOMAIN_TARGET: GOAL });
     try { const site = await makeSite("own"); lead("stats.acme.com"); await addName(site, jo, "stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready"); await expect(addName(await makeSite("two"), jo, "stats.acme.com")).rejects.toThrow("Another site here has stats.acme.com already."); } finally { undo(); }
@@ -320,6 +328,11 @@ describe("Certificates", () => {
     // A connection for each of them is open before they begin, or the first is done before the second has one.
     await Promise.all(names.map(() => sql("select pg_sleep(.2)"))); await Promise.all(names.map(([site, name]) => certify(site.id, name, 8_000))); expect(caddy.ordered).toHaveLength(1); expect(await sql("select count(*)::int as n from frondsight.site_names where waits = 'room'")).toEqual([{ n: 5 }]);
   });
+  it("a workspace that is suspended gets none, takes nothing of what is there for all, and hears no promise", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); await look(site.id, "stats.acme.com"); await sql("update frondsight.workspaces set suspended_at = now()"); forgetAllowed(); await tend(site.id, "stats.acme.com", 3_000);
+    expect(caddy.asked).toEqual([]); expect(await nameOf(site.id, "stats.acme.com")).toMatchObject({ asked_at: null, misses: 0 }); expect(await view(site)).toMatchObject({ stage: "certificate", stuck: true, says: "stats.acme.com gets no certificate as long as your workspace is suspended." });
+    await sql("update frondsight.workspaces set suspended_at = null"); forgetAllowed(); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
+  });
   it("one that is lost is not asked for while the rules of the domain forbid it", async () => {
     const site = await customer("a"), name = "stats.acme.com"; dns.set(name, { a: [HERE] }); await addName(site, jo, name); dns.set(proofName(name), { txt: [proofOf(site.id, name)] }); await tend(site.id, name, 8_000); expect((await view(site))!.stage).toBe("ready");
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); caddy.forget(); caddy.days = null; for (let times = 0; times < 2; times++) await tend(site.id, name, 2_000); expect((await nameOf(site.id, name))!).toMatchObject({ certificate_until: null, error: "caa" });
@@ -439,6 +452,11 @@ describe("In the background", () => {
     expect(ending).toMatch(/^names ending: 1 certificate for names of customers ends within ten days: \S+1\.crowd\.com\. Caddy should/); expect(missed).toMatch(/^names missed: 3 certificates for names of customers did not come within three hours: \S+1\.crowd\.com, \S+2\.crowd\.com, \S+3\.crowd\.com\. When/);
     // It names the customer, because "look who it is" is no help at night.
     expect(many).toMatch(/^names many: .+ took 100 orders within three hours, where one that fails counts for four\..+ waits after 200\. Most came from .+ \([0-9a-f-]{36}\): 100\.$/);
+  });
+  it("leaves those who are closed or suspended alone, and nobody has to do anything about their certificates", async () => {
+    const [a, b, c, d] = [await customer("a"), await customer("b"), await customer("c"), await customer("d")]; for (const { id } of [a, b, c, d]) for (const [name, extra] of [["old", { state: "good", good_until: inDays(9), certificate_until: inDays(5), try_at: inDays(1) }], ["new", {}]] as const) await insert("site_names", { site_id: id, name: `${name}.${id}.com`, ...extra });
+    await sql("update frondsight.sites set closed_at = now() where id = 'a'"); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [b.workspace_id]); await sql("update frondsight.workspaces set closed_at = now(), delete_after = now() + interval '7 days' where id = $1", [c.workspace_id]);
+    await run(); expect(new Set(dns.asked.filter(question => / new\.[abcd]\.com$/.test(question)).map(question => question.split(" ")[1]))).toEqual(new Set(["new.d.com"])); expect((await sql<{ text: string }>("select text from frondsight.operator_notes")).map(({ text }) => text)).toEqual([expect.stringMatching(/^1 certificate for names of customers ends within ten days: old\.d\.com\. /)]);
   });
   it("tells whoever runs it when the name that everybody points to has no address itself", async () => {
     await addName(await customer("a"), jo, "stats.acme.com"); const notes = () => sql<{ text: string }>("select text from frondsight.operator_notes"); await run(); expect(await notes()).toEqual([]);

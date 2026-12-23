@@ -20,11 +20,11 @@ import { MadeUpCaddy } from "./caddy.ts";
 import { NameServer } from "./name-server.ts";
 
 const GOAL = "names.acme.net", HERE = "203.0.113.11";
-const world = globalThis as unknown as { __frondsightNames?: object; __frondsightTarget?: object };
+const world = globalThis as unknown as { __frondsightNames?: object; __frondsightTarget?: object; __frondsightWatched?: object };
 let dns: NameServer, caddy: MadeUpCaddy, back: () => void, workspace: string, ann: Browser, vic: Browser;
 beforeAll(async () => { dns = await NameServer.open(); caddy = await MadeUpCaddy.open(() => true); world.__frondsightNames = { dns: dns.address, caddy: { host: "127.0.0.1", port: caddy.port }, ca: caddy.authority.cert }; back = hostedOn({ OWN_DOMAIN_TARGET: GOAL }); });
 beforeEach(async () => {
-  await reset(); dns.forget(); caddy.forget(); delete world.__frondsightTarget; dns.set(GOAL, { a: [HERE] }); dns.set("acme.com", { ns: ["ada.ns.cloudflare.com"] });
+  await reset(); dns.forget(); caddy.forget(); delete world.__frondsightTarget; delete world.__frondsightWatched; dns.set(GOAL, { a: [HERE] }); dns.set("acme.com", { ns: ["ada.ns.cloudflare.com"] });
   workspace = await workspaceIn("active"); await makeSite("shop", { workspace_id: workspace, hostnames: ["www.acme.com"] });
   [ann, vic] = await Promise.all([signedIn(await makeMember("ann@example.com", "admin", workspace)), signedIn(await makeMember("vic@example.com", "viewer", workspace))]);
 });
@@ -59,6 +59,10 @@ describe("The tab for a domain of one's own", () => {
     const handed = async (role: string) => all(await DomainSettings({ site: (await siteById("shop"))!, member: { role } as never, origin: "https://stats.example.com" })); expect(await handed("admin")).toContain(pathKey("shop")); expect(await handed("viewer")).not.toContain(pathKey("shop"));
     for (const act of [() => addOwnName("shop", "two.acme.com"), () => checkOwnName("shop", "stats.acme.com"), () => removeOwnName("shop", "stats.acme.com")]) expect(await vic.run(act)).toMatchObject({ ok: false, error: expect.stringContaining("Only an editor or an admin can do this.") });
   });
+  it("sends no more questions to name servers that are silent, however many watch and however often", async () => {
+    dns.set("stats.acme.com", { silent: true }); await ann.run(() => addOwnName("shop", "stats.acme.com")); const looks = () => dns.asked.filter(question => question === "ns acme.com").length, before = looks();
+    await Promise.all([watch(ann), watch(ann), watch(ann)]); await watch(ann); expect(looks() - before).toBe(1); expect((await watch(ann)).names[0].says).toContain("did not answer. We ask again by ourselves.");
+  }, 20_000);
   it("says what is wrong with a name, and how many there can be", async () => {
     const add = async (text: string) => (await ann.run(() => addOwnName("shop", text))) as { ok: boolean; error?: string; name?: string };
     for (const [text, part] of [["acme.com", "is your website"], ["", "Write the name"], ["x".repeat(5_000), "too long"], ["stats.acme.com\0", "cannot be a name"]] as const) expect(await add(text)).toMatchObject({ ok: false, error: expect.stringContaining(part) });

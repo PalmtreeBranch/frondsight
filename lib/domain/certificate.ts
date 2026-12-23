@@ -61,7 +61,7 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** Sees to it that a name that leads here has a certificate, and that Caddy renews it in time, which it does by itself when somebody connects. At most `limit` milliseconds. */
 export async function certify(siteId: string, name: string, limit: number): Promise<void> {
   const goal = target(), row = await nameOf(siteId, name), began = Date.now(), now = new Date(began);
-  if (!goal || !row || row.closed || row.state !== "good" || row.error === "caa" && !row.certificate_until) return;
+  if (!goal || !row || row.closed || row.suspended || row.state !== "good" || row.error === "caa" && !row.certificate_until) return;
   const has = !!row.certificate_until && row.certificate_until > now, underWay = !row.certificate_until && !!row.asked_at && !row.waits;
   if (!has && !underWay && !(await letThrough(row, now))) return;
   let found = await certificateOf(name, goal, limit);

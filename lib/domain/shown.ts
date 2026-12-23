@@ -19,8 +19,16 @@ export async function namesShown(site: Pick<Site, "id" | "timezone">, now = new 
   }) };
 }
 
-/** While somebody watches the page, what is not settled is looked at right then, and not when its minute has come. It takes a few seconds at most. */
+const holder = globalThis as unknown as { __frondsightWatched?: Map<string, number> }, PAUSE = 8_000;
+/**
+ * While somebody watches the page, what is not settled is looked at right then, and not when its minute has come. It takes a few
+ * seconds at most. The page can be open many times, and name servers that are silent leave no trace in the table. So this
+ * process remembers when it began to look, or everybody who watches would send questions to them.
+ */
 export async function lookWhileWatched(siteId: string, limit = 4_000, now = Date.now()): Promise<void> {
-  const open = (await namesOf(siteId)).filter(row => !row.gone_at && !row.closed && (row.state !== "good" || row.error || !row.certificate_until || +row.certificate_until < now) && (!row.checked_at || now - +row.checked_at > 8_000));
+  const rows = await namesOf(siteId), begun = (holder.__frondsightWatched ??= new Map()), keyOf = (name: string) => `${siteId} ${name}`;
+  for (const [key, at] of begun) if (now - at > PAUSE) begun.delete(key);
+  const open = rows.filter(row => !row.gone_at && !row.closed && !row.suspended && (row.state !== "good" || row.error || !row.certificate_until || +row.certificate_until < now) && (!row.checked_at || now - +row.checked_at > PAUSE) && !begun.has(keyOf(row.name)));
+  for (const { name } of open) begun.set(keyOf(name), now);
   await Promise.all(open.map(row => tend(siteId, row.name, limit).catch(error => console.error(`[frondsight] could not look at ${row.name}:`, error instanceof Error ? error.message : error))));
 }

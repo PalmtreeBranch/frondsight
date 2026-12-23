@@ -20,9 +20,9 @@ export interface NameRow {
   /** The last look that got an answer. */ checked_at: Date | null; /** Until then Caddy gets a yes for it. */ good_until: Date | null; /** The last visit through it. */ seen_at: Date | null; /** A look saw that it did not lead here. */ absent_at: Date | null;
   /** All about its certificate: see certificate.ts. These follow the name when it moves to another site. */ certificate_until: Date | null; asked_at: Date | null; waits: "room" | "rest" | null; misses: number;
   /** When it was taken away. It stays on the list for a week. */ gone_at: Date | null; created_at: Date;
-  /** When it is looked at next. Null when nobody does that by itself any more. */ again: Date | null; /** The site or its workspace is closed. */ closed: boolean;
+  /** When it is looked at next. Null when nobody does that by itself any more. */ again: Date | null; /** The site or its workspace is closed. */ closed: boolean; /** Its workspace is suspended, so nothing is done for it. */ suspended: boolean;
 }
-const ROW = `select n.*, case when n.try_at < 'infinity' then n.try_at end as again, s.workspace_id, (s.closed_at is not null or w.closed_at is not null) as closed
+const ROW = `select n.*, case when n.try_at < 'infinity' then n.try_at end as again, s.workspace_id, (s.closed_at is not null or w.closed_at is not null) as closed, w.suspended_at is not null as suspended
   from frondsight.site_names n join frondsight.sites s on s.id = n.site_id join frondsight.workspaces w on w.id = s.workspace_id`;
 
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -91,7 +91,8 @@ interface News { site: string; key: string; subject: string; lines: string[] }
 async function settle(db: Queryable, siteId: string, goal: string, name: string, look: Look, now: Date): Promise<News[]> {
   await hold(db, name);
   const all = await everybody(db, name), mine = all.find(row => row.site_id === siteId && !row.gone_at);
-  if (!mine) return [];
+  // Two looks can be under way at the same time. The one that began later knows better, however long the other one took.
+  if (!mine || mine.checked_at && mine.checked_at > now) return [];
   if (mine.state === "waiting") return first(db, mine, all.filter(row => row !== mine), goal, look, now);
 
   // As long as visits come through it, a proxy in front of it is no reason to worry anybody.

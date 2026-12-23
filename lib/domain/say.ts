@@ -48,7 +48,7 @@ export interface NameView {
 export function viewOf(row: NameRow, target: string, timezone: string, now = new Date()): NameView {
   const { name, state, found } = row, away = row.error === "away", error = row.error === "away" ? null : row.error, { fact, way } = obstacle(row, target), against = `${fact} ${way}`, until = row.certificate_until && row.certificate_until > now ? row.certificate_until : null, day = (at: Date) => date(at, timezone);
   const cname: NameRecord = { type: "CNAME", name: shortName(name, found), whole: name, value: target }, whose: NameRecord = { type: "TXT", name: shortName(proofName(name), found), whole: proofName(name), value: proofOf(row.site_id, name) };
-  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || (stage === "broken" && state === "good") || (error === "caa" && !until) ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && !row.again, stuck: stage === "certificate" && (away || row.waits === "rest") });
+  const view = (stage: Stage, says: string, warning = ""): NameView => ({ name, stage, says, warning, records: stage === "removed" || (stage === "broken" && state === "good") || (error === "caa" && !until) ? [] : error === "proof" ? [whose] : [cname], wrong: ["elsewhere", "doubled", "proxied"].includes(error ?? ""), at: found.at ?? null, until, seen: row.seen_at, asleep: !row.gone_at && (!row.again || row.suspended), stuck: stage === "certificate" && (away || row.waits === "rest" || row.suspended) });
   if (row.gone_at) return view("removed", error === "moved" ? against : `Removed. Its place is free again on ${day(new Date(row.gone_at.getTime() + 7 * DAY))}.`);
   if (state === "waiting") return view("waiting", `${error ? against : `We look whether ${name} leads to FrondSight.`}${row.again ? "" : " We looked for a week and stopped. Press Check, and we look for another one."}`);
   if (state === "lost") return view("broken", `${fact} ${LOST} ${way} ${MEANWHILE}`);
@@ -60,6 +60,8 @@ export function viewOf(row: NameRow, target: string, timezone: string, now = new
       : now.getTime() - row.seen_at.getTime() < 2 * DAY ? `Visits arrive through ${name}.` : `${name} is ready. The last visit through it came on ${day(row.seen_at)}.`;
     return view("ready", says, warning);
   }
+  // Whoever is suspended is not looked after, so nothing may be promised.
+  if (row.suspended) return view("certificate", `${name} gets no certificate as long as your workspace is suspended.`);
   const again = row.again ? `We try again ${row.again.getTime() - now.getTime() < DAY / 2 ? `at ${clock(row.again, timezone)}` : `on ${dateTime(row.again, timezone)}`}` : "We try again by ourselves", slow = !!row.asked_at && now.getTime() - row.asked_at.getTime() > 90_000, unsure = error === "silent" || error === "uneven";
   const own = !hosted(), help = (away || row.waits === "rest" || slow && !row.waits ? why() : []).map(line => ` ${line}`).join("");
   // Visits came through it until its certificate got lost, so by now some are missing.
