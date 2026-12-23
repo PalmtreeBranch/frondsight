@@ -408,6 +408,22 @@ describe("trying it out", () => {
     expect(open("https://shop.example/", { data, storage: new Map([["frondsight_ignore", "1"]]) }).said[0]).toMatch(/frondsight=count/); const page = open("https://shop.example/", { data }); page.api("page", null); page.api("track", "x"); expect(page.said.at(-1)).toMatch(/x was not sent.*frondsight\("page", null\)/);
     expect(open("https://shop.example/", { data: { site: "" } }).said[0]).toMatch(/data-site is missing/);
   });
+  it("takes a page for a local one by its address alone, also when nothing may be sent from it", async () => {
+    // The first file waits for the second one. A page can say in the meantime that it does not count.
+    const quiet = async (data: Record<string, string>, url = "https://shop.example/", more: Options = {}) => { const page = open(url, { data, split: "yes", before: `${QUEUE}; frondsight("page", null)`, ...more }); page.api("track", "x"); await page.arrive(); page.api("track", "y"); expect(page.sent).toEqual([]); return page.said; };
+    expect(await quiet({ track: "seen" })).toEqual([]); expect(await quiet({ debug: "true" })).toEqual(["x", "y"].map(name => `[frondsight] ${name} was not sent. The page said that nothing may be sent from it, with frondsight("page", null).`));
+    const local = '[frondsight] Visits here are not counted. Add data-local="true" to the script tag to try it out.'; expect(await quiet({}, "http://localhost:3000/")).toEqual([local]);
+    // In a frame of another site the frame is the first thing to say, and where the tag allows it the address.
+    expect(open("http://localhost:3000/", { frame: true }).said).toEqual([]); expect(open("http://localhost:3000/", { frame: true, data: { frames: "true" } }).said).toEqual([local]);
+    expect(open("http://localhost:3000/", { frame: true, data: { frames: "true", debug: "true" } }).said.at(-1)).toMatch(/^\[frondsight\] \$pageview was not sent\..*data-local/);
+  });
+  it("does not say that a message was lost when only its answer is kept from the page", async () => {
+    const say = async (api: string | undefined, answer: Options["answer"]) => { const page = open("https://app.shop.example/", { data: { debug: "true", ...(api && { api }) }, answer }); await settle(); return page.said.join(); };
+    const other = "https://www.shop.example/stats/e", lost = /did not arrive\. A blocker/, unsure = /got no answer\. .*data-api keeps its answers from other sites, and then it arrived all the same\.$/;
+    for (const api of [undefined, "/stats/e", "https://app.shop.example/stats/e"]) expect(await say(api, () => 0), String(api)).toMatch(lost); expect(await say(other, () => 0)).toMatch(unsure);
+    // A server that builds an answer of its own can leave out what we said. An empty word stands for that.
+    for (const api of ["/stats/e", other]) expect(await say(api, () => ["" as string])).toMatch(/went out\. The server in data-api does not pass on what became of it\.$/); expect(await say(other, () => ["ok"])).toMatch(/arrived\.$/); expect(await say(other, () => ["a word of a newer server"])).toMatch(/arrived\.$/);
+  });
   it("says what became of an id from another domain, because that hangs on many things", () => {
     const id = "49232860897379240012899640373301210841", came = (more: Options = {}, { site = "s1", ago = 0 } = {}) => {
       const page = open(`https://app.example.com/#frondsight_id_${site}_${id}_${(Date.now() - ago).toString(36)}`, { referrer: "https://www.example.com/", ...more, data: { ...data, hosts: "example.com", ...more.data } }); page.pass(1); return page.said.filter(line => /An id came along/.test(line)).join().replace("[frondsight] An id came along from another domain. ", "");

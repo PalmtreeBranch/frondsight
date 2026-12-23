@@ -205,6 +205,7 @@ Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-A
 - To try it, open `https://www.example.com/stats/f.js`. Some code shows up. Then open your site: Settings says when a visit came this way.
 - An answer of `404` with the header `x-frondsight: wrong-key` means that the key was cut off, or belongs to another site than the one in `data-site`.
 - With a content security policy, `'self'` in `script-src` and `connect-src` is enough.
+- Pages on another address, such as `app.example.com` that sends to `https://www.example.com/stats/e`, need `Access-Control-Allow-Origin: *` on the answer. A server that passes our headers on has it. Without it the visits still count, but the browser writes an error to its console for each one.
 
 ## In an app on a phone
 

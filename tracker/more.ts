@@ -31,7 +31,7 @@ const PASS = /^([\w-]*)_([A-Za-z0-9-]{16,40})_([0-9a-z]+)$/, LASTS = 120_000;
 /** The same as the page of an app that has its pages behind #. */
 const PAGE = /\/frondsight_id_[\w-]+$/;
 
-export default function second(send: Send, data: Record<string, string | undefined>, run: (command: string, ...args: any[]) => unknown, scrub: (path: string) => string, details: (element: HTMLElement) => object, muted: () => unknown, handed?: string): More {
+export default function second(send: Send, data: Record<string, string | undefined>, run: (command: string, ...args: any[]) => unknown, scrub: (path: string) => string, details: (element: HTMLElement) => object, /** The address is one for trying things out, and the tag does not say that it counts. */ local: boolean, handed?: string): More {
   const w = window as any, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
   const kept = (key: string) => tried(() => localStorage.getItem("frondsight_" + key)) || undefined;
@@ -43,19 +43,23 @@ export default function second(send: Send, data: Record<string, string | undefin
 
   // For whoever sets it up.
   if (!data.site) console.warn("[frondsight] data-site is missing on the script tag.");
-  const local = !tried(() => top!.location.href) || kept("ignore") || nav.webdriver ? false : !!muted() && !!data.site;
-  if (local) say('Visits here are not counted. Add data-local="true" to the script tag to try it out.');
+  /** This page is in a frame of another site, and the tag does not say that it counts there. */
+  const frame = !on("frames") && !tried(() => top!.location.href);
+  if (local && data.site && !kept("ignore") && !nav.webdriver && !frame) say('Visits here are not counted. Add data-local="true" to the script tag to try it out.');
   else if (/[?&]frondsight=(ignore|count)\b/.test(location.search)) say(`Visits from this browser are ${kept("ignore") ? "left out" : "counted"}.`);
   if (on("debug")) {
     hooks[Tell.Quiet] = (name: string) => say(`${name} was not sent. ${!data.site ? "data-site is missing on the script tag."
       : kept("ignore") ? "This browser was told not to count. Open the page with ?frondsight=count to change that."
       : nav.webdriver ? "A program steers this browser."
       : local ? "This address is one for trying things out. Add data-local=\"true\" to count it."
-      : !tried(() => top!.location.href) && !on("frames") ? "This page is in a frame of another site. Add data-frames to count it."
+      : frame ? "This page is in a frame of another site. Add data-frames to count it."
       : 'The page said that nothing may be sent from it, with frondsight("page", null).'}`);
+    // A server that passes the visits on by itself can keep its answers from a page on another address, or leave out what we said.
+    const abroad = data.api && tried(() => new URL(data.api!, location.href).origin) !== location.origin;
+    const none = abroad ? "got no answer. A blocker in this browser or the network stopped it, or the server in data-api keeps its answers from other sites, and then it arrived all the same." : "did not arrive. A blocker in this browser or the network stopped it.";
     hooks[Tell.Answer] = (message: { n: string }, answer?: Response) => {
       const why = answer && tried(() => decodeURIComponent(answer.headers.get("x-frondsight-why") || "")), word = answer && (answer.status === AGAIN ? "again" : answer.headers.get("x-frondsight"));
-      say(`${message.n} ${!answer ? "did not arrive. A blocker in this browser or the network stopped it." : ANSWERS[word || ""] || (answer.ok ? ANSWERS.ok : `was answered with ${answer.status}.`)}${why ? ` ${why}` : ""}`, message);
+      say(`${message.n} ${!answer ? none : ANSWERS[word || ""] || (!answer.ok ? `was answered with ${answer.status}.` : word ? ANSWERS.ok : "went out. The server in data-api does not pass on what became of it.")}${why ? ` ${why}` : ""}`, message);
     };
   }
 
