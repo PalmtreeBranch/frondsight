@@ -1,12 +1,19 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { admin, makeSite, own, reset, sql, stop } from "./helpers.ts";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { admin, hostedOn, inDays, insert, makeSite, own, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { expectCounted } from "./recount.ts";
+import { front, leave, network } from "./strangers.ts";
+import { pool, tx } from "../lib/core/db.ts";
+import { decrypt } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
-import { changeSource, removeSource } from "../lib/sync/change.ts";
+import { addSource, changeSource, formerMapping, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping, type Mapping } from "../lib/sync/mapping.ts";
-import { syncSoon, syncSource } from "../lib/sync/run.ts";
+import { readSource, syncSoon, syncSource } from "../lib/sync/run.ts";
+import { listSources } from "../lib/sync/status.ts";
+import { usageOf } from "../lib/usage/meter.ts";
 
 /** Looks like it was made for something else. */
 const ROLE = own("test_reporting");
@@ -160,4 +167,163 @@ it("lists what a user without rights may not read, and gives the SQL that change
   await admin(ours); const before = await password(); await admin(ours.replace("first", "second"));
   expect(await password()).toBe(before);
   await admin(`drop owned by ${role}; drop role ${role}`);
+});
+
+describe("a database that a customer gave the address of", () => {
+  const { pathname } = new URL(process.env.TEST_DATABASE_URL!), PASSWORD = "sesame-of-the-reader";
+  const address = (host = "db.example.com", password = PASSWORD, user = ROLE, port = 5432) => `postgres://${user}:${password}@${host}:${port}${pathname}`, place = (...where: Parameters<typeof address>) => ({ address: address(...where) });
+  let workspace: string, seen: ReturnType<typeof network>, back = () => {};
+  beforeEach(async () => {
+    back = hostedOn(); await reset(); workspace = await workspaceIn("active"); await makeSite("s1", { workspace_id: workspace });
+    await admin(`alter role ${ROLE} password '${PASSWORD}'; grant usage on schema crm to ${ROLE}; grant select on all tables in schema crm to ${ROLE}`);
+    const port = await front(); seen = network({ "db.example.com": ["8.8.8.8"], "two.example.com": ["8.8.4.4"], "three.example.com": ["1.1.1.1"] }, { "8.8.8.8": port, "8.8.4.4": port, "1.1.1.1": port });
+  });
+  afterEach(async () => { back(); await leave(); await admin(`revoke all on all tables in schema crm from ${ROLE}; revoke all on schema crm from ${ROLE}; alter role ${ROLE} password 'secret'`); });
+  const add = (next: Partial<Parameters<typeof addSource>[1]> = {}, forget = false, site = "s1") => addSource(site, { name: "CRM", mapping, place: place(), ...next }, forget);
+  const read = async (id: string) => { const result = await readSource(id); expect(result.error).toBeUndefined(); expect(result.skipped).toBeUndefined(); await expectCounted(workspace); return result; };
+  const row = async (id: string) => (await sql("select * from frondsight.sources where id = $1", [id]))[0];
+  const refusedBy = (work: Promise<unknown>) => work.then(() => "nobody", (error: Error) => error.message);
+  /** No limit on how often somebody may look, where a test is about something else. */
+  const freely = () => vi.spyOn(limits.connect, "allow").mockReturnValue(true);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is kept so that nobody can read it, and read as soon as it is there", async () => {
+    const id = await add({ place: { address: `  "${address()}?application_name=app&connect_timeout=5" ` } }), stored = await row(id);
+    expect(stored).toMatchObject({ url_env: null, last_started_at: null, wanted_at: expect.any(Date) });
+    expect(JSON.stringify(await sql("select * from frondsight.sources"))).not.toContain(PASSWORD);
+    // Only what is known to be harmless is kept, and what was left over in the address is not.
+    expect(decrypt(stored.address_enc)).toMatch(new RegExp(`^${address()}(\\?|$)`)); expect(decrypt(stored.address_enc)).not.toMatch(/application_name|connect_timeout/);
+    expect(await read(id)).toMatchObject({ events: 6 }); expect(await events()).toHaveLength(6);
+  });
+
+  it("is not kept for a user who could change something, or where it cannot be reached", async () => {
+    await admin(`grant insert on crm.tasks to ${ROLE}`);
+    expect(await refusedBy(add())).toBe(`${ROLE} could also change your data, and an address is only kept here when its user can do nothing but read. Run the SQL from the preview in your database, and give the address with the user that it makes.`);
+    expect(await refusedBy(add({ place: place("db.example.com", "wrong") }))).toMatch(/^The user name or the password is wrong/);
+    expect(await refusedBy(add({ place: { address: "postgres://a:b@10.0.0.7:5432/x" } }))).toMatch(/private address/);
+    expect(await refusedBy(add({ place: { env: "SOURCE_CRM_URL" } }))).toBe("Paste the address of your database.");
+    expect(await refusedBy(add({ place: undefined }))).toBe("Paste the address of your database.");
+    expect(await sql("select 1 from frondsight.sources")).toEqual([]);
+    await admin(`revoke insert on crm.tasks from ${ROLE}`); const id = await add(), before = await row(id);
+    // The same holds for another address of one that is there already. It then stays as it was.
+    await admin(`grant insert on crm.tasks to ${ROLE}`);
+    expect(await refusedBy(changeSource("s1", id, { name: "New", mapping, place: place("two.example.com") }))).toMatch(/could also change your data/);
+    expect(await row(id)).toEqual(before);
+  });
+
+  it("is refused on an install of your own, and a setting is refused on a hosted one", async () => {
+    back(); await makeSite("own");
+    expect(await refusedBy(add({}, false, "own"))).toMatch(/^Put the address of the database into .env/);
+    const id = await addSource("own", { name: "CRM", url_env: "SOURCE_CRM_URL", mapping });
+    expect(await refusedBy(changeSource("own", id, { name: "CRM", mapping, place: place() }))).toMatch(/^Put the address of the database into .env/);
+    expect(await syncSource(id)).toMatchObject({ events: 6 });
+    // It was there before this install was a hosted one, so it goes on being read. Nobody can point it at another setting.
+    back = hostedOn(); await sql("update frondsight.sites set workspace_id = $1 where id = 'own'", [workspace]); await admin("insert into crm.tasks values (15, 1, 'u1', 'New', 'open', now(), now())");
+    expect(await readSource(id)).toMatchObject({ events: 1 });
+    const how = /^This database is connected through a setting of this server/;
+    expect(await refusedBy(changeSource("own", id, { name: "CRM", mapping }))).toMatch(how); expect(await refusedBy(changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_LIMITED_URL" }))).toBe("Paste the address of your database.");
+    await changeSource("own", id, { name: "CRM", mapping, place: place() }); expect(await row(id)).toMatchObject({ url_env: null, address_enc: expect.any(String) });
+    expect(await readSource(id)).toMatchObject({ events: 0 }); expect(await events()).toHaveLength(7);
+    // Back on an install of your own, it says what to do.
+    back(); expect((await syncSource(id)).error).toMatch(/^This database was connected by its address, and only a hosted install keeps those/);
+    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect((await syncSource(id)).error).toBeUndefined();
+  });
+
+  it("is connected to a site once, however it is written, and to another site as well", async () => {
+    freely(); await add();
+    const twice = 'This database is connected to this site already, as "CRM". Add to what is read there instead.';
+    for (const same of [address(), `${address("DB.example.com")}?sslmode=require`, address().replace("postgres://", "postgresql://")]) expect(await refusedBy(add({ place: { address: same } }))).toBe(twice);
+    const other = await add({ name: "Other", place: place("two.example.com") });
+    expect(await refusedBy(changeSource("s1", other, { name: "Other", mapping, place: place() }))).toBe(twice);
+    await makeSite("s2", { workspace_id: workspace }); await add({}, false, "s2");
+    // A double click finds the first one there.
+    const both = await Promise.all([1, 2].map(() => refusedBy(add({ name: "Third", place: place("three.example.com") }))));
+    expect(both.sort()).toEqual(["This database is connected to this site already, as \"Third\". Add to what is read there instead.", "nobody"]);
+    expect(await sql("select 1 from frondsight.sources where site_id = 's1'")).toHaveLength(3);
+  });
+
+  it("has only so many places", async () => {
+    freely(); await makeSite("s2", { workspace_id: await workspaceIn("trial") });
+    const hosts = ["db.example.com", "two.example.com", "three.example.com"], tries = await Promise.all(hosts.map(host => refusedBy(add({ place: place(host) }, false, "s2"))));
+    expect(tries.sort()).toEqual(["During the trial a workspace has room for 2 databases. Choose a plan to add more.", "nobody", "nobody"]);
+  });
+
+  it("stays where it is when only what is read changes, and nobody knocks there for that", async () => {
+    const id = await add(); await read(id); const { opened } = seen, times = opened.length, before = await row(id);
+    const removed = await changeSource("s1", id, { name: "Our CRM", mapping: but(next => { next.events.pop(); next.events[0].event = "job_added"; }) }, true);
+    expect(removed).toMatchObject({ events: 3 }); await expectCounted(workspace); expect(opened).toHaveLength(times);
+    expect(await row(id)).toMatchObject({ name: "Our CRM", address_enc: before.address_enc, wanted_at: expect.any(Date), last_error: null, version: before.version + 1 }); expect((await listSources("s1"))[0].doing).toBe("waiting");
+    await read(id); expect((await events()).map(event => event.name)).toEqual(["job_added", "job_added", "job_added"]);
+  });
+
+  it("goes on from its place with another password, and looks at every row again at another address", async () => {
+    freely(); const id = await add(), places = async () => (await sql("select stream, cursor_ts from frondsight.source_cursors where cursor_ts is not null order by stream")).map(place => place.stream); await read(id);
+    expect(await places()).toEqual(["tasks"]);
+    await admin(`alter role ${ROLE} password 'another'`); expect((await readSource(id)).error).toMatch(/^The user name or the password is wrong/);
+    await changeSource("s1", id, { name: "CRM", mapping, place: place("db.example.com", "another") }); expect(await places()).toEqual(["tasks"]); expect(await read(id)).toMatchObject({ events: 0 });
+    await changeSource("s1", id, { name: "CRM", mapping, place: place("two.example.com", "another") }); expect(await places()).toEqual([]);
+    // It is a copy, so nothing stands there twice.
+    expect(await read(id)).toMatchObject({ events: 0 }); expect(await events()).toHaveLength(6);
+  });
+
+  it("is changed by one person at a time, and whoever clicks ten times hears it at once", async () => {
+    const id = await add(), rename = (name: string) => refusedBy(changeSource("s1", id, { name, mapping })), busy = "This database is being changed right now. Try again in a moment.";
+    let first: Promise<string> | undefined;
+    await tx(async db => {
+      // A page of a read that is being stored right now.
+      await db.query("select 1 from frondsight.sources where id = $1 for share", [id]);
+      first = rename("First");
+      await vi.waitFor(async () => expect(await sql("select 1 from frondsight.leases where name = $1", [`source:${id}`])).toHaveLength(1));
+      expect(await Promise.all([...Array.from({ length: 9 }, () => rename("Later")), refusedBy(removeSource("s1", id))])).toEqual(Array(10).fill(busy));
+      expect(pool().waitingCount).toBe(0); expect(pool().totalCount - pool().idleCount).toBeLessThanOrEqual(2);
+    });
+    expect(await first).toBe("nobody"); expect((await row(id)).name).toBe("First"); expect(await rename("Later")).toBe("nobody");
+  });
+
+  it("carries on as the same one when it is connected again, whoever signs in to it", async () => {
+    freely(); const id = await add({ mapping: but(next => { next.events.pop(); }) }); await read(id); const known = await events();
+    await removeSource("s1", id); await expectCounted(workspace); expect(await events()).toEqual(known);
+    const [former] = await sql("select * from frondsight.former_sources");
+    expect(former).toMatchObject({ id, url_env: null, place_hash: expect.any(String) }); expect(JSON.stringify(former)).not.toMatch(/example\.com/);
+    // Only this site knows of it.
+    await makeSite("s2", { workspace_id: workspace }); expect(await formerMapping("s2", place())).toBeUndefined(); expect(await formerMapping("s1", place("two.example.com"))).toBeUndefined();
+    await admin(`alter role ${ROLE} password 'another'`);
+    expect((await formerMapping("s1", place("db.example.com", "another", "somebody")))?.events).toHaveLength(1);
+    const elsewhere = await add({ name: "Copy", place: place("two.example.com", "another") }); expect(elsewhere).not.toBe(id); await removeSource("s1", elsewhere, true);
+    expect(await add({ place: place("db.example.com", "another") })).toBe(id); expect(await sql("select 1 from frondsight.former_sources")).toEqual([]);
+    expect(await read(id)).toMatchObject({ events: 3 }); expect(await events()).toHaveLength(6);
+  });
+
+  it("leaves nothing behind when all of it is taken back, not even in what was counted", async () => {
+    const id = await add(); await read(id); expect((await usageOf(workspace)).past + (await usageOf(workspace)).events).toBe(6);
+    expect(await removeSource("s2", id, true)).toEqual({ events: 0, accounts: 0, subscriptions: 0, leads: 0 });
+    expect(await removeSource("s1", id, true)).toMatchObject({ events: 6, accounts: 2 });
+    expect(await expectCounted(workspace)).toMatchObject({ events: 0, past: 0, pastBytes: 0, refused: 0 });
+    expect(await sql("select sum(bytes) as bytes, sum(events) as events from frondsight.usage")).toEqual([{ bytes: 0, events: 0 }]);
+    for (const table of ["accounts", "users", "events", "former_sources"]) expect(await sql(`select 1 from frondsight.${table}`), table).toEqual([]);
+  });
+
+  it("belongs to one site, and an id from elsewhere finds nothing", async () => {
+    const id = await add(); await makeSite("s2");
+    for (const work of [() => changeSource("s2", id, { name: "Mine", mapping }), () => changeSource("s2", id, { name: "Mine", mapping, place: place() }), () => changeSource("s1", "nonsense", { name: "Mine", mapping })]) expect(await refusedBy(work())).toBe("This database was disconnected in the meantime.");
+    expect(await row(id)).toMatchObject({ name: "CRM", site_id: "s1" });
+  });
+
+  it("counts right after every change of what is read", async () => {
+    freely(); const id = await add(); await read(id);
+    const steps: [Mapping, boolean][] = [
+      [but(next => { delete next.accounts[0].props.size; next.events[0].props = {}; }), false], [mapping, false], [but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; }), false],
+      [but(next => { delete next.accounts; }), false], [mapping, false], [but(next => { delete next.accounts; next.events.pop(); }), true], [mapping, false], [but(next => { next.accounts[0].props = { size: "plan" }; next.events[1].id = "no"; }), true],
+    ];
+    for (const [next, forget] of steps) { await changeSource("s1", id, { name: "CRM", mapping: next }, forget); await expectCounted(workspace); await read(id); }
+  });
+
+  it("takes off what was left out, together with the line that left it out", async () => {
+    // All the room for what is from before the workspace was made is used up, by another site for instance.
+    await insert("usage", { workspace_id: workspace, day: inDays(-500), events: 100_000_000 }); await admin("update crm.tasks set created_at = now() - interval '300 days'; update crm.comments set created_at = now() - interval '310 days'");
+    const refused = async () => (await sql("select coalesce(sum(refused), 0) as n from frondsight.usage"))[0].n, id = await add(); expect((await readSource(id)).error).toBeUndefined();
+    expect([await events(), await refused()]).toEqual([[], 6]);
+    await changeSource("s1", id, { name: "CRM", mapping: but(next => { next.events.pop(); }) }); expect(await refused()).toBe(3);
+    await removeSource("s1", id); expect(await refused()).toBe(0);
+  });
 });
