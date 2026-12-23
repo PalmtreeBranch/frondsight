@@ -90,7 +90,7 @@ export async function lookAtTraffic(site: Site, seen: Seen, now = new Date()): P
   // Somebody who came long ago and still reads is a sign that the script is there.
   if (quiet && (!last || now.getTime() - last.getTime() < SILENCE.hours * HOUR)) return next;
   const most = jump ? await mostOf(site, now) : {}, ways = await waysOf(site), hour = at.slice(0, 13);
-  const messages = await tx(async db => {
+  const { rules, begun } = await tx(async db => {
     await holdAlerts(db, site.id);
     const rules = (await db.query("select * from frondsight.alert_rules where site_id = $1 and kind = 'traffic' and enabled order by created_at, id", [site.id])).rows as unknown as (Head & { config: TrafficConfig })[];
     let begun = 0;
@@ -98,8 +98,10 @@ export async function lookAtTraffic(site: Site, seen: Seen, now = new Date()): P
       if (jump && rule.config.jump) begun += await put(db, site, rule, [{ key: `jump:${hour}`, said: sayJump(site, rule, traffic, most) }], placesFor(ways, rule.to_whom), { alone: true });
       if (quiet && rule.config.stop) begun += await put(db, site, rule, [{ key: `silence:${last!.toISOString()}`, said: saySilence(site, rule, traffic, last!, now) }], placesFor(ways, rule.to_whom), { alone: true });
     }
-    return begun;
+    return { rules, begun };
   });
-  if (messages) await runSoon("messages", null);
-  return { ...next, ...(jump ? { jumped: at } : {}), ...(quiet ? { silent: last!.toISOString() } : {}) };
+  if (begun) await runSoon("messages", null);
+  // What no alert asked for is not told either, so an alert that somebody adds an hour later still hears of it.
+  const told = (what: keyof TrafficConfig) => rules.some(rule => rule.config[what]);
+  return { ...next, ...(jump && told("jump") ? { jumped: at } : {}), ...(quiet && told("stop") ? { silent: last!.toISOString() } : {}) };
 }
