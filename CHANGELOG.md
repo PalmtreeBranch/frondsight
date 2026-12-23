@@ -2,6 +2,12 @@
 
 Update with `git pull` and `docker compose up -d --build`. The tables change by themselves when the app starts.
 
+Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that version still takes in visits and shows reports, but it can add no site and connect no app. To go back for good, restore the backup under the older version.
+
+## Next
+
+- FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
+
 ## 0.2.0
 
 **Where customers come from**

@@ -7,6 +7,7 @@
 node_modules
 deploy
 docs
+packages
 tests
 *.tsbuildinfo
 public/f.js

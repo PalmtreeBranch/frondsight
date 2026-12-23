@@ -24,7 +24,7 @@ To look around first, add a site with six months of made-up data:
 docker compose exec app node scripts/frondsight.ts demo
 ```
 
-If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker-compose.yml`, and start again. [Hosting](docs/hosting.md) puts it on a domain with a certificate, and covers updates, backups and running without Docker.
+If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker-compose.yml`, and start again. [Hosting](docs/hosting.md) puts it on a domain with a certificate, and covers updates, backups and running without Docker. To offer it to many customers, read [Running it as a service](docs/service.md).
 
 ## What you get
 

@@ -37,7 +37,8 @@ npm run typecheck && npm test
 | `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. |
 | `lib/sync/` | Reading from other databases. |
 | `lib/alerts/` | Alert rules, Slack, email and the weekly summary. |
-| `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. |
+| `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. The version before has to work with the new tables too, because both run side by side during an update, and `./service.sh back` leads back to it. So add first, and take away only in a later version. |
+| `deploy/hosted/`, `scripts/operator.ts` | Everything that runs the service on one server, and the commands for it. |
 | `app/`, `components/app/` | The dashboard. |
 | `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md): changing a file in it takes an Arc Pro seat of your own. |
 | `docs/` | The guides. A test checks their links, settings and examples. |
