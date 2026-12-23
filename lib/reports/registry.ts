@@ -10,7 +10,7 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
-import { DIMENSIONS, FILTER_KEYS, readFilters } from "../query/filters.ts";
+import { DIMENSIONS, FILTER_KEYS, FILTER_NAMES, readFilters, type Filters } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
@@ -34,7 +34,10 @@ const RANGE = {
   from: { type: "string", description: "First day, YYYY-MM-DD. Use together with to." },
   to: { type: "string", description: "Last day, YYYY-MM-DD, included." },
 };
-const FILTERS = { filters: { type: "object", description: `Narrow to visits that match, for example {"channel":"Organic search"}. Keys: ${FILTER_KEYS.join(", ")}.`, additionalProperties: { type: "string" } } };
+const FILTERS = { filters: {
+  type: "object", additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 50 }] },
+  description: `Narrow to visits that match, for example {"channel":"Organic search"}. Keys: ${FILTER_KEYS.join(", ")}. A list means any of its values, as in {"country":["SE","NO"]}. Behind a key, .not leaves the values out, .has looks for a part of them and .hasnt for none of them, as in {"channel.not":"Direct","page.has":"pricing"}. "(none)" is a visit without that value, and "/blog/*" is every page under it. A visit has to pass all filters.`,
+} };
 const object = (properties: Record<string, any>, required?: string[]) => ({ type: "object" as const, properties, ...(required ? { required } : {}), additionalProperties: false as const });
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
 function rangeOf(site: Site, args: Record<string, any>) {
@@ -44,6 +47,13 @@ function rangeOf(site: Site, args: Record<string, any>) {
   const found = resolveRange(args, site.timezone);
   if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, with from first.");
   return found;
+}
+/** The same goes for a filter that does not exist. */
+function filtersOf({ filters = {} }: Record<string, any>): Filters {
+  if (!filters || typeof filters !== "object" || Array.isArray(filters)) throw new Error('filters must be an object, for example {"channel":"Email"}.');
+  const wrong = Object.keys(filters).find(name => !(FILTER_NAMES as string[]).includes(name));
+  if (wrong !== undefined) throw new Error(`There is no filter called ${JSON.stringify(wrong.slice(0, 80))}. The keys are ${FILTER_KEYS.join(", ")}, and each can end in .not, .has or .hasnt.`);
+  return readFilters(filters);
 }
 const said = (range: ReturnType<typeof rangeOf>) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
@@ -96,7 +106,7 @@ export const reports: Report[] = [
     name: "get_overview", title: "Overview", input: object({ ...RANGE, ...FILTERS }),
     description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, leads, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
     async run(site, args) {
-      const range = rangeOf(site, args), web = await webOverview(site, range, readFilters(args.filters ?? {}));
+      const range = rangeOf(site, args), web = await webOverview(site, range, filtersOf(args));
       const [product, before] = await Promise.all([productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
       return { site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, webBefore: web.previous, product, productBefore: before, series: web.series };
     },
@@ -107,7 +117,7 @@ export const reports: Report[] = [
     async run(site, args) {
       if (!["page", "event", ...Object.keys(DIMENSIONS)].includes(args.by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
       const range = rangeOf(site, args);
-      return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, readFilters(args.filters ?? {}), limitOf(args.limit, 25, 200)) };
+      return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, filtersOf(args), limitOf(args.limit, 25, 200)) };
     },
   },
   { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: site => live(site) },
@@ -204,7 +214,7 @@ export const reports: Report[] = [
     async run(site, args) {
       const by = args.by || "channel", range = rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
-      const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: readFilters(args.filters ?? {}) }), by === "link" ? linkNames(site.id) : {}]);
+      const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, currency: site.currency, period: said(range), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
     },
   },
@@ -216,7 +226,7 @@ export const reports: Report[] = [
       if (!isLeadBy(by)) throw new Error(`by must be one of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or prop: and the name of a detail.`);
       const kinds = await leadKinds(site.id), kind = args.kind ? kindKey(String(args.kind)) : null;
       if (kind && !kinds.some(item => item.key === kind)) throw new Error(kinds.length ? `No leads go by that name. There are ${kinds.map(item => item.label).join(", ")}.` : "No leads have been recorded yet.");
-      const [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters: readFilters(args.filters ?? {}) }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
+      const [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters: filtersOf(args) }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
       const figures = ({ days, already, ...rest }: typeof report.totals) => ({ ...rest, daysToCustomer: days, alreadyCustomers: already });
       return tidy({
         by, credit: report.model, currency: site.currency, period: said(range), totals: figures(report.totals), before: figures(report.previous), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,

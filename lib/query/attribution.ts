@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, type Model } from "./attribution-math.ts";
-import { filterSql, notExcluded, sessionWhere, type FilterKey, type Filters } from "./filters.ts";
+import { filterSql, NONE, notExcluded, passes, sessionWhere, testsOf, type FilterKey, type Filters } from "./filters.ts";
 import { isoDate, type Range } from "./range.ts";
 
 /**
@@ -41,8 +41,7 @@ export const isSourceBy = (value: unknown): value is SourceBy => typeof value ==
 export type MoneyBy = SourceBy | `prop:${string}`;
 export const isMoneyBy = (value: unknown): value is MoneyBy => isSourceBy(value) || (typeof value === "string" && /^prop:./.test(value) && value.length <= 80);
 
-/** The visit carried no such value, for example no campaign. */
-export const NONE = "(none)";
+export { NONE };
 /** No visit is known at all. */
 export const UNKNOWN = "(unknown)";
 
@@ -99,10 +98,10 @@ export async function boughtBy(site: Site, who: string[], to: Date): Promise<Map
 }
 
 const ACCOUNT_COLUMNS: Partial<Record<FilterKey, string>> = { channel: "channel", referrer: "referrer_host", utm_source: "utm_source", utm_medium: "utm_medium", utm_campaign: "utm_campaign", utm_content: "utm_content", utm_term: "utm_term", entry: "landing_path" };
-/** What accounts and leads say themselves about where they came from. They know no country and no device. */
+/** What accounts and leads say themselves about where they came from. They know no country and no device, so only a filter that leaves one out lets them pass. */
 function ownSql(params: Params, alias: string, by: MoneyBy, filters: Filters) {
-  const field = by.startsWith("prop:") ? null : SOURCE_BY[by as SourceBy], entries = Object.entries(filters) as [FilterKey, string][];
-  const tests = entries.map(([key, value]) => { const name = ACCOUNT_COLUMNS[key] && `${alias}.${ACCOUNT_COLUMNS[key]}`; return !name ? "false" : value === NONE ? `${name} is null` : `${name} = ${params.add(value)}`; });
+  const field = by.startsWith("prop:") ? null : SOURCE_BY[by as SourceBy];
+  const tests = testsOf(filters).map(item => { const name = ACCOUNT_COLUMNS[item.key]; return passes(params, name ? `${alias}.${name}` : null, item); });
   return { value: field?.account ? field.account(alias) : "null::text", inside: `coalesce(${tests.join(" and ") || "true"}, false)` };
 }
 const stepOf = (row: { at: number; channel: string; value: string | null; inside: boolean }): Step => ({ at: row.at, channel: row.channel, value: row.value ?? NONE, direct: row.channel === "Direct", inside: row.inside });
@@ -223,9 +222,9 @@ export function share(person: Person | undefined, path: Step[], model: Model, na
 /** What was spent in the range, per value. A row that covers more days than the range counts for its part of them. */
 export async function spendIn(site: Site, range: Range, by: MoneyBy, filters: Filters = {}): Promise<Map<string, number> | null> {
   const known = ["channel", "utm_source", "utm_campaign"];
-  if (!known.includes(by) || Object.keys(filters).some(key => !known.includes(key))) return null;
+  if (!known.includes(by) || testsOf(filters).some(({ key }) => !known.includes(key))) return null;
   const params = new Params(), siteId = params.add(site.id), first = params.add(isoDate(range.from, site.timezone)), last = params.add(isoDate(new Date(range.to.getTime() - 1000), site.timezone));
-  const tests = Object.entries(filters).map(([key, value]) => (value === NONE ? ` and ${key} is null` : ` and ${key} = ${params.add(value)}`)).join("");
+  const tests = testsOf(filters).map(item => ` and ${passes(params, item.key, item)}`).join("");
   const rows = await ask<{ value: string | null; amount: number }>(site.id,
     `select ${by} as value, sum(amount * (least(last_day, ${last}::date) - greatest(first_day, ${first}::date) + 1) / (last_day - first_day + 1))::float8 as amount
      from frondsight.spend where site_id = ${siteId} and first_day <= ${last}::date and last_day >= ${first}::date${tests} group by 1`, params.values);

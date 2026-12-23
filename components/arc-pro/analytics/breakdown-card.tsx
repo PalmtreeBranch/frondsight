@@ -50,7 +50,7 @@ function Rows({ rows, failed, by, empty, onPick }: { rows?: BreakdownRow[]; fail
   if (failed) return <p className={styles.empty} role="alert">This list could not be read. Reload the page to try again.</p>;
   return <ul className={styles.list} aria-busy={!rows}>
     {!rows ? <li className={styles.empty}>Loading…</li> : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
-      const on = search.get(by) === row.value, label = by === "event" ? humanEvent(row.value) : valueLabel(by, row.value);
+      const on = search.getAll(by).includes(row.value), label = by === "event" ? humanEvent(row.value) : valueLabel(by, row.value);
       return <li key={row.value}><button type="button" className={styles.listRow} aria-current={on ? "true" : undefined} aria-label={`${label}: ${count(row.visitors)} ${row.visitors === 1 ? "visitor" : "visitors"}. ${on ? "Remove this filter" : "Filter by this"}`} onClick={() => { onPick?.(); start(() => set({ [by]: on ? null : row.value })); }}>
         <span className={styles.bar} style={{ transform: `scaleX(${(row.visitors / most).toFixed(4)})` }} aria-hidden="true" />
         {by === "country" && flag(row.value) && <span className={styles.flag} aria-hidden="true">{flag(row.value)}</span>}

@@ -54,4 +54,4 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 
-`range` is `today`, `yesterday`, `7d`, `30d`, `90d` or `12m`, or give `from` and `to` as days. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Ask for a name that does not exist, and the answer lists all reports with their settings.
+`range` is `today`, `yesterday`, `7d`, `30d`, `90d` or `12m`, or give `from` and `to` as days. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Written twice, it takes either value. `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. Ask for a name that does not exist, and the answer lists all reports with their settings.

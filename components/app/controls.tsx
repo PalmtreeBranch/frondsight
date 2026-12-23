@@ -7,7 +7,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
-import { FILTER_KEYS, filterLabel, type FilterKey } from "@/lib/query/filters.ts";
+import { FILTER_KEYS, FILTER_NAMES, filterLabel, readFilters, TESTS, testsOf, type FilterKey, type FilterTest } from "@/lib/query/filters.ts";
 import { RANGE_OPTIONS } from "@/lib/query/range.ts";
 import type { BreakdownRow } from "@/lib/query/web.ts";
 import { count } from "@/lib/format.ts";
@@ -17,9 +17,9 @@ import { ui } from "./ui";
 /** The address bar holds the state of every report, so a view can be shared, saved and gone back to. */
 export function useQuery() {
   const router = useRouter(), pathname = usePathname(), search = useSearchParams(), [pending, start] = useTransition();
-  const set = useCallback((changes: Record<string, string | null | undefined>, options: { replace?: boolean } = {}) => {
+  const set = useCallback((changes: Record<string, string | string[] | null | undefined>, options: { replace?: boolean } = {}) => {
     const next = new URLSearchParams(search);
-    for (const [key, value] of Object.entries(changes)) if (value) next.set(key, value); else next.delete(key);
+    for (const [key, value] of Object.entries(changes)) { next.delete(key); for (const item of Array.isArray(value) ? value : [value]) if (item) next.append(key, item); }
     const url = next.size ? `${pathname}?${next}` : pathname;
     start(() => { if (options.replace) router.replace(url, { scroll: false }); else router.push(url, { scroll: false }); });
   }, [router, pathname, search]);
@@ -74,12 +74,14 @@ export function FilterMenu({ siteId }: { siteId: string }) {
   </Popover>;
 }
 
+const described = ({ key, test, values }: FilterTest) => { const names = values.map(value => valueLabel(key, value)); return { name: test === "is" ? filterLabel(key) : `${filterLabel(key)} ${TESTS[test]}`, value: names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" or ") }; };
+
 export function FilterChips() {
-  const { search, set } = useQuery(), active = FILTER_KEYS.filter(key => search.get(key));
+  const { search, set } = useQuery(), active = testsOf(readFilters(search as URLSearchParams));
   if (!active.length) return null;
   return <div className={ui.row} role="group" aria-label="Active filters">
-    {active.map(key => <button key={key} type="button" className={ui.chip} aria-label={`Remove filter ${filterLabel(key)}: ${valueLabel(key, search.get(key)!)}`} onClick={() => set({ [key]: null })}><i>{filterLabel(key)}</i><span>{valueLabel(key, search.get(key)!)}</span><Icon icon={Cancel01Icon} size={14} /></button>)}
-    {active.length > 1 && <Button variant="ghost" size="sm" onClick={() => set(Object.fromEntries(active.map(key => [key, null])))}>Clear filters</Button>}
+    {active.map(item => { const { name, value } = described(item); return <button key={item.name} type="button" className={ui.chip} aria-label={`Remove filter ${name}: ${value}`} onClick={() => set({ [item.name]: null })}><i>{name}</i><span>{value}</span><Icon icon={Cancel01Icon} size={14} /></button>; })}
+    {active.length > 1 && <Button variant="ghost" size="sm" onClick={() => set(Object.fromEntries(FILTER_NAMES.map(name => [name, null])))}>Clear filters</Button>}
   </div>;
 }
 

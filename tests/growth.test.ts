@@ -257,5 +257,5 @@ it("offers a line for each ad platform whose visits land where its costs do", ()
 
 it("writes tables that a spreadsheet cannot run", () => {
   expect(toCsv(["a", "b"], [['=HYPERLINK("http://x")', -5], ["+1", null], ["plain, text", 1 / 3], [new Date(0), "@x"]])).toBe('\ufeffa,b\r\n"\'=HYPERLINK(""http://x"")",-5\r\n\'+1,\r\n"plain, text",0.33\r\n1970-01-01T00:00:00.000Z,\'@x\r\n');
-  expect(withQuery("/s", { by: "x", range: "7d", empty: "", many: ["a"] }, { by: null, channel: "Paid search" })).toBe("/s?range=7d&channel=Paid+search");
+  expect(withQuery("/s", { by: "x", range: "7d", empty: "", many: ["a", "b"], one: ["c", "d"] }, { by: null, one: null, channel: "Paid search" })).toBe("/s?range=7d&many=a&many=b&channel=Paid+search");
 });

@@ -10,7 +10,7 @@ import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
-import { readFilters } from "@/lib/query/filters.ts";
+import { readFilters, type Filters } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { isoDate, resolveRange, type Range } from "@/lib/query/range.ts";
@@ -24,22 +24,22 @@ const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: 
 
 const keysOf = (rows: { props: Record<string, unknown> }[]) => [...new Set(rows.flatMap(row => Object.keys(row.props)))].slice(0, 60);
 class Missing extends Error {}
-const askedFor = (site: Site, range: Range, query: Query) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters: readFilters(query), kind: query.kind || null });
+const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters, kind: query.kind || null });
 /** Tables of how things are now, whatever the period says. */
 const NOW = new Set(["accounts", "alert"]);
 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
-const tables: Record<string, (site: Site, range: Range, query: Query) => Promise<string>> = {
-  async sources(site, range, query) {
-    const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters: readFilters(query) }), linkNames(site.id), hasSubscriptions(site.id)]);
+const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters) => Promise<string>> = {
+  async sources(site, range, query, filters) {
+    const by = isSourceBy(query.by) ? query.by : "channel", goal = query.goal || null, [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
     return toCsv([SOURCE_BY[by].label, "Visitors", "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [valueLabel(by, row.value, links), row.visitors, row.leads, ...(goal ? [row.goals] : []), row.signups, row.customers, ...(recurring ? [cents(row.recurring)] : []), row.revenue, row.cost]));
   },
-  async leads(site, range, query) {
-    const by = isLeadBy(query.by) ? query.by : "channel", [{ rows }, links, kinds] = await Promise.all([askedFor(site, range, query), linkNames(site.id), leadKinds(site.id)]), names = { ...links, ...Object.fromEntries(kinds.map(kind => [kind.key, kind.label])) };
+  async leads(site, range, query, filters) {
+    const by = isLeadBy(query.by) ? query.by : "channel", [{ rows }, links, kinds] = await Promise.all([askedFor(site, range, query, filters), linkNames(site.id), leadKinds(site.id)]), names = { ...links, ...Object.fromEntries(kinds.map(kind => [kind.key, kind.label])) };
     return toCsv([by.startsWith("prop:") ? by.slice(5) : isSourceBy(by) ? SOURCE_BY[by].label : LEAD_BY[by as keyof typeof LEAD_BY], "Leads", "Signed up", "Customers", `New recurring revenue a month ${site.currency}`, `Revenue ${site.currency}`, `Ad spend ${site.currency}`], rows.map(row => [valueLabel(by, row.value, names), row.leads, row.accounts, row.customers, cents(row.recurring), cents(row.revenue), row.cost]));
   },
-  async lead_list(site, range, query) {
-    const { listed, became } = await askedFor(site, range, query), rows: LeadRow[] = [];
+  async lead_list(site, range, query, filters) {
+    const { listed, became } = await askedFor(site, range, query, filters), rows: LeadRow[] = [];
     for (let i = 0; i < listed.length; i += 5_000) rows.push(...await leadRows(site.id, listed.slice(i, i + 5_000)));
     const keys = keysOf(rows), then = (id: string) => { const what = became.get(id); return what === "already" ? ["before", null] : what ? ["yes", Math.round(what.days * 10) / 10] : ["no", null]; };
     return toCsv(["When", "Kind", "Id", "Status", "Page", "Channel", "Campaign source", "Medium", "Campaign", "Ad or link", "Search term", "Referring site", "First page", "Country", "Device", "Sent from", "Account", "Customer", "Days to customer", ...keys],
@@ -92,12 +92,12 @@ const tables: Record<string, (site: Site, range: Range, query: Query) => Promise
 
 export async function GET(request: Request, { params }: { params: Promise<{ site: string }> }) {
   if (!(await currentMember())) return json({ error: "Sign in again." }, 401);
-  const site = await siteById((await params).site), query: Query = Object.fromEntries(new URL(request.url).searchParams);
+  const site = await siteById((await params).site), { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams);
   if (!site) return json({ error: "This site no longer exists." }, 404);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
   const range = resolveRange(query, site.timezone), last = isoDate(new Date(range.to.getTime() - 1000), site.timezone);
   try {
-    const text = await tables[query.report](site, range, query);
+    const text = await tables[query.report](site, range, query, readFilters(searchParams));
     return new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
   } catch (error) { if (error instanceof Missing) return json({ error: error.message }, 404); console.error("[frondsight] export failed:", error); return json({ error: "The table could not be made. The server log has the details." }, 500); }
 }
