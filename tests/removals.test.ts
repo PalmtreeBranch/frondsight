@@ -55,6 +55,8 @@ async function makeMoment() {
     // A payment of a customer of whom it was not known yet whose it is.
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "st:in_1" });
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_other" }), dedupe_key: "st:in_2" });
+    // What the customer's own server said about it is not from Stripe, and stays.
+    await insert("events", { ...row, name: "invoice_seen", source: "server", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "s:own" });
     for (const [key, source, extra] of [["s:1", "server", {}], ["s:2", "server", {}], ["s:3", "server", { account_id: "org_1" }], ["b:4", "browser", { user_id: "o'rg_ü/jane" }]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: "demo", ...extra }); await insert("events", { ...row, name: "lead", source, dedupe_key: `l:${key}`, ...extra }); }
   }
 }
@@ -64,8 +66,10 @@ const goesOn = () => sql("update frondsight.leases set until = now() where name 
 /** What people take away afterwards, through the same functions as the app. */
 async function liveOn() {
   await goesOn();
-  await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and props->>'customer' = 'cus_late'");
+  await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and source = 'stripe' and props->>'customer' = 'cus_late'");
   expect(await eraseAccount("shop", "org_1")).toMatchObject({ found: true }); expect(await eraseUser("shop", "o'rg_ü/jane")).toMatchObject({ found: true }); expect(await removeLead("shop", "s:1")).toBe(true);
+  // This one began before the moment and counted only after it.
+  await sql("update frondsight.erased set erased_at = $1 where kind = 'lead'", [new Date(+since - 3_600_000)]);
   await closeWorkspace(BETA); await sql("update frondsight.workspaces set delete_after = now() where id = $1", [BETA]); await closeSite("shop2"); await sql("update frondsight.sites set delete_after = now() where id = 'shop2'"); await removeClosed(new Date(Date.now() + 1_000));
   await sql("delete from frondsight.members where id = $1", [BOB]); await insert("removed", { kind: "member", id: BOB });
   await closeSite("blog"); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'Spam' where id = $1", [GAMMA]);
