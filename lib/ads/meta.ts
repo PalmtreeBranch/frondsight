@@ -30,7 +30,7 @@ export const META_SAID: Record<MetaWhy, string> = {
   choose: "Choose the ad accounts to read.",
   token: "Meta does not accept this token, or not any more. Make a new one as in step 7, and paste it here.",
   lost: "The stored token cannot be read any more. Paste it once more.",
-  right: "This token may not read the ad account. Give the user of the token the account with View performance, as in step 6.",
+  right: "This token may not read the ad account. Give its user the account with View performance, as in step 6. If that is done, make a new token and tick ads_read, as in step 7.",
   app: "Meta has stopped your app. Open it at developers.facebook.com. It says there what is missing.",
   proof: "Your app wants a proof with every question, and FrondSight has none. In the app, open App settings, Advanced, Security, and switch off Require App Secret.",
   currency: "The ad account counts in another currency than this site.",
@@ -65,7 +65,7 @@ function troubleOf({ code, sub, message }: { code: number; sub: number; message:
   if (code === 190 || code === 102) return new MetaProblem("token");
   if (/appsecret_proof/i.test(message)) return new MetaProblem("proof");
   if (LARGE.has(`${code}/${sub}`)) return new MetaProblem("large");
-  if (WAIT.has(code) || (code >= 80000 && code <= 80014) || status === 429) return new MetaProblem("busy", undefined, Math.min(24 * 60, Math.max(1, pauseIn(headers) ?? 5)));
+  if (WAIT.has(code) || (code >= 80000 && code <= 80014) || status === 429) { const minutes = pauseIn(headers); return new MetaProblem("busy", undefined, minutes && Math.min(24 * 60, minutes)); }
   if (code === 200 && sub >= 5258001 && sub <= 5258009) return new MetaProblem("app");
   if (code === 10 || (code >= 200 && code <= 299) || (code === 100 && (sub === 33 || sub === 3191001))) return new MetaProblem("right");
   if (code === 1 || code === 2 || status >= 500 || !code) return new MetaProblem("later");
@@ -98,14 +98,16 @@ async function ask(session: Session, path: string, params: Record<string, string
 /** All pages of a list. A page can be empty and still have a next one. The address of the next one can hold the token, so only its mark is taken out of it. */
 async function* pages(session: Session, path: string, params: Record<string, string>, enough?: () => boolean): AsyncGenerator<Record<string, unknown>[]> {
   const seen = new Set<string>();
-  for (let after = ""; ;) {
+  for (let after = "", rows = 0; ;) {
     const { data } = await ask(session, path, after ? { ...params, after } : params);
     if (!Array.isArray(data.data)) throw new MetaProblem("later");
+    rows += data.data.length;
     yield data.data.filter((row: unknown) => row && typeof row === "object");
     if (!data.paging?.next || enough?.()) return;
     const next = data.paging.cursors?.after ?? URL.parse(String(data.paging.next))?.searchParams.get("after");
     if (typeof next !== "string" || !next || seen.has(next)) throw new MetaProblem("later");
-    if (seen.size + 1 >= PAGES) throw new MetaProblem("large");
+    // So many full pages are too much for one go. So many empty ones are a list that never ends.
+    if (seen.size + 1 >= PAGES) throw new MetaProblem(rows > PAGES * 25 ? "large" : "later");
     seen.add(next); after = next;
   }
 }
@@ -161,11 +163,11 @@ async function change(connection: Connection, settings: Partial<Settings>, witho
   await sql(`update frondsight.outside set settings = (settings - $4::text[]) || $5::jsonb, error = case when $6::boolean then $7 else error end, asked_at = coalesce($8, asked_at), ok_at = coalesce($9, ok_at) where ${MINE}`,
     [...idsOf(connection), without, settings, error !== undefined, error ?? null, asked ?? null, ok ?? null]);
 }
-/** Lets the next round read, now and not tonight. */
+/** Lets the next round begin anew, and now instead of tonight. */
 const CHORE = "ads-meta";
-const wake = (siteId: string) => sql(`insert into frondsight.chores (id, site_id) values ($1, $2) on conflict (id, coalesce(site_id, '')) do update set next_at = now(), failed = 0`, [CHORE, siteId]);
+const wake = (siteId: string) => sql(`insert into frondsight.chores (id, site_id) values ($1, $2) on conflict (id, coalesce(site_id, '')) do update set next_at = now(), failed = 0, state = '{}'`, [CHORE, siteId]);
 
-const tokenIn = (text: string) => { const token = text.trim(); if (!/^[\x21-\x7e]{20,4000}$/.test(token)) throw new Error("Paste the token as Meta shows it, in one piece."); return token; };
+const tokenIn = (text: string) => { const token = text.trim(); if (!/^[\x21-\x7e]{20,8000}$/.test(token)) throw new Error("Paste the token as Meta shows it, in one piece."); return token; };
 /**
  * Connects a site, or gives it a new token. Whoever may change the site may do this. A token that Meta does not know is not
  * kept. `days` is what somebody chose at Meta for how long it holds: 60, or null for ever. Reads for the first time within a
@@ -203,8 +205,13 @@ export async function setMetaAccounts(site: Site, ids: readonly string[], { amou
   if (!connection) throw new MetaProblem("none");
   const { accounts = [], chosen: before = [] } = connection.settings, chosen = accounts.map(({ id }) => id).filter(id => ids.includes(id)), left = before.filter(id => !chosen.includes(id));
   if (!chosen.length) throw new MetaProblem("choose");
+  // From here on, a round that is still reading the others begins anew.
   await change(connection, { chosen }, ["next", "wait", "why", "doubled"], { error: null });
-  if (amounts && left.length) await storing(site, db => takeAway(db, site.id, connection.settings, left), { slow: true });
+  if (amounts && left.length) {
+    await storing(site, db => takeAway(db, site.id, connection.settings, left), { slow: true });
+    const without = <T>(all: Record<string, T> = {}) => Object.fromEntries(Object.entries(all).filter(([id]) => !left.includes(id)));
+    await change(connection, { campaigns: without(connection.settings.campaigns), first: without(connection.settings.first), last: without(connection.settings.last) });
+  }
   await wake(site.id);
 }
 /** Reads once more now: after something was mended at Meta, or with `from` for days that are older than the last thirty. Meta keeps 37 months. */
@@ -212,7 +219,8 @@ export async function readMetaSoon(siteId: string, from?: string): Promise<void>
   const connection = await connectionOf(siteId);
   if (!connection) throw new MetaProblem("none");
   if (from !== undefined && (!/^\d{4}-\d\d-\d\d$/.test(from) || Number.isNaN(Date.parse(from)))) throw new Error("Give the first day as 2026-12-31.");
-  await change(connection, from ? { from } : {}, ["next", "wait"]);
+  // A token that was turned down gets one more chance here, because somebody asked for it.
+  await change(connection, from ? { from } : {}, ["next", "wait", "why"], { error: null });
   await wake(siteId);
 }
 /** Ends the connection. The token is deleted here, and with `amounts` also every cost that came with it. Gives back what to say. */
@@ -232,13 +240,13 @@ export interface MetaState {
   /** `last` is the last day whose costs are here. */ accounts: (MetaAccount & { chosen: boolean; last: string | null })[];
   /** What is wrong and what helps. */ problem: { why: MetaWhy; text: string } | null; /** Not everything has been read yet. */ reading: boolean;
   okAt: Date | null; /** When the token ends, by what was said about it. */ until: Date | null;
-  /** On these days Meta's campaigns add up to less than the account. The rest stands as a cost without a campaign. */ rest: { days: number; amount: number; currency: string } | null;
+  /** On these days Meta's campaigns add up to less than the account. The rest stands as a cost without a campaign, here in the currency of the site. */ rest: { days: number; amount: number } | null;
   /** Costs from somewhere else for the same ads and days. Both count. */ doubled: Doubled[];
 }
 /** For the page. Never holds the token. */
 export async function metaState(siteId: string): Promise<MetaState> {
   const connection = await connectionOf(siteId), { accounts = [], chosen = [], last = {}, why, wait, next, doubled = [] } = connection?.settings ?? {};
-  const rest = connection ? await one<{ days: number; amount: number; currency: string }>("select count(*)::int as days, sum(coalesce(p.was, p.amount)) as amount, coalesce(max(p.was_currency), max(s.currency)) as currency from frondsight.spend p join frondsight.sites s on s.id = p.site_id where p.site_id = $1 and starts_with(p.external_id, $2)", [siteId, `api:${REST}`]) : null;
+  const rest = connection ? await one<{ days: number; amount: number }>("select count(*)::int as days, coalesce(sum(amount), 0) as amount from frondsight.spend where site_id = $1 and starts_with(external_id, $2)", [siteId, `api:${REST}`]) : null;
   const problem = !connection ? null : connection.error && why ? { why, text: connection.error } : !chosen.length ? { why: "choose" as const, text: META_SAID.choose } : wait ? { why: wait.why, text: META_SAID[wait.why] } : null;
   return {
     label: META_TEST, connected: !!connection, accounts: accounts.map(account => ({ ...account, chosen: chosen.includes(account.id), last: last[account.id] ?? null })), problem,
@@ -252,7 +260,7 @@ export async function metaState(siteId: string): Promise<MetaState> {
 const REST = "meta:", restOf = (account: string, day = "") => `${REST}${account}:${day}`;
 /** Where a round stopped, for the next one. An account can be too large for one. */
 export interface Reading {
-  /** Still to read, the first one now. */ accounts: string[]; /** The first and the last day of it that are still to read. */ since?: string; until?: string;
+  /** Everything that this reading is about. When that changes, a new one begins. */ chosen: string[]; /** Still to read, the first one now. */ accounts: string[]; /** The first and the last day of it that are still to read. */ since?: string; until?: string;
   /** Older days that somebody asked for. */ from?: string; /** How many days to ask for at once. */ step: number; /** How often the time was up in the middle of a single day. */ late?: number;
   /** What Meta works out by itself, because it was too much to wait for. */ report?: { id: string; asked: string; tries: number };
   /** Accounts that could not be read. */ failed?: { why: MetaWhy; text: string }[]; doubled?: Doubled[];
@@ -323,12 +331,24 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
   // A token that Meta has turned down is not tried again. A new one makes a new connection.
   if (connection.error && (settings.why === "token" || settings.why === "lost")) return { reading: null, problem: new MetaProblem(settings.why) };
   if (settings.wait && Date.parse(settings.wait.until) > now.getTime()) return { reading: reading ?? null, minutes: Math.ceil((Date.parse(settings.wait.until) - now.getTime()) / MINUTE), problem: new MetaProblem(settings.wait.why) };
-  const token = decrypt(connection.secret_enc), byId = new Map(chosen.map(account => [account.id, account])), started = Date.now();
-  const plan: Reading = reading?.accounts?.length && reading.accounts.every(id => byId.has(id)) ? structuredClone(reading) : { accounts: chosen.map(({ id }) => id), step: FIRST_STEP, ...(settings.from ? { from: settings.from } : {}) };
+  const token = decrypt(connection.secret_enc), byId = new Map(chosen.map(account => [account.id, account])), started = Date.now(), all = chosen.map(({ id }) => id), same = (a: readonly string[], b: readonly string[]) => a.join() === b.join();
+  const plan: Reading = reading?.accounts?.length && same(reading.chosen ?? [], all) ? structuredClone(reading) : { chosen: all, accounts: [...all], step: FIRST_STEP, ...(settings.from ? { from: settings.from } : {}) }, begins = plan.accounts.length === all.length && !plan.until;
   const session: Session = { token: token ?? "", version: Math.max(VERSION, settings.version ?? 0), ...(settings.plain ? { plain: true } : {}), ...(signal ? { signal } : {}) };
   const stop = async (problem: MetaProblem) => { const minutes = await trouble(connection, problem, now); return { reading: problem.why === "token" || problem.why === "lost" ? null : plan, minutes, problem }; };
   if (!token) return stop(new MetaProblem("lost"));
   const nextAccount = () => { plan.accounts.shift(); delete plan.since; delete plan.until; delete plan.report; delete plan.late; plan.step = FIRST_STEP; };
+  // Once for each reading, so that an account that somebody just gave to the user of the token can be chosen, and a new name shows.
+  if (begins) {
+    try {
+      const seen = await accountsOf(session), ids = new Set(seen.map(({ id }) => id)), fresh = [...seen, ...chosen.filter(({ id }) => !ids.has(id))];
+      for (const account of seen) if (byId.has(account.id)) byId.set(account.id, account);
+      if (JSON.stringify(fresh) !== JSON.stringify(settings.accounts)) await change(connection, { accounts: fresh, version: session.version });
+    } catch (error) {
+      if (signal?.aborted) return { reading: plan, minutes: 0, problem: null };
+      if (!(error instanceof MetaProblem)) throw error;
+      return stop(error);
+    }
+  }
 
   while (plan.accounts.length) {
     if (signal?.aborted || Date.now() - started > forMs) return { reading: plan, minutes: 0, problem: null };
@@ -347,11 +367,12 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
         }
         if (!done) return { reading: plan, minutes: 1, problem: null };
       }
-      const { costs, totals } = await readDays(session, account, since, until, plan.report?.id), rows = await withRest(site, account, known, costs, totals), campaigns = [...new Set([...rows.flatMap(({ campaignId }) => campaignId ?? []), ...known])].slice(0, KNOWN);
+      const { costs, totals } = await readDays(session, account, since, until, plan.report?.id), rows = await withRest(site, account, known, costs, totals), silent = !costs.length && !totals.size, campaigns = [...new Set([...rows.flatMap(({ campaignId }) => campaignId ?? []), ...known])].slice(0, KNOWN);
       // A rest that is gone has to go here too, and so has one that was never there.
       for (let day = since; day <= until; day = on(day, 1)) if (!rows.some(({ id }) => id === restOf(account.id, day))) rows.push({ id: restOf(account.id, day), from: day, to: day, channel: PLATFORM.meta.channel, source: PLATFORM.meta.source, campaign: null, amount: 0, currency: account.currency });
-      const saved = await saveCosts(site.id, rows, { window: { from: since, to: until, source: PLATFORM.meta.source, campaigns }, exchange, only: async db => !!(await db.query(`select 1 from frondsight.outside where ${MINE} for share`, idsOf(connection))).rows.length });
-      if (saved.stopped) return { reading: null, problem: null };
+      // An answer with nothing in it is what an account without ads gives. What was paid before does not vanish because of it.
+      const saved = await saveCosts(site.id, silent ? [] : rows, { ...(silent ? {} : { window: { from: since, to: until, source: PLATFORM.meta.source, campaigns } }), exchange, only: async db => !!(await db.query(`select 1 from frondsight.outside where ${MINE} for share`, idsOf(connection))).rows.length });
+      if (saved.stopped) return { reading: null, minutes: 0, problem: null };
       const doubled = await doubledBy(site.id, rows.filter(({ amount }) => amount > 0));
       const first = settings.first?.[account.id];
       await change(connection, {
@@ -367,8 +388,8 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
     } catch (error) {
       if (signal?.aborted) {
         // The time was up in the middle of a question. What was saved is saved, and the rest is asked for again in smaller pieces.
-        if (plan.step === 1 && (plan.late = (plan.late ?? 0) + 1) >= 5) { plan.failed = [...plan.failed ?? [], { why: "large", text: META_SAID.large }]; nextAccount(); }
-        plan.step = Math.max(1, plan.step >> 1);
+        if (plan.step > 1) plan.step >>= 1;
+        else if ((plan.late = (plan.late ?? 0) + 1) >= 5) { plan.failed = [...plan.failed ?? [], { why: "large", text: META_SAID.large }]; nextAccount(); }
         return { reading: plan, minutes: 0, problem: null };
       }
       if (!(error instanceof MetaProblem)) throw error;
@@ -384,10 +405,11 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
       return stop(error);
     }
   }
-  const [failed] = plan.failed ?? [], problem = failed ? new MetaProblem(failed.why, failed.text) : null, wished = (await connectionOf(site.id))?.settings.from, done = !wished || wished === plan.from;
-  await change(connection, { doubled: plan.doubled ?? [], ...(done ? { next: nextNight(now, chosen[0].zone, site.id).toISOString() } : {}), ...(failed ? { why: failed.why } : {}) }, ["wait", ...(done ? ["from" as const] : []), ...(failed ? [] : ["why" as const])],
+  // Somebody can have chosen other accounts or asked for older days in the meantime. Then there is more to do.
+  const [failed] = plan.failed ?? [], problem = failed ? new MetaProblem(failed.why, failed.text) : null, { from, chosen: wanted = [] } = (await connectionOf(site.id))?.settings ?? {}, done = same(wanted.filter(id => byId.has(id)), all) && wanted.length === all.length && (!from || from === plan.from);
+  await change(connection, { doubled: plan.doubled ?? [], ...(done ? { next: nextNight(now, byId.get(all[0])!.zone, site.id).toISOString() } : {}), ...(failed ? { why: failed.why } : {}) }, ["wait", ...(done ? ["from" as const] : []), ...(failed ? [] : ["why" as const])],
     { asked: now, error: failed?.text ?? null, ...(failed ? {} : { ok: now }) });
-  return { reading: null, problem };
+  return { reading: null, ...(done ? {} : { minutes: 0 }), problem };
 }
 /** Writes down what went wrong, and gives back how many minutes to leave Meta alone. */
 async function trouble(connection: Connection, problem: MetaProblem, now: Date): Promise<number> {

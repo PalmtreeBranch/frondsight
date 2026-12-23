@@ -168,7 +168,9 @@ export async function doubledBy(siteId: string, rows: readonly Cost[]): Promise<
   // By campaign, with the days that each of them has here. A campaign that rested for a week does not double what somebody else says about that week.
   type Group = Pick<Row, "auto" | "source" | "title" | "number"> & { days: Set<number> };
   const groups = new Map<string, Group>(), day = (text: string) => Date.parse(text) / DAY, fits = (a: string | null, b: string | null) => !a || !b || a === b, found = new Map<string, Doubled & { amount: number }>(), seen = new Map<string, Group[]>();
-  for (const { auto, source, title, number, from, to } of mine) {
+  for (const { auto, source, title, number, from, to, external } of mine) {
+    // What Meta counts beside its campaigns has no name, and would look like everything.
+    if (external && !title) continue;
     const key = JSON.stringify([auto, source, title, number]), group = groups.get(key) ?? { auto, source, title, number, days: new Set<number>() };
     for (let on = day(from); on <= day(to); on++) group.days.add(on);
     groups.set(key, group);
