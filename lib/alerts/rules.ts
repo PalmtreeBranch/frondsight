@@ -89,8 +89,8 @@ export async function staleSource(siteId: string): Promise<string | null> {
 
 /** How far back an alert looks, in milliseconds. */
 const reach = (rule: Pick<Rule, "kind" | "config">) => (rule.kind === "stuck" ? (rule.config as StuckConfig).hours : (rule.config as QuietConfig).days * 24) * 3_600_000;
-/** What was only slowed down makes no alert wait, or one office behind one address would silence every alert of a customer. */
-const turnedAway = async (site: Pick<Site, "workspace_id">): Promise<Gap[]> => (await refusedDays(site.workspace_id)).filter(day => day.refused).map(day => ({ ...day, slowed: 0 }));
+/** A day on which something was only slowed down makes no alert wait, or one office behind one address would silence every alert of a customer. */
+const turnedAway = async (site: Pick<Site, "workspace_id">): Promise<Gap[]> => (await refusedDays(site.workspace_id)).filter(day => day.refused);
 const waitsFor = (rule: Pick<Rule, "kind" | "config">, gaps: Gap[]) => gapsIn(gaps, [new Date(Date.now() - reach(rule)), new Date()]);
 
 /**
