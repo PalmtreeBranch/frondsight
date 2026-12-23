@@ -59,7 +59,7 @@ function compared(one: Told, two: Told): Exclude<Why, "number" | "only"> | null 
 const RANK: Why[] = ["number", "same", "order", "short", "typo", "words", "only"], MOST = 3, COSTS = 200, VISITS = 500;
 
 interface Cost { source: string | null; name: string | null; title: string | null; number: string | null; amount: number; from: string; to: string }
-interface Visits { source: string | null; name: string | null; number: string | null; visitors: number }
+interface Visits { source: string | null; name: string | null; number: string | null; /** The link had only the number, so the visit is called what the costs are called. */ auto?: boolean; visitors: number }
 /** The names that differ, from what the costs and the visits of the same days are called. */
 export function compareNames(costs: readonly Cost[], visits: readonly Visits[]): Names {
   const add = <T extends { [key in K]: number }, K extends string>(map: Map<string, T>, key: string, entry: T, sum: K) => { const same = map.get(key); if (same) (same as Record<string, number>)[sum] += entry[sum]; else map.set(key, { ...entry }); };
@@ -72,7 +72,7 @@ export function compareNames(costs: readonly Cost[], visits: readonly Visits[]):
     if (others.length) result.offers.push({ kind: "source", says: source, source: null, numbers: [], amount, from, to, visits: others.map(({ source, visitors }) => ({ name: source, visitors, why: "same" })) });
   }
 
-  const paid = new Set(costs.map(({ name }) => name)), tagged = new Set(visits.map(({ name }) => name)), alone = new Map<string, Offer>(), free = new Map<string, { source: string | null; name: string; visitors: number; numbers: Set<string> }>();
+  const paid = new Set(costs.map(({ name }) => name)), names = (auto: boolean) => new Set(visits.flatMap(visit => (!!visit.auto === auto ? visit.name ?? [] : []))), tagged = names(false), followed = names(true), alone = new Map<string, Offer>(), free = new Map<string, { source: string | null; name: string; visitors: number; numbers: Set<string> }>();
   for (const { source, name, number, amount, from, to } of costs) {
     if (!name || tagged.has(name)) continue;
     const key = JSON.stringify([platformOf(source) ?? source, name]), same = alone.get(key) ?? { kind: "campaign", says: name, source, numbers: [], amount: 0, from, to, visits: [] };
@@ -106,7 +106,7 @@ export function compareNames(costs: readonly Cost[], visits: readonly Visits[]):
     if (rest.length === 1 && others.length === 1 && numberIn(rest[0].name)) offer.visits.push({ name: rest[0].name, visitors: rest[0].visitors, why: "only" });
   }
   result.offers.push(...costly.filter(({ visits }) => visits.length));
-  result.costs = costly.map(({ source, says, amount }) => ({ source, name: says, amount }));
+  result.costs = costly.filter(({ says }) => !followed.has(says)).map(({ source, says, amount }) => ({ source, name: says, amount }));
   result.visits = all.map(({ source, name, visitors }) => ({ source, name, visitors }));
   return result;
 }
@@ -119,8 +119,8 @@ export async function differentNames(siteId: string, { days = 90, now = new Date
      where site_id = $1 and last_day >= $2 group by 1, 2, 3, 4 having sum(amount) > 0 or sum(coalesce(was, 0)) > 0 order by 5 desc limit ${GROUPS}`, [siteId, since.toISOString().slice(0, 10)]);
   if (!costs.length) return { offers: [], costs: [], visits: [] };
   const visits = await ask<Visits>(siteId,
-    `select utm_source as source, utm_campaign as name, campaign_id as number, count(distinct visitor_id)::int as visitors from frondsight.sessions
-     where site_id = $1 and started_at >= $2 and started_at <= $3 and utm_source is not null group by 1, 2, 3 order by 4 desc limit ${GROUPS}`, [siteId, since, now]);
+    `select utm_source as source, utm_campaign as name, campaign_id as number, auto_campaign as auto, count(distinct visitor_id)::int as visitors from frondsight.sessions
+     where site_id = $1 and started_at >= $2 and started_at <= $3 and utm_source is not null group by 1, 2, 3, 4 order by 5 desc limit ${GROUPS}`, [siteId, since, now]);
   return compareNames(costs, visits);
 }
 
