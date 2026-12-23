@@ -57,9 +57,8 @@ export async function turnOn({ key, person, save }: { key: string; person: strin
   try { await save(sub.toJSON()); } catch (error) { await sub.unsubscribe(); throw error; }
   remember({ endpoint: sub.endpoint, person, at: Date.now() });
 }
-type Forget = (endpoint: string) => Promise<unknown>;
 /** `forget` hands the address to `forgetDevice`. One of the two is enough: a message finds no row then, or no browser that takes it. */
-export async function turnOff(forget: Forget): Promise<void> {
+export async function turnOff(forget: (endpoint: string) => Promise<unknown>): Promise<void> {
   const sub = await current();
   remember(null);
   if (!sub) return;
@@ -75,9 +74,16 @@ export const keepOverview = (overview: KeptOverview) => tell({ type: "keep", ove
 /** At every start, with the ids of all sites that somebody sees now. The copy goes when it is of another person or of another site. */
 export const checkOverview = (person: string, sites: string[]) => tell({ type: "check", person, sites });
 export const forgetOverview = () => tell({ type: "forget" });
-/** Before signing out, or the next person at this browser reads the messages and the kept sums. It throws nothing, and what does not answer holds nobody up. */
-export async function letGo(forget: Forget, most = 2_000): Promise<void> {
-  await Promise.race([Promise.allSettled([turnOff(forget), forgetOverview()]), new Promise(done => setTimeout(done, most))]);
+/**
+ * Before signing out, or the next person at this browser reads the messages and the kept sums. It throws nothing, and a browser
+ * that does not answer holds nobody up. What it gives back is for `forgetDevice`, in the same action that ends the session:
+ * Next sends one action after the other, so one of its own that hangs would hold up signing out.
+ */
+export async function letGo(most = 2_000): Promise<string | undefined> {
+  let { endpoint } = last();
+  remember(null);
+  await Promise.race([Promise.allSettled([turnOff(async address => { endpoint = address; }), forgetOverview()]), new Promise(done => setTimeout(done, most))]);
+  return endpoint;
 }
 
 /** Chrome lets a button of ours ask whether to put the app on the home screen. `show` gets what the tap has to call. Safari never says this, so the steps are written out there. */

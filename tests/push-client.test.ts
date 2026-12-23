@@ -112,16 +112,17 @@ describe("the switch", () => {
 
 describe("signing out", () => {
   it("lets go of the messages and of the kept sums", async () => {
-    const made = on(), forget = vi.fn(async () => undefined); await start(); await client.letGo(forget);
-    expect([made.gone, forget.mock.calls, saved.size, told]).toEqual([true, [["https://push.example/1"]], 0, [{ type: "forget" }]]);
+    const made = on(); await start();
+    expect([await client.letGo(), made.gone, saved.size, told]).toEqual(["https://push.example/1", true, 0, [{ type: "forget" }]]);
+    expect(await client.letGo()).toBeUndefined();
   });
   it("is held up by nobody", async () => {
-    const never = () => new Promise<never>(() => {}), quick = async (forget: () => Promise<unknown>) => { const before = Date.now(); await client.letGo(forget, 50); expect(Date.now() - before).toBeLessThan(1_000); };
-    // A server that does not answer: the browser has let go all the same.
-    let made = on(); await quick(never); expect([made.gone, told]).toEqual([true, [{ type: "forget" }]]);
-    made = on(); made.stuck = new Error("stuck"); browser.closed = true; await quick(async () => { throw new Error("no network"); });
-    browser.hangs = true; await quick(never); expect(told).toHaveLength(3);
-    vi.stubGlobal("navigator", { serviceWorker: { getRegistration: never } }); vi.resetModules(); client = await import("../lib/push/client.ts"); await quick(never);
+    const never = () => new Promise<never>(() => {}), quick = async () => { const before = Date.now(), given = await client.letGo(50); expect(Date.now() - before).toBeLessThan(1_000); return given; };
+    // The server can still forget the address that was saved last.
+    on(); await start(); browser.hangs = true; expect(await quick()).toBe("https://push.example/1"); expect([saved.size, told]).toEqual([0, [{ type: "forget" }]]); browser.hangs = false;
+    on().stuck = new Error("stuck"); expect(await quick()).toBe("https://push.example/1");
+    browser.closed = true; on("https://push.example/2"); expect(await quick()).toBe("https://push.example/2");
+    vi.stubGlobal("navigator", { serviceWorker: { getRegistration: never } }); vi.resetModules(); client = await import("../lib/push/client.ts"); expect(await quick()).toBeUndefined();
   });
 });
 
