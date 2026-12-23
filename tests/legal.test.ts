@@ -35,6 +35,7 @@ const INSTALLS: Record<string, Record<string, string | undefined>> = {
   "none wherever it is allowed": { OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none" },
   "none, no backups and nothing to buy": { ...FREE, OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none", BACKUP_DAYS: "0" },
   "backups for a day, and a site of its own": { BACKUP_DAYS: "1", OWN_SITE: "abcdefghijkl" },
+  "no names of customers": { OWN_DOMAIN_TARGET: "off" },
   "companies inside and outside the EEA": { SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Email. | Standard contractual clauses, Decision (EU) 2021/914; Example Hosting GmbH | Finland | A second copy of the backups" },
 };
 const party = { company: "Acme A/S", country: "Denmark", address: "Example Road 2, 1000 Copenhagen", number: "12 34 56 78", acceptedBy: "jo@example.com" };
@@ -272,6 +273,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
   outside_answers: ["dpa", "how often Google showed your site and how often it was clicked", "site_id service question answer at"],
   outside: ["dpa", "of your ad account at Meta, of Google Search Console", "site_id service kind secret_enc settings key_until created_by created_at asked_at ok_at error"],
+  site_names: ["privacy", "If you enter a name of your own for a site, such as stats.example.com, we keep the name and that you entered it", "site_id name state error certificate_until good_until checked_at try_at created_by created_at gone_at found absent_at asked_at waits misses seen_at"],
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
@@ -286,7 +288,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_names skipped source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates skipped source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
 
@@ -384,6 +386,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("89cc7c5c0eafb524304b73bb6988c8ae95bf76ce277e9b7b0daa9c8903d77f41");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("cb9a86e4125bee68e42699b2d1cbea88da572af4886dad8e2aa1b26457a30b55");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
