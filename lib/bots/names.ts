@@ -16,11 +16,14 @@ const holder = globalThis as unknown as { __frondsightBotNames?: Names; /** Test
 const names = () => (holder.__frondsightBotNames ??= { gate: new Gate({ each: 10, all: 10, line: 1_000, lineAll: 1_000, patience: 60_000 }), known: new Map() });
 
 /** The name server says that there is none, in contrast to one that did not answer. */
-const none = (error: unknown) => /^(ENOTFOUND|ENODATA|EBADNAME|EBADRESP)$/.test(String((error as { code?: unknown })?.code));
+const none = (error: unknown) => /^(ENOTFOUND|ENODATA|EBADNAME)$/.test(String((error as { code?: unknown })?.code));
+/** Where the names of an address stand, such as 1.66.249.66.in-addr.arpa. `reverse()` of Node says "not found" also when nobody answered. */
+const placeOf = (ip: string) => (isIP(ip) === 4 ? `${ip.split(".").reverse().join(".")}.in-addr.arpa` : `${ip.split(":").map(group => group.padStart(4, "0")).join("").split("").reverse().join(".")}.ip6.arpa`);
 async function look(ip: string, endings: readonly string[]): Promise<boolean> {
-  const resolver = new Resolver({ timeout: 2_000, tries: 1 }), ask = (question: Promise<string[]>) => question.catch(error => { if (none(error)) return []; throw error; });
+  // Node looks once a second whether the time is up, so this ends after two.
+  const resolver = new Resolver({ timeout: 1_900, tries: 1 }), ask = (question: Promise<string[]>) => question.catch(error => { if (none(error)) return []; throw error; });
   if (holder.__frondsightNameServers) resolver.setServers(holder.__frondsightNameServers);
-  const hosts = (await ask(resolver.reverse(ip))).map(host => host.toLowerCase().replace(/\.$/, "")).filter(host => endings.some(ending => host.endsWith(ending)));
+  const hosts = (await ask(resolver.resolvePtr(placeOf(ip)))).map(host => host.toLowerCase().replace(/\.$/, "")).filter(host => endings.some(ending => host.endsWith(ending)));
   for (const host of hosts.slice(0, NAMES)) if ((await ask(isIP(ip) === 4 ? resolver.resolve4(host) : resolver.resolve6(host))).some(found => plainAddress(found) === ip)) return true;
   return false;
 }
