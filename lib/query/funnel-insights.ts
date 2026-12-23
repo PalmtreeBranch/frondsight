@@ -1,6 +1,6 @@
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
-import { conditionLabel, type Condition } from "./conditions.ts";
+import { bare, conditionLabel, type Condition } from "./conditions.ts";
 import { apart, type FunnelProgress } from "./funnel-math.ts";
 import { isWaiting, type Entity, type FunnelShape } from "./funnels.ts";
 
@@ -10,7 +10,7 @@ const SAMPLE = 2_000;
 const LEAST = 10;
 
 const covers = (step: Condition, name: string, path: string | null) => step.page === undefined ? step.event === name
-  : path !== null && (step.page.endsWith("*") ? path.startsWith(step.page.slice(0, -1)) || path === step.page.slice(0, -1).replace(/\/$/, "") : path === step.page);
+  : path !== null && (step.page.endsWith("*") ? path.startsWith(step.page.slice(0, -1)) || path === step.page.slice(0, -1).replace(/\/$/, "") : path === bare(step.page));
 
 /**
  * The events of a list of people, joined to a table `t` with the columns a (account or user), v (visitor) and the limits
