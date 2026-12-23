@@ -1,5 +1,5 @@
 import type { Role } from "../auth/rights.ts";
-import { mailKey, signInPath } from "../auth/rules.ts";
+import { checkEmail, mailKey, signInPath } from "../auth/rules.ts";
 import { INVITE_DAYS, LINK_HOURS, RESET_HOURS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { limits } from "../ingest/ratelimit.ts";
@@ -11,6 +11,12 @@ import { tellOperator } from "../operator-notes.ts";
  * Every mail about an account, and how it leaves. Each goes to one address. It begins with what this is, then says what to do,
  * and ends with why it came and what to do when it was somebody else.
  */
+
+/**
+ * An address from a form, without the signs in it that nobody sees, which come along when one is copied. The database leaves a
+ * zero byte out, and a mail server can stop reading at it. So a link for one account would go to the address of somebody else.
+ */
+export const givenAddress = (value: unknown) => checkEmail(String(value ?? "").replace(/(?!\s)\p{C}/gu, ""));
 
 /** "Try again later, or write to support@example.com." Whatever we refuse for now ends with a way out. */
 export const orWrite = (first: string) => `${first}${supportEmail() ? `, or write to ${supportEmail()}` : ""}.`;

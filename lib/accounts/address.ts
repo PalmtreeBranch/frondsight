@@ -1,11 +1,10 @@
 import { confirmPassword } from "../auth/password.ts";
-import { checkEmail } from "../auth/rules.ts";
 import { one, tx } from "../core/db.ts";
 import { forgetSite } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { sendMail } from "../mail.ts";
 import { countTry, dead, lookAt, makeLink, mustBeHosted, takeLink } from "./links.ts";
-import { afterAnswer, changedMail, confirmMail, countMail, mustSend, orWrite, takenMail, type Later } from "./mails.ts";
+import { afterAnswer, changedMail, confirmMail, countMail, givenAddress, mustSend, orWrite, takenMail, type Later } from "./mails.ts";
 import { holdMine, swapAddress } from "./people.ts";
 import { trialHash } from "./signup.ts";
 
@@ -17,7 +16,7 @@ import { trialHash } from "./signup.ts";
  */
 export async function askForAddress(memberId: string, given: { email: unknown; password: unknown }, later: Later): Promise<string> {
   mustBeHosted(); mustSend();
-  const email = checkEmail(given.email), me = await one<{ email: string }>("select email from frondsight.members where id = $1", [memberId]);
+  const email = givenAddress(given.email), me = await one<{ email: string }>("select email from frondsight.members where id = $1", [memberId]);
   if (me?.email === email) throw new Error("This is your address already.");
   await confirmPassword(memberId, given.password);
   // Somebody with an account could write to many strangers this way, so an account may ask as often as an address is written to.

@@ -7,7 +7,7 @@ import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
 import { everything, together, whileItWaits, wherever } from "./races.ts";
 import { accountPage, deleteAccount, stopMessages } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
-import { accept } from "../lib/accounts/invitations.ts";
+import { accept, invite } from "../lib/accounts/invitations.ts";
 import { DEAD, resetLink } from "../lib/accounts/links.ts";
 import { changedMail, mailFailed } from "../lib/accounts/mails.ts";
 import { askForPassword, newPassword, resetPage } from "../lib/accounts/password.ts";
@@ -491,6 +491,19 @@ describe("what can go wrong around it", () => {
     // Each of them has several statements that could have been the last one.
     expect(breaks.every(n => n > 5)).toBe(true);
     expect([await count("members"), (await siteById("s1"))!.alert_emails]).toEqual([1, []]);
+  });
+  it("writes to the very address that it looks up, without the signs in it that nobody sees", async () => {
+    const workspace = await workspaceIn("active"), boss = await member("boss@example.com", "admin", workspace), jo = await member();
+    // The database leaves the zero byte out and finds Jo. The mail server might not read on after it, and the link for Jo's account would be with somebody else.
+    for (const email of ["jo@example.co\0m", "\u202aJo\u200b@exam\u00adple.com\u202c "]) {
+      expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer" })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
+      await expect(askForAddress(jo.id, { email, password: PASSWORD }, later)).rejects.toThrow("This is your address already.");
+    }
+    expect(await askForAddress(jo.id, { email: "next@example.co\0m", password: PASSWORD }, later)).toBe("next@example.com");
+    await answered();
+    expect(box.letters.map(letter => [letter.to, letter.headers.to]).sort()).toEqual([...Array(6).fill([["jo@example.com"], "jo@example.com"]), [["next@example.com"], "next@example.com"]]);
+    // A gap that somebody could see is a mistake to look at, and nothing to guess about.
+    for (const email of ["jo@example.com\nx", "jo@example.co m", "jo\t@example.com"]) expect(() => askToSignUp({ email, headers }, later)).toThrow("Write a complete email address.");
   });
   it("never breaks what runs after the answer, and keeps the address out of the log", async () => {
     const said = ["warn", "error", "log"].map(way => vi.spyOn(console, way as "warn").mockImplementation(() => {}));
