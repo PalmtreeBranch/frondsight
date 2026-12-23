@@ -877,15 +877,14 @@ create table frondsight.push_devices (
 );
 create index push_devices_member on frondsight.push_devices (member_id);
 
--- A key can open several sites, or all of a workspace, and names what it may do. A key from before opens one site: read or write.
+-- A key belongs to one site, as before: read or write. Or it is a token of a workspace, which opens all of its sites or some, and names what it may do.
 alter table frondsight.api_keys alter column site_id drop not null, add column workspace_id uuid references frondsight.workspaces(id) on delete cascade,
   add column sites text[], add column rights text[], add column uses bigint not null default 0, add column expires_at timestamptz,
   -- After a renewal the secret from before goes on working until then.
   add column old_hash text, add column old_until timestamptz,
-  drop constraint api_keys_kind_check, add constraint api_keys_kind_check check (kind in ('write', 'read', 'token'));
-update frondsight.api_keys k set workspace_id = s.workspace_id from frondsight.sites s where s.id = k.site_id;
-alter table frondsight.api_keys alter column workspace_id set not null, add constraint api_keys_place check (site_id is not null or kind = 'token');
-create index api_keys_workspace on frondsight.api_keys (workspace_id);
+  drop constraint api_keys_kind_check, add constraint api_keys_kind_check check (kind in ('write', 'read', 'token')),
+  add constraint api_keys_place check (case kind when 'token' then workspace_id is not null and site_id is null else site_id is not null and workspace_id is null end);
+create index api_keys_workspace on frondsight.api_keys (workspace_id) where workspace_id is not null;
 create unique index api_keys_old on frondsight.api_keys (old_hash) where old_hash is not null;
 -- sites: some of the workspace's. Without it a connection reads its one site, or all of them.
 alter table frondsight.oauth_grants add column sites text[], add column rights text[];
