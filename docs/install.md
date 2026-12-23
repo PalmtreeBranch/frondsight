@@ -11,4 +11,10 @@ The first line keeps what your own code reports until the script is there. The s
 
 Where the lines go depends on what your site is made with. In FrondSight, **Settings → Tracking** has them with your address and your site in them, and a prompt for coding assistants that does the whole setup.
 
+## See whether it works
+
+Open your site in a new tab. The visit is on the page **Live** within seconds. If it is not, [this is what usually keeps it away](tracking.md#when-nothing-arrives).
+
 ## What your site is made with
+
+WordPress, Shopify, Next.js and many others have a page of their own in FrondSight. It says where the lines go there, and has them ready to copy.
