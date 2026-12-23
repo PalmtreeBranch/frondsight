@@ -463,23 +463,24 @@ describe("the addresses that others send to", () => {
   it("read one large message of a workspace at a time, and small ones all the while", async () => {
     const { id, secret } = await github(), other = await makeSite("s2"), { id: second } = await addSource(other, "github", {}, person), large = (n: number) => JSON.stringify({ ...push, commits: [{ ...push.commits[0], id: `large${n}`, url: `https://github.com/acme/app/commit/large${n}`, added: ["x".repeat(1_500_000)] }] });
     /** One that stands still in the middle until somebody lets it go on. */
-    const sent = (to: string, n: number, key: string | null = secret) => {
+    const sent = (to: string, n: number, key: string | null = secret, says = true) => {
       const text = large(n), begun = { it: false }; let go!: () => void;
       const open = new Promise<void>(resolve => { go = resolve; }), halves = [text.slice(0, 700_000), text.slice(700_000)].map(half => new TextEncoder().encode(half));
       const body = new ReadableStream<Uint8Array>({ async pull(controller) { const half = halves.shift(); if (!half) return controller.close(); if (begun.it) await open; begun.it = true; controller.enqueue(half); } }, { highWaterMark: 0 });
-      const answer = answerHook("github", to, new Request("https://stats.example.com/x", { method: "POST", body, duplex: "half", headers: { "content-length": String(text.length), "x-github-event": "push", "x-hub-signature-256": `sha256=${sign(key!, text)}` } } as RequestInit)).then(tell);
+      const answer = answerHook("github", to, new Request("https://stats.example.com/x", { method: "POST", body, duplex: "half", headers: { ...(says ? { "content-length": String(text.length) } : {}), "x-github-event": "push", "x-hub-signature-256": `sha256=${sign(key!, text)}` } } as RequestInit)).then(tell);
       return { answer, begun, go };
     };
-    const first = sent(id, 1), next = sent(id, 2), foreign = sent(second, 3, (await connectionOf(other, second)).secret), later = () => new Promise(resolve => setTimeout(resolve, 100));
+    const first = sent(id, 1), next = sent(id, 2), foreign = sent(second, 3, (await connectionOf(other, second)).secret), silent = sent(id, 4, secret, false), later = () => new Promise(resolve => setTimeout(resolve, 100));
     await later();
-    expect([first.begun.it, next.begun.it, foreign.begun.it]).toEqual([true, false, true]);
+    // One that does not say how long it is waits as well, because it could be of any length.
+    expect([first.begun.it, next.begun.it, foreign.begun.it, silent.begun.it]).toEqual([true, false, true, false]);
     expect(await tell(await answerHook("github", id, signed(JSON.stringify(push), secret)))).toEqual([200, { notes: 1 }]);
     first.go();
     expect(await first.answer).toEqual([200, { notes: 1 }]);
     await later();
     expect(next.begun.it).toBe(true);
-    next.go(); foreign.go();
-    expect(await Promise.all([next.answer, foreign.answer])).toEqual([[200, { notes: 1 }], [200, { notes: 1 }]]);
+    next.go(); foreign.go(); silent.go();
+    expect(await Promise.all([next.answer, foreign.answer, silent.answer])).toEqual(Array(3).fill([200, { notes: 1 }]));
     // Whoever sends more than that gets no place in the line, and hears it at once.
     const many = Array.from({ length: 8 }, (_, n) => sent(id, 10 + n));
     await later();

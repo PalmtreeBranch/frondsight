@@ -205,6 +205,14 @@ describe("words to watch", () => {
     await run(now);
     expect(Math.abs(now.getTime() - 30 * DAY - since())).toBeLessThan(2_000);
   });
+  it("bring what was written before them all at once, and that counts as nothing new today", async () => {
+    await sql("update frondsight.sites set hostnames = '{}'");
+    search(word => Array.from({ length: 80 }, (_, i) => story(word.length * 1_000 + i, `About ${word}`, -3)));
+    await watch("hackernews", ["acme", "plants"]);
+    await run();
+    // Two times eighty are more than what may come in on one day.
+    expect((await listSources(site))[0]).toMatchObject({ notes: 160, today: { added: 0, left: 0 } });
+  });
   it("say of a service that refuses that it does, and leave it alone for a day", async () => {
     search(() => [story(1, "Acme")]);
     hosts["api.bsky.app"] = () => ({ status: 403 });
@@ -231,6 +239,13 @@ describe("words to watch", () => {
     search(word => [story(1, `About ${word}`)]);
     await run(new Date(now.getTime() + 10 * 60_000));
     expect(await sql("select 1 from frondsight.notes")).not.toHaveLength(0);
+  });
+  it("are all asked for, also after one that went wrong", async () => {
+    search(word => (word === "wrong" ? 400 : []));
+    await watch("hackernews", ["wrong", "acme"]);
+    for (const of of ["s2", "s3", "s4"]) { await makeSite(of, { hostnames: [] }); await watch("hackernews", ["a", "b", "c"].map(letter => `word ${letter} ${of}`), { of }); }
+    await run();
+    expect(queries("hn.algolia.com")).toHaveLength(12);
   });
   it("that a service cannot search for disturb no others", async () => {
     search(word => (word === "wrong" ? 400 : [story(1, `About ${word}`)]));

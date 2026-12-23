@@ -106,6 +106,9 @@ describe("an unusual day", () => {
     // Sixty more, one from each of sixty sites, pages and countries.
     for (let i = 0; i < 60; i++) await visits("2026-12-15", "2026-12-15", 1, { host: `site-${i}.example`, page: `/page-${i}`, country: `X${String.fromCharCode(65 + i % 26)}`, account: null });
     expect(await unusual(site, "2026-12-15")).toMatchObject({ visitors: 100, usual: 40, way: "up", because: [], text: "100 visitors came, usually 40 on a Tuesday." });
+    // Nor does one that did not even double, when everything grew with it.
+    await visits("2026-12-16", "2026-12-16", 30);
+    expect(await unusual(site, "2026-12-16")).toMatchObject({ visitors: 70, usual: 40, way: "up", because: [], text: "70 visitors came, usually 40 on a Wednesday." });
   });
   it("is none on a small site, a young one, or one of another site", async () => {
     await visits("2026-10-01", "2026-12-14", 3);
