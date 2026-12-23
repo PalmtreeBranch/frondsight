@@ -19,7 +19,9 @@ import type { Change, Report } from "./types.ts";
  */
 type Args = Record<string, unknown>;
 const text = (description: string, more: object = {}) => ({ type: "string", description, ...more }), FILLED = "Fields such as {{account}}, {{amount}}, {{source}}, {{country}} or {{property:plan}} are filled in.";
-const KIND = text(`What it is about. ${Object.entries(KINDS).map(([kind, { label }]) => `${kind}: ${label}.`).join(" ")}`, { enum: Object.keys(KINDS) });
+/** Nothing notices a rush of fake visits yet, so nobody is offered that. */
+const OFFERED = Object.entries(KINDS).filter(([kind]) => kind !== "shield");
+const KIND = text(`What it is about. ${OFFERED.map(([kind, { label }]) => `${kind}: ${label}.`).join(" ")}`, { enum: OFFERED.map(([kind]) => kind) });
 const CONDITIONS = {
   type: "object", description: [
     'What has to be true, for each kind. event: {"event":{"event":"signup"}} or {"event":{"page":"/pricing"}}, and with "once":true only the first time for each account.',
