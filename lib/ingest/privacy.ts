@@ -66,6 +66,8 @@ function isOpaque(segment: string): boolean {
   if (/^\d{4,}$/.test(segment)) return !/^(?:19|20)\d\d$/.test(segment);
   if (/^[0-9a-f]{16,}$/i.test(segment)) return true;
   if (/^(ey[A-Za-z0-9_-]+\.)/.test(segment)) return true;
+  // What the script hands from one host to another. It takes it out of the address by itself.
+  if (/^frondsight_id_/.test(segment)) return true;
   if (/^[a-z]{2,6}_[A-Za-z0-9]{8,}$/.test(segment) && /\d/.test(segment)) return true;
   // Long and mixed: tokens look like this, slugs such as "how-to-choose-a-receptionist" do not.
   if (segment.length >= 16 && /\d/.test(segment) && /[A-Z]/.test(segment) && /[a-z]/.test(segment)) return true;

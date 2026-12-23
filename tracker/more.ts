@@ -1,6 +1,6 @@
 import { AGAIN, CLICK_IDS } from "../lib/ingest/names.ts";
 import { shareOf, timeOf, watch } from "./seen.ts";
-import { Tell, type More } from "./tell.ts";
+import { HANDED, Tell, type More } from "./tell.ts";
 
 /**
  * What few pages need, in a file of its own: /f-more.js. The first file loads it when the tag, the address or the page asks for
@@ -26,10 +26,12 @@ const ANSWERS: Record<string, string> = {
   again: "waits until somebody looks at this page for a second or touches it.",
 };
 const FILE = /[^/]*\.(pdf|zip|docx?|xlsx?|pptx?|csv|dmg|exe|msi|pkg|apk|mp[34]|mov|txt|rar|7z|gz|epub|ics)$/i;
-/** The id of a visitor who agreed, on its way to another host of the site: whose site, the id, and when. It comes last, so apps that read their page from behind # still find it. */
-const HANDED = /#fs=([\w-]*)\.([A-Za-z0-9-]*)\.([0-9a-z]*)$/, LASTS = 120_000;
+/** What is handed over from one host to another: whose site, the id, and when. */
+const PASS = /^([\w-]*)_([A-Za-z0-9-]{16,40})_([0-9a-z]+)$/, LASTS = 120_000;
+/** The same as the page of an app that has its pages behind #. */
+const PAGE = /\/frondsight_id_[\w-]+$/;
 
-export default function second(send: Send, data: Record<string, string | undefined>, run: (command: string, ...args: any[]) => unknown, scrub: (path: string) => string, details: (element: HTMLElement) => object, muted: () => unknown): More {
+export default function second(send: Send, data: Record<string, string | undefined>, run: (command: string, ...args: any[]) => unknown, scrub: (path: string) => string, details: (element: HTMLElement) => object, muted: () => unknown, handed?: string): More {
   const w = window as any, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
   const kept = (key: string) => tried(() => localStorage.getItem("frondsight_" + key)) || undefined;
@@ -57,37 +59,56 @@ export default function second(send: Send, data: Record<string, string | undefin
     };
   }
 
-  // Addresses whose last part names a part of the page. What looks like more than a name is never sent: a search or a key can stand there.
-  if (data.hash === "all") {
-    let counted = late ? location.hash : undefined;
-    hooks[Tell.Path] = (path: string, hash: string) => {
-      const part = /^#(?!\/)([\w.\/-]{1,60})$/.exec(hash);
-      if (hash !== counted) counted = undefined;
-      return part && counted === undefined ? `${path}%23${scrub(part[1])}` : path;
-    };
-  }
-
   // One person on several hosts. Each of them keeps an id of its own, so a click from one to the other brings it along.
+  const without = (address: string) => address.split(HANDED)[0];
+  /**
+   * Takes the id out of the address and out of the notes that a router keeps in the history, or it comes back with them. Next.js
+   * hears of another address only when its own mark is not among these notes, so that goes out for a moment. Where there is
+   * nothing to take out, the history is left alone.
+   */
+  const tidy = (notes: any) => tried(() => {
+    const address = without(location.href), tidied = notes && notes.constructor === Object ? { ...notes } : undefined;
+    let changed = address !== location.href || notes !== history.state;
+    for (const key in tidied) {
+      const note = tidied[key], rest = typeof note === "string" ? without(note).replace(PAGE, "/") : note;
+      if (key === "__NA") delete tidied[key]; else if (rest !== note) tidied[key] = rest; else continue;
+      changed = true;
+    }
+    if (changed) history.replaceState(tidied || notes, "", address);
+    if (tidied && notes.__NA && !history.state.__NA) history.replaceState({ ...tidied, __NA: notes.__NA }, "");
+    // An app that has its pages behind # may have looked there before, and found none of that name. It looks again when it hears that the address changed.
+    const now = { oldURL: location.href, newURL: location.href };
+    if (on("hash") || /^#!?\//.test(location.hash)) for (const event of [new PopStateEvent("popstate", { state: history.state }), new HashChangeEvent("hashchange", now)]) dispatchEvent(event);
+  });
   const hosts = (data.hosts || "").split(/[\s,]+/).map(one => tried(() => new URL(one.replace(/^(https?:\/\/)?(\*?\.)?/, "http://")).hostname) || "").filter(one => /\../.test(one)), ours = (host: string | undefined) => !!host && hosts.some(one => host === one || host.endsWith(`.${one}`));
   const lent = (address: string) => {
     const url = tried(() => new URL(address, location.href)), id = kept("id");
-    return url && id && /^http/.test(url.protocol) && url.hostname !== location.hostname && ours(url.hostname) ? `${url.href.replace(HANDED, "")}#fs=${data.site}.${id}.${Date.now().toString(36)}` : address;
+    return url && id && /^http/.test(url.protocol) && url.hostname !== location.hostname && ours(url.hostname) ? `${without(url.href)}#frondsight_id_${data.site}_${id}_${Date.now().toString(36)}` : address;
   };
   let agreed = false;
   hooks.link = lent;
-  if (hosts.length) {
-    const [mark, site, id, time] = HANDED.exec(location.hash) || [];
-    if (mark) {
-      // Taken out before anything is counted, so nobody copies it from the address bar.
-      history.replaceState(history.state, "", location.href.replace(HANDED, ""));
-      const said = kept("id") || kept("ignore") || nav.globalPrivacyControl || w.frondsight.no, since = Date.now() - parseInt(time, 36);
-      if (!said && site === data.site && /^[A-Za-z0-9-]{16,40}$/.test(id) && since > -LASTS && since < LASTS && ours(tried(() => new URL(document.referrer).hostname))) {
-        tried(() => localStorage.setItem("frondsight_id", id));
-        agreed = !!kept("id");
-      }
-      // The browser looked for a part with the longer name.
-      if (/^#(?!!?\/)./.test(location.hash)) location.replace(location.href);
+  if (handed) {
+    const [, site, id, time] = PASS.exec(handed) || [], since = Date.now() - parseInt(time, 36), said = kept("id") || kept("ignore") || nav.globalPrivacyControl || w.frondsight.no;
+    if (!said && site === data.site && since > -LASTS && since < LASTS && ours(tried(() => new URL(document.referrer).hostname))) {
+      tried(() => localStorage.setItem("frondsight_id", id));
+      agreed = !!kept("id");
     }
+    // A browser that was faster than the script looked for a part with the longer name. It goes to the right one now, which takes the notes away.
+    const notes = history.state, part = without(location.hash).slice(1);
+    if (part && !document.querySelector(":target") && document.getElementById(tried(() => decodeURIComponent(part)) || part)) location.replace(without(location.href));
+    tidy(notes);
+  }
+  // Addresses whose last part names a part of the page. What looks like more than a name is never sent: a search or a key can stand there.
+  let counted = late && without(location.hash), left = 20;
+  hooks[Tell.Path] = (path: string, hash: string) => {
+    // A router that read the address before can write it back later. It goes out again, but not for ever: nobody shall quarrel with a page about its address.
+    if (left && without(location.href) !== location.href) { left--; tidy(history.state); }
+    const name = without(hash), part = data.hash === "all" && /^#(?!\/)([\w.\/-]{1,60})$/.exec(name);
+    if (name !== hash) path = path.replace(PAGE, "") || "/";
+    if (name !== counted) counted = false;
+    return part && counted === false ? `${path}%23${scrub(part[1])}` : path;
+  };
+  if (hosts.length) {
     const lend = (event: MouseEvent) => {
       const target = event.target as Element, link = target.closest && target.closest("a[href]") as HTMLAnchorElement | null;
       if (!link || event.button > 1) return;

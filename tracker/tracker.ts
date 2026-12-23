@@ -1,5 +1,5 @@
 import second from "./more.ts";
-import { Tell, type More } from "./tell.ts";
+import { HANDED, Tell, type More } from "./tell.ts";
 
 /**
  * The tracking script. No cookies and nothing stored on the device, unless the visitor agreed.
@@ -21,7 +21,7 @@ declare const WHOLE: boolean;
   const data = script.dataset, beside = (file: string) => new URL(file, script.src).href, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
   /** What stands on the device. A second word is written there, and an empty one takes it away. */
-  const store = (key: string, value?: string): string | undefined => tried(() => { const kept = localStorage; key = "frondsight_" + key; return (value === undefined ? kept.getItem(key) : value ? kept.setItem(key, value) : kept.removeItem(key)) as string; }) || undefined;
+  const store = (key: string, value?: string): string | undefined => tried(() => { const kept = localStorage; key = "frondsight_" + key; return (value ? kept.setItem(key, value) : value == null ? kept.getItem(key) : kept.removeItem(key)) as string; }) || undefined;
   const on = (key: string) => key in data && data[key] !== "false";
   const wants = (what: string) => (data.track || "").includes(what);
 
@@ -40,7 +40,7 @@ declare const WHOLE: boolean;
   /** Ids, tokens and addresses never leave the page, and neither does the query string. */
   const scrub = (path: string) => path.split("/").map(part => {
     const text = tried(() => decodeURIComponent(part)) || part;
-    return /@/.test(text) ? ":redacted" : /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i.test(text) || /^\d{4,}$/.test(text) || /^[0-9a-f]{16,}$/i.test(text) || (text.length >= 20 && !/[-_.]/.test(text)) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
+    return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|\d{4,}|[\da-f]{16,}|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
   /** The site that linked here, and the campaign in the address. */
@@ -51,14 +51,14 @@ declare const WHOLE: boolean;
     return {
       // Where the site keeps to itself which page linked here, the browser still knows that it was one of its own: the page before this
       // one is there, and its address is hidden. So it is after a reload and a step back, and not when somebody types an address.
-      r: tried(() => new URL(document.referrer).origin) || tried(() => w.navigation.entries()[w.navigation.currentEntry.index - 1].url === null && location.origin) || undefined,
+      r: tried(() => new URL(document.referrer).origin) || tried(() => w.navigation.entries()[w.navigation.currentEntry.index - 1].url === null ? location.origin : undefined),
       us: tag("utm_source") || tag("ref") || tag("via") || tag("source"), um: tag("utm_medium") || (tag("utm_source") || tag("ref") ? undefined : tag("via") && "partner"),
       uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
       // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
       ui: tag("utm_id") || (/^[gw]/.test(mark!) ? tag("gad_campaignid") : undefined),
     };
   };
-  const here = (): string => { const { pathname, hash } = at!, route = on("hash") && /^#!?\/([^?#]*)/.exec(hash); return more(Tell.Path, route ? `${pathname.replace(/\/$/, "")}/${route[1]}` : pathname, hash); };
+  const here = (): string => { const { pathname, hash } = at!, route = on("hash") && /^#!?\/([^?#]+)/.exec(hash); return more(Tell.Path, route ? `${pathname.replace(/\/$/, "")}/${route[1]}` : pathname, hash); };
 
   const held: any[] = [];
   const post = (message: any) => {
@@ -217,16 +217,19 @@ declare const WHOLE: boolean;
   const own = /[?&]frondsight=(ignore|count)\b/.exec(location.search);
   if (own) calls[own[1]]();
 
+  // The id of a visitor who comes from another host of the site. It leaves the address right here, because most pages read what stands behind # after this script. The second file has the rest.
+  const [address, handed] = location.href.split(HANDED);
+  if (handed) history.replaceState(history.state, "", address);
   let asking: Promise<unknown> | undefined, planned: any = 0;
   // In this order for good: a browser can keep an older file of the two for a day.
-  const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, run, scrub, details, muted); }, () => {}));
+  const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, run, scrub, details, muted, handed); }, () => {}));
   // Much of a page often arrives after this script, and all sites with such a mark need the second file.
   const seek = () => { planned = 0; if (document.querySelector("[data-frondsight-seen]")) load(); more(Tell.Look); };
-  if (WHOLE) more = second(send, data, run, scrub, details, muted);
+  if (WHOLE) more = second(send, data, run, scrub, details, muted, handed);
   new MutationObserver(() => { planned ||= setTimeout(seek, 500); }).observe(document, { childList: true, subtree: true });
   seek();
   const asks = JSON.stringify(data) + location.hash;
-  if (local || own || !data.site || /"(hosts|clickI|debug)|"all"|seen|down|forms/.test(asks)) load();
+  if (handed || local || own || !data.site || /"(hosts|clickI|debug)|"all"|seen|down|forms/.test(asks)) load();
   // The first page view waits only where the second file has to look at the address before, and never longer than a second.
-  if (!WHOLE && /"debug|"hosts.*}.*#fs=|"all".*}#./.test(asks)) { asking!.then(start); setTimeout(start, 1_000); } else start();
+  if (!WHOLE && (handed || /"debug|"all".*}#./.test(asks))) { asking!.then(start); setTimeout(start, 1_000); } else start();
 })();

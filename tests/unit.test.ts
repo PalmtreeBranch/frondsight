@@ -21,6 +21,7 @@ describe("privacy", () => {
     expect(scrubPath("https://x.se/app/3f2b8c1e-1111-4222-8333-abcdefabcdef/calls?token=1#a")).toBe("/app/:id/calls");
     expect(scrubPath("/invite/eyJhbGciOiJIUzI1NiJ9.abc")).toBe("/invite/:id");
     expect(scrubPath("/b/Ab3dEf6hIj9kLmN0pQ")).toBe("/b/:id");
+    expect(scrubPath("/app/frondsight_id_s1_49232860897379240012899640373301210841_my0jp97y")).toBe("/app/:id");
     expect(scrubPath("/orders/123456/")).toBe("/orders/:id");
     expect(scrubPath("/u/anna%40example.com")).toBe("/u/:redacted");
     expect(scrubPath("/blogg/hur-du-valjer-en-telefonsvarare-2026")).toBe("/blogg/hur-du-valjer-en-telefonsvarare-2026");

@@ -10,3 +10,9 @@ export const enum Tell {
   /** Somebody follows a link. Answered with nothing, it does not count as one that leads away. */ Away,
   /** Something was added to the page, or it is there for the first time. */ Look,
 }
+/**
+ * What stands in the address in front of the id of a visitor who agreed, on its way to another host of the site: #frondsight_id_.
+ * No page has a part of that name, and a script that looks up the part behind # can read it. It comes last, so apps that read their
+ * page from there still find it. Some of them make a page of it, with a slash.
+ */
+export const HANDED = /#!?\/?frondsight_id_/;

@@ -20,7 +20,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. Time stands still until the test lets it `pass`. */
 function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, hidden = early, body, frame, trail, answer, split }: Options = {}) {
-  const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], brought: string[] = [];
+  const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], brought: string[] = [], went: string[] = [];
   /** Each part of the script that looks at the page has an observer of its own, and hears only of what it asked for. */
   const sights: { run: (list: any[]) => void; of: Set<any> }[] = [], changes: (() => void)[] = [];
   let now = 0, arrive = () => {};
@@ -28,7 +28,8 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
   const took = (message: object) => { expect(Object.keys(message).filter(key => !(key in FIELDS))).toEqual([]); sent.push(message); return message; };
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
   const location = { href: url } as any, move = (to?: string) => { const next = new URL(to ?? location.href, location.href || url); for (const key of ["href", "origin", "pathname", "search", "hash", "hostname", "protocol"] as const) location[key] = next[key]; };
-  move(url); location.replace = move;
+  move(url); location.replace = (to: string) => { went.push(to); move(to); window.history.state = null; };
+  const turn = (state: unknown, _: string, to?: string) => { window.history.state = state; move(to); };
   const post = async (address: string, init: any) => {
     requests.push({ address, ...init }); const message = took(JSON.parse(init.body)), given = answer?.(message) ?? ["ok"]; if (given === 0) throw new Error("blocked");
     const [word, why] = typeof given === "number" ? [] : given, status = typeof given === "number" ? given : 202, headers: Record<string, string | undefined> = { "x-frondsight": word, "x-frondsight-why": why && encodeURIComponent(why) };
@@ -38,16 +39,17 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     location, innerWidth: 1200, innerHeight: 800, URL, URLSearchParams, Intl, crypto, JSON, Date, addEventListener: listen, bring: (file: string) => { brought.push(file); return new Promise<any>((done, failed) => { arrive = () => { if (split === "never") failed(new Error("no such file")); else { runInNewContext(SECOND, window); done(window.second); } }; }); },
     setTimeout: (run: () => void, after = 0) => { if (!after) { run(); return 0; } return waits.push({ at: now + after, run }); }, clearTimeout: (wait?: number) => { if (wait) waits[wait - 1].run = undefined; },
     console: { info: (text: string) => said.push(text), warn: (text: string) => said.push(text) }, fetch: post, Request: old ? class {} : class { get keepalive() { return true; } },
-    history: { state: { kept: 1 }, pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) }, navigation: trail && { currentEntry: { index: trail.length }, entries: () => [...trail, url].map(url => ({ url })) },
+    history: { state: null, pushState: turn, replaceState: turn }, navigation: trail && { currentEntry: { index: trail.length }, entries: () => [...trail, url].map(url => ({ url })) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, text: string) => { requests.push({ address, beacon: true }); took(JSON.parse(text)); return true; } },
-    document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => body?.querySelectorAll(what)[0] ?? null },
+    document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => (what === ":target" ? null : body?.querySelectorAll(what)[0] ?? null), getElementById: (id: string) => body?.querySelectorAll("").find((one: any) => one.getAttribute("id") === id) ?? null },
     IntersectionObserver: class { of = new Set<any>(); constructor(run: (list: any[]) => void) { sights.push({ run, of: this.of }); } observe(what: any) { this.of.add(what); } unobserve(what: any) { this.of.delete(what); } disconnect() { this.of.clear(); } }, MutationObserver: class { constructor(run: () => void) { changes.push(run); } observe() {} },
   };
   window.window = window; window.top = frame ? { get location() { throw new Error("another site"); } } : window;
   const fire = (name: string, event: any = {}) => { for (const handler of listeners[name] ?? []) handler({ type: name, ...event }); };
+  window.PopStateEvent = window.HashChangeEvent = class { constructor(public type: string, more: object) { Object.assign(this, more); } }; window.dispatchEvent = (event: any) => fire(event.type, event);
   const page = {
-    sent, requests, said, storage, window, brought, get watched() { return new Set(sights.flatMap(({ of }) => [...of])); }, names: () => sent.map(message => message.n), api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire,
+    sent, requests, said, storage, window, brought, went, get watched() { return new Set(sights.flatMap(({ of }) => [...of])); }, names: () => sent.map(message => message.n), api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire,
     turn: (away: boolean) => { window.document.hidden = away; fire("visibilitychange"); }, hide: () => page.turn(true), arrive: async () => { arrive(); await settle(); }, change: () => { for (const run of changes) run(); },
     pass: (time: number) => { now += time; for (const wait of waits) if (wait.run && wait.at <= now) { const { run } = wait; wait.run = undefined; run(); } },
     /** So much of an element is in the window now, which is 1200 wide and 800 high. */
@@ -254,12 +256,12 @@ describe("what a visitor agreed to", () => {
 });
 
 describe("one person on two hosts", () => {
-  const hosts = { hosts: "example.com example.org" }, id = "49232860897379240012899640373301210841", agreed = () => new Map([["frondsight_id", id]]), stamp = (site = "s1", who = id, ago = 0) => `#fs=${site}.${who}.${(Date.now() - ago).toString(36)}`;
+  const hosts = { hosts: "example.com example.org" }, id = "49232860897379240012899640373301210841", agreed = () => new Map([["frondsight_id", id]]), stamp = (site = "s1", who = id, ago = 0) => `#frondsight_id_${site}_${who}_${(Date.now() - ago).toString(36)}`;
   const arrive = (hash: string, more: Options = {}) => open(`https://app.example.com/signup${hash}`, { data: hosts, referrer: "https://www.example.com/", ...more });
   it("takes the id along at the click, and never before", () => {
     const page = open("https://www.example.com/", { data: hosts, storage: agreed() }), app = link("https://app.example.com/signup?plan=pro#top"); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top"); page.fire("click", app.event);
-    expect(app.a.href).toMatch(new RegExp(`^https://app\\.example\\.com/signup\\?plan=pro#top#fs=s1\\.${id}\\.[0-9a-z]+$`)); page.pass(1_000); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top");
-    for (const to of ["https://example.org/", "https://blog.example.org/a"]) { const other = link(to); page.fire("auxclick", { ...other.event, button: 1 }); expect(other.a.href).toMatch(/#fs=s1\./); }
+    expect(app.a.href).toMatch(new RegExp(`^https://app\\.example\\.com/signup\\?plan=pro#top#frondsight_id_s1_${id}_[0-9a-z]+$`)); page.pass(1_000); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top");
+    for (const to of ["https://example.org/", "https://blog.example.org/a"]) { const other = link(to); page.fire("auxclick", { ...other.event, button: 1 }); expect(other.a.href).toMatch(/#frondsight_id_s1_/); }
     for (const to of ["https://www.example.com/b", "https://badexample.com/", "https://example.com.evil.example/", "mailto:a@example.com"]) { const other = link(to); page.fire("click", other.event); expect(other.a.href).toBe(to); }
   });
   it("knows the domains however somebody writes them into the tag, and no name that is less than a domain", () => {
@@ -271,9 +273,9 @@ describe("one person on two hosts", () => {
     const other = open("https://www.example.com/", { storage: agreed() }); expect(other.api("link", "https://app.example.com/")).toBe("https://app.example.com/");
   });
   it("gives an address with it to code that opens the page by itself", () => {
-    const page = open("https://www.example.com/a/", { data: hosts, storage: agreed() }); expect(page.api("link", "https://app.example.com/")).toMatch(/^https:\/\/app\.example\.com\/#fs=s1\./); for (const same of ["/b", "https://elsewhere.example/", "not an address:", undefined]) expect(page.api("link", same)).toBe(same);
+    const page = open("https://www.example.com/a/", { data: hosts, storage: agreed() }); expect(page.api("link", "https://app.example.com/")).toMatch(/^https:\/\/app\.example\.com\/#frondsight_id_s1_/); for (const same of ["/b", "https://elsewhere.example/", "not an address:", undefined]) expect(page.api("link", same)).toBe(same);
     // Twice is once.
-    expect(page.api("link", page.api("link", "https://app.example.com/"))).toMatch(/^[^#]+#fs=[^#]+$/);
+    expect(page.api("link", page.api("link", "https://app.example.com/"))).toMatch(/^[^#]+#frondsight_id_[^#]+$/);
   });
   it("is taken in on arrival, and out of the address before anything is counted", () => {
     const page = arrive(stamp()); expect(page.storage.get("frondsight_id")).toBe(id); expect(page.sent).toMatchObject([{ n: "$pageview", vid: id, vn: 1, u: "https://app.example.com/signup" }]); expect(page.window.location.href).toBe("https://app.example.com/signup");
@@ -287,8 +289,47 @@ describe("one person on two hosts", () => {
     ];
     for (const [why, hash, more] of cases) { const page = arrive(hash, more); expect(page.storage.has("frondsight_id"), why).toBe(false); expect(page.window.location.href, why).toBe("https://app.example.com/signup"); expect([page.sent[0]?.vid, page.sent[0]?.vn], why).toEqual([undefined, undefined]); }
     const own = arrive(stamp(), { storage: new Map([["frondsight_id", "p1234567890123456"]]) }); expect(own.sent[0]).toMatchObject({ vid: "p1234567890123456" }); expect(own.sent[0].vn).toBeUndefined();
-    // Of a tag without hosts it is none of our business.
-    expect(arrive(stamp(), { data: {} }).window.location.hash).toMatch(/^#fs=/);
+    // The same goes for a tag that names no hosts.
+    const alone = arrive(stamp(), { data: {} }); expect(alone.window.location.href).toBe("https://app.example.com/signup"); expect(alone.sent).toHaveLength(1); expect(alone.sent[0].vid).toBeUndefined(); expect(alone.storage.size).toBe(0);
+  });
+  it("leaves the address before the page's own scripts read it, and is a name that they can look up", () => {
+    const page = arrive(`#plans${stamp()}`, { split: "yes" }); expect(page.window.location.href).toBe("https://app.example.com/signup#plans"); expect(page.sent).toEqual([]); expect(stamp()).toMatch(/^#[a-z][\w-]*$/);
+    // A part of the page with a similar name stays.
+    for (const hash of ["#frondsight", "#frondsight_visit", "#plans"]) expect(arrive(hash).window.location.hash).toBe(hash);
+  });
+  it("does not come back with a router that read the address before", async () => {
+    const clean = "https://app.example.com/signup", notes = (page: { window: any }) => JSON.parse(JSON.stringify(page.window.history.state));
+    // Next.js: it writes the address that it knows with every page, and hears of another one only when its own mark is not on the state.
+    const next = `var known = location.href, own = history.replaceState; history.state = { __NA: true, tree: [1] }; history.replaceState = (state, _, to) => { if (state && state.__NA) return own(state, _, to); if (to) known = to; own({ ...state, __NA: history.state && history.state.__NA, tree: [1] }, _, to); };`;
+    for (const split of [undefined, "yes"] as const) for (const part of ["", "#plans"]) { const page = arrive(part + stamp(), { before: next, split }); if (split) await page.arrive(); expect(page.window.known).toBe(clean + part); expect(page.window.location.href).toBe(clean + part); expect(notes(page)).toEqual({ __NA: true, tree: [1] }); }
+    // A Next.js that does not listen yet keeps its mark, or it would load the page anew when somebody comes back to it.
+    expect(notes(arrive(stamp(), { before: "history.state = { __NA: true, tree: [1] }" }))).toEqual({ __NA: true, tree: [1] });
+    // Vue and the older router of Next.js keep the address among their notes.
+    expect(notes(arrive(`#plans${stamp()}`, { before: `history.state = { back: null, current: "/signup" + location.hash, position: 3, scroll: { top: 1 } }` }))).toEqual({ back: null, current: "/signup#plans", position: 3, scroll: { top: 1 } });
+    // Whoever writes it back all the same meets the script once more, and nothing counts twice. That has an end, so nobody quarrels for ever.
+    const old = arrive(stamp(), { before: "var known = location.href" }), again = () => { old.window.history.replaceState(null, "", old.window.known); return old.window.location.href; };
+    for (let time = 0; time < 20; time++) expect(again()).toBe(clean); expect(again()).toBe(old.window.known); expect(old.names()).toEqual(["$pageview"]);
+  });
+  it("touches nothing where nobody keeps the address", async () => {
+    const calls = `var calls = []; { const own = history.replaceState; history.replaceState = (...args) => { calls.push(args[2]); own(...args); }; }`, page = arrive(stamp(), { before: calls }); expect(page.window.calls).toEqual(["https://app.example.com/signup"]);
+    // An address that the page gave holds, although this one was looked at a second later.
+    const slow = arrive(stamp(), { split: "yes", before: `${QUEUE};frondsight("page","/booking");` }); slow.pass(1_000); await slow.arrive(); expect(slow.sent.map(message => message.u)).toEqual(["https://app.example.com/booking", "https://app.example.com/booking"]);
+  });
+  it("sends the browser to the part of the page that it did not find, and the router keeps its notes", () => {
+    const body = el("body", {}, el("h2", { id: "plans" })), page = arrive(`#plans${stamp()}`, { body, before: `history.state = { key: "a" }` }); expect(page.went).toEqual(["https://app.example.com/signup#plans"]); expect(page.window.history.state).toEqual({ key: "a" });
+    for (const hash of [stamp(), `#prices${stamp()}`, `#/plans${stamp()}`, "#plans"]) expect(arrive(hash, { body }).went, hash).toEqual([]);
+  });
+  it("is no page of an app that has its pages behind #, also where its router makes one of it", () => {
+    const made = stamp().replace("#", "#/"), page = arrive(made, { data: { ...hosts, hash: "true" }, before: `var heard = 0; history.state = { current: location.hash.slice(1), position: 1 }; addEventListener("hashchange", () => heard++);` }), told = () => JSON.stringify(page.sent);
+    expect(page.storage.get("frondsight_id")).toBe(id); expect(page.window.location.href).toBe("https://app.example.com/signup"); expect(page.window.history.state).toEqual({ current: "/", position: 1 }); expect(page.window.heard).toBe(1);
+    // It is slow, and writes it back when it is done. The app looks once more, and the id never stands in the name of a page.
+    page.window.history.replaceState(null, "", `/signup${made}`); expect(page.window.location.href).toBe("https://app.example.com/signup"); expect(page.window.heard).toBe(2); expect(page.names()).toEqual(["$pageview"]); expect(told()).not.toContain("frondsight_id_");
+    page.go(`/signup#/orders${stamp()}`); expect(page.sent.at(-1).u).toBe("https://app.example.com/signup/orders"); expect(page.window.location.hash).toBe("#/orders"); expect(told()).not.toContain("frondsight_id_");
+  });
+  it("lets an app that has its pages behind # look again, because it may have been faster", () => {
+    const listens = `var heard = []; for (const name of ["popstate", "hashchange"]) addEventListener(name, () => heard.push(name + " " + location.hash));`, heard = (hash: string, data = {}) => arrive(hash, { before: listens, data: { ...hosts, ...data } }).window.heard;
+    expect([...heard(`#/orders${stamp()}`)]).toEqual(["popstate #/orders", "hashchange #/orders"]); expect([...heard(stamp(), { hash: "true" })]).toEqual(["popstate ", "hashchange "]);
+    for (const hash of [stamp(), `#plans${stamp()}`, "#/orders"]) expect([...heard(hash)], hash).toEqual([]);
   });
 });
 
@@ -297,6 +338,7 @@ describe("what stands behind #", () => {
     const of = (hash: string, kind = "all") => open(`https://shop.example/${hash}`, { data: { hash: kind } }).sent[0].u.slice(20); expect(of("#pricing")).toBe("/%23pricing"); expect(of("#faq/refunds_2")).toBe("/%23faq/refunds_2"); expect(of("#!/orders/open?x=1")).toBe("/orders/open"); expect(of("#/orders")).toBe("/orders");
     for (const secret of ["#gsc.q=anna", "#access_token=abc", "#a&b", "#anna@example.com", "#a%20b", "#", `#${"x".repeat(61)}`, "#:~:text=hello"]) expect(of(secret), secret).toBe("/"); expect(of("#9f8e7d6c5b4a39281706")).toBe("/%23:id"); expect(of("#pricing", "true")).toBe("/"); expect(of("#pricing", "false")).toBe("/");
   });
+  it("is the same page as before where a router only adds #/ to the address", () => { const page = open("https://shop.example/app", { data: { hash: "true" } }); for (const to of ["/app#/", "/app#!/", "/app#/orders", "/app#/"]) page.go(to); expect(page.sent.map(message => message.u.slice(20))).toEqual(["/app", "/app/orders", "/app"]); });
   it("counts again when it changes, and not when it stays", () => { const page = open("https://shop.example/", { data: { hash: "all" } }); page.go("/#pricing"); page.go("/#pricing"); page.go("/#gsc.q=x"); page.go("/#gsc.q=y"); page.go("/about"); expect(page.sent.map(message => message.u.slice(20))).toEqual(["/", "/%23pricing", "/", "/about"]); });
 });
 
@@ -409,7 +451,7 @@ describe("a page that was written for DataFast", () => {
 });
 
 describe("the two files", () => {
-  const hosts = { hosts: "example.com" }, mark = `#fs=s1.49232860897379240012899640373301210841.${Date.now().toString(36)}`;
+  const hosts = { hosts: "example.com" }, mark = `#frondsight_id_s1_49232860897379240012899640373301210841_${Date.now().toString(36)}`;
   it("keeps the first small, and it asks for the second only where a page needs it", () => {
     const size = brotliCompressSync(built("f.js")).length; expect(size, "bytes of /f.js with brotli").toBeLessThan(ROOM);
     const asks = (more: Options = {}, url = "https://www.example.com/") => open(url, { split: "yes", ...more }).brought.length; expect(asks()).toBe(0);
