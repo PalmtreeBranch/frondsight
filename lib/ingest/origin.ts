@@ -9,6 +9,8 @@ export const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]+\.(local|local
 const under = (list: string[], host: string) => list.some(entry => host === entry || host.endsWith(`.${entry}`));
 const listed = (site: Site, host: string) => site.hostnames.length === 0 || under(site.hostnames, host);
 export const hostAllowed = (site: Site, host: string) => listed(site, host) || LOCAL.test(host);
+/** Whether a host is the site's own: on its list, or another domain with the same visitors. Without a list every domain is let in, and that says nothing. */
+export const isOwn = (site: Site, host: string) => (site.hostnames.length > 0 && hostAllowed(site, host)) || under(site.joined, host);
 /** Whether a link on a page leads to the site itself: to the same host, to one on its list, or to another domain with the same visitors. */
 export const staysHere = (site: Site, page: string, host: string) => host === page || under(site.hostnames, host) || under(site.joined, host);
 
@@ -37,7 +39,7 @@ export async function originOf(db: Queryable, site: Site, input: Attribution): P
   const utm_source = cleanCampaign(input.utm_source), utm_medium = cleanCampaign(input.utm_medium), utm_content = cleanCampaign(input.utm_content), utm_term = cleanCampaign(input.utm_term);
   const { name: utm_campaign, id, auto: number } = await campaignOf(db, site.id, cleanCampaign(input.utm_campaign), null);
   const given = typeof input.referrer === "string" ? hostOf(input.referrer.includes("://") ? input.referrer : `https://${input.referrer}`) : null;
-  const referrer_host = given && !passedThrough(given) && !(site.hostnames.length > 0 && hostAllowed(site, given)) ? given : null;
+  const referrer_host = given && !passedThrough(given) && !isOwn(site, given) ? given : null;
   const named = channelNamed(cleanTag(input.channel), site.channel_rules), landing_path = typeof input.landing_path === "string" ? scrubPath(input.landing_path) : null;
   if (!named && !utm_source && !utm_medium && !utm_campaign && !referrer_host) return null;
   const auto_channel = named ?? classify({ referrerHost: referrer_host, source: utm_source, medium: utm_medium, campaign: utm_campaign });

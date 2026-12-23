@@ -643,6 +643,15 @@ describe("domains whose visitors are one after a yes", () => {
     for (const host of ["com", "localhost", "co.uk", "com.au", "co.jp", "or.jp", "github.io", "myshopify.com", "up.railway.app", "vercel.app", ".com", "example..com", "example.com."]) expect(() => joinDomains(["example.com"], ["example.com", host]), host).toThrow(`"${host}" is not a domain of your own.`);
     for (const host of ["example.co.uk", "acme.github.io", "acme.myshopify.com", "ne.se", "com.example", "t.co"]) expect(joinDomains([], [host]).joined).toEqual([host]);
   });
+  it("are the site itself for whoever comes from one to the other, also where it lets every domain in", async () => {
+    const site = await makeSite("s1"), came = async (joined: string[], how: object = {}) => { await sql("delete from frondsight.sessions"); await browser({ ...site, joined })("10:00", "$pageview", { u: "https://app.example.org/", r: "https://www.example.com", ...how }); return (await sql("select channel, referrer_host, utm_source from frondsight.sessions"))[0]; }, both = ["example.com", "example.org"];
+    expect(site.hostnames).toEqual([]); expect(await came(both)).toEqual({ channel: "Direct", referrer_host: null, utm_source: null }); expect(await came([])).toEqual({ channel: "Referral", referrer_host: "example.com", utm_source: null });
+    // Nor does a tag on such a link say anything. A stranger stays one.
+    expect(await came(both, { us: "menu" })).toMatchObject({ channel: "Direct", utm_source: null }); expect(await came(both, { r: "https://notexample.com" })).toMatchObject({ channel: "Referral", referrer_host: "notexample.com" });
+    // The same goes for what your own form noted down.
+    await recordIdentify({ ...site, joined: both }, { accountId: "a1", attribution: { referrer: "https://www.example.com/pricing" } }, LATER); expect(await account()).toMatchObject({ channel: null });
+    await recordIdentify({ ...site, joined: both }, { accountId: "a1", attribution: { referrer: "https://partner.example/" } }, LATER); expect(await account()).toMatchObject({ channel: "Referral", referrer_host: "partner.example" });
+  });
   it("are named by an admin, let in, and in the code of every guide", async () => {
     await makeSite("s1", { hostnames: ["shop.example"] }); const jo = await signedIn(await makeMember()), save = (text: string) => jo.run(() => joinHosts("s1", text)), now = async () => (await siteById("s1", true))!, visit = async () => browser(await now())("10:00", "$pageview", { u: "https://blog.other.example/" });
     expect(await visit()).toBe("host");

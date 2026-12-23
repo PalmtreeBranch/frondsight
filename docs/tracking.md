@@ -157,7 +157,7 @@ To make them one, name the domains on the script tag, and use the same tag on al
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-hosts="example.com example.org"></script>
 ```
 
-List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. The page also says when visitors agreed and your site has hosts that are not named. Your banner has to name all of these domains, because a yes on one of them holds on the others.
+List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. A link from one to another counts as one inside your own site. The page also says when visitors agreed and your site has hosts that are not named. Your banner has to name all of these domains, because a yes on one of them holds on the others.
 
 When somebody who agreed clicks a link to another of these domains, or sends a form there, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 

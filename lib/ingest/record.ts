@@ -16,7 +16,7 @@ import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type Sto
 import { attributeAccounts, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
-import { hostAllowed, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
+import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
 import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
@@ -174,7 +174,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
   const known = [visitorId, ...(persistent && hit.yes === 1 ? [`a${persistent.slice(1)}`] : []), ...(daily ? [daily.today, daily.yesterday] : [])].filter(Boolean);
   const referrerHost = hostOf(hit.r);
   // A link between two of your own hostnames is not a referral, and campaign tags on such a link say nothing about where the visitor came from.
-  const internal = !!referrerHost && (referrerHost === hostname || (site.hostnames.length > 0 && hostAllowed(site, referrerHost)));
+  const internal = !!referrerHost && (referrerHost === hostname || isOwn(site, referrerHost));
   const outside = referrerHost && !internal && !passedThrough(referrerHost) ? referrerHost : null;
   const given = internal ? {} as BrowserHit : hit;
   const clickId = markOf(given.ci);
