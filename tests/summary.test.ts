@@ -127,6 +127,7 @@ describe("the advice", () => {
   it("notices that nothing is counted any more, but not a site that rests on weekends", async () => {
     const site = await makeSite(); await come(noon(1), 1); for (const day of [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) await come(noon(day), 6);
     expect(await advice(site)).toEqual({ text: "Nothing was counted from Friday 18 December on. Check that the script is still on your pages.", url: "https://stats.example.com/s1/settings?tab=install", head: ["Worth a look"] });
+    expect(renderEmail(await said(site)).text).toMatch(/\n\nWorth a look\n- Nothing was counted [^\n]+\n\n- Channels: /);
     await come(noon(20), 1); expect(await advice(site)).toBeUndefined(); await sql("delete from frondsight.sessions where started_at >= '2026-12-19' or (started_at >= '2026-12-12' and started_at < '2026-12-14')"); await come(noon(18), 6); expect(await advice(site)).toBeUndefined();
   });
   it("finds the few that are worth more than the rest", async () => {
