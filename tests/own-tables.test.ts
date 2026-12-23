@@ -498,7 +498,7 @@ describe.each<[Other, string, string]>([
     await read(id); expect(await place()).toMatchObject({ begins: true }); await read(id); expect(await all()).toEqual(once); expect(await place()).toMatchObject({ begins: false });
     expect((await told("o_a")).filter(([name]) => name === "subscription_started")).toEqual([["subscription_started", -50]]); expect(await money()).toEqual(["o_a"]);
     // The update does the same for every site with such a provider, and only there.
-    const sentences = migrations.find(item => item.id === "015_payments")!.sql, update = sentences.slice(sentences.indexOf("update frondsight.sources s set version")), before = await place(); await sql("delete from frondsight.payment_connections"); await admin(update); expect(await place()).toEqual(before);
+    const sentences = migrations.find(item => /^\d+_payments$/.test(item.id))!.sql, update = sentences.slice(sentences.indexOf("update frondsight.sources s set version")), before = await place(); await sql("delete from frondsight.payment_connections"); await admin(update); expect(await place()).toEqual(before);
     await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]); await admin(update); expect(await place()).toEqual({ begins: true, version: before.version + 1 });
   });
 
