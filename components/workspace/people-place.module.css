@@ -12,7 +12,7 @@
 /* Each box holds an input that is out of sight. Without a place of its own here it would make the whole dialog longer. */
 .list { position: relative; display: grid; max-height: 264px; overflow-y: auto; overscroll-behavior: contain; }
 .sites > .find, .sites > p { padding-left: 10px; }
-.sites > .find { padding-block: 4px; }
+.sites > .find { padding-block: 4px; padding-right: 6px; }
 
 /* The buttons of a long dialog stay in sight. The dialog has this much room around what stands in it. */
 .foot { position: sticky; z-index: 1; bottom: 0; margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-6)); padding: 12px var(--space-6) var(--space-6); background: var(--surface-raised); }

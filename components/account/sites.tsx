@@ -78,7 +78,7 @@ export function MySites({ sites }: { sites: MySite[] }) {
     </Reorder.Group>
     <span id={`${uid}-how`} className={ui.unseen}>Press Space to take the site, the arrow keys to move it, and Space to put it down. Escape puts it back.</span>
     <span className={ui.unseen} role="status">{told}</span>
-    {error && <Alert tone="danger" title={error} />}
+    {error && <Alert tone="danger" title={error} className={styles.problem} />}
   </div>;
 }
 

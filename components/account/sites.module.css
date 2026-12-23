@@ -7,6 +7,8 @@ section:has(> * > .rows) { scroll-margin-top: 72px; }
 .row:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
 /* The one that was taken lies above the others. */
 .row[data-held] { z-index: 1; border-color: transparent; border-radius: var(--radius-control); outline: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+/* What went wrong is said where one is, however long the list is. */
+.problem { position: sticky; z-index: 2; bottom: 12px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
 .handle { flex: none; }
 .steps { display: none; }
 
