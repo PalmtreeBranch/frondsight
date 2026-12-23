@@ -26,7 +26,7 @@ The strip below the map has one bar for every quarter of an hour. Choose one, dr
 
 ## A screen on the wall
 
-**Full screen** is made for a screen that everybody in the room can read. It shows how many are there, what today has brought, and what happens as it happens: "Somebody from Sweden signed up". It never shows accounts, pages or made-up names. **Sound** plays a short tone for a signup and another for a first payment, and **Amounts** adds what was paid. Both are off until you switch them on, on that screen.
+**Full screen** is made for a screen that everybody in the room can read. It shows how many are there, what today has brought, and what happens as it happens: "Somebody from Sweden signed up". It never shows accounts, pages or made-up names. **Sound** plays a short tone for a signup and another for a payment that is not a renewal, and **Amounts** adds what was paid. Both are off until you switch them on, on that screen.
 
 ## From outside
 
