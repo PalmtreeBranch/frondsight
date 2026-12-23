@@ -33,8 +33,8 @@ export const grown = (table: Measured, row: string, key: string) => (hosted() ? 
 /** So much room every event of a plan has. Whoever sends more in each of them fills the month sooner. */
 export const EVENT_BYTES = 2_000;
 
-/** Counts that wait to be written together. `stored` resolves once they are, and `awaited` says that somebody waits for it before ending. */
-interface Batch { days: Map<string, { workspace: string; day: string; amount: Full }>; stored: Promise<void>; done: () => void; awaited?: boolean }
+/** Counts that wait to be written together. `stored` resolves once they are, and `awaited` says that somebody waits for it before ending. `told` is for `firstOfAll`. */
+interface Batch { days: Map<string, { workspace: string; day: string; amount: Full }>; stored: Promise<void>; done: () => void; awaited?: boolean; told?: boolean }
 /** How much of a stretch of time is used up, as far as this process knows. Whoever comes while the database is asked waits for the same answer. */
 interface Seen { until: number; found: Promise<Room>; room?: Room }
 interface Room { from: string; to: string; past: boolean; amount: Full; trialEndsAt: Date | null }
@@ -96,6 +96,16 @@ export async function written(now = false): Promise<void> {
   meter.timer?.ref();
   if (now) { await writing?.stored; if (open === meter.open && open.days.size) { clearTimeout(meter.timer); await write(); } }
   await Promise.all(batches.map(batch => batch.stored));
+}
+
+/**
+ * True for one of all those whose counts are written together, once it has counted. The door of the script lets only that one
+ * call `after(() => written())`: Next keeps a request in memory until then, and that would cost more than all the counting.
+ */
+export function firstOfAll(): boolean {
+  const fresh = [meter.writing, meter.open].filter(batch => !!batch?.days.size && !batch.told);
+  for (const batch of fresh) batch!.told = true;
+  return fresh.length > 0;
 }
 
 const tallies = new WeakMap<Queryable, Map<string, Full>>();

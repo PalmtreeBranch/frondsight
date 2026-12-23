@@ -4,7 +4,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { clientIp } from "@/lib/ingest/client.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
-import { written } from "@/lib/usage/meter.ts";
+import { firstOfAll, written } from "@/lib/usage/meter.ts";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400", "cache-control": "no-store" };
 /** The reason is a header, for people who are testing. The page that sent the event never needs it. */
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (!limits.hits.allow(addressGroup(clientIp(request.headers)))) return done(429, "rate-limited");
   const text = await readBody(request, 16_384);
   if (text === null) return done(413, "too-large");
-  if (hosted()) after(() => written());
   const answer = await takeHit(text, request.headers);
+  if (hosted() && firstOfAll()) after(() => written());
   return done(STATUS[answer], answer);
 }
