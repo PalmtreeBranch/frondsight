@@ -169,7 +169,7 @@ frondsight("identify", { accountId: "<the ${noun} id from our database>", userId
 
    On sign-out call frondsight("reset").
 
-3. On the server, copy ${origin}/sdk/frondsight.mjs into the project and make one client. The key comes from the environment, never from code:
+3. On the server, copy ${origin}/sdk/frondsight.mjs into the project, in TypeScript with ${origin}/sdk/frondsight.d.mts beside it, and make one client. The key comes from the environment, never from code:
 
 import { createFrondSight } from "./frondsight.mjs";
 export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key: process.env.FRONDSIGHT_WRITE_KEY });

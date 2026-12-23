@@ -20,6 +20,8 @@ import config from "../next.config.ts";
 
 /** The documentation in the browser: the same files as at GitHub, and nothing of them may look odd, lead nowhere or say something about another reader. */
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), there = (path: string) => existsSync(new URL(`../${path}`, import.meta.url));
+/** All of `sdk/` comes along when the app is built, or a link to a file in there would lead nowhere. */
+const handed = read("scripts/build-tracker.mjs").includes('cpSync("sdk", "public/sdk", { recursive: true })');
 let off = () => {};
 beforeAll(reset);
 beforeEach(() => { off = () => {}; });
@@ -137,7 +139,7 @@ describe("the pages", () => {
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
         const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3).replace(/\/README$/, ""))
-          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/"]).includes(to);
+          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? handed && there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/"]).includes(to);
         if (!fine) wrong.push(`${path}: ${href}`);
       }
     }
