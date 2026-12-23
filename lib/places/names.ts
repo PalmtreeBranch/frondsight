@@ -1,6 +1,6 @@
 import { country as nameOf } from "../format.ts";
 import { LARGE } from "./large.ts";
-import { fold } from "./place.ts";
+import { fold, regionCalled } from "./place.ts";
 import { REGIONS } from "./regions.ts";
 import { ZONES } from "./zones.ts";
 
@@ -29,10 +29,10 @@ export function countryCode(text: string): string | null {
 
 const own = <T>(list: Record<string, T>, key: string): T | undefined => (Object.hasOwn(list, key) ? list[key] : undefined);
 /** The names of a country's regions as visits hold them, for a list to choose from. The file of places can know a few more. */
-export const regionsOf = (country: string): string[] => [...new Set([...Object.values(own(REGIONS.names, country) ?? {}), ...Object.keys(own(LARGE, country) ?? {}).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "en"));
+export const regionsOf = (country: string): string[] => [...new Set([...Object.values(own(REGIONS.names, country) ?? {}), ...Object.values(own(REGIONS.spellings, country) ?? {}), ...Object.keys(own(LARGE, country) ?? {}).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "en"));
 
 /** A region from what somebody typed, as visits hold it: "AB", "SE-AB" and "stockholm" are all "Stockholm". Null when nobody knows it. */
 export function regionName(country: string, text: string): string | null {
   const code = text.trim().toUpperCase().replace(`${country}-`, ""), wanted = fold(text);
-  return own(own(REGIONS.names, country) ?? {}, code) ?? regionsOf(country).find(name => fold(name) === wanted) ?? Object.entries(own(REGIONS.spellings, country) ?? {}).find(([spelling]) => fold(spelling) === wanted)?.[1] ?? null;
+  return own(own(REGIONS.names, country) ?? {}, code) ?? regionCalled(REGIONS, country, text) ?? regionsOf(country).find(name => fold(name) === wanted) ?? null;
 }

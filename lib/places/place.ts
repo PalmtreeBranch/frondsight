@@ -15,11 +15,32 @@ const city = (name: unknown) => typeof name === "string" ? clean(name.split(/[([
 const country = (code: unknown) => typeof code === "string" && /^[A-Z]{2}$/.test(code) && !["XX", "ZZ", "T1"].includes(code) ? code : null;
 /** Text from outside is looked up here, and "constructor" must not find what every object has. */
 const own = (list: Record<string, string> | undefined, key: string): string | undefined => list && Object.hasOwn(list, key) ? list[key] : undefined;
+const short = (name: string) => fold(name).replace(/ (county|province|region|district|governorate|oblast|prefecture|department|state|municipality|canton|voivodeship)$/, "");
+const called = new WeakMap<RegionTable, Map<string, { whole: Map<string, string>; short: Map<string, string | null> }>>();
+/**
+ * The region that somebody means, as it is called here. The file of next month can write a name in a new way, and it is still the
+ * same region: with other accents, or with a word such as "County" more or less, as long as only one can be meant.
+ */
+export function regionCalled(table: RegionTable, country: string, name: string): string | undefined {
+  let all = called.get(table);
+  if (!all) called.set(table, all = new Map());
+  let known = all.get(country);
+  if (!known) {
+    all.set(country, known = { whole: new Map(), short: new Map() });
+    const used = Object.hasOwn(table.names, country) ? Object.values(table.names[country]) : [], others = Object.hasOwn(table.spellings, country) ? Object.entries(table.spellings[country]) : [];
+    for (const [spelling, is] of [...[...used, ...others.map(([, is]) => is)].map(is => [is, is]), ...others]) {
+      const whole = fold(spelling), part = short(spelling), before = known.short.get(part);
+      if (!known.whole.has(whole)) known.whole.set(whole, is);
+      known.short.set(part, before === undefined || before === is ? is : null);
+    }
+  }
+  return known.whole.get(fold(name)) ?? known.short.get(short(name)) ?? undefined;
+}
 /** The code decides when there is one. Without one, the spellings of the same region become one name. */
 function region(table: RegionTable, of: string, code: unknown, name: unknown): string | null {
   const known = typeof code === "string" ? own(table.names[of], code.toUpperCase()) : undefined;
   if (known) return known;
-  if (typeof name === "string" && name) return own(table.spellings[of], name) ?? clean(name);
+  if (typeof name === "string" && name) return own(table.spellings[of], name) ?? (name.length <= 80 ? regionCalled(table, of, name) : undefined) ?? clean(name);
   return typeof code === "string" && /^[A-Z0-9]{1,3}$/i.test(code) ? code.toUpperCase() : null;
 }
 
