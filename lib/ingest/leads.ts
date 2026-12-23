@@ -31,7 +31,7 @@ const lock = (db: Queryable, name: string) => db.query("select pg_advisory_xact_
 const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => tallyEvents(db, (await db.query(
   `insert into frondsight.events as e (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, dedupe_key)
    select l.site_id, l.at, '${LEAD}', l.source, l.visitor_id, l.session_id, l.user_id, l.account_id, l.path, $3, coalesce(l.channel, s.channel), s.country, s.device, l.props || jsonb_build_object('kind', l.kind), 'l:' || l.id
-   from frondsight.leads l left join frondsight.sessions s on s.id = l.session_id where l.site_id = $1 and l.id = $2
+   from frondsight.leads l left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id where l.site_id = $1 and l.id = $2
    on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, visitor_id = excluded.visitor_id, session_id = excluded.session_id, user_id = excluded.user_id, account_id = excluded.account_id,
      path = excluded.path, channel = excluded.channel, country = coalesce(excluded.country, e.country), device = coalesce(excluded.device, e.device), props = excluded.props
    where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props) ${toCount("e", true)}`, [siteId, id, hostname])).rows);
@@ -51,7 +51,7 @@ export async function savePageLead(db: Queryable, siteId: string, { props: { kin
   await lock(db, lead.sessionId);
   const added = await db.query(
     `insert into frondsight.leads as l (site_id, id, source, at, kind, kind_key, visitor_id, session_id, user_id, account_id, path, props)
-     select $1, $2, 'browser', $3, $4, $5, $6, $7, $8, $9, $10, $11 where not exists (select 1 from frondsight.leads where session_id = $7 and kind_key = $5) on conflict do nothing returning ${grown("leads", "l", "before.id = l.id")}`,
+     select $1, $2, 'browser', $3, $4, $5, $6, $7, $8, $9, $10, $11 where not exists (select 1 from frondsight.leads where site_id = $1 and session_id = $7 and kind_key = $5) on conflict do nothing returning ${grown("leads", "l", "before.id = l.id")}`,
     [siteId, id, lead.at, kind, key, lead.visitorId, lead.sessionId, lead.userId, lead.accountId, lead.path, props]);
   if (!added.rowCount) return;
   tallyRoom(db, added.rows[0].grown, true);
@@ -84,7 +84,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   const accountId: string | null = told.accountId ?? home ?? known?.account_id ?? visit?.accountId ?? null, own = !!visit && (!visit.accountId || visit.accountId === accountId);
   const userId: string | null = told.userId ?? known?.user_id ?? (own ? visit!.userId : null);
   // The visit says where it came from. When that visit is somebody else's, such as a partner who sends you a customer, the lead takes the answer along.
-  const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.id = $1`, [visit.sessionId])).rows[0])
+  const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [site.id, visit.sessionId])).rows[0])
     : (told.attribution && (await originOf(db, site, told.attribution))) ?? known ?? null;
   const kind = told.kind ?? known?.kind ?? PLAIN, id = told.id ?? known?.id ?? (visit ? `${visit.sessionId}:${kindKey(kind)}` : unseen ? unseen + kindKey(kind) : randomUUID());
   // Two clocks that differ by a second must not turn around what happened first.
@@ -167,11 +167,11 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
  */
 export async function tieLead(site: Site, id: string, accountId: string | null): Promise<void> {
   await tx(async db => {
-    const [lead] = (await db.query("select l.*, s.account_id as visitor from frondsight.leads l left join frondsight.sessions s on s.id = l.session_id where l.site_id = $1 and l.id = $2 for update of l", [site.id, id])).rows;
+    const [lead] = (await db.query("select l.*, s.account_id as visitor from frondsight.leads l left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id where l.site_id = $1 and l.id = $2 for update of l", [site.id, id])).rows;
     if (!lead) throw new Error("This lead no longer exists.");
     if (accountId && !(await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2", [site.id, accountId])).rowCount) throw new Error(`There is no ${site.account_noun} with this id.`);
     const now = accountId ?? lead.visitor ?? null;
-    if (lead.session_id && lead.channel === null && lead.visitor !== now) await db.query(`update frondsight.leads l set ${visitOrigin.map(({ name, value }) => `${name} = ${value}`).join(", ")} from frondsight.sessions s where l.site_id = $1 and l.id = $2 and s.id = l.session_id`, [site.id, id]);
+    if (lead.session_id && lead.channel === null && lead.visitor !== now) await db.query(`update frondsight.leads l set ${visitOrigin.map(({ name, value }) => `${name} = ${value}`).join(", ")} from frondsight.sessions s where l.site_id = $1 and l.id = $2 and s.site_id = l.site_id and s.id = l.session_id`, [site.id, id]);
     await db.query("update frondsight.leads set account_id = $3 where site_id = $1 and id = $2", [site.id, id, now]);
     await mirror(db, site.id, id);
     if (lead.account_id && lead.account_id !== now) await letGo(db, site.id, lead.account_id, lead);

@@ -55,6 +55,19 @@ it("turns away bots, other hostnames and repeats", async () => {
   expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 1 }]);
 });
 
+it("counts a beacon once, however often it arrives", async () => {
+  const site = await makeSite(), first = page("https://x.se/a", { k: "abcdefgh-1", us: "google" }), time = at("2026-12-01T10:00:00Z"), visits = async () => (await sql("select utm_source, exit_path, pageviews, custom_events from frondsight.sessions order by started_at")).map(row => Object.values(row));
+  await Promise.all(Array.from({ length: 4 }, () => recordBrowserHit(site, first, from(), time)));
+  expect(await visits()).toEqual([["google", "/a", 1, 0]]);
+  // It comes again after the visitor has gone on, clicked an ad and changed networks. Nothing moves back, and no visit is opened for it.
+  await recordBrowserHit(site, { n: "opened", u: "https://x.se/b", k: "abcdefgh-2" }, from(), at("2026-12-01T10:00:10Z"));
+  await recordBrowserHit(site, page("https://x.se/c", { k: "abcdefgh-3", us: "newsletter" }), from(), at("2026-12-01T10:00:20Z"));
+  for (const headers of [from(), from("5.6.7.8")]) await recordBrowserHit(site, first, headers, at("2026-12-01T10:00:30Z"));
+  await recordBrowserHit(site, { n: "opened", u: "https://x.se/b", k: "abcdefgh-2" }, from(), at("2026-12-01T10:00:40Z"));
+  expect(await visits()).toEqual([["google", "/b", 1, 1], ["newsletter", "/c", 1, 0]]);
+  expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 3 }]);
+});
+
 it("links a visit to the account that signs up in it, and gives the account its channel", async () => {
   const site = await makeSite();
   const now = new Date(), t = (minutes: number) => new Date(now.getTime() + minutes * 60_000);

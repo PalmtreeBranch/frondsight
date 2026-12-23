@@ -20,6 +20,15 @@ describe("text that was made to hurt", () => {
       expect(performance.now() - started, text.slice(0, 8)).toBeLessThan(150);
     }
   });
+  it("costs hardly more than plain text of the same length", () => {
+    const best = (text: string) => {
+      const props = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${String.fromCharCode(97 + i)}${text.slice(0, 190)}`, text.slice(0, 199)]));
+      return Math.min(...Array.from({ length: 5 }, () => { const started = performance.now(); for (let i = 0; i < 5; i++) cleanProps(props); return performance.now() - started; }));
+    };
+    // It was 300 times as much, so a request with 100 such events kept the server busy for two seconds.
+    const plain = best("ab ".repeat(70));
+    for (const text of ["%40", "a%40", "a.b%40"]) expect(best(text.repeat(70)) / plain, text).toBeLessThan(40);
+  });
   it("does not hold up the server when it arrives in a page view", async () => {
     const site = await makeSite(), started = performance.now();
     expect(await recordBrowserHit(site, page(`https://x.se/${"%2540".repeat(700)}`, { p: { note: "%40".repeat(5_000) }, uid: "%40".repeat(5_000), uc: "%40".repeat(5_000) }), from(), NOW)).toBe("ok");

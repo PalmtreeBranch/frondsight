@@ -28,7 +28,7 @@ export function tallyEvents(db: Queryable, rows: Written[]) {
 export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
   const result = await db.query(
     `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where id = $6)),$12,$13,$14,$15,$16,$17)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where site_id = $1 and id = $6)),$12,$13,$14,$15,$16,$17)
      on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"} ${toCount("events", replace)}`,
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
       event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, event.revenue ?? null, event.currency ?? null, event.dedupe ?? null]);

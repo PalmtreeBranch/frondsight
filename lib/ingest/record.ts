@@ -41,6 +41,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const path = scrubPath(hit.u!);
   const { props } = cleanProps(hit.p, guard);
   const sentUser = cleanId(hit.uid, guard).id, sentAccount = cleanId(hit.aid, guard).id;
+  const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : null;
   const persistent = typeof hit.vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(hit.vid) ? `p${hit.vid}` : null;
   const address = clientIp(headers), daily = persistent && hit.vn !== 1 ? null : await visitorIds(site.id, address, ua, now.getTime());
   if (daily && !LOCAL.test(hostname)) noteAddress(address, daily.today, now.getTime());
@@ -70,10 +71,14 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
 
     // Two beacons from one page can arrive together; without the lock each would open a session.
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${site.id}:${visitorId}`]);
-    const running = (await db.query(
-      `select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
-       where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1`,
-      [site.id, known, now])).rows[0];
+    const { rows: [found] } = await db.query(
+      `select exists (select 1 from frondsight.events where site_id = $1 and dedupe_key = $4) as sent, s.* from (select 1) here left join lateral (
+         select id, visitor_id, user_id, account_id, utm_source, utm_medium, utm_campaign, click_id from frondsight.sessions
+         where site_id = $1 and visitor_id = any($2) and last_at > $3::timestamptz - interval '${SESSION_GAP}' and started_at <= $3 order by last_at desc limit 1) s on true`,
+      [site.id, known, now, dedupe]);
+    // The same beacon a second time. Everything about it was stored with the first one.
+    if (found.sent) return;
+    const running = found.id ? found : undefined;
     const otherPerson = running && ((accountId && running.account_id && running.account_id !== accountId) || (userId && running.user_id && running.user_id !== userId));
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
@@ -81,12 +86,12 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
 
     if (session && session.visitor_id !== visitorId) {
       // The visit moves to the new id, so it stays one visit and one visitor from here on.
-      await db.query("update frondsight.sessions set visitor_id = $2 where id = $1", [session.id, visitorId]);
-      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $2 where session_id = $1`, [session.id, visitorId]);
+      await db.query("update frondsight.sessions set visitor_id = $3 where site_id = $1 and id = $2", [site.id, session.id, visitorId]);
+      for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = $3 where site_id = $1 and session_id = $2`, [site.id, session.id, visitorId]);
     }
     if (name === "$ping") {
       // Time on the last page. It never opens a session of its own.
-      if (session) await db.query("update frondsight.sessions set last_at = greatest(last_at, $2) where id = $1", [session.id, now]);
+      if (session) await db.query("update frondsight.sessions set last_at = greatest(last_at, $3) where site_id = $1 and id = $2", [site.id, session.id, now]);
       return;
     }
 
@@ -100,15 +105,14 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
         [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto]);
     } else {
       await db.query(
-        `update frondsight.sessions set last_at = greatest(last_at, $2), pageviews = pageviews + $3, custom_events = custom_events + $4, exit_path = $5,
-           user_id = coalesce(user_id, $6), account_id = coalesce(account_id, $7) where id = $1`,
-        [session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
+        `update frondsight.sessions set last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
+           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
+        [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
     }
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname });
     else if (!isIdentify) await insertEvent(db, {
-      siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: null, country, device, props,
-      dedupe: typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : null,
+      siteId: site.id, ts: now, name, source: "browser", visitorId, sessionId, userId, accountId, path, hostname, channel: null, country, device, props, dedupe,
     });
 
     if (userId || accountId) {
