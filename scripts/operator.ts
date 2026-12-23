@@ -98,7 +98,7 @@ async function workspaces(words: string[], say: Say) {
   if (rows.length) {
     for (const line of columns([["Id", "Standing", "Events this month", "Name"], ...rows.map((row, at) => { const { limit } = standsNow(row); return [row.id, label(row), `${count(use[at].events)}${limit === null ? "" : ` of ${count(limit)}`}`, printable(row.name)]; })])) say(line);
     const states = Map.groupBy(rows, row => standsNow(row).state);
-    say(""); say(`${several(rows.length, "workspace")}: ${[...states].map(([state, { length }]) => `${length} ${state.replace("_", " ")}`).join(", ")}.`);
+    say(""); say(`${several(rows.length, "workspace")}: ${[...states].map(([state, { length }]) => `${count(length)} ${state.replace("_", " ")}`).join(", ")}.`);
   } else say(text ? `No workspace fits "${text}".` : "There is no workspace yet.");
   // Somebody who writes for help may have an account and be in none.
   if (text) for (const { email } of await sql<{ email: string }>("select email from frondsight.members m where strpos(email, lower($1)) > 0 and not exists (select 1 from frondsight.workspace_members p where p.member_id = m.id) order by email", [text])) say(`${email} has an account and is in no workspace.`);
@@ -231,7 +231,7 @@ async function announce([file]: string[], say: Say, send: boolean) {
   const rest = `${has ? ` ${count(has)} got it before.` : ""}${out ? ` ${count(out)} suspended ${out === 1 ? "one is" : "ones are"} left out.` : ""}`;
   if (!send) {
     for (const line of text.split("\n")) say(line);
-    say(""); say(`Nothing was sent. This goes to the admins of ${several(waiting.length, "workspace")}.${rest} To send it: announce ${file} --send`);
+    say(""); say(`Nothing was sent. This goes to the admins of ${several(waiting.length, "workspace")}.${rest} To send it: the same command with --send`);
     return;
   }
   if (!mailReady()) throw new Error("Email needs SMTP_URL and MAIL_FROM on the server.");

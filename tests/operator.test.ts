@@ -301,7 +301,7 @@ describe("mail and announce", () => {
   it("show a text first, and send it once to every workspace that is open", async () => {
     const [acme, beta, gamma] = [await workspaceIn("trial", { name: "Acme" }), await workspaceIn("ended", { name: "Beta" }), await workspaceIn("suspended", { name: "Gamma" })]; await workspaceIn("closed");
     const file = join(files, "news.txt"), text = "We move to a new server on 12 January.\n\nNothing changes for you."; writeFileSync(file, `\n${text}\n`);
-    expect(await run("announce", file)).toEqual(["We move to a new server on 12 January.", "", "Nothing changes for you.", "", `Nothing was sent. This goes to the admins of 2 workspaces. 1 suspended one is left out. To send it: announce ${file} --send`]);
+    expect(await run("announce", file)).toEqual(["We move to a new server on 12 January.", "", "Nothing changes for you.", "", `Nothing was sent. This goes to the admins of 2 workspaces. 1 suspended one is left out. To send it: the same command with --send`]);
     expect(writeToAdmins).not.toHaveBeenCalled();
     vi.mocked(writeToAdmins).mockResolvedValueOnce(false);
     const half = await refused("announce", file, "--send"); expect(half).toContain("Sent to the admins of 1 workspace."); expect(half).toMatch(new RegExp(`It reached nobody in 1 workspace: (Acme \\(${acme}\\)|Beta \\(${beta}\\))\\. Run the command again for those\\.`));
