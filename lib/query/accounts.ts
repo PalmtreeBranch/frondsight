@@ -1,3 +1,4 @@
+import { scoreOn, scoreSql } from "../insights/score.ts";
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask, askOne } from "./ask.ts";
@@ -8,16 +9,17 @@ import { listFunnels } from "./funnels.ts";
 export interface AccountRow {
   id: string; props: Record<string, string | number | boolean>; created_at: Date | null; first_seen_at: Date | null; last_seen_at: Date | null; excluded: boolean; channel: string | null;
   events: number; activeDays: number; users: number; revenue: number;
+  /** How likely it is to pay, from 1 to 5. Null for whoever paid, and while nobody knows. */ score: number | null;
 }
 export type AccountStatus = "all" | "active" | "quiet" | "inactive" | "excluded";
-export type AccountSort = "last_seen" | "created" | "events" | "revenue";
+export type AccountSort = "last_seen" | "created" | "events" | "revenue" | "likely";
 
 const STATUS: Record<AccountStatus, string> = {
   all: "not a.excluded", active: "not a.excluded and a.last_seen_at > now() - interval '7 days'",
   quiet: "not a.excluded and a.last_seen_at <= now() - interval '7 days' and a.last_seen_at > now() - interval '30 days'",
   inactive: "not a.excluded and (a.last_seen_at is null or a.last_seen_at <= now() - interval '30 days')", excluded: "a.excluded",
 };
-const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last" };
+const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
 
 /** The accounts of one page are chosen first, and only those are looked up in the events. */
 export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: AccountRow[]; total: number }> {
@@ -33,7 +35,7 @@ export async function listAccounts(site: Site, options: { search?: string; statu
   const [rows, [{ total }]] = await Promise.all([
     ask<AccountRow>(site.id, `
       with page as (select a.*, row_number() over (order by ${SORT[sort]}, a.id) as place from frondsight.accounts a ${most} where ${where} order by ${SORT[sort]}, a.id limit ${params.add(perPage)} offset ${params.add((Math.max(1, page) - 1) * perPage)})
-      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, e.events, e.days as "activeDays", u.users, r.revenue
+      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, e.events, e.days as "activeDays", u.users, r.revenue, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score
       from page a,
         lateral (select count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
         lateral (select count(*) as users from frondsight.users where site_id = $1 and account_id = a.id) u,
@@ -61,14 +63,14 @@ export async function accountTimeline(site: Site, accountId: string, options: { 
 }
 
 export interface AccountDetail {
-  account: AccountRow & { referrer_host: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; landing_path: string | null; attributed_by: string | null };
+  account: AccountRow & { referrer_host: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; landing_path: string | null; attributed_by: string | null; score_why: string[] | null };
   days: { date: string; events: number }[]; topEvents: { name: string; count: number; last: Date }[]; users: { id: string; last_seen_at: Date | null; events: number }[];
   funnels: { id: string; name: string; reached: number; steps: string[]; since: string; waiting: boolean }[];
 }
 
 export async function accountDetail(site: Site, accountId: string): Promise<AccountDetail | undefined> {
   const account = await askOne(site.id, `
-    select a.*, (select count(*) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as events,
+    select a.*, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score, (select count(*) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as events,
       (select count(distinct (ts at time zone $3)::date) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as "activeDays",
       (select count(*) from frondsight.users u where u.site_id = a.site_id and u.account_id = a.id) as users,
       (select coalesce(sum(revenue), 0)::float8 from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.currency = $4) as revenue

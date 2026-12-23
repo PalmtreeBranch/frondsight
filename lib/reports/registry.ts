@@ -1,3 +1,4 @@
+import { likelyOf, ratingOf } from "../insights/shown.ts";
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
@@ -232,23 +233,23 @@ const every: Report[] = [
     },
   },
   {
-    name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue"] }, page: { type: "integer", minimum: 1 } }),
-    description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names.",
+    name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 } }),
+    description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
     async run(site, args) {
-      const allowed = { status: ["all", "active", "quiet", "inactive", "excluded"], sort: ["last_seen", "created", "events", "revenue"] };
+      const allowed = { status: ["all", "active", "quiet", "inactive", "excluded"], sort: ["last_seen", "created", "events", "revenue", "likely"] };
       const pick = (key: "status" | "sort") => (allowed[key].includes(args[key]) ? args[key] : undefined);
       const [list, counts] = await Promise.all([listAccounts(site, { search: args.search && String(args.search), status: pick("status"), sort: pick("sort"), page: limitOf(args.page, 1, 10_000) }), accountCounts(site)]);
-      return { ...await gapOf(site, back(30)), counts, total: list.total, accounts: list.rows.map(({ total: _, ...row }: any) => row) };
+      return { ...await gapOf(site, back(30)), counts, total: list.total, accounts: list.rows.map(({ total: _, score, ...row }: any) => ({ ...row, likely: score })) };
     },
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]),
-    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
     async run(site, args) {
       const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
-      const [timeline, path, leads] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id), accountLeads(site.id, id)]);
-      return { ...detail, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), timeline };
+      const [timeline, path, leads] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id), accountLeads(site.id, id)]), { score, score_why, ...account } = detail.account as typeof detail.account & { score: number | null; score_why: string[] | null }, likely = await likelyOf(site, await ratingOf(site), { score, score_why });
+      return { ...detail, account, likely, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), timeline };
     },
   },
   {

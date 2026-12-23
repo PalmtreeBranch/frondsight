@@ -1,4 +1,7 @@
 "use server";
+import { runSoon } from "@/lib/chores/soon.ts";
+import { forgetScores } from "@/lib/insights/score.ts";
+import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
 import { domainToASCII } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
@@ -62,6 +65,14 @@ export async function createSite(_: unknown, form: FormData) {
   if (result.ok) redirect(`/${id}`);
   return result;
 }
+
+/** Switches on or off that accounts are rated by how likely they are to pay. Off, nothing that was worked out stays. */
+export const rateAccounts = async (siteId: string, on: boolean) => run(async () => {
+  const { site } = await openSite(siteId, "admin");
+  await sql("update frondsight.sites set score = $2 where id = $1", [site.id, on === true]); forgetSite(site.id);
+  if (on === true) await runSoon(SCORES, site.id); else { await forgetScores(site.id); await forgetLearned(site.id); }
+  refresh();
+});
 
 const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
 

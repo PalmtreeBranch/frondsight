@@ -237,6 +237,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `ads-meta` | Asks Meta what ads cost, in the night after each day. | No new costs from Meta. |
 | `ads-quiet` | Notices once a day that a script which sent costs every night has stopped. | Nobody hears of it. |
 | `search` | Deletes search terms from Google that are older than a day, and sign-ins that nobody finished. | They stay longer than you promise. |
+| `scores` | Learns at night from the accounts of each site that has it switched on who is likely to pay, and rates the others. | The steps of the accounts stay as they were. |
 | `search-check` | Asks Google once a day whether each connection to Search Console still stands. | Nobody hears that one ended. |
 | `search-revoke` | Tells Google that a permission has ended, when somebody disconnects or leaves. | The permission stays at Google until the person takes it back. |
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |

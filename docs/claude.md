@@ -53,7 +53,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `list_events`, `get_event` | Event names, and one event over time and by property. |
 | `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
 | `get_stuck_accounts`, `get_alerts` | Who stopped where, and what your alerts match right now. |
-| `list_accounts`, `get_account` | Accounts, and the timeline of one. |
+| `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 

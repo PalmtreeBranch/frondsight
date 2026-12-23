@@ -81,7 +81,7 @@ const GONE = "00000000-0000-4000-8000-000000000000";
 const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark: "1.2.abc" };
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
-  saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
+  rateAccounts: site => sites.rateAccounts(site, true), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
   saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
   setExcluded: site => sites.setExcluded(site, "acme", true), previewRule: site => sites.previewRule(site, quiet), saveRule: (site, of) => sites.saveRule(site, quiet, of.rule), toggleRule: (site, of) => sites.toggleRule(site, of.rule, false), deleteRule: (site, of) => sites.deleteRule(site, of.rule),
   createKey: site => sites.createKey(site, "Taken", "read"), deleteKey: (site, of) => sites.deleteKey(site, of.key),
