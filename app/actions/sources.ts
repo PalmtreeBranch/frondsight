@@ -6,7 +6,7 @@ import { one, sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { sentNames } from "@/lib/query/known.ts";
 import type { Place } from "@/lib/sync/address.ts";
-import { addSource, changeSource, formerMapping, removeSource } from "@/lib/sync/change.ts";
+import { addSource, changeSource, formerMapping, onlyOnce, removeSource } from "@/lib/sync/change.ts";
 import { checkSource, exploreSource } from "@/lib/sync/check.ts";
 import { placeOf, readerLogin, sourceUrl } from "@/lib/sync/connection.ts";
 import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
@@ -32,9 +32,10 @@ function readMapping(text: string) {
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, where: string) => run(async () => {
   const { site } = await openSite(siteId, "admin"), known = idOf(id);
-  // Nobody fills in the whole form, only to read at the end that there is no room for one more.
+  // Nobody fills in the whole form, only to read at the end that there is no room for one more, or that this one is connected already.
   if (!id) await roomFor("databases", site.id);
   const place = await placeIn(site.id, known, where);
+  await onlyOnce(site.id, place, known);
   const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(place, site), sentNames(site.id), listSources(site.id), one("select 1 from frondsight.stripe_connections where site_id = $1", [site.id]), id ? undefined : formerMapping(site.id, place)]);
   // A second database can bring the same event as the first.
   const others = sources.filter(source => source.id !== known).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));

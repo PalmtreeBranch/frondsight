@@ -62,6 +62,13 @@ describe("a customer who connects a database", () => {
     expect(await ask(() => lookAtSource("t1", null, address(READER)), ann)).toEqual({ ok: false, error: "During the trial a workspace has room for 2 databases. Choose a plan to add more." }); expect(seen.opened).toEqual([]);
   });
 
+  it("hears as early that a database is connected already, whoever signs in to it", async () => {
+    const id = await connect(), other = (await ask(() => saveSource("s1", null, { name: "Copy", url_env: address(READER, "copy.example.com"), mapping }))).id, times = seen.opened.length, twice = (name: string) => ({ ok: false, error: `This database is connected to this site already, as "${name}". Add to what is read there instead.` });
+    expect(await ask(() => lookAtSource("s1", null, address(OWNER)))).toEqual(twice("Shop")); expect(await ask(() => lookAtSource("s1", other, address(OWNER)))).toEqual(twice("Shop")); expect(seen.opened).toHaveLength(times);
+    // Its own address is no second one, and another site hears nothing of it.
+    expect(await ask(() => lookAtSource("s1", id, address(OWNER)))).toMatchObject({ ok: true }); await makeSite("s2", { workspace_id: workspace }); expect(await ask(() => lookAtSource("s2", null, address(OWNER)))).toMatchObject({ ok: true });
+  });
+
   it("tells Claude the same as the page about what is missing", async () => {
     // The month is full, and before that three rows of the year before found no room.
     await insert("usage", { workspace_id: workspace, day: inDays(0), events: 100_000_000 }); const id = await connect(); await insert("source_cursors", { source_id: id, stream: "orders", left_out: '{"days": {"2025-01-01": 3}}' });
