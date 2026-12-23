@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from "node:net";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -409,6 +410,13 @@ describe("what is due", () => {
     expect(tries).toEqual([0, 1.4, 3.5, 7.7, 16.1, 32.2, 56.7, 81.2]); expect(mail()).toEqual(['jo@example.com: The trial of "Acme" has ended']); expect(await count("operator_notes")).toBe(0);
     // Somebody else became an admin. It is not lost.
     await join(id, "sam@example.com"); await care(after(106 / 24)); expect(mail()).toEqual(['sam@example.com: The trial of "Acme" has ended']);
+  });
+  it("stops as well when the mail server refuses us as the sender, because that is about every message", async () => {
+    const server = createServer(socket => { socket.on("error", () => {}).on("data", line => { socket.write(/^MAIL/i.test(String(line)) ? "550 not from you\r\n" : "250 fine\r\n"); }).write("220 hello\r\n"); });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); process.env.SMTP_URL = `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); await care(); server.close();
+    expect(vi.mocked(console.error).mock.calls.filter(([text]) => String(text).includes("was not sent"))).toHaveLength(1); expect(await sql("select key from frondsight.operator_notes")).toEqual([{ key: "mail to customers" }]);
+    process.env.SMTP_URL = box.url; await care(after(1 / 288)); expect(mail().filter(line => line.endsWith("has ended"))).toHaveLength(3);
   });
   it("goes on in the next round when the mail server is so slow that the time is over", async () => {
     for (let i = 0; i < 3; i++) await join(await workspaceIn("ended", { ...old, ended_at: before(1) }), `${i}@example.com`); const pass = slowly(); box.refuse = () => { pass(6); return false; };
