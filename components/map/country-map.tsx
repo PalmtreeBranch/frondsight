@@ -27,7 +27,7 @@ const Land = memo(function Land({ rows, does }: { rows: MapRow[]; does: boolean 
 });
 
 /** Where the visitors are. The pointer, a finger or the arrow keys pick a country and read it out. Next to the list it is a second view, so every figure stands there too. */
-export function CountryMap({ label, rows, dots = [], unit = "visitors", picked = [], onPick }: { label: string; rows: MapRow[]; dots?: MapDot[]; /** What the shades stand for. */ unit?: string; picked?: string[]; onPick?: (code: string) => void }) {
+export function CountryMap({ label, rows, dots = [], unit = "visitors", picked = [], onPick, tools = true }: { label: string; rows: MapRow[]; dots?: MapDot[]; /** What the shades stand for. */ unit?: string; picked?: string[]; onPick?: (code: string) => void; /** Without them it is only to be looked at. */ tools?: boolean }) {
   const describedBy = useId(), stage = useRef<HTMLDivElement>(null), held = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   const [view, setView] = useState(WORLD), [active, setActive] = useState<string | null>(null), [wide, setWide] = useState(WIDTH);
   useEffect(() => { const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width || WIDTH)); observer.observe(stage.current!); return () => observer.disconnect(); }, []);
@@ -81,13 +81,13 @@ export function CountryMap({ label, rows, dots = [], unit = "visitors", picked =
       {spot && <Tip {...at(...spot)} code={dot ? undefined : active!} name={name} said={said} wide={wide} />}
       <span id={describedBy} className={styles.unseen} role="status">{spot ? `${name}: ${said}` : ""}</span>
     </div>
-    <div className={styles.foot}>
+    {tools && <div className={styles.foot}>
       {sorted.length > 1 && <span className={styles.legend}>{count(sorted.at(-1)!.value)}<i aria-hidden="true" />{count(most)} {unit}</span>}
       <span className={styles.tools}>
         <button type="button" className={styles.tool} aria-label="Zoom out" disabled={view.near === 1} onClick={() => near(1 / 1.8)}><Icon icon={MinusSignIcon} size={14} /></button>
         <button type="button" className={styles.tool} aria-label="Zoom in" disabled={view.near >= NEAREST} onClick={() => near(1.8)}><Icon icon={PlusSignIcon} size={14} /></button>
       </span>
-    </div>
+    </div>}
   </figure>;
 }
 
