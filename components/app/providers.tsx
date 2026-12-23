@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { sawNews } from "@/app/actions/help";
 import { ArcProvider } from "@/components/arc/lib/arc-provider";
 import Toast from "@/components/arc/toast/toast";
 import { setTheme } from "./theme.ts";
@@ -15,13 +16,19 @@ const ToastContext = createContext<(title: string, description?: string) => void
 /** Confirms something that finished. Problems are shown next to what caused them instead. */
 export const useToast = () => useContext(ToastContext);
 
-export function Providers({ service, children }: { service: Service; children: ReactNode }) {
+const NewsContext = createContext({ fresh: false, open: () => {} });
+/** `fresh` is whether whoever is signed in has not opened the newest version yet. `open` says that they have, and takes the mark away at once. */
+export const useNews = () => useContext(NewsContext);
+
+export function Providers({ service, news = false, children }: { service: Service; news?: boolean; children: ReactNode }) {
+  // Kept here and not in the menu, which is another one on the next page.
+  const [seen, setSeen] = useState(false), fresh = news && !seen, open = useCallback(() => { if (fresh) { setSeen(true); startTransition(async () => { await sawNews(); }); } }, [fresh]);
   const [toast, setToast] = useState<{ title: string; description?: string; open: boolean } | null>(null);
   const show = useCallback((title: string, description?: string) => setToast({ title, description, open: true }), []);
   // Next leaves a page that is not there to the browser, and what React puts into a head there does not run.
   useLayoutEffect(() => { if (!document.documentElement.dataset.theme) setTheme(); }, []);
   return <ArcProvider link={Link}>
-    <ServiceContext.Provider value={service}><ToastContext.Provider value={show}>{children}</ToastContext.Provider></ServiceContext.Provider>
+    <ServiceContext.Provider value={service}><NewsContext.Provider value={useMemo(() => ({ fresh, open }), [fresh, open])}><ToastContext.Provider value={show}>{children}</ToastContext.Provider></NewsContext.Provider></ServiceContext.Provider>
     <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>
   </ArcProvider>;
 }

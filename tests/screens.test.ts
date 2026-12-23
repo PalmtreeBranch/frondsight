@@ -109,21 +109,21 @@ describe("the frame", () => {
     expect(await show(await nobody(), Around(ann))).toContain("the page");
     expect(shell.workspace).toMatchObject({ name: "Acme", activeId: id }); expect(shell.workspace.options.map(place => place.name)).toEqual(["Acme"]); expect(labels(shell.workspace.actions)).toEqual(["New workspace"]);
     expect(ways(shell.nav)).toEqual([["Workspace", `/workspace/${id}`], ["Your account", "/account"], ["Help", ""]]); expect(labels(shell.sections)).toEqual(["Sites"]); expect(ways(shell.sections[0].items)).toEqual([["Shop", "/shop"], ["Add a site", `/new?workspace=${id}`]]);
-    expect(shell.account).toMatchObject({ name: "ann@example.com", detail: "Admin" }); expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "Dark theme", "Sign out"]);
+    expect(shell.account).toMatchObject({ name: "ann@example.com", detail: "Admin" }); expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "What is new", "Dark theme", "Sign out"]);
     await show(await nobody(), Around(vic, id)); expect(shell.account.detail).toBe("Viewer"); expect(ways(shell.sections[0].items)).toEqual([["Shop", "/shop"]]);
     // While nothing can be read, what is left of a site is its settings, and there is no room for another one.
     await sql("update frondsight.workspaces set suspended_at = now()"); forgetStanding(id); await show(await nobody(), Around(ann, id)); expect(ways(shell.sections[0].items)).toEqual([["Shop settings", "/shop/settings"]]);
   });
   it("shows each of several workspaces with its sites until one is at hand", async () => {
     off = hostedOn(); const first = await workspaceIn("active", { name: "First" }), second = await workspaceIn("active", { name: "Second" }), ann = await makeMember("ann@example.com", "admin", first); await join(second, ann, "viewer"); await makeSite("shop", { workspace_id: second, name: "Shop" });
-    await show(await nobody(), Around(ann)); expect(shell.workspace).toMatchObject({ name: "FrondSight", activeId: "" }); expect(labels(shell.nav)).toEqual(["Your account", "Help"]); expect(labels(shell.account.menu)).toEqual(["Your account", "Help", "Dark theme", "Sign out"]);
+    await show(await nobody(), Around(ann)); expect(shell.workspace).toMatchObject({ name: "FrondSight", activeId: "" }); expect(labels(shell.nav)).toEqual(["Your account", "Help"]); expect(labels(shell.account.menu)).toEqual(["Your account", "Help", "What is new", "Dark theme", "Sign out"]);
     expect(shell.sections.map(section => [section.label, ways(section.items)])).toEqual([["First", [["Workspace", `/workspace/${first}`], ["Add a site", `/new?workspace=${first}`]]], ["Second", [["Workspace", `/workspace/${second}`], ["Shop", "/shop"]]]]);
     await show(await nobody(), Around(ann, second)); expect(shell.workspace).toMatchObject({ name: "Second", activeId: second }); expect(shell.account.detail).toBe("Viewer"); expect(ways(shell.sections[0].items)).toEqual([["Shop", "/shop"]]);
   });
   it("has a place for somebody who is in no workspace", async () => {
     off = hostedOn(); await show(await nobody(), Around(await makeMember("jo@example.com", "viewer", null))); expect(shell.sections).toEqual([]); expect(shell.workspace.options).toEqual([]); expect(labels(shell.nav)).toEqual(["Your account", "Help"]); expect(shell.account.detail).toBeUndefined();
     // Without an address to write to there is nothing to offer.
-    off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); await show(await nobody(), Around(await makeMember("jo@example.com", "viewer", null))); expect(labels(shell.nav)).toEqual(["Your account"]);
+    off(); off = hostedOn({ SUPPORT_EMAIL: undefined }); await show(await nobody(), Around(await makeMember("jo@example.com", "viewer", null))); expect(labels(shell.nav)).toEqual(["Your account", "Help"]);
   });
 });
 
@@ -133,7 +133,7 @@ describe("the menu of a site", () => {
   it("leads from a site of a service to its workspace, and says in which one each site is", async () => {
     off = hostedOn(); const first = await workspaceIn("active", { name: "First" }), second = await workspaceIn("trial", { name: "Second" }), member = await makeMember("ann@example.com", "admin", first), ann = await signedIn(member);
     await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(shell.workspace.options).toMatchObject([{ name: "A", detail: "a.example" }]);
-    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "Dark theme", "Sign out"]); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
+    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "What is new", "Dark theme", "Sign out"]); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
     await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
     await open(ann, "b"); expect(shell.workspace.options.map(site => [site.name, site.detail])).toEqual([["A", "First · a.example"], ["C", "First"], ["B", "Second · räksmörgås.example"]]); expect(labels(shell.workspace.actions)).toEqual(["All sites"]); expect(shell.account.detail).toBe("Viewer");
   });
@@ -142,7 +142,7 @@ describe("the menu of a site", () => {
   });
   it("stays what it was on an install of one's own", async () => {
     await makeSite("shop", { name: "Shop", hostnames: ["shop.example"] }); const ann = await signedIn(await makeMember()), shown = await open(ann, "shop"); expect(shown).toContain("On the site now"); expect(shown).not.toMatch(/workspace/i);
-    expect(labels(shell.account.menu)).toEqual(["Your password", "Dark theme", "Sign out"]); expect(shell.workspace).toMatchObject({ options: [{ id: "shop", name: "Shop", detail: "shop.example" }], activeId: "shop" }); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
+    expect(labels(shell.account.menu)).toEqual(["Your password", "Help", "What is new", "Dark theme", "Sign out"]); expect(shell.workspace).toMatchObject({ options: [{ id: "shop", name: "Shop", detail: "shop.example" }], activeId: "shop" }); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
   });
 });
 

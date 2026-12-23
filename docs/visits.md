@@ -19,6 +19,8 @@ One look goes through 50,000 visits at most. When none of them fits, the page sa
 
 ## One visit
 
+Everything about one stay on your site, on a page of its own:
+
 - What happened, in a few sentences that you can copy.
 - Every page with how long it was open, every event with its properties, and payments.
 - The facts: channel, campaign tags, place, device.

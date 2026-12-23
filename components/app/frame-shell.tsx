@@ -11,7 +11,7 @@ import { useService } from "./providers";
 export interface FramePlace extends Place { admin: boolean; open: boolean; sites: { id: string; name: string }[] }
 
 export function FrameShell({ email, places, at, children }: { email: string; places: FramePlace[]; at?: string; children: ReactNode }) {
-  const go = useGo(), pathname = usePathname(), { hosted, support } = useService();
+  const go = useGo(), pathname = usePathname(), { hosted } = useService();
   // With only one there is never a question which one is meant.
   const here = places.find(place => place.id === at) ?? (places.length === 1 ? places[0] : undefined);
   const paths = new Map<string, string>(), item = (id: string, label: string, icon: ScreenShellIcon, path: string) => { paths.set(id, path); return { id, label, icon }; };
@@ -22,7 +22,7 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
   ];
   const known = places.flatMap(place => place.sites), every = known.length > 1 ? [item("sites", "All sites", icons.sites, "/sites")] : [];
   if (!hosted) return <OwnFrame email={email} places={places} known={known} every={every} paths={paths} active={pathname === "/sites" ? "sites" : ""} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, icons.site, `/${site.id}`)))}>{children}</OwnFrame>;
-  const nav = [...every, ...(here ? [page(here)] : []), item("account", "Your account", icons.account, "/account"), ...(support ? [{ id: "help", label: "Help", icon: icons.help }] : [])];
+  const nav = [...every, ...(here ? [page(here)] : []), item("account", "Your account", icons.account, "/account")];
   const sections = here ? [{ id: "sites", label: "Sites", items: sites(here) }].filter(section => section.items.length) : places.map(place => ({ id: place.id, label: place.name, items: [page(place), ...sites(place)] }));
   return <MemberShell skip="Skip to the page" activeId={pathname === "/new" ? `add:${here?.id}` : [...paths].find(([, path]) => path === pathname)?.[0] ?? ""}
     workspace={{

@@ -23,7 +23,7 @@ You can also follow the funnel over time, and split it by channel or by anything
 
 ## Alerts
 
-There are two kinds:
+An alert writes to you when an account gets stuck or goes quiet. There are two kinds:
 
 - **Stuck:** something happened, and the next thing did not follow in time. "No first project within 3 days of signing up."
 - **Quiet:** an account that was active has done nothing for some days.
