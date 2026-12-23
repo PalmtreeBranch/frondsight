@@ -12,10 +12,10 @@ import { isPublicAddress, plainAddress } from "./public-address.ts";
 
 /**
  * Calls to services on the internet, with a limit for the time and for the size of what comes back, and without following
- * where an answer leads. An address that a customer typed also goes through a guard when many customers share this server:
- * it has to lead to the internet, and never to this machine or its neighbours.
+ * where an answer leads. When many customers share this server, every address goes through a guard as well: it has to lead to
+ * the internet, and never to this machine or its neighbours. Only a call that says `ours` goes without it.
  */
-type Why = "address" | "private" | "unknown" | "silent" | "certificate" | "large" | "elsewhere" | "strange";
+type Why = "address" | "private" | "unknown" | "silent" | "certificate" | "large" | "elsewhere" | "strange" | "other";
 const SAID: Record<Why, string> = {
   address: "This is not an address that can be called. It has to begin with https://.",
   private: "This address leads into a network of its own. Only addresses on the internet can be called.",
@@ -25,6 +25,7 @@ const SAID: Record<Why, string> = {
   large: "The answer was too large.",
   elsewhere: "This address leads on to another one. Give that one instead.",
   strange: "The answer broke off, or could not be read.",
+  other: "This address belongs to another service.",
 };
 /** A call that led to nothing, in words for the page where the address or the service was set up. */
 export class OutsideProblem extends Error {
@@ -34,7 +35,8 @@ export class OutsideProblem extends Error {
 
 export interface Call {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer>;
-  /** Somebody typed the address, so nobody knows yet where it leads. */ typed?: boolean;
+  /** The address stands in our own code. Never for one that somebody typed, or that came out of an answer. */ ours?: boolean;
+  /** The only hosts that may be called, such as `hooks.example.com`, or `*.example.com` for whatever stands below it. */ hosts?: readonly string[];
   /** The most bytes that may come back, unpacked. */ most?: number;
   /** Milliseconds for one try, from the first byte to the last. */ timeout?: number;
   /** How often to ask while the other side is busy, broken or silent. */ tries?: number;
@@ -135,11 +137,11 @@ const LEADS_ON = new Set([301, 302, 303, 307, 308]);
 const plainly = (url: URL) => `${url.origin}${url.pathname}`.slice(0, 200);
 
 async function once(address: string, call: Call): Promise<Answer> {
-  const { most = 2_000_000, timeout = 15_000, typed = false } = call, time = AbortSignal.timeout(timeout), signal = call.signal ? AbortSignal.any([time, call.signal]) : time;
+  const { most = 2_000_000, timeout = 15_000, ours = false, hosts } = call, time = AbortSignal.timeout(timeout), signal = call.signal ? AbortSignal.any([time, call.signal]) : time;
   let headers: Record<string, string> = { "user-agent": `FrondSight/${VERSION}`, ...call.headers };
   try {
-    for (let url = readAddress(address), left = call.follow ?? 0; ; left--) {
-      const other = insteadOf(url), answer = await (typed && hosted() && other === url ? guarded : plain)(other, { ...call, headers }, signal);
+    for (let url = readAddress(address, hosts), left = call.follow ?? 0; ; left--) {
+      const other = insteadOf(url), answer = await (!ours && hosted() && other === url ? guarded : plain)(other, { ...call, headers }, signal);
       if (LEADS_ON.has(answer.status)) {
         const to = URL.parse(answer.headers.get("location") ?? "", url);
         answer.end();
@@ -147,7 +149,7 @@ async function once(address: string, call: Call): Promise<Answer> {
         if (left <= 0 || (call.method ?? "GET") !== "GET") throw new OutsideProblem("elsewhere", `This address leads on to ${plainly(to)}. Give that one instead.`);
         // A key is meant for the one that it was given to.
         if (to.origin !== url.origin) headers = { "user-agent": headers["user-agent"], ...(headers.accept ? { accept: headers.accept } : {}) };
-        url = readAddress(to.href);
+        url = readAddress(to.href, hosts);
         continue;
       }
       const chunks: Uint8Array[] = [];
@@ -159,10 +161,13 @@ async function once(address: string, call: Call): Promise<Answer> {
   } catch (error) { if (call.signal?.aborted) throw call.signal.reason; throw time.aborted ? new OutsideProblem("silent") : problemOf(error); }
 }
 
+/** Whether a host is one of these. `*.example.com` is every host below example.com, and not example.com itself. */
+const isOneOf = (host: string, hosts: readonly string[]) => hosts.some(name => (name.startsWith("*.") ? host.endsWith(name.slice(1)) && host.length > name.length - 1 : host === name));
 /** An address that can be called, or an `OutsideProblem` that says what is wrong with it. A name and a password in it would end up in logs. */
-export function readAddress(address: string): URL {
+export function readAddress(address: string, hosts?: readonly string[]): URL {
   const url = URL.parse(address.trim());
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || address.length > 2_000) throw new OutsideProblem("address");
+  if (hosts && (url.protocol !== "https:" || !isOneOf(url.hostname, hosts))) throw new OutsideProblem("other");
   // With many customers nobody looks around on other machines through this server.
   if (hosted() && insteadOf(url) === url) {
     if (url.protocol !== "https:") throw new OutsideProblem("address");

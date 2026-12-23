@@ -36,7 +36,7 @@ describe("an address that a customer typed", () => {
     const port = await secure(async (request, response) => { response.setHeader("x-who", "me"); response.end(JSON.stringify({ host: request.headers.host, path: request.url, how: request.method, kind: request.headers["x-kind"], got: await read(request) })); });
     // The name leads to this machine when it is asked for a second time.
     const seen = world({ "hooks.example.com": () => (turn++ ? ["127.0.0.1"] : ["8.8.8.8"]) }, { "8.8.8.8": port });
-    const answer = await callOut("https://hooks.example.com/in?to=1", { typed: true, method: "POST", body: "Grüße", headers: { "x-kind": "test" } });
+    const answer = await callOut("https://hooks.example.com/in?to=1", { method: "POST", body: "Grüße", headers: { "x-kind": "test" } });
     expect(answer).toMatchObject({ ok: true, status: 200, address: "https://hooks.example.com/in?to=1" });
     expect(answer.json()).toEqual({ host: "hooks.example.com", path: "/in?to=1", how: "POST", kind: "test", got: "Grüße" });
     expect(answer.headers.get("x-who")).toBe("me");
@@ -45,42 +45,51 @@ describe("an address that a customer typed", () => {
   it("cannot lead to this machine or its neighbours, in whatever way it is written", async () => {
     const seen = world({ "inside.example.com": ["10.0.0.7"], "half.example.com": ["8.8.8.8", "192.168.1.1"], "six.example.com": ["::ffff:127.0.0.1"], "cloud.example.com": ["169.254.169.254"] }, {});
     for (const host of ["inside.example.com", "half.example.com", "six.example.com", "cloud.example.com", "127.0.0.1", "2130706433", "0x7f.1", "[::1]", "[::ffff:10.0.0.1]", "[fd00::1]", "100.64.0.1"]) {
-      expect((await problem(callOut(`https://${host}/`, { typed: true }))).why, host).toBe("private");
+      expect((await problem(callOut(`https://${host}/`))).why, host).toBe("private");
     }
     expect(seen.opened).toEqual([]);
   });
   it("has to be one that can be called", async () => {
     world({}, {});
-    for (const address of ["http://hooks.example.com/", "ftp://hooks.example.com", "hooks.example.com", "https://me:word@hooks.example.com/", "https://hooks.example.com:8443/", "", `https://hooks.example.com/${"x".repeat(2_000)}`]) expect((await problem(callOut(address, { typed: true }))).why, address).toBe("address");
-    expect((await problem(callOut("https://hooks.example.com:8443/", { typed: true }))).message).toContain(":8443");
-    expect((await problem(callOut("https://nobody.example.com/", { typed: true }))).message).toBe("There is no host with this name. Check the address for typing mistakes.");
+    for (const address of ["http://hooks.example.com/", "ftp://hooks.example.com", "hooks.example.com", "https://me:word@hooks.example.com/", "https://hooks.example.com:8443/", "", `https://hooks.example.com/${"x".repeat(2_000)}`]) expect((await problem(callOut(address))).why, address).toBe("address");
+    expect((await problem(callOut("https://hooks.example.com:8443/"))).message).toContain(":8443");
+    expect((await problem(callOut("https://nobody.example.com/"))).message).toBe("There is no host with this name. Check the address for typing mistakes.");
+  });
+  it("can be held to the hosts of one service, wherever its answers lead", async () => {
+    const port = await secure((request, response) => { if (request.url === "/on") response.writeHead(302, { location: "https://nobody.example.com/" }); response.end("here"); });
+    const seen = world({ "hooks.example.com": ["8.8.8.8"], "nobody.example.com": ["8.8.8.8"] }, { "8.8.8.8": port }), hosts = ["hooks.example.com", "*.shop.example.com"];
+    expect((await callOut("https://hooks.example.com/", { hosts })).text()).toBe("here");
+    for (const address of ["https://nobody.example.com/", "https://hooks.example.com.evil.example/", "https://xhooks.example.com/", "https://shop.example.com/", "https://.shop.example.com/", "https://evilshop.example.com/", "http://hooks.example.com/"]) expect((await problem(callOut(address, { hosts }))).why, address).toMatch(/^(other|address)$/);
+    expect(readAddress("https://a.shop.example.com/x", hosts).href).toBe("https://a.shop.example.com/x");
+    expect((await problem(callOut("https://hooks.example.com/on", { hosts, follow: 1 }))).why).toBe("other");
+    expect(seen.asked).toEqual(["hooks.example.com", "hooks.example.com"]);
   });
   it("needs a certificate that is good for its name", async () => {
     let got = 0;
     const serve: RequestListener = (_, response) => { got++; response.end("no"); };
     const other = await secure(serve, certificate(["other.example.com"], { by: authority })), own = await secure(serve, certificate(["hooks.example.com"])), old = await secure(serve, certificate(["hooks.example.com"], { by: authority, days: -1 }));
-    for (const port of [other, own, old]) { world({ "hooks.example.com": ["8.8.8.8"] }, { "8.8.8.8": port }); expect((await problem(callOut("https://hooks.example.com/", { typed: true }))).why).toBe("certificate"); }
+    for (const port of [other, own, old]) { world({ "hooks.example.com": ["8.8.8.8"] }, { "8.8.8.8": port }); expect((await problem(callOut("https://hooks.example.com/"))).why).toBe("certificate"); }
     expect(got).toBe(0);
   });
   it("tries the next address of a host when one does not answer", async () => {
     const port = await secure((_, response) => response.end("here")), seen = world({ "hooks.example.com": ["2606:4700::1111", "1.1.1.1", "8.8.8.8"] }, { "8.8.8.8": port });
-    expect((await callOut("https://hooks.example.com/", { typed: true })).text()).toBe("here");
+    expect((await callOut("https://hooks.example.com/")).text()).toBe("here");
     expect(seen.opened).toEqual(["1.1.1.1 443", "8.8.8.8 443"]);
     world({ "hooks.example.com": ["1.1.1.1"] }, {});
-    expect((await problem(callOut("https://hooks.example.com/", { typed: true }))).why).toBe("silent");
+    expect((await problem(callOut("https://hooks.example.com/"))).why).toBe("silent");
   });
   it("may be on this machine or in its network when somebody runs the install for themselves", async () => {
     many(false);
     const port = await usual((_, response) => response.end("mine"));
-    expect((await callOut(`http://127.0.0.1:${port}/`, { typed: true })).text()).toBe("mine");
+    expect((await callOut(`http://127.0.0.1:${port}/`)).text()).toBe("mine");
   });
 });
 
 describe("what comes back", () => {
   // Both ways to call have to keep the same promises.
-  for (const typed of [true, false]) describe(typed ? "from an address that was typed" : "from a service that is known", () => {
+  for (const typed of [true, false]) describe(typed ? "from an address that was typed" : "from an address of our own", () => {
     const serve = async (listener: RequestListener) => { if (typed) world({ "feed.example.com": ["8.8.8.8"] }, { "8.8.8.8": await secure(listener) }); else { const port = await usual(listener); world({}, {}, { instead: url => (url.origin === "https://feed.example.com" ? `http://127.0.0.1:${port}` : undefined) }); } };
-    const ask = (path = "/", call = {}) => callOut(`https://feed.example.com${path}`, { typed, ...call });
+    const ask = (path = "/", call = {}) => callOut(`https://feed.example.com${path}`, { ours: !typed, ...call });
     it("is unpacked, and has a limit for its size after that", async () => {
       const text = "a".repeat(300_000);
       await serve((request, response) => { const packed = request.url === "/br" ? brotliCompressSync(text) : gzipSync(text); response.writeHead(200, { "content-encoding": request.url === "/br" ? "br" : "gzip" }).end(packed); });
@@ -164,7 +173,7 @@ describe("asking again", () => {
     expect((await problem(callOut("https://api.example.com/", { tries: 3 }))).why).toBe("silent");
     expect(nobody.waited).toHaveLength(2);
     const seen = world({}, {});
-    expect((await problem(callOut("https://nobody.example.com/", { typed: true, tries: 3 }))).why).toBe("unknown");
+    expect((await problem(callOut("https://nobody.example.com/", { tries: 3 }))).why).toBe("unknown");
     expect(seen.waited).toEqual([]);
   });
   it("reads a time as well as a number of seconds", () => {
@@ -176,8 +185,8 @@ describe("asking again", () => {
 it("can be sent to made-up services by a setting, and only for the very same host", async () => {
   const port = await usual((request, response) => response.end(request.url));
   process.env.CALL_INSTEAD = `https://api.example.com=http://127.0.0.1:${port}, https://b.example.com=http://127.0.0.1:1`;
-  expect(await callOut("https://api.example.com/v1/x?y=1", { typed: true })).toMatchObject({ status: 200, address: "https://api.example.com/v1/x?y=1" });
-  expect((await callOut("https://api.example.com/v1/x?y=1")).text()).toBe("/v1/x?y=1");
+  expect(await callOut("https://api.example.com/v1/x?y=1")).toMatchObject({ status: 200, address: "https://api.example.com/v1/x?y=1" });
+  expect((await callOut("https://api.example.com/v1/x?y=1", { ours: true })).text()).toBe("/v1/x?y=1");
   expect(readAddress(" https://example.com/a ").href).toBe("https://example.com/a");
 });
 

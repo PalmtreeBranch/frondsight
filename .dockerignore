@@ -6,6 +6,7 @@
 .env.*
 node_modules
 docs
+packages
 tests
 *.tsbuildinfo
 public/f.js
