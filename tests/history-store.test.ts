@@ -3,7 +3,6 @@ import type { Site } from "../lib/core/sites.ts";
 import { ruleFor } from "../lib/ingest/channel.ts";
 import { FILES, ROWS, SOURCES } from "./history-example.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
-import { TABLES } from "./history-tables.ts";
 import { zipOf } from "./zip.ts";
 
 const { placeOf } = await import("../lib/history/clean.ts"), { rowText } = await import("../lib/history/csv.ts"), { openFiles } = await import("../lib/history/files.ts"), { lookThrough } = await import("../lib/history/look.ts"), { piecesOf } = await import("../lib/history/pieces.ts"), { planOf } = await import("../lib/history/plan.ts");
@@ -12,7 +11,7 @@ type Days = import("../lib/history/rows.ts").Days;
 
 const NOW = new Date("2026-12-23T12:00:00Z"), HEAD = rowText([...COLUMNS, "channel", "rest"]);
 let site: Site;
-beforeAll(async () => { await reset(); await sql(TABLES); });
+beforeAll(async () => { await reset(); });
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["example.com"] }); });
 afterAll(stop);
 
@@ -39,7 +38,7 @@ describe("an import", () => {
     expect(said).toEqual(['{"first":"2026-11-04","visits":2,"again":null}']);
     expect(end).toMatchObject({ days: [["2026-11-01", "2026-11-03"]], lost: [] });
     expect(plain(await rowsOf())).toEqual([...ROWS, ...SOURCES].map(row => JSON.stringify(row)).sort());
-    expect(await sql("select source, first_day, last_day, days, ready, rows, created_by, file_name, secret_enc, state from frondsight.imports")).toEqual([{ source: "plausible", first_day: "2026-11-01", last_day: "2026-11-03", days: "{[2026-11-01,2026-11-04)}", ready: true, rows: 83, created_by: by, file_name: null, secret_enc: null, state: { wants: [["2026-11-01", "2026-11-03"]] } }]);
+    expect(await sql("select source, first_day, last_day, days, ready, rows, created_by, secret_enc, state from frondsight.imports")).toEqual([{ source: "plausible", first_day: "2026-11-01", last_day: "2026-11-03", days: "{[2026-11-01,2026-11-04)}", ready: true, rows: 83, created_by: by, secret_enc: null, state: { wants: [["2026-11-01", "2026-11-03"]] } }]);
     expect(await store.listImports(site)).toMatchObject([{ id: end!.id, name: "Plausible", status: "ready", days: [["2026-11-01", "2026-11-03"]], rows: 83, byKey: false, done: null, notes: [] }]);
     expect(await store.takeBack(site, end!.id)).toBe(true);
     expect(await sql("select (select count(*) from frondsight.imports) + (select count(*) from frondsight.imported) as n")).toEqual([{ n: 0 }]);

@@ -89,6 +89,7 @@ describe("costs that stop coming", () => {
   });
   it("waits for nothing while the workspace takes nothing in", async () => {
     undo.push(hostedOn({ SMTP_URL: box.url })); const [on, off] = [await workspaceIn("active"), await workspaceIn("ended", { ended_at: new Date(Date.now() - 20 * DAY) })];
+    for (const workspace of [on, off]) await makeMember("jo@example.com", "admin", workspace);
     site = await makeSite("h1", { workspace_id: on, name: "Acme", alert_emails: ["jo@example.com"] }); const closed = await makeSite("h2", { workspace_id: off, name: "Other", alert_emails: ["jo@example.com"] });
     for (const id of ["h1", "h2"]) for (const n of [18, 19, 20, 21, 22, 23, 24]) { if (n < 21) await came("google", day(n, "04:00:00Z"), id); await daily(id)(day(n), { site: id === "h1" ? site : closed }); }
     expect(told()).toEqual(["Acme: Costs of Google Ads have stopped"]);

@@ -6,7 +6,6 @@ import type { Came } from "../lib/history/origins.ts";
 import type { FunnelDraft } from "../lib/query/funnels.ts";
 import { makeSite, reset, sql, stop } from "./helpers.ts";
 import { datafastWorld, dayAfter, sumsBy, visitsFor, world, type Asked, type Buyer, type DatafastWorld, type Said } from "./history-services.ts";
-import { TABLES } from "./history-tables.ts";
 
 const { colorNear, customersOf, setUpOf, visitorIn, visitorKey } = await import("../lib/history/moving.ts"), { goOn, lookByKey, startReading } = await import("../lib/history/keys.ts"), store = await import("../lib/history/store.ts"), { setAttribution } = await import("../lib/ingest/origin.ts"), { readAim } = await import("../lib/aim.ts"), { parseFunnel } = await import("../lib/query/funnels.ts");
 
@@ -14,7 +13,7 @@ const NOW = new Date("2026-11-11T09:00:00Z"), WEBSITE = "665f0b3c4d2e1a001234567
 /** Where the customers wait for their payments, as the page that brings them would make it. */
 const BROUGHT = "create table if not exists frondsight.brought_try (site_id text not null, key text not null, origin jsonb, first_seen date, primary key (site_id, key))";
 let site: Site, end: (() => Promise<void>) | undefined, asked: Asked[];
-beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); await sql(TABLES); await sql(BROUGHT); });
+beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); await sql(BROUGHT); });
 beforeEach(async () => { await reset(); await sql("delete from frondsight.brought_try"); site = await makeSite("s1", { hostnames: ["example.com"], timezone: "America/New_York", signup_event: "signup" }); });
 afterEach(async () => { vi.restoreAllMocks(); await end?.(); end = undefined; });
 afterAll(async () => { await sql("drop table frondsight.brought_try"); await stop(); });

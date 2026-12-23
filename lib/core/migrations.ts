@@ -989,4 +989,18 @@ create table frondsight.usage_sites (
 );
 `,
   },
+  {
+    id: "013_notes_and_imports",
+    sql: /* sql */ `
+-- When something was asked for notes, when it last answered, and how far it is. word: what in a post was looked for. link_id: the tagged link of a post.
+alter table frondsight.note_sources add column asked_at timestamptz, add column ok_at timestamptz, add column error text, add column state jsonb not null default '{}';
+alter table frondsight.notes add column link_id uuid references frondsight.links(id) on delete set null, add column word text;
+-- Finds a post on all sites when it is gone.
+create index notes_links on frondsight.notes (link collate "C") where link is not null;
+-- days: which ones count from this import, and null means all of them. rows: how much room it takes up. secret_enc: the sealed key while something is read with it.
+-- The name of a file is not kept, because people put names into it.
+alter table frondsight.imports add column days datemultirange, add column rows integer not null default 0, add column timezone text,
+  add column secret_enc text, add column state jsonb not null default '{}', add column error text, drop column file_name;
+`,
+  },
 ];

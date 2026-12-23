@@ -3,13 +3,12 @@ import type { Site } from "../lib/core/sites.ts";
 import type { Import } from "../lib/history/store.ts";
 import { hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { datafastWorld, visitsFor, world, type Asked, type Said } from "./history-services.ts";
-import { TABLES } from "./history-tables.ts";
 
 const { importChore, newsOf } = await import("../lib/history/chore.ts"), { goOn, lookByKey, startReading } = await import("../lib/history/keys.ts"), { rowText } = await import("../lib/history/csv.ts"), { COLUMNS } = await import("../lib/history/rows.ts"), store = await import("../lib/history/store.ts");
 
 const visits = visitsFor("2026-09-20", 12), given = { key: "dft" + "_abcdefgh12345678", website: "665f0b3c4d2e1a0012345678" };
 let site: Site, end: (() => Promise<void>) | undefined, asked: Asked[], told: [site: string, key: string, news: { subject: string; lines: string[]; go: string }][];
-beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); await sql(TABLES); });
+beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); });
 beforeEach(async () => { await reset(); told = []; site = await makeSite("s1", { name: "Acme shop", hostnames: ["example.com"] }); });
 afterEach(async () => { vi.restoreAllMocks(); await end?.(); end = undefined; });
 afterAll(stop);

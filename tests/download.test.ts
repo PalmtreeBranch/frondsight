@@ -98,7 +98,7 @@ describe("what is in the files", () => {
     settings: ["slack_webhook_enc", "stripe_secret_enc", "workspace_id", "closed_at", "delete_after", "unsorted_at", "setup_hidden", "last_weekly_on", "last_monthly_on", "summaries_ended_at", "shield_since", "shield_until"],
     databases: ["address_enc", "url_env", "last_started_at", "last_ok_at", "last_error", "warnings", "version", "full_at", "wanted_at"], sent_alerts: ["dedupe", "attempts", "last_error", "tried_at"],
     // People, and places with a secret.
-    alerts: ["to_whom"], notes: ["member_id"], note_sources: ["secret_enc", "created_by"], imports: ["created_by"], segments: ["created_by"],
+    alerts: ["to_whom"], notes: ["member_id"], note_sources: ["secret_enc", "created_by", "state"], imports: ["secret_enc", "created_by", "state"], segments: ["created_by"],
   };
   const tableOf = (file: string) => (file === "settings" ? "sites" : FILLED[file][0]);
   it("is every table that belongs to a site, and every column of it", async () => {

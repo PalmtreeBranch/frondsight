@@ -4,7 +4,6 @@ import type { Filters } from "../lib/query/filters.ts";
 import { resolveRange, type Bucket } from "../lib/query/range.ts";
 import { BY_WEEK, CASES, FILES, FROM_NOON_TO_NOON } from "./history-example.ts";
 import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
-import { TABLES } from "./history-tables.ts";
 import { zipOf } from "./zip.ts";
 
 const { openFiles } = await import("../lib/history/files.ts"), { bringIn, takeBack } = await import("../lib/history/store.ts"), { Params } = await import("../lib/core/db.ts");
@@ -13,7 +12,7 @@ type ListKey = import("../lib/history/read.ts").ListKey;
 
 const NOW = at("2026-12-23T12:00:00Z"), ZONE = "Europe/Stockholm", range = resolveRange({ from: "2026-11-01", to: "2026-11-05" }, ZONE, NOW);
 let site: Site;
-beforeAll(async () => { await reset(); await sql(TABLES); });
+beforeAll(async () => { await reset(); });
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["example.com"] }); });
 afterAll(stop);
 const example = async () => bringIn(site, await openFiles([{ name: "export.zip", blob: zipOf(FILES) }]), { now: NOW, choice: { to: "2026-11-03" } });

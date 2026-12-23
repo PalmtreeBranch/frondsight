@@ -273,7 +273,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules chores former_sources funnels leases links migrations notices source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates source_cursors sources stripe_connections usage".split(" ");
+/** Tables that are written only by code that nothing calls yet: no page, no address and no work in the background. The test makes sure of that. Whoever puts such a feature to use names the table in the text, and moves it up. */
+const WAITING = "hooks imported imports mail_stops note_sources notes outside outside_answers push_devices seen_hosts".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.city sessions.hostname sessions.lat sessions.lon sessions.region sites.keep_totals sites.own_accounts sites.single_visits spend.was workspaces.owner_id".split(" ");
 
@@ -288,8 +290,19 @@ test("every table is told about, and every column of those that keep something a
   expect(["sessions", "events", "members"].filter(table => !written(table)), "This test no longer sees how the code writes into a table.").toEqual([]);
   const tables = await sql<{ name: string; columns: string[] }>("select table_name as name, array_agg(column_name::text order by ordinal_position) as columns from information_schema.columns where table_schema = 'frondsight' group by 1");
   const there = tables.map(table => table.name), known = [...Object.keys(TOLD), ...NOBODY];
-  expect({ added: there.filter(name => !known.includes(name) && written(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
+  expect({ added: there.filter(name => !known.includes(name) && !WAITING.includes(name) && written(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
   for (const [name, [text, words]] of Object.entries(TOLD)) expect(plainText(legalText(text)!), name).toContain(words);
+  // From everything that runs by itself or that somebody can open, along all imports.
+  const root = new URL("..", import.meta.url), reached = new Map<string, string>(), follow = (file: string) => {
+    if (reached.has(file)) return;
+    const text = readFileSync(new URL(file, root), "utf8"); reached.set(file, text);
+    for (const [, from] of text.matchAll(/(?:from|import)\s*\(?\s*"([.@][^"]+)"/g)) { const url = from.startsWith("@/") ? new URL(from.slice(2), root) : new URL(from, new URL(file, root)); if (/\.tsx?$/.test(url.pathname) && existsSync(url)) follow(url.pathname.slice(root.pathname.length)); }
+  };
+  for (const dir of ["app", "scripts"]) for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(file)) follow(`${dir}/${file}`);
+  for (const file of ["instrumentation.ts", "proxy.ts"]) if (existsSync(new URL(file, root))) follow(file);
+  expect(reached.has("lib/core/scheduler.ts"), "This test no longer finds its way through the code.").toBe(true);
+  const inUse = [...reached].filter(([file]) => !["migrations.ts", "chores/tidy.ts", "removals.ts"].some(end => file.endsWith(end))).map(([, text]) => text);
+  expect(WAITING.filter(table => inUse.some(text => new RegExp(`(?:insert into|update) frondsight\\.${table}\\b`).test(text))), "Something writes into these tables now. Say in the texts what they keep, and move them up.").toEqual([]);
   const added = tables.flatMap(({ name, columns }) => (TOLD[name] ? columns.filter(column => !TOLD[name][2].split(" ").includes(column) && named(name, column)).map(column => `${name}.${column}`) : [])).filter(column => !NOT_YET.includes(column));
   expect(added, "These columns are new. If one keeps something about people, the words that stand here for its table have to name it, in lib/legal. Then write it down here.").toEqual([]);
 });

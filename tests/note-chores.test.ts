@@ -5,7 +5,6 @@ import type { By } from "../lib/reports/types.ts";
 import { memberView } from "../lib/share/view.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { called, calledAt, closeWorld, freshWorld, hosts, openWorld, runChore } from "./note-servers.ts";
-import { noteTables } from "./note-tables.ts";
 
 const { noteChores } = await import("../lib/chores/notes.ts");
 const { postBehind } = await import("../lib/notes/post.ts");
@@ -16,7 +15,7 @@ const { forgetSite } = await import("../lib/core/sites.ts");
 
 const [feeds, words, gone, newSites] = noteChores, member = memberView("editor"), app: By = { kind: "app", id: "a1", name: "Assistant" }, HOUR = 3_600_000, DAY = 24 * HOUR;
 let site: Site, person: By;
-beforeAll(async () => { await noteTables(); await openWorld(); });
+beforeAll(async () => { await openWorld(); });
 beforeEach(async () => { await reset(); freshWorld(); for (const id of ["s1", "s2", "s3"]) forgetKept(id); site = await makeSite("s1", { hostnames: ["example.com"] }); const { id, email } = await makeMember(); person = { kind: "member", id, name: email }; });
 afterAll(async () => { await closeWorld(); await stop(); });
 

@@ -2,13 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Site } from "../lib/core/sites.ts";
 import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { datafastWorld, dayAfter, sumsBy, visitsFor, world, type Asked, type DatafastWorld, type Said, type Sums, type Visit } from "./history-services.ts";
-import { TABLES } from "./history-tables.ts";
 
 const { datafast } = await import("../lib/history/datafast.ts"), { goOn, lookByKey, newKey, startReading } = await import("../lib/history/keys.ts"), { planOf, planText } = await import("../lib/history/plan.ts"), store = await import("../lib/history/store.ts");
 
 const NOW = new Date("2026-11-11T09:00:00Z"), KEY = "dft" + "_abcdefgh12345678", WEBSITE = "665f0b3c4d2e1a0012345678", given = { key: KEY, website: WEBSITE };
 let site: Site, end: (() => Promise<void>) | undefined;
-beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); await sql(TABLES); });
+beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); });
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["example.com"], timezone: "America/New_York" }); });
 afterEach(async () => { vi.useRealTimers(); await end?.(); end = undefined; });
 afterAll(stop);

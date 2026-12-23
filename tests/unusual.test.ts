@@ -4,7 +4,6 @@ import type { By } from "../lib/reports/types.ts";
 import type { Note } from "../lib/notes/types.ts";
 import { keyView, memberView, shareView } from "../lib/share/view.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
-import { noteTables } from "./note-tables.ts";
 
 const { DAYS_BEFORE, judge, unusual } = await import("../lib/query/unusual.ts");
 const { marks } = await import("../lib/query/marks.ts");
@@ -17,7 +16,6 @@ const { forgetKept } = await import("../lib/core/kept.ts");
 
 const member = memberView("editor"), key: By = { kind: "key", id: "k1", name: "Build" }, ZONE = "Europe/Stockholm";
 let site: Site;
-beforeAll(noteTables);
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["example.com"] }); for (const id of ["s1", "s2"]) forgetKept(id); });
 afterAll(stop);
 

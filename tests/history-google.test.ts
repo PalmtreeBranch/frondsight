@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { Site } from "../lib/core/sites.ts";
 import { makeSite, reset, sql, stop } from "./helpers.ts";
 import { googleWorld, RFC_KEY, sumsBy, visitsFor, world, type Asked, type GoogleWorld, type Said, type Sums, type Visit } from "./history-services.ts";
-import { TABLES } from "./history-tables.ts";
 
 const { assertionOf, google } = await import("../lib/history/google.ts"), { goOn, lookByKey, newKey, startReading } = await import("../lib/history/keys.ts"), { planOf, planText } = await import("../lib/history/plan.ts"), store = await import("../lib/history/store.ts");
 
@@ -13,7 +12,7 @@ const file = (more: object = {}) => JSON.stringify({ type: "service_account", pr
 const given = { key: file(), website: PROPERTY };
 
 let site: Site, end: (() => Promise<void>) | undefined;
-beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); await sql(TABLES); });
+beforeAll(async () => { process.env.APP_SECRET = "a secret for the tests of imports by key"; await reset(); });
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["example.com"] }); });
 afterEach(async () => { await end?.(); end = undefined; });
 afterAll(stop);

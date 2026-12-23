@@ -7,7 +7,6 @@ import type { Found } from "../lib/notes/types.ts";
 import { memberView } from "../lib/share/view.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { called, calledAt, closeWorld, freshWorld, hosts, openWorld } from "./note-servers.ts";
-import { noteTables } from "./note-tables.ts";
 
 const { fromGitHub, fromGitLab } = await import("../lib/notes/sources/code.ts");
 const { bodyOf, fromMessage } = await import("../lib/notes/sources/received.ts");
@@ -23,7 +22,7 @@ const { limits } = await import("../lib/ingest/ratelimit.ts");
 
 const ALL = { commits: true, releases: true, deployments: true, only: [] as string[] }, now = new Date("2026-12-23T12:00:00Z"), member = memberView("editor");
 let site: Site, person: By;
-beforeAll(async () => { await noteTables(); await openWorld(); });
+beforeAll(async () => { await openWorld(); });
 beforeEach(async () => { await reset(); freshWorld(); site = await makeSite("s1", { hostnames: ["example.com", "www.example.com", "docs.example.com"] }); const { id, email } = await makeMember(); person = { kind: "member", id, name: email }; });
 afterAll(async () => { await closeWorld(); await stop(); });
 

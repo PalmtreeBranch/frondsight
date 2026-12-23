@@ -4,7 +4,6 @@ import type { Site } from "../lib/core/sites.ts";
 import type { By } from "../lib/reports/types.ts";
 import { keyView, memberView, shareView } from "../lib/share/view.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
-import { noteTables } from "./note-tables.ts";
 
 const { isFrom, linkIsPersonal, linkOf, serviceFor, SERVICES, serviceOf, titleOf } = await import("../lib/notes/links.ts");
 const { guarded, holdsWord, instant, line, plain, subject, typeOf } = await import("../lib/notes/texts.ts");
@@ -28,7 +27,6 @@ async function atOnce<T>(...runs: (() => Promise<T>)[]): Promise<T[]> {
   return all;
 }
 
-beforeAll(noteTables);
 beforeEach(async () => {
   await reset();
   site = await makeSite("s1", { hostnames: ["example.com"] });
