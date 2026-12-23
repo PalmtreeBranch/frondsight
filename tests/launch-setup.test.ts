@@ -1,11 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
+import { newPassword } from "../lib/accounts/password.ts";
 import { openStorage, type MadeUpStorage } from "./bucket.ts";
 import { certificate } from "./certificates.ts";
 import { FakeBilling } from "./fake-billing.ts";
-import { hostedOn, reset } from "./helpers.ts";
+import { from, hostedOn, reset, sql } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import type { Lines } from "./nameserver.ts";
 import { CTRL_C, openPad, type Pad, type Talk } from "./pad.ts";
@@ -66,12 +67,34 @@ describe("the way through all of it", () => {
     const signing = pad.value("BILLING_STRIPE_WEBHOOK_SECRET"); expect(signing).toMatch(/^whsec_/); expect(stripe.endpoints.size).toBe(1);
     expect(pad.rig.containers.find(({ part }) => part === "web")!.env.BILLING_STRIPE_WEBHOOK_SECRET).toBe(signing);
     expect(said).toContain("Comparing what stands at Stripe with what is sold here."); expect(said).toContain("[ ] STRIPE HAS A KEY FOR TESTS, SO NOBODY PAYS WITH REAL MONEY.");
-    expect(said).toContain("[x] A mail arrived, as you said on "); expect(said).toMatch(/\[ \] No copy of \.env lies away from this server.* \.\/service\.sh copy\n/); expect(said).toMatch(/Not ready yet\. \d+ points are open\.\n\nThis shows the list again/);
+    expect(said).toContain("[x] A mail arrived, as you said on "); expect(said).toMatch(/\[ \] No copy of \.env lies away from this server.* \.\/service\.sh copy\n/); expect(said).toMatch(/Not ready yet\. \d+ points are open\.\nStrangers cannot sign up meanwhile\.\n\nThis shows the list again/);
     // Neither on the screen, nor in the list of what runs, nor in what is remembered.
     const secrets = [KEY, SECRET, PASSWORD, encodeURIComponent(PASSWORD), TEST, signing, ...["APP_SECRET", "POSTGRES_PASSWORD", "BACKUP_KEY"].map(pad.value)], programs = pad.programs().join("\n"), noted = readFileSync(join(pad.folder, "confirmed"), "utf8");
     for (const secret of secrets) for (const [where, text] of Object.entries({ said, programs, noted })) expect(text.includes(secret), `${secret} in ${where}`).toBe(false);
     expect(statSync(join(pad.folder, ".env")).mode & 0o777).toBe(0o600); expect(statSync(join(pad.folder, "confirmed")).mode & 0o777).toBe(0o600); expect(readdirSync(pad.folder).filter(name => name.includes(".new"))).toEqual([]);
-  }, 60_000);
+  }, 120_000);
+
+  it("ends with an account for whoever sits there, and with a site for the public pages", async () => {
+    pad.rig.fine = pad.rig.front = true; pad.env = whole({ SIGNUP: "off" }); let token = "";
+    const mail: Talk = [[/^To which address should a mail go now/, "me@example.com"], [/^Has it arrived\?/, "yes"]], open = /^Open it on your own computer and choose a password/;
+    // They open the link in a browser of their own, and then press Enter here.
+    const choose = (program: ChildProcess, said: string) => { token = [...said.matchAll(/^ {2}https:\/\/stats\.example\.com\/reset\?token=(\S+)$/gm)].at(-1)![1]; void newPassword({ token, password: "correct horse battery", headers: from() }).then(() => program.stdin!.write("\n")); };
+    const later = await pad.run(["setup"], [...mail, [/^The email address that you want to sign in with\. Take one that only you read\.$/, ""]]);
+    expect(later.code, later.said).toBe(0); expect(later.said).toContain("\nLater: ./service.sh account you@example.com\n"); expect(later.said).toContain("[ ] You cannot sign in yourself yet. This makes your own account, or a new link for it: ./service.sh account you@example.com\n");
+    // Somebody made it by hand meanwhile. The address stands there already, and it was typed wrong.
+    expect((await pad.run(["account", "jo@exampel.com"])).code).toBe(0);
+    const { said, code } = await pad.run(["setup"], [[/^The email address.*\[jo@exampel\.com\]$/, ""], [open, "change"], [/\[jo@exampel\.com\]$/, "Jo@example.com"], [open, ""], [open, choose], [/^The service can count the visits to its own public pages.* Shall it count them\? \[no\]$/, "yes"]]);
+    expect(code, said).toBe(0); expect(said).toContain("Nobody has chosen a password for Jo@example.com yet."); expect(said).toContain("jo@example.com is now an admin of Acme AB, your own workspace, in place of jo@exampel.com, who never signed in.\nChoose the password here.");
+    expect(said.match(/jo@example\.com can sign in to Acme AB, your own workspace\./g)).toHaveLength(2); expect(said).toContain("[x] jo@example.com can sign in to Acme AB, your own workspace.\n");
+    expect(await sql("select m.email, m.password_hash is not null as password, w.name, s.id as site, s.hostnames from frondsight.members m join frondsight.workspace_members p on p.member_id = m.id join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id")).toEqual([{ email: "jo@example.com", password: true, name: "Acme AB", site: pad.value("OWN_SITE"), hostnames: [NAME] }]);
+    // The service counts the visits already, and nobody can come in yet who was not asked for.
+    expect(pad.rig.containers.find(({ part }) => part === "web")!.env.OWN_SITE).toBe(pad.value("OWN_SITE")); expect(said).toMatch(/Not ready yet\. \d+ points are open\.\nStrangers cannot sign up meanwhile\.\n\nThis shows the list again/);
+    expect(pad.programs().join("\n")).not.toContain(token);
+    // Another time there is nothing left to ask. A no to the question about the visits is only remembered.
+    const again = await pad.run(["setup"]); expect(again.code, again.said).toBe(0); expect(again.said).toContain("Your own account\n\njo@example.com can sign in to Acme AB, your own workspace.\n"); expect(again.said).not.toMatch(/^> /m); expect(again.said).not.toContain("Starting the service.");
+    pad.env = pad.env.replace(/^OWN_SITE=.*$/m, "OWN_SITE="); await pad.run(["start"]); const before = pad.env;
+    const no = await pad.run(["setup"], [[/^The service can count the visits/, ""]]); expect(no.said).toContain("\nLater: ./service.sh own-site\n"); expect(no.said).not.toContain("Starting the service."); expect(pad.env).toBe(before); expect((await pad.run(["setup"])).said).not.toMatch(/^> /m);
+  }, 120_000);
 
   it("goes on where it stopped, whatever stopped it", async () => {
     pad.names.lines = { ...MAIL, ...HERE };
@@ -82,14 +105,14 @@ describe("the way through all of it", () => {
     expect(second.code).toBe(129); expect(second.said).toContain("stats.example.com leads to this server"); expect(pad.value("BACKUP_S3_KEY")).toBe(KEY);
     const third = await pad.run(["setup"], [[/^The address of the storage/, ""], [/\[eu-1\]$/, ""], [/\[backups\]$/, ""], [/^The key\. .*\[there already, Enter keeps it\]$/, ""], [/^The secret that belongs to the key\.$/, SECRET]]);
     expect(third.said).toContain('A small file was written into the bucket "backups", read, listed and deleted.'); expect(third.said).toContain("3 of 5. Mail"); expect(third.said).not.toContain(KEY);
-  }, 60_000);
+  }, 120_000);
 
   it("leaves a question open after three wrong answers, and takes nothing of them", async () => {
     const { said } = await pad.run(["setup"], [[/^The address of the service/, "203.0.113.9"], [/^The address of the service/, "räksmörgås.example"], [/^The address of the service/, "stats"], [/^The address of the storage/, "https://S3.EU-1.example.com/acme-backups/x"], [/\[eu-1\]$/, ""], [/^The name of the bucket\. \[acme-backups\]$/, "a b"], [/^The name of the bucket/, "a/b"], [/^The name of the bucket/, "'ab'"]]);
     expect(said).toContain("This is a number, and the service needs a name."); expect(said).toContain("starts with xn--"); expect(said).toContain("One looks like stats.example.com.");
     expect(said.match(/That was the third time, so this stays open for now\./g)).toHaveLength(2); expect(said).toContain("Go on with it at any time: ./service.sh setup address"); expect(said).toContain("Go on with it at any time: ./service.sh setup storage");
     expect([pad.value("DOMAIN"), pad.value("BACKUP_S3_ENDPOINT"), pad.value("BACKUP_S3_BUCKET")]).toEqual(["", "s3.eu-1.example.com", ""]);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe("one part of it", () => {
@@ -112,7 +135,7 @@ describe("one part of it", () => {
     storage.buckets.open = { files: new Map(), open: ["read", "list"], versions: false };
     const open = await pad.run(["setup", "storage"], [[/^The address of the storage/, ""], [/\[eu-1\]$/, ""], [/\[backups\]$/, "open"], [/^The key\./, ""], [/^The secret/, ""], [/^Enter tries again/, "later"]]);
     expect(open.said).toMatch(/[Ee]verybody/); expect(pad.value("BACKUP_S3_BUCKET")).toBe("");
-  }, 60_000);
+  }, 120_000);
 
   it("finds the way that the mail server wants, and says why it was refused", async () => {
     box.instead = line => (/^AUTH/.test(line) ? "535 5.7.8 wrong" : undefined);
@@ -123,7 +146,7 @@ describe("one part of it", () => {
     const turned = await pad.run(["setup", "mail"], [[/\[smtp\.example\.com\]$/, ""], [/^Its port/, ""], [/\[acme\]$/, ""], [/^The password.*\[there already, Enter keeps it\]$/, ""], [/\[hello@example\.com\]$/, ""], [/\[FrondSight\]$/, ""], [/\[support@example\.com\]$/, ""], [/^Has it arrived\?/, "no"], [/^Enter tries again/, "later"]]);
     expect(turned.said).toContain("It was changed to that, and is tried once more."); expect(pad.value("SMTP_URL")).toBe(`smtp://acme:${encodeURIComponent(PASSWORD).replace("'", "%27")}@smtp.example.com:${port()}?requireTLS=true`); expect(box.letters.at(-1)!.to).toEqual(["support@example.com"]);
     expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).not.toMatch(/^mail /m);
-  }, 60_000);
+  }, 120_000);
 
   it("goes back to the answers that the service runs with, when the new ones do not work", async () => {
     pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole();
@@ -135,14 +158,14 @@ describe("one part of it", () => {
     const broken = await pad.run(["setup", "storage"], wrong); expect(broken.said).toContain("The answers of before are in .env again."); expect(pad.env).toBe(before);
     const kept = await pad.run(["setup", "storage"], [...wrong, [/^Enter tries again/, "later"], [/^The service runs with the answers of before/, "new"], [/^The service takes this over when it starts again\. Do that now\? \[yes\]$/, "no"]]);
     expect(pad.value("BACKUP_S3_SECRET")).toBe("another"); expect(kept.said).toContain("Later: ./service.sh start");
-  }, 60_000);
+  }, 120_000);
 
   it("takes the customers of the key for tests out when the live one comes", async () => {
     pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole({ BILLING_STRIPE_KEY: TEST, BILLING_STRIPE_WEBHOOK_SECRET: "whsec_" + "ofTheTests" });
     await pad.run(["start"]); pad.rig.billing = 3; stripe.key = LIVE;
     const { said } = await pad.run(["setup", "stripe"], [[/^The key, or none\. \[there already, Enter keeps it\]$/, LIVE], [/^Who takes care of VAT/, ""], [/^The service takes this over when it starts again/, ""], [/^The key for tests left 3 of its customers here/, ""], [/^Stripe needs the plans/, ""]]);
     expect(said).toContain("people pay with real money"); expect(pad.rig.billing).toBe(0); expect(pad.value("BILLING_STRIPE_WEBHOOK_SECRET")).not.toBe("whsec_" + "ofTheTests"); expect(said).not.toContain("KEY FOR TESTS, SO"); expect(said).not.toContain(LIVE);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe("--check", () => {
@@ -152,14 +175,14 @@ describe("--check", () => {
     const { said, code } = await pad.run(["setup", "--check"]);
     expect(code, said).toBe(0); expect(said).toMatch(/What can be tried from here is right\.\n$/); expect(pad.env).toBe(before); expect(box.letters).toEqual([]); expect(existsSync(join(pad.folder, "confirmed"))).toBe(false);
     for (const secret of [KEY, SECRET, PASSWORD, encodeURIComponent(PASSWORD), "a".repeat(64)]) expect(said).not.toContain(secret);
-  }, 60_000);
+  }, 120_000);
   it("ends with an error when something is wrong, and says how it has to be", async () => {
     pad.env = whole({ OPERATOR_LAW: "", BACKUP_S3_REGION: "eu-9" }); const before = pad.env;
     const { said, code } = await pad.run(["setup", "--check"]);
     expect(code).toBe(1); expect(pad.env).toBe(before); expect(said).toContain("does not lead to this server yet"); expect(said).toContain("In .env it has to be: BACKUP_S3_REGION=eu-1"); expect(said).toContain("Not set yet: OPERATOR_LAW");
     expect(said).toMatch(/Something is not right\. The lines above say what, and this asks for it again: \.\/service\.sh setup address\n$/);
     expect((await pad.run(["setup", "storage", "--check"])).code).toBe(1); pad.env = whole(); expect((await pad.run(["setup", "storage", "--check"])).code).toBe(0);
-  }, 60_000);
+  }, 120_000);
 });
 
 suite.skipIf(!/util-linux/.test(spawnSync("script", ["--version"], { encoding: "utf8" }).stdout ?? ""))("on a terminal", () => {

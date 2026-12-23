@@ -14,6 +14,7 @@ HELP='The service on this server:
                               A part is address, storage, mail, company or stripe.
   setup --check               Tries everything that is set, and changes nothing. This is for when something does not work.
   ready [--check]             What is still missing before the first customer, and what to do about it.
+  signup on|off               Lets strangers sign up, or keeps them out. Whoever has an account gets in either way.
   copy                        Shows how to get a copy of .env, and remembers that you have it.
   start                       Starts what lies here, also after a change in .env.
   update [all]                Puts in what lies here, after git pull. No page view is lost. With "all" also new versions of the
@@ -130,7 +131,8 @@ start() {
   compose exec -T web node -e 'fetch(process.env.PUBLIC_URL + "/api/health", { signal: AbortSignal.timeout(20_000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' ||
     say "" "But https://$(value DOMAIN) does not answer yet. The first certificate takes a minute. If it stays like this, does the domain point at this server, and are ports 80 and 443 open? This says more: docker compose logs caddy"
   missing=$(once web node -e 'import("./lib/operator.ts").then(({ hostedProblems }) => hostedProblems().forEach(problem => console.log(`  ${problem}`)))')
-  [ -z "$missing" ] || say "" "Nobody can sign up yet. In $PWD/.env:" "$missing" "This asks for all of it: ./service.sh setup" "After a change by hand: ./service.sh start"
+  if [ -n "$missing" ]; then say "" "Nobody can sign up yet. In $PWD/.env:" "$missing" "This asks for all of it: ./service.sh setup" "After a change by hand: ./service.sh start"; elif shut; then tell "" "$CLOSED"; fi
+  app account >/dev/null 2>&1 || tell "" "$OUTSIDE"
   remind
 }
 
@@ -381,7 +383,7 @@ views() {
 case "${1:-}" in
   "") say "$HELP"; if [ -f .env ]; then say ""; begin; app; fi ;;
   start | back | status | copy | prepare | views) "$1" ;;
-  setup | ready | update | restore | rehearse) "$@" ;;
+  setup | ready | signup | update | restore | rehearse) "$@" ;;
   backup) begin; compose exec -T -e PGBACKREST_LOG_LEVEL_CONSOLE=warn backup backup now "${2:-incr}" && say "The backup is in the storage." ;;
   *) begin; run "$@" ;;
 esac

@@ -51,14 +51,16 @@ store() {
 
 # What is said, as wide as the window. What begins with two spaces is there to be copied, so it stays on one line.
 tell() {
-  local line wide=''
+  local line wide='' gap
   # Inside of $( ) the first file is not the window any more.
   if [ -t 1 ]; then { wide=$(stty size <&4 2>/dev/null) || wide=''; } 4>&1; fi
   wide=${wide##* } wide=${wide:-0}
   ((wide <= 100)) || wide=100
   for line; do
+    # What stands behind a box stays behind it.
+    case "$line" in "[x] "* | "[ ] "*) gap='    ' ;; *) gap='' ;; esac
     # A command that is torn apart would be copied by halves.
-    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z]+)( (address|storage|mail|company|stripe|check|--check)\b)?/\1\x01\2\x01\4/g; s/\x01([^a-z-]|$)/\1/g' <<<"$line" | fold -s -w $((wide - 1)) | tr '\001' ' '
+    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z-]+) (address|storage|mail|company|stripe|check|--check|on|off|[^ ]+@[^ ]+)\b/\1\x01\2\x01\3/g; s/(\.\/service\.sh) ([a-z-]+)/\1\x01\2/g' <<<"$line" | fold -s -w $((wide - 1 - ${#gap})) | sed "2,\$s/^/$gap/" | tr '\001' ' '
     else printf '%s\n' "$line"; fi
   done
 }
@@ -548,11 +550,14 @@ finish() {
     tell "" "Looking again whether the name leads here."
     if address_look; then left=${left/ address / }; else tell "" "The service runs, and nobody can open it before the name leads here. Then this goes on: ./service.sh setup"; fi
   fi
-  if [[ "$1" =~ ^(all|address)$ && "$left" != *" address "* ]]; then opened || true; fi
+  if [[ "$1" =~ ^(all|address)$ && "$left" != *" address "* ]] && opened && [ "$1" = all ] && myself; then pages; fi
   if [[ "$1" =~ ^(all|stripe)$ && "$left" != *" stripe "* ]] && [ -n "$(value BILLING_STRIPE_KEY)" ] && ! none BILLING_STRIPE_KEY; then plans || true; fi
   # In the way through all of them it stands in the list that comes now.
   if [ "$1" = stripe ] && [ "$(side "$(value BILLING_STRIPE_KEY)")" = test ]; then tell "" "THIS IS A KEY FOR TESTS, SO NOBODY PAYS WITH REAL MONEY. When everything works, take the live one with the same command."; fi
-  if [ "$1" = all ]; then tell "" ""; ready --check || tell "" "This shows the list again, and asks for what only you can know: ./service.sh ready"; fi
+  if [ "$1" = all ]; then
+    current || launch || true
+    tell "" ""; ready --check || tell "" "This shows the list again, and asks for what only you can know: ./service.sh ready"
+  fi
   remind
 }
 # Caddy tries less and less often to get a certificate for a name that led nowhere. Once it leads here, it is told to try now.
@@ -561,6 +566,38 @@ opened() {
   tell "" "Waiting for the certificate. The first one can take a minute or two."
   compose restart caddy
   try_it front "${OWN[0]}" wait
+}
+# The account of whoever sits there. Nobody could sign up so far, and a customer has a trial and a limit. Only the one who opens the
+# link knows the password.
+myself() {
+  local said line address=''
+  tell "" "" "Your own account"
+  if said=$(app account 2>&1); then tell "" "${said##*$'\n'}"; return; fi
+  if [[ "$said" =~ ([^[:space:]]+@[^[:space:]]+)" has an account" ]]; then address=${BASH_REMATCH[1]}; fi
+  tell "" "You sign in to the service as your customers will, in a workspace of your own that has no limit, no end and no price."
+  while question "The email address that you want to sign in with. Take one that only you read." "$address" is_email; do
+    address=$ANSWER
+    said=$(app account "$address") || break
+    tell ""; while IFS= read -r line; do case "$line" in http*) tell "  $line" ;; *) tell "$line" ;; esac; done <<<"$said"
+    # Whoever has signed up as a customer before has a password already.
+    [[ "$said" == *"Choose the password"* ]] || return 0
+    while :; do
+      question "Open it on your own computer and choose a password. Enter looks whether that is done, \"change\" asks for the address once more, and \"later\" goes on without it." again is_step || ANSWER=later
+      case "$ANSWER" in change) continue 2 ;; later) break 2 ;; esac
+      if said=$(app account 2>/dev/null); then tell "" "$said"; return; fi
+      tell "" "Nobody has chosen a password for $address yet."
+    done
+  done
+  tell "" "Later: ./service.sh account ${address:-you@example.com}"
+  return 1
+}
+# Whether the service counts the visits to its own public pages. A no changes nothing in .env, so it is only remembered.
+pages() {
+  local said
+  if [ -n "$(value OWN_SITE)" ] || [ -n "$(noted pages)" ]; then return; fi
+  if yes "The service can count the visits to its own public pages, such as the front page and the prices, in a site of your workspace. The privacy notice then says so by itself. Whether visitors have to agree to it is a question for your lawyer. Shall it count them?" no; then
+    if said=$(app own-site) && [[ "$said" =~ OWN_SITE=([A-Za-z0-9_-]+)$ ]]; then keep OWN_SITE "${BASH_REMATCH[1]}"; tell "" "The site is in your workspace, and counts from the next start on."; fi
+  else mark pages; tell "" "Later: ./service.sh own-site"; fi
 }
 # In a program of its own, because "start" ends at the first thing that goes wrong, and holds the lock until its end.
 launch() {

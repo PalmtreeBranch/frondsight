@@ -1,6 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
+import { hostedOn, reset, sql } from "./helpers.ts";
 import { openPad, type Pad, type Talk } from "./pad.ts";
 
 /** The scripts are for a server with Linux, and use what is there. */
@@ -11,14 +12,15 @@ const SETTINGS = {
   SMTP_URL: "smtps://acme:secretOfTheMail@smtp.example.com:465", MAIL_FROM: "FrondSight <hello@example.com>", OPERATOR_NAME: "Acme AB", OPERATOR_ADDRESS: "Example Street 1", OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", OPERATOR_LAW: "Sweden",
   SUPPORT_EMAIL: "support@example.com", DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail AB | Sweden | Sending mails", BILLING_STRIPE_KEY: "none", OUTGOING_IP: "203.0.113.7",
 };
-let pad: Pad;
+let pad: Pad, off: () => void;
 const write = (over: Record<string, string> = {}) => { pad.env = `# A remark\n${Object.entries({ ...SETTINGS, ...over }).map(([name, value]) => `${name}="${value}"\n`).join("")}`; }, sign = () => /^# The sign of this copy is (\w{4}-\w{4})\./m.exec(pad.env)?.[1];
 const day = new Date().toISOString().slice(0, 10), before = (days: number) => new Date(Date.now() - days * 86_400_000);
 beforeEach(async () => {
   pad = await openPad({ "example.com": { NS: ["ns.example.com"], TXT: ["v=spf1 include:_spf.sender.example -all"] }, "ns.example.com": { A: ["127.0.0.1"] }, "_dmarc.example.com": { TXT: ["v=DMARC1; p=none"] }, "_domainkey.example.com": { TXT: ["o=~"] } });
-  pad.rig.app = { NODE_OPTIONS: `--import ${join(import.meta.dirname, "pad-names.ts")} --no-warnings`, PAD_NAMES: String(pad.names.port) }; write();
+  pad.rig.app = { NODE_OPTIONS: `--import ${join(import.meta.dirname, "pad-names.ts")} --no-warnings`, PAD_NAMES: String(pad.names.port), DATABASE_URL: process.env.TEST_DATABASE_URL! }; write();
+  off = hostedOn(); await reset();
 });
-afterEach(() => pad.close());
+afterEach(async () => { off(); await pad.close(); });
 const points: Talk = [[/^Another service asks for https:\/\/stats\.example\.com\/api\/health and/, "yes"], [/^Somebody reads what comes to support@example\.com every day/, "yes"], [/^DATA_REGION and SUBPROCESSORS are true.*: Example Hosting GmbH, Example Mail AB\. Is that so\? \[no\]$/, "yes"], [/^What Annex III of/, "yes"], [/^You have read https:\/\/stats\.example\.com\/terms/, "yes"], [/^You have decided whether you need a data protection officer/, "yes"], [/^A second person can do all of this/, "yes"]];
 
 describe("ready", () => {
@@ -26,17 +28,18 @@ describe("ready", () => {
     await pad.run(["start"]);
     const first = await pad.run(["ready", "--check"]);
     expect(first.code).toBe(1);
-    for (const line of ["[x] Every setting is there.", "[ ] There is no certificate for stats.example.com yet.", "[x] The server lets in only what it has to, takes keys and no passwords, and installs security updates by itself.", "[ ] Nobody has said yet that a mail arrived. This sends one: ./service.sh setup mail", "[x] SPF, DKIM and DMARC are there, so others trust the mails.", "[ ] There is no backup in the storage yet. This makes one now: ./service.sh backup",
+    for (const line of ["[x] Every setting is there.", "[ ] There is no certificate for stats.example.com yet.", "[ ] You cannot sign in yourself yet. This makes your own account, or a new link for it: ./service.sh account you@example.com", "[x] The server lets in only what it has to, takes keys and no passwords, and installs security updates by itself.", "[ ] Nobody has said yet that a mail arrived. This sends one: ./service.sh setup mail", "[x] SPF, DKIM and DMARC are there, so others trust the mails.", "[ ] There is no backup in the storage yet. This makes one now: ./service.sh backup",
       "[ ] No backup was ever brought back from this storage, so nobody knows whether that works. This tries it, next to the service: ./service.sh rehearse", "[ ] No copy of .env lies away from this server, as far as anybody has said here. This shows how to get one: ./service.sh copy", "[x] There are no plans, so nobody pays and nobody has a limit."]) expect(first.said).toContain(`${line}\n`);
-    expect(first.said).toMatch(/Not ready yet\. 13 points are open\.\n$/);
+    expect(first.said).toMatch(/Not ready yet\. 14 points are open\.\nStrangers can sign up all the same\. This keeps them out: \.\/service\.sh signup off\n$/);
 
     // What a program can find out comes to pass, one after the other, and the rest is said once.
     pad.rig.front = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; pad.rig.database = true;
+    await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
     expect((await pad.run(["rehearse"])).said).toContain("The copy was ready after"); await pad.run(["copy"], [[/^Which sign stands in the last line of your copy\?/, sign() ?? "none"]]);
     // Confirming that a mail arrived, and an update while page views come in, are tested where they happen.
     const noted = join(pad.folder, "confirmed"), sums = readFileSync(noted, "utf8"); writeFileSync(noted, `${sums}views ${day} -\n`);
     const second = await pad.run(["ready"], points);
-    expect(second.code).toBe(1); expect(second.said).toMatch(/Not ready yet\. One point is open\.\n$/); expect(second.said).toContain("[ ] Nobody has said yet that a mail arrived.");
+    expect(second.code).toBe(1); expect(second.said).toMatch(/Not ready yet\. One point is open\.\nStrangers can/); expect(second.said).toContain("[x] jo@example.com can sign in to Acme AB, your own workspace.\n"); expect(second.said).toContain("[ ] Nobody has said yet that a mail arrived.");
     writeFileSync(noted, readFileSync(noted, "utf8") + `mail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
     const third = await pad.run(["ready"]); expect(third.said).toMatch(/\nReady\.\n$/); expect(third.code).toBe(0); expect(third.said).toContain(`every day, also when you are away. You said so on ${day}.`); expect(third.said).not.toContain("[ ]");
     expect((await pad.run(["ready", "--check"])).code).toBe(0); expect(statSync(noted).mode & 0o777).toBe(0o600); expect(readFileSync(noted, "utf8")).toContain(`ready ${day} -\n`);
@@ -45,7 +48,7 @@ describe("ready", () => {
     write({ SUPPORT_EMAIL: "help@example.com" }); const changed = await pad.run(["ready", "--check"]);
     expect(changed.said).toContain("[ ] Somebody reads what comes to help@example.com every day"); expect(changed.said).toContain("[ ] You have read https://stats.example.com/terms"); expect(changed.said).toContain("[x] DATA_REGION and SUBPROCESSORS are true"); expect(changed.said).toContain("[ ] Something has changed since the last start."); expect(changed.said).toContain(`[ ] Your copy of .env from ${day} is older than the settings.`);
     for (const secret of ["secretOfTheStorage", "secretOfTheMail", "a".repeat(64), "b".repeat(64), "c".repeat(64)]) for (const text of [first.said, second.said, third.said, changed.said, pad.programs().join("\n"), readFileSync(noted, "utf8")]) expect(text).not.toContain(secret);
-  }, 60_000);
+  }, 120_000);
 
   it("sees a server that is open, and backups that have stopped", async () => {
     await pad.run(["start"]); const age = Math.floor(before(3).getTime() / 1000); pad.rig.backups = [age - 86_400, age]; pad.rig.published = "0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n127.0.0.1:3100->3000/tcp\n0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp";
@@ -57,7 +60,36 @@ describe("ready", () => {
     // Whoever is not root cannot see all of it, and is asked for it in place of a guess.
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");
-  }, 60_000);
+  }, 120_000);
+});
+
+describe("whether strangers can sign up", () => {
+  const web = () => pad.rig.containers.find(({ part }) => part === "web")!.env, CLOSED = "Strangers cannot sign up, because SIGNUP is off in .env. This lets them in: ./service.sh signup on\n", OPEN = "Strangers can sign up now: https://stats.example.com/signup\n", all = /has never said that everything is there for the first customer\. Let strangers in all the same\? \[no\]$/;
+  it("is said by one word, and counts at once", async () => {
+    pad.rig.fine = pad.rig.front = true; write({ SIGNUP: "off" });
+    expect((await pad.run(["signup"])).said).toBe("Write it like this: ./service.sh signup on, or: ./service.sh signup off\n");
+    const started = await pad.run(["start"]); expect(started.said).toContain(`\n${CLOSED}`); expect(started.said).toContain("\nYou cannot sign in yourself yet. This makes your own account, or a new link for it: ./service.sh account you@example.com\n");
+    // Whoever has not gone through the list is asked once more. No answer is a no.
+    const before = pad.env, no = await pad.run(["signup", "on"], [[all, ""]]); expect(no.code).toBe(1); expect(no.said).toMatch(/They still cannot sign up\.\n$/); expect((await pad.run(["signup", "on"])).code).toBe(1); expect(pad.env).toBe(before);
+    const yes = await pad.run(["signup", "on"], [[all, "yes"]]); expect(yes.code, yes.said).toBe(0); expect(yes.said).toContain("The service runs."); expect(yes.said.endsWith(OPEN)).toBe(true); expect([pad.value("SIGNUP"), web().SIGNUP]).toEqual(["on", "on"]);
+    // Whoever has a copy of the settings has not to make a new one for that.
+    await pad.run(["copy"], [[/^Which sign/, sign()!]]); const off = await pad.run(["signup", "off"]); expect(off.code).toBe(0); expect(off.said).toContain(CLOSED); expect(off.said).not.toContain("copy"); expect(off.said).not.toContain(OPEN); expect(web().SIGNUP).toBe("off");
+    // When it is so already, nothing starts again.
+    const same = await pad.run(["signup", "off"]); expect(same).toEqual({ code: 0, said: CLOSED });
+    writeFileSync(join(pad.folder, "confirmed"), `${readFileSync(join(pad.folder, "confirmed"), "utf8")}ready ${day} -\n`); expect((await pad.run(["signup", "on"])).code).toBe(0); expect((await pad.run(["signup", "on"])).said).toBe(`\n${OPEN}`);
+  }, 120_000);
+  it("does not open while settings are missing, and puts right a word that is none", async () => {
+    write({ SIGNUP: "off", OPERATOR_LAW: "" }); const missing = await pad.run(["signup", "on"]);
+    expect(missing.code).toBe(1); expect(missing.said).toContain("Nobody could sign up, because settings are missing. This asks for them: ./service.sh setup\n"); expect(missing.said).toContain("OPERATOR_LAW"); expect(pad.value("SIGNUP")).toBe("off");
+    write({ SIGNUP: "maybe" }); expect((await pad.run(["ready", "--check"])).said).toContain("SIGNUP has to be on or off."); const put = await pad.run(["signup", "on"], [[all, "yes"]]); expect(put.code, put.said).toBe(0); expect(pad.value("SIGNUP")).toBe("on");
+  }, 120_000);
+  it("is asked at the end, when nothing is missing any more", async () => {
+    pad.rig.fine = pad.rig.front = pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; write({ SIGNUP: "off" }); await pad.run(["start"]); await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
+    await pad.run(["rehearse"]); await pad.run(["copy"], [[/^Which sign/, sign()!]]); const noted = join(pad.folder, "confirmed"); writeFileSync(noted, `${readFileSync(noted, "utf8")}views ${day} -\nmail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
+    const later = await pad.run(["ready"], [...points, [/^Strangers cannot sign up yet\. Let them in now\? \[no\]$/, ""]]); expect(later.code, later.said).toBe(0); expect(later.said).toMatch(/\nReady\.\n[\s\S]*\nLater: \.\/service\.sh signup on\n$/);
+    const checked = await pad.run(["ready", "--check"]); expect(checked.code).toBe(0); expect(checked.said.endsWith(`\nReady.\n\n${CLOSED}`)).toBe(true);
+    const now = await pad.run(["ready"], [[/Let them in now\?/, "yes"]]); expect(now.code, now.said).toBe(0); expect(now.said.endsWith(OPEN)).toBe(true); expect(web().SIGNUP).toBe("on"); expect((await pad.run(["ready", "--check"])).said).toMatch(/\nReady\.\n$/);
+  }, 120_000);
 });
 
 describe("the copy of .env", () => {
@@ -75,7 +107,7 @@ describe("the copy of .env", () => {
     // A remark changes nothing, and a setting does.
     pad.env = `# Another remark\n${pad.env}`; expect((await pad.run(["start"])).said).not.toContain("copy");
     pad.env = pad.env.replace("secretOfTheMail", "another"); expect((await pad.run(["start"])).said).toContain(`The settings have changed since you confirmed your copy of .env on ${day}. Make a new one. On your own computer:`); expect(sign()).not.toBe(right);
-  }, 60_000);
+  }, 120_000);
 });
 
 /** The sum of some settings as service.sh writes it down. */

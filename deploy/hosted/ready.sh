@@ -12,8 +12,8 @@ of() { local name; for name; do printf '%s=%s\n' "$name" "$(value "$name")"; don
 
 # ---- The copy of .env
 
-# Of all settings, and not of the remarks between them.
-all_of_it() { grep -vE '^[[:space:]]*(#|$)' .env | sum; }
+# Of all settings, and not of the remarks between them. Whether strangers can sign up is nothing that a copy has to know.
+all_of_it() { grep -vE '^[[:space:]]*(#|$|SIGNUP=)' .env | sum; }
 # The last line of .env says which copy it is. So whoever can say what stands there has the whole file, and has opened it.
 sign() { local all; all=$(all_of_it); printf '%s-%s\n' "${all:0:4}" "${all:4:4}"; }
 stamp() {
@@ -58,6 +58,28 @@ is_sign() {
   [ "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}" = "$right" ] || { tell "This is the sign of another copy. Fetch it once more with the line above."; return 1; }
 }
 
+# ---- The door
+
+CLOSED='Strangers cannot sign up, because SIGNUP is off in .env. This lets them in: ./service.sh signup on'
+OUTSIDE='You cannot sign in yourself yet. This makes your own account, or a new link for it: ./service.sh account you@example.com'
+door() { local text; text=$(value SIGNUP) text=${text,,}; printf '%s\n' "${text:-on}"; }
+shut() { [ "$(door)" = off ]; }
+# Lets strangers sign up, or keeps them out. Whoever has an account, or a link from "invite", gets in either way.
+signup() {
+  local ENDLESS=1
+  case "${1:-}" in on | off) ;; *) fail "Write it like this: ./service.sh signup on, or: ./service.sh signup off" ;; esac
+  begin
+  # Any other word keeps everybody out as well, and would count as a setting that is missing.
+  [[ "$(door)" =~ ^(on|off)$ ]] || keep SIGNUP off
+  if [ "$1" = on ]; then
+    hear missing || { tell "Nobody could sign up, because settings are missing. This asks for them: ./service.sh setup" "${SAID[@]}"; return 1; }
+    [ -n "$(noted ready)" ] || yes "\"./service.sh ready\" has never said that everything is there for the first customer. Let strangers in all the same?" no || { tell "" "They still cannot sign up."; return 1; }
+  fi
+  [ "$(door)" = "$1" ] || keep SIGNUP "$1"
+  if ! current; then ./service.sh start <&3; elif shut; then tell "$CLOSED"; fi
+  shut || tell "" "Strangers can sign up now: https://$(value DOMAIN)/signup"
+}
+
 # ---- Before the first customer
 
 good() { tell "[x] $1"; }
@@ -65,15 +87,16 @@ due() { DUE=$((DUE + 1)); tell "[ ] $1" "${@:2}"; }
 # What only a person can know: a name, the settings that it depends on, and what has to be so. What was confirmed for other settings
 # has to be confirmed again. After a change of the legal texts, these have to be read again.
 ready() {
-  local day last port how key wrong=() unsure='' DUE=0 ENDLESS=1
+  local day last port how key wrong=() unsure='' lacking='' DUE=0 ENDLESS=1
   case "${1:-}" in "") ;; --check) local CHECKING=1 ;; *) fail "Write it like this: ./service.sh ready, or: ./service.sh ready --check" ;; esac
   begin
   tell "Before the first customer:" ""
-  if hear missing; then good "Every setting is there."; else due "Settings are missing, so nobody can sign up. This asks for them: ./service.sh setup" "${SAID[@]}"; fi
+  if hear missing; then good "Every setting is there."; else lacking=1; due "Settings are missing, so nobody can sign up. This asks for them: ./service.sh setup" "${SAID[@]}"; fi
   if ! runs; then due "The service does not run. This starts it: ./service.sh start"
   elif ! current; then due "Something has changed since the last start. This takes it over: ./service.sh start"; fi
   if ! CHECKING=1 own >/dev/null; then due "Nobody knows the address of this server on the internet. This asks for it: ./service.sh setup address"
   elif hear front "${OWN[0]}"; then good "${SAID[*]}"; else due "${SAID[*]}"; fi
+  if runs && answers; then if how=$(app account 2>/dev/null); then good "$how"; else due "$OUTSIDE"; fi; fi
 
   while read -r port; do wrong+=("A program listens to everybody on port $port, and no firewall of this server keeps people out."); done < <(strangers)
   # Only root can ask how people sign in.
@@ -107,8 +130,16 @@ ready() {
 
   asked "$unsure"
   tell ""
-  if [ "$DUE" = 0 ]; then mark ready; tell "Ready."; return 0; fi
-  tell "Not ready yet. $([ "$DUE" = 1 ] && echo "One point is" || echo "$DUE points are") open."; return 1
+  if [ "$DUE" != 0 ]; then
+    tell "Not ready yet. $([ "$DUE" = 1 ] && echo "One point is" || echo "$DUE points are") open."
+    if [ -n "$lacking" ]; then :; elif shut; then tell "Strangers cannot sign up meanwhile."; else tell "Strangers can sign up all the same. This keeps them out: ./service.sh signup off"; fi
+    return 1
+  fi
+  mark ready; tell "Ready."
+  if ! shut; then return 0; fi
+  if [ -n "$CHECKING" ]; then tell "" "$CLOSED"
+  elif yes "Strangers cannot sign up yet. Let them in now?" no; then signup on
+  else tell "" "Later: ./service.sh signup on"; fi
 }
 # Ports on which others can talk to a program of this server, besides those that belong to the service and to signing in. What Docker
 # opens is open whatever the firewall says. Of everything else only root can tell whether there is a firewall in front of it.
@@ -131,7 +162,7 @@ asked() {
     "officer|-|You have decided whether you need a data protection officer."
     "second|-|A second person can do all of this, or knows whom to ask."
   )
-  none BILLING_STRIPE_KEY || points=("bought|$(side "$(value BILLING_STRIPE_KEY)" | sum)|You have signed up as a customer would, bought a plan, changed it and cancelled it. What only the Dashboard of Stripe can set is set, as docs/service.md lists it." "${points[@]}")
+  none BILLING_STRIPE_KEY || points=("bought|$(side "$(value BILLING_STRIPE_KEY)" | sum)|You have signed up as a customer would$(! shut || echo ", with a link from ./service.sh invite"), bought a plan, changed it and cancelled it. What only the Dashboard of Stripe can set is set, as docs/service.md lists it." "${points[@]}")
   [ -z "$1" ] || points=("server|-|The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself." "${points[@]}")
   tell "" "The rest only you can know.$([ -n "$CHECKING" ] || echo " Enter leaves a point open.")" ""
   for item in "${points[@]}"; do
