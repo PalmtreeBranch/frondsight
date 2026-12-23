@@ -40,6 +40,7 @@ import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { FILTERS, filtersOf, object } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
+import { getPaymentConnections, paymentStatus } from "./payments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
 
@@ -377,14 +378,14 @@ const every: Report[] = [
       return { period: { from, to }, ...(from === to ? { unusual: strange?.text ?? null } : {}), notes: notes.map(({ day, at, kind, text, link, service, source, word }) => ({ day, ...(at ? { at } : {}), kind, text, ...(link ? { link, where: service } : {}), ...(source ? { from: source } : {}), ...(word ? { found_by: word } : {}) })), ...(next ? { more: true } : {}) };
     },
   },
+  { ...getPaymentConnections, run: (site, args) => getPaymentConnections.run(site, args, FULL) },
   {
-    name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
+    name: "get_data_status", title: "Data status", description: "Whether the synced databases and every connected payment provider are up to date, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}),
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, known] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
-        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
+      const [databases, payments, known] = await Promise.all([listSources(site.id), paymentStatus(site), gapOf(site, back(90))]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments];
     },
   },
 ];
