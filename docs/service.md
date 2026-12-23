@@ -2,10 +2,11 @@
 
 With `HOSTED=on`, one install serves many customers. They sign up by themselves, each gets a workspace that nobody else can see, and they pay through Stripe. This page is for whoever runs such a service. For a team of your own you need none of it, and [Hosting](hosting.md) is the page to read.
 
-It takes one server, one person and about an hour. One script does the work, `deploy/hosted/service.sh`. Without a word behind it, it lists what it can do.
+It takes one server and one person, who does not have to know how servers are run. One script does the work, `deploy/hosted/service.sh`. It asks for what it needs, tries each answer at once, and says in words what is wrong. The first start takes about an hour, once you have [what you need](#what-you-need). Every command on this page is typed on the server, as root, in `/opt/frondsight/deploy/hosted`, unless it says something else. Without a word behind it, the script lists what it can do.
 
 | What happened | Where to look |
 | --- | --- |
+| The first start does not go on | [When a step fails](#when-a-step-fails) |
 | The service does not answer | [Something does not run](#something-does-not-run) |
 | The server is gone, or its disk is broken | [A new server](#when-the-server-is-gone) |
 | Data was damaged or deleted by mistake | [Back to an earlier moment](#back-to-an-earlier-moment) |
@@ -14,64 +15,209 @@ It takes one server, one person and about an hour. One script does the work, `de
 | A message says that a backup is missing | [The backups do not work](#the-backups-do-not-work) |
 | Somebody saw data they should not have seen | [A breach](#a-breach) |
 | A customer asks for something | [When a customer writes](#when-a-customer-writes) |
+| The mails, the backups or the server go to another company | [Changing something later](#changing-something-later) |
 
 ## What you need
 
-- **A server** with Linux, Docker 25 and Docker Compose 2.24.4 or newer, 8 GB of memory, 4 cores and a fast disk. An event takes about 700 bytes, so 100 million of them take 70 GB. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month. Give it 4 GB of swap, because every update builds the app there.
-- **A domain** that points at the IPv4 address of the server, such as `stats.example.com`. Ports 80 and 443 are open.
-- **A storage for the backups** that speaks S3, best with another company than the server. Make one bucket, and a key that opens this bucket and nothing else.
-- **A mail server**, from any company that sends mail for others.
-- **A Stripe account**, unless the service is free.
-- **A place away from the server** for a copy of one file, such as a password manager.
+Open these in this order. The company for the mails and Stripe look at every new customer, which can take some days, and both ask for your domain. The server and the storage are mostly there within minutes.
 
-The server itself is yours to look after: sign in to it with a key and not with a password, let it install security updates by itself, and close every port but 22, 80 and 443. The database has no port to the outside.
+| What | What it is for | What it asks you for | What to write down |
+| --- | --- | --- | --- |
+| A domain | The address of the service, such as `stats.example.com`, and the sender of its mails | Your name and address, and a card | Where its DNS is managed, because lines are added to it there |
+| A company that sends mail | Links that confirm an address, new passwords and notices | The domain, and what you send. That is mail about accounts, and no newsletter | The name of its mail server, a user name, and a password or key |
+| Stripe, unless the service is free | The plans | An ID, the number of your company in its register, a bank account, and the address of the service | A key for tests, and later the live one |
+| A server | Everything runs on it | An ID or a payment ahead, and a card that is neither prepaid nor virtual | Its IPv4 address |
+| A storage that speaks S3 | The backups | A card that is neither prepaid nor virtual | Its address, which many call the endpoint, its region, the name of a bucket, and a key with its secret |
+| A mailbox | What customers write to you, such as to `help@example.com` | The domain | The address |
+
+The domain costs some euros a year. Each of the others costs a few euros a month, and the server the most. Stripe takes a part of every payment instead.
+
+- **The domain** can hardly change later, because it stands in the script on every site of your customers. Let it renew by itself, and pay for some years ahead. Whoever got hold of it after it ran out could put a script of their own on all of these sites.
+- **The server** has 4 cores, 8 GB of memory, a fast disk of 80 GB or more, an IPv4 address, and Debian 12, Debian 13 or Ubuntu 24.04. An event takes about 700 bytes, so 100 million of them take 70 GB. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month.
+- **The storage** best belongs to another company than the server, so that one closed account does not take both. Make one bucket there that is private, and a key that opens this bucket and nothing else.
+- **Each company** that handles data of your customers stands in the agreement with them, with the country where it keeps that data. Inside the European Economic Area nothing more is needed. For any other country the law wants a ground for handing data there, and your contract with the company names it. With each of them you also need an agreement on data processing. At some it is part of the contract, at others you conclude it in your account.
+- **A second factor** for signing in belongs on all of these accounts, and most of all on those of the domain and the server. Whoever gets in there has the service.
+- **A place away from the server** is needed for a copy of one file, such as a password manager.
 
 ## The first start
 
+### 1. A key for signing in
+
+Nobody signs in to the server with a password. Your own computer has a key for that, which has two halves. Open a terminal there, which is called PowerShell on Windows, and type:
+
 ```bash
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub
+```
+
+At the first line, Enter takes what it proposes. When it says that there is such a file already, answer `n`, because then you have a key. The second line shows the half that everybody may see. It is one long line that begins with `ssh-ed25519`. The other half never leaves your computer.
+
+### 2. The server
+
+Order it on the page of its company, with these answers:
+
+| What it asks for | What to answer |
+| --- | --- |
+| The place | One in a country that you want to name to your customers |
+| The system | Debian 13 |
+| The size | 4 cores, 8 GB of memory, and 80 GB of disk or more |
+| The network | With an IPv4 address |
+| An SSH key | The long line of the first step |
+| User data, which can also be called cloud config or cloud-init | Everything that stands in [cloud-init.yml](../deploy/hosted/cloud-init.yml). At GitHub, the button "Copy raw file" takes all of it |
+| Backups or snapshots | No. [Here is why](#what-to-leave-switched-off) |
+| A firewall, where the company has one of its own | Let in ports 22, 80 and 443 over TCP |
+
+That file makes the server ready by itself, in about ten minutes. It brings security updates that install themselves, 4 GB of swap, a firewall, signing in with a key only, Docker, and FrondSight in `/opt/frondsight`. Then sign in from your own computer, with the address that the page of the company shows:
+
+```bash
+ssh root@203.0.113.7
+```
+
+The first time, it asks whether you trust this server, and wants the whole word `yes`. At some companies the name is `debian` or `ubuntu` and not `root`. There, type `sudo -i` as soon as you are in.
+
+The server says at every sign-in what to type next, until nothing is missing any more.
+
+When there is no field for such a file, or the server is an older one, sign in and type this instead. It does the same. The last line can be run again at any time, and changes only what is not yet as it should be:
+
+```bash
+apt-get update && apt-get install -y git
 git clone https://github.com/PalmtreeBranch/frondsight.git /opt/frondsight
+/opt/frondsight/deploy/hosted/server.sh
+```
+
+On a Linux that is neither Debian nor Ubuntu, that last line does not work, and what it does is up to you: Docker 25 and Docker Compose 2.24.4 or newer, 4 GB of swap because every update builds the app there, security updates that install themselves, a firewall that lets in ports 22, 80 and 443, and signing in with a key only. `./service.sh prepare` then builds everything, so that nobody waits for it later.
+
+### 3. The questions
+
+```bash
 cd /opt/frondsight/deploy/hosted
 ./service.sh setup
 ```
 
-This makes a file called `.env`, puts three secrets into it, and asks for everything else, one thing after the other: the address, the storage for the backups, the mail server, who you are, and Stripe. It tries each answer at once and says in words what is wrong. You can stop at any time, and the same command goes on from there. As soon as it knows enough, it starts the service. The first build takes a few minutes, and `./service.sh prepare` can do that beforehand. `./service.sh setup mail` asks for one part again, and `./service.sh setup --check` tries everything that is set and changes nothing.
+This asks for one thing after the other, and tries each answer at once:
 
-In the end it asks for the email address that you want to sign in with yourself, and prints a link to choose a password. You get a workspace of your own, without a limit and without an end. `./service.sh account you@example.com` does the same, also before the rest is set, and prints a new link when the old one is used up. Then it lists what is still missing before the first customer. `./service.sh ready` shows that list again.
+1. **The address.** It shows the [line](#the-lines-in-the-dns) that has to be added where the domain is managed, and looks whether the name leads here. That can take an hour, and you can go on meanwhile.
+2. **The storage for the backups.** It writes a small file there, reads it, deletes it, and looks whether a stranger could see it.
+3. **Mail.** It signs in at the mail server, sends you a mail, and shows which [lines](#the-lines-in-the-dns) your domain still lacks.
+4. **Who runs the service.** This [goes into the terms](#what-goes-into-the-terms), so it has to be true.
+5. **Stripe.** Take a key for tests first, or write `none` for a service without plans. [Stripe](#stripe) says more.
 
-Until the settings are complete, the public pages say that the service is being set up. They go on saying so until you open the door, so that you can try everything first: `SIGNUP` is `off` in a new `.env`. `./service.sh invite somebody@example.com` prints a link with which one address can sign up all the same, such as a second one of yours to try what a customer sees. `./service.sh signup on` lets everybody in, and `./service.sh signup off` keeps strangers out again. Whoever has an account is not affected by either.
+Then the service starts. An address and a storage are enough for that.
 
-**Now put a copy of `.env` where you keep your passwords.** `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more. `./service.sh copy` shows how to get one, and asks for the last line of it. After a change it has to be done again, and `start` says so until it is.
+You can stop at any time with Ctrl-C, and the same command goes on from there. The answers are kept in a file called `.env`, next to three secrets that were made on the server. `./service.sh setup mail` asks for one part again. `./service.sh setup --check` tries everything that is set, and changes nothing.
 
-After each change in `.env`, run `./service.sh start` again. Nobody notices it, unless the change is about the domain, the database or the backups. Then requests wait for some seconds, or do not get through.
+### 4. Your own account
 
-A few of the settings go straight into the terms and the data processing agreement, so they have to be true:
+As soon as people can open the service, `setup` asks for the email address that you want to sign in with, and prints a link to choose a password. You get a workspace of your own, without a limit, an end or a price.
 
+`./service.sh account you@example.com` does the same at any other time, and prints a new link when the old one is used up. With `--yes` behind the address of a colleague, they get into the same workspace.
+
+### 5. A copy of `.env`
+
+**Put a copy of `.env` where you keep your passwords, before you do anything else.** `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more.
+
+```bash
+./service.sh copy
+```
+
+It shows the line that fetches the file to your own computer, and asks for the sign that stands at the end of it. So you have opened the copy once. After a change of the settings a new copy is needed, and `start` says so until there is one.
+
+### 6. The door
+
+```bash
+./service.sh ready
+```
+
+This goes through [everything that is needed before the first customer](#before-the-first-customer). It looks up what a program can see, asks for what only you can know, and says what to do about each point that is open. When none is left, it asks whether strangers may sign up.
+
+Until then, `SIGNUP` is `off` in `.env`. The public pages say that the service is being set up, and search engines are asked to list none of them. So you can try everything first:
+
+- `./service.sh invite somebody@example.com` prints a link with which one address can sign up all the same. Take a second one of yours, and you see what a customer sees.
+- `./service.sh signup on` lets everybody in, and `./service.sh signup off` keeps strangers out again. Whoever has an account notices nothing of either.
+
+### When a step fails
+
+`setup` says in words what is wrong and what to do about it. These are the cases where you see something else first:
+
+| What you see | What to do |
+| --- | --- |
+| `Permission denied (publickey)` when you sign in | The server does not know your key, or wants another name than `root`. The page of its company says which one. If you forgot to choose the key, delete the server and make it again. |
+| `Connection refused` or `timed out` when you sign in | It is still starting. Wait two minutes. If it stays like this, let in port 22 in the firewall on the page of the company. |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | You have made the server again, and it has the address of the one before. `ssh-keygen -R 203.0.113.7` on your own computer forgets that one. If you did not make it again, do not sign in, and ask its company. |
+| Nothing about FrondSight when you are in | The file did not get to the server. Type the three lines that stand under [the server](#2-the-server). |
+| The server says that it stopped at a step | Type the line that it shows. It goes on from that step. The end of `/var/log/frondsight-server.log` says why it stopped. |
+| The name does not lead to this server, though you have added the line | Hold it against what `setup` shows. Many companies put the domain behind the name by themselves. There, only `stats` belongs into the field, and not `stats.example.com`. It can also take an hour until a line counts. |
+| There is no certificate | Ports 80 and 443 have to be open to everybody, also in the firewall on the page of the company. After five tries that went wrong, Let's Encrypt wants an hour of rest. `docker compose logs --tail 50 caddy` says more. |
+| A mail was sent and does not arrive | The page of the sender shows what has become of it. Many accounts write only to your own address until somebody there has looked at them. |
+| `exit code: 137` or `Killed` while it builds | The server ran out of memory. `./server.sh` gives it swap. If it has less than 8 GB of memory, take a larger one. |
+| `no space left on device` | [Make room](#a-disk-is-filling-up). |
+
+Whatever it was, `./service.sh setup` goes on where it stopped, and `./server.sh` as well.
+
+## The settings
+
+All settings are in `.env`, each with a remark above it. After a change by hand, run `./service.sh start`. Nobody notices it, unless the change is about the domain, the database or the backups. Then requests wait for some seconds, or do not get through. A value with a `$` or a `#` in it stands between `'single quotes'`.
+
+### What goes into the terms
+
+A few of the settings go straight into the terms, the privacy notice and the data processing agreement. `./service.sh setup company` asks for all of them, and each has to be true:
+
+- `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_NUMBER`, `OPERATOR_VAT` and `OPERATOR_LAW` say who the contract is with, and which law counts.
+- `SUPPORT_EMAIL` is where customers write to, and where the service sends what it has to tell you.
 - `DATA_REGION` names every country where the server and the storage for the backups stand.
-- `SUBPROCESSORS` names at least the company of the server, that of the storage and that of the mail server. For one outside the European Economic Area, the fourth part names the ground for handing data there. Before another company gets to handle customers' data, or the data goes to another country, write to all customers with `./service.sh announce` at least 30 days before, and change the setting on the day that you named. The agreement promises that.
+- `SUBPROCESSORS` names at least the company of the server, that of the storage and that of the mail server, and that of the mailbox if it is another one. For one outside the European Economic Area, the fourth part names the ground for handing data there.
 - `BACKUP_DAYS` is how long deleted data can live on in the backups, and the backups here follow it. It is 9 or more. `0` tells customers that there are no backups, so never write that while there are some.
 
-Whoever is not signed in now sees a front page. It is public like `/pricing`, `/terms`, `/privacy` and `/dpa`, and these five are all that search engines may list, once nothing is missing. To count the visits to them with FrondSight itself, `./service.sh own-site` makes a site for that in your workspace, and prints the line that goes into `.env`. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
+**Before another company gets to handle customers' data, or the data goes to another country, write to all customers** with `./service.sh announce` at least 30 days before, and change the setting on the day that you named. The agreement promises that.
+
+### The lines in the DNS
+
+The DNS is the list where everybody looks up what belongs to a name. You add lines to it on the page where your domain is managed, mostly under "DNS" or "Zone". `setup` says which ones are missing, and this is what each of them does:
+
+| Type | Name | Value | What it does |
+| --- | --- | --- | --- |
+| `A` | `stats` | The IPv4 address of the server | Leads people from the name to your server. |
+| `TXT` | `@`, or a name that the sender gives, such as `send` | `v=spf1 include:mail.example.com ~all` | **SPF** names the companies that may send mail for this name. Each name can have only one such line, so a second company goes into the same one. |
+| `TXT` or `CNAME` | A name that ends with `._domainkey` | A long one, from the page of the sender | **DKIM** holds a key. The sender signs each mail, and with the key others see that it is from you and that nobody has changed it. |
+| `TXT` | `_dmarc` | `v=DMARC1; p=none` | **DMARC** says what to do with a mail in your name that has neither of the two. With `p=none` it arrives all the same. After some good weeks, `p=quarantine` puts it among the spam. |
+| `MX` | `@` | From the company of your mailbox | Says where mail to you goes. `SUPPORT_EMAIL` needs it. Some senders want one more below a name of their own, for mails that come back. |
+| `CAA` | `@` | `0 issue "letsencrypt.org"` | Says who may make certificates for your domain. You need it only when there are such lines for others already. |
+
+The sender is the company that sends your mails. `@` is the domain itself. Some pages want the whole name, so `stats.example.com` and not `stats`. Each line can have a time next to it, called TTL. That is how long others remember it, and an hour is fine.
+
+### The public pages
+
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy` and `/dpa`, and these five are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
+
+FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 
 ## Mail
 
-Signing up, a new password and every message to customers go by mail. After `SMTP_URL` and `MAIL_FROM` are set and the service has started again, send one to yourself:
+Signing up, a new password and every message to customers go by mail. `./service.sh setup mail` asks for the company that sends it, signs in there, sends you a mail, and looks for its [lines in the DNS](#the-lines-in-the-dns). This sends another one at any time:
 
 ```bash
 ./service.sh mail you@example.com
 ```
 
-Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`. If it lands among the spam, the domain of the sender has no SPF, DKIM or DMARC yet. The company that sends the mail says which lines to add to the domain.
+Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`.
+
+Many companies that rent out servers keep ports 25, 465 and 587 closed against spam. Those that send mail often take it on 2465 or 2587 as well, and `setup` finds the one that is open.
 
 ## Stripe
 
 By default Stripe sells in its own name and takes care of VAT in every country. Stripe calls this Managed Payments. It has to be switched on in the Dashboard first, and Stripe looks at each business before it lets it in. Customers then see `LINK.COM` on the statement of their card. With `BILLING_TAX=automatic` you sell yourself and Stripe Tax works out the VAT, with `off` nobody does. With `BILLING_STRIPE_KEY=none` there are no plans and no limits.
 
-Do all of this with a test key first, and once more with the live one:
+```bash
+./service.sh setup stripe
+```
 
-1. Put the key into `.env` as `BILLING_STRIPE_KEY` and run `./service.sh start`.
-2. Run `./service.sh billing setup`. It makes the products, the prices, the customer portal and the address that Stripe calls, and prints `BILLING_STRIPE_WEBHOOK_SECRET`. That goes into `.env` too. The last line says whether anybody could buy. As long as nobody can, the command ends with an error: do what the line says and run it again. Then start the service again.
-3. Run `./service.sh billing check`. It compares what stands at Stripe with what is sold here. Run it again whenever something about money looks wrong. It also asks Stripe about every plan anew.
-4. Sign up as a customer would, buy a plan, change it, and cancel it.
+This asks for the key, and says whose it is and what it may not do yet. Then it makes what the plans need: the products, the prices, the page where customers find their invoices, and the address that Stripe calls. The signing secret of that address goes into `.env` by itself, and in the end everything is compared. Do it with a key for tests first, and then be a customer yourself:
+
+1. Sign up with the link that `./service.sh invite` prints for a second address of yours.
+2. Buy a plan with the card 4242 4242 4242 4242, any day to come and any three digits. That card works only with a key for tests, and nobody pays.
+3. Change the plan, look at the invoice, and cancel it.
+
+When all of that has worked, run `./service.sh setup stripe` once more, with the live key. It offers to take out the customers of the tests, because the live side of Stripe does not know them.
 
 Some things can only be set in the Dashboard:
 
@@ -81,17 +227,25 @@ Some things can only be set in the Dashboard:
 - **The support address** is right, and somebody reads it every day. With Managed Payments, Stripe forwards questions about payments there, and pays back on its own when nobody answers within 48 hours.
 - **SEPA debit is switched off**, unless `BILLING_TAX` is `managed`. Such a payment takes days, and a change of plan cannot wait for it.
 
-Before the live key goes in, take out what the test key left behind, or it is taken for customers whom Stripe does not know:
-
-```bash
-docker compose exec -u postgres db psql -d frondsight -c "delete from frondsight.billing"
-```
+`./service.sh billing check` compares what stands at Stripe with what is sold here, and asks Stripe about every plan anew. Run it whenever something about money looks wrong. `./service.sh billing setup` puts right what a program can.
 
 People who signed up while there were no plans have no date on which their trial ends, and stay without a limit for good. `./service.sh trial <id> 14` puts one of them on the clock.
 
 Once a month, save the invoices and the report on payouts from the Dashboard for your books.
 
 A customer who needs more than the largest plan gets a price of their own: in the Dashboard, make another price for the product of the largest plan, and write `plan`, `interval` and `events` into its metadata, as the other prices have them, with a larger number of `events`. Let them buy the largest plan here first, as everybody does, and then put that subscription on the new price. The limit follows that number, and their page says what they pay. Do not make a second subscription: they would pay for both, and it does not know its workspace. If there is one, you get a note that says what to do.
+
+## What to leave switched off
+
+Some of this comes switched on, or is offered as a good thing. Here it does harm:
+
+| What | Where | Why not |
+| --- | --- | --- |
+| Automatic backups and snapshots of the whole disk | At the company of the server | The agreement with your customers says that the random value of the day is in no backup, because with it somebody could find a visitor again. A copy of the whole disk has it. The [backups](#backups) of the service leave it out. |
+| A proxy in front of the address, such as the orange cloud at Cloudflare | Where the domain is managed | Its company would see every visitor of your customers, and no agreement names it. And everybody who signs in would seem to come from the same few places, so a few wrong passwords would keep all of them out. |
+| A line of the type `AAAA` for the address | Where the domain is managed | The service answers on IPv4 only. Whoever comes over IPv6 would find nothing. |
+| Old versions of files, or a lock that keeps files from being deleted | At the storage | What a customer has deleted would stay there for longer than `BACKUP_DAYS` promises. |
+| Counting who opens a mail and who clicks a link | At the company that sends the mails | It leads every link over an address of its own, also the one for a new password. And the privacy notice does not mention it. |
 
 ## Backups
 
@@ -123,13 +277,26 @@ Write down how long it took. That is how long the service is away when you need 
 
 ### When the server is gone
 
-On a new server with Docker, get FrondSight as for the first start, put your copy of `.env` into `deploy/hosted`, and run:
+Make a new server, as in [the first start](#1-a-key-for-signing-in), and wait until it is ready. Do not run `setup` there. Save your copy of `.env` as a file on your own computer, and put it in the place of the one that the server has made:
+
+```bash
+scp frondsight-settings.txt root@203.0.113.8:/opt/frondsight/deploy/hosted/.env
+```
+
+Where people sign in as `debian` or `ubuntu`, it is this line:
+
+```bash
+ssh debian@203.0.113.8 "sudo tee /opt/frondsight/deploy/hosted/.env > /dev/null" < frondsight-settings.txt
+```
+
+Then, on the server:
 
 ```bash
 ./service.sh restore
+./service.sh setup address
 ```
 
-It fetches the newest backup and everything that was written after it. Then let the domain point at the new server. The certificate comes by itself as soon as it does. If `OUTGOING_IP` is set, it has changed, and customers who opened their firewall for the old address have to know. Make sure that the old server never starts again.
+The first one fetches the newest backup and everything that was written after it. The second one shows the line that has to change in the DNS, looks until the name leads here, puts the new address into `OUTGOING_IP`, and sees to the certificate. Customers who opened their firewall for the old address have to know the new one. Make sure that the old server never starts again.
 
 ### Back to an earlier moment
 
@@ -209,7 +376,7 @@ When a new version turns out to be wrong later:
 
 This puts in the one before again, in about a minute, and keeps all data. `start` and `update` put in what lies in the folder, so get a version that is in order before you run one of them again. Only when the new version has damaged data is that not enough. Then go [back to the moment](#back-to-an-earlier-moment) before the update as well. `update` names that moment when it is done.
 
-Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for up to half a minute then, and the address itself is away for a few seconds, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
+Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for up to half a minute then, and the address itself is away for a few seconds, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029. Docker itself is updated by nobody but you, because the service starts again with it and is away for a minute. Do that right before, with `apt-get update && apt-get upgrade`.
 
 ## Watching it
 
@@ -288,6 +455,48 @@ When a whole backup takes longer than two hours, a message says once a week that
 
 Reports get slow before anything else does, because the events of all customers lie in one table. Then it helps to split `events` and `sessions` by site. Every question that the app asks already names the site. In short: a unique index on `(site_id, id)` as the replica identity, a second pair of tables made with `partition by hash (site_id)`, logical replication from the old ones into the new ones, and the change of names while `web` is stopped and Caddy holds the page views. In a trial, 6 million events moved into 64 parts in about two minutes while 200 new ones came in every second. A terabyte takes about 15 hours that way, and the service goes on meanwhile. This needs somebody who knows Postgres, and it is tried on a copy first.
 
+## Changing something later
+
+The sender, the storage and the server can change, and nothing is lost when it goes in this order. When a company or a country changes with it, [customers have to hear of it 30 days before](#what-goes-into-the-terms). On the day, `./service.sh setup company` changes the list in the agreement.
+
+### Another company for the mails
+
+1. Add your domain at the new company, and the lines for the DNS that it shows. DKIM can be there for both at once. Of SPF there can be only one line for each name, so both go into it, such as `v=spf1 include:one.example include:two.example ~all`.
+2. When its page says that the domain is verified, run `./service.sh setup mail`. The service goes on with the old sender until the new one has worked and you say yes.
+3. Keep the old account for a week, because some mails can still be on their way. Then take its lines out of the DNS, and close it.
+
+### Another storage for the backups
+
+1. Make the new bucket, and a key that opens nothing else.
+2. Run `./service.sh setup storage`. When the new one works and you say yes, the service starts again with it, and requests wait for some seconds. A whole backup begins there at once.
+3. When `./service.sh status` shows that backup, try it with `./service.sh rehearse`.
+4. Make a new copy of `.env`. Keep the one before it as well, with the day on it, because only that one opens the old storage.
+5. After as many days as `BACKUP_DAYS` says, delete the old bucket, its key and that old copy. Not earlier, because only there is a moment from before the change. And not later, because what customers have deleted has to be gone by then.
+
+### Another server
+
+The service is away for as long as a restore takes, and page views of that time are missing. `rehearse` says beforehand how long that will be.
+
+1. A day before, set the TTL of the `A` line of your address to five minutes, so that nobody remembers the old server for longer. When customers have opened their firewall for `OUTGOING_IP`, tell them the new address.
+2. Make the new server and put your copy of `.env` there, as [when the server is gone](#when-the-server-is-gone), but do not restore yet.
+3. Run `./service.sh rehearse` there, look at the copy, and take it away with `./service.sh rehearse stop`.
+4. When few people are there, close the old server. The second line brings the last changes to the storage:
+
+   ```bash
+   docker compose stop web worker
+   ./service.sh backup
+   docker compose down
+   ```
+
+5. Change the `A` line to the new address.
+6. On the new server, run `./service.sh restore`, and then `./service.sh setup address`.
+7. Make a new copy of `.env`. Leave the old server switched off for a week, and then delete it with its disk. **Never start the old one again.** Two services with the same settings write to every customer twice, and spoil the backups.
+
+### What has to stay
+
+- `DOMAIN` stands in the script on every site of your customers. With another one, each of them has to change the script, and until then their visits are missing.
+- `APP_SECRET` and `BACKUP_KEY` change only when somebody else has got hold of them. [A breach](#a-breach) says what follows from that.
+
 ## When a customer writes
 
 `./service.sh workspaces` with a name, an address, the id of a site or of a customer at Stripe finds who it is. `./service.sh workspace <id>` shows their people, sites, errors, use and dates, and which messages they got.
@@ -298,7 +507,7 @@ Reports get slow before anything else does, because the events of all customers 
 | --- | --- |
 | Numbers look wrong, nothing arrives | `workspace <id>` shows the last event of each site and the errors of its databases. **Settings → Tracking** tells them the same. |
 | More time to try it | `trial <id> <days>` counts from today and never makes it shorter. |
-| It for nothing | `gift <id> <plan> [months]`. Without months it has no end. That is also the way for a workspace of your own. |
+| It for nothing | `gift <id> <plan> [months]`. Without months it has no end. Your own workspace needs none. |
 | They are over their plan because of a mistake or a robot | `lift <id>` lets in ten times the plan until the end of the month. |
 | Their money back | See [below](#paying-somebody-back). |
 | An invoice | Stripe sends it by mail. All of them are in the portal, which the page of their plan leads to. |
@@ -352,6 +561,8 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 
 ## Before the first customer
 
+`./service.sh ready` goes through this list, looks up what it can see itself, and asks for the rest.
+
 - [ ] A copy of `.env` lies where your passwords are, and you have opened it there once.
 - [ ] `./service.sh rehearse` has worked, and you know how long it took.
 - [ ] `./service.sh views` has seen an update and missed nothing.
@@ -359,7 +570,7 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 - [ ] A service somewhere else asks for the two addresses of [Watching it](#watching-it), and has written to you when you stopped `web`.
 - [ ] Messages to `SUPPORT_EMAIL` reach a person every day, also when you are away.
 - [ ] You have signed up, bought a plan, changed it and cancelled it. Everything that only the Dashboard can set is set.
-- [ ] `frondsight.billing` was emptied before the live key went in, and `billing check` finds nothing.
+- [ ] The customers of the key for tests are out, as `setup stripe` offers when the live one comes, and `billing check` finds nothing.
 - [ ] `DATA_REGION` is true for the server and for the bucket. `SUBPROCESSORS` has everybody who handles customers' data, at least the server, the storage and the mail.
 - [ ] You have an agreement on data processing with each of them, and you know its address and a person to turn to there. `/dpa` offers both to customers who ask.
 - [ ] What Annex III of `/dpa` says about backups, logs and encryption is true for your server. It is, when you use `deploy/hosted` as it is. It claims no encrypted disk and no second factor for signing in.

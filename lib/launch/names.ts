@@ -67,7 +67,7 @@ export async function leadsHere(name: string, own: string[], where?: Where): Pro
   const four = await reach("A"), six = await reach("AAAA"), strange = four.lines.filter(one => !own.includes(one)), astray = six.lines.filter(one => !own.includes(one));
   if (four.state === "silent") return { fine: false, text: [caught(name)] };
   if (!four.lines.length) text.push(`${name} does not lead to this server yet. Add this line where ${zone} is managed:`, ...line("A", name, ip, zone));
-  else if (!four.lines.includes(ip)) text.push(`${name} leads to ${list(strange)}, and not to this server. This is the line it needs where ${zone} is managed:`, ...line("A", name, ip, zone), "Is that the address of a proxy in front, as Cloudflare puts one there for a name with an orange cloud? Switch it off for this name. Behind it, all visitors would seem to come from the same place.");
+  else if (!four.lines.includes(ip)) text.push(`${name} leads to ${list(strange)}, and not to this server. This is the line it needs where ${zone} is managed:`, ...line("A", name, ip, zone), "Is that the address of a proxy in front, as Cloudflare puts one there for a name with an orange cloud? Switch it off for this name. Its company would see every visitor of your customers, and everybody who signs in would seem to come from the same place.");
   else if (strange.length) text.push(`${name} leads to this server, but also to ${list(strange)}. Delete the A line for that where ${zone} is managed, or every second visitor ends up there.`);
   if (astray.length) text.push(`${name} has a line of the type AAAA that leads to ${list(astray)}, and not to this server. Delete it where ${zone} is managed. The service answers on IPv4.`);
 
