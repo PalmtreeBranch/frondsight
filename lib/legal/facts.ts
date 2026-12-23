@@ -92,7 +92,7 @@ export function facts() {
     assistants: "You can connect Claude or another assistant. It sees the same reports as you do, and it can change nothing.",
     blocked: "A browser can block the script, and anybody can send made-up events to a public address. What your server, your database and your payment providers tell us does not have that weakness.",
     selfhost: "You can also run FrondSight on your own server. It is the same code, it costs nothing, and there is no limit on events.",
-    support: support ? `Questions go to ${support}.` : "",
+    support: support ? `Help in the app says what the open page is for and searches the docs. It also begins a mail to ${support} for you, with the site and the page in it.` : "",
   };
 }
 /** The name of a claim. */
