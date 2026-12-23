@@ -728,7 +728,7 @@ create table frondsight.notes (
   hidden boolean not null default false,
   created_at timestamptz not null default now()
 );
-create index notes_site on frondsight.notes (site_id);
+create index notes_site on frondsight.notes (site_id, id);
 create unique index notes_key on frondsight.notes (site_id, key) where key is not null;
 
 -- Pages that bots fetched, by the hour. After ninety days what stays is a row a month ('month'), with the pages that a bot fetched most and the rest
@@ -942,10 +942,12 @@ create table frondsight.oauth_devices (
 create table frondsight.changes (
   id bigint generated always as identity primary key,
   workspace_id uuid not null references frondsight.workspaces(id) on delete cascade,
-  site_id text, at timestamptz not null default now(),
+  -- When a site goes, what was changed there stays without saying where.
+  site_id text references frondsight.sites(id) on delete set null, at timestamptz not null default now(),
   by_kind text not null check (by_kind in ('key', 'app')), by_id uuid, by_name text not null, what text not null, about jsonb not null default '{}'
 );
 create index changes_workspace on frondsight.changes (workspace_id, at desc);
+create index changes_site on frondsight.changes (site_id) where site_id is not null;
 
 -- only_sites: somebody who is in for these sites alone. Null for every site, also for those to come. An admin is always in for all of them.
 -- The owner cannot be removed by the others.
