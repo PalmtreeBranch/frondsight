@@ -5,6 +5,7 @@ import { ui } from "@/components/app/ui";
 import { signInPath } from "@/lib/auth/rules.ts";
 import { hosted, publicUrl } from "@/lib/core/env.ts";
 import { plain, type Block } from "@/lib/docs/markdown.ts";
+import { placeOf } from "@/lib/docs/places.ts";
 import { beside, leads, library, OWN, type Sheet } from "@/lib/docs/read.ts";
 import { tryingOf, type Trying } from "@/lib/docs/trying.ts";
 import { operator } from "@/lib/operator.ts";
@@ -41,7 +42,8 @@ export async function DocsPage({ path, children }: { path: string; children?: Re
         {chapter && <p className={styles.back}><a href={now.way(`/docs/${chapter.path}`)}>← {chapter.name}</a></p>}
         <h1>{one.title}</h1>
         {note && <p className={styles.note}>{note}</p>}
-        <Choice now={now} text={one.text} />
+        {/* Below a report stands what a made-up site answers, and "Try it" asks for the site by itself. */}
+        {!trying && <Choice now={now} text={one.text} />}
       </header>
       {contents && <details className={styles.fold}><summary>On this page</summary>{contents}</details>}
       <Blocks blocks={all.slice(0, at + 1)} around={own} about={one.title} />
@@ -95,13 +97,14 @@ export function Ends({ path, source }: { path?: string; source?: string }) {
   </ul>;
 }
 
-/** Whose site the examples are for, on a page that has any. A form like this one works without scripts too. */
+/** Whose site a page is for: the lines on it that somebody copies, or else its links into the app, which need a word only where there are several sites. A form like this one works without scripts too. */
 function Choice({ now: { sites, site, here }, text }: { now: Reading; text: string }) {
-  if (!sites.length || !/your-site-id|\*\*(Settings|Sources|Leads|Revenue)\b/.test(text)) return null;
+  const lines = text.includes("your-site-id"), links = [...text.matchAll(/\*\*([^*\n]+)\*\*/g)].some(([, said]) => placeOf(said, { hosted: hosted(), edits: true, runs: true }));
+  if (!sites.length || !(lines || (links && sites.length > 1))) return null;
   if (sites.length === 1) return <p className={styles.choice}>The lines on this page are for {site!.name}.</p>;
-  return <form className={styles.choice} action={here}><label htmlFor="site">Lines on this page are for</label>
+  return <form className={styles.choice} action={here}><label htmlFor="site">{lines ? "Lines on this page are for" : "Links into the app lead to"}</label>
     <Choose id="site" name="site" defaultValue={site?.id ?? ""}><option value="" data-none>no site yet</option>{sites.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Choose>
-    <button type="submit">Fill in</button></form>;
+    <button type="submit">{lines ? "Fill in" : "Choose"}</button></form>;
 }
 
 /** The first page: every chapter with a line that says what is in it. */

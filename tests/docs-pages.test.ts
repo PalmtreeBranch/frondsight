@@ -195,9 +195,12 @@ describe("the examples", () => {
     await makeSite("one1", { workspace_id: member.workspace, name: "One <b>" }); await makeSite("theirs1", { workspace_id: other.workspace, name: "Theirs" });
     const tag = (html: string) => /data-site=&quot;([\w-]+)&quot;|data-site=<span class="[^"]*">&quot;([\w-]+)/.exec(html)?.slice(1).find(Boolean);
     let html = await open("/docs/tracking", browser); expect(tag(html)).toBe("one1"); expect(html).toContain("One &lt;b&gt;"); expect(html).toContain('href="/one1/settings?tab=install"');
+    // Nobody with a single site has to hear which one a link leads to.
+    expect(html).toContain("The lines on this page are for"); html = await open("/docs/attribution", browser); expect(html).toContain('href="/one1/sources?view=rules"'); expect(html).not.toMatch(/ines on this page|inks into the app/);
     await makeSite("two2", { workspace_id: member.workspace, name: "Two" });
     html = await open("/docs/tracking", browser); expect(tag(html)).toBe("your-site-id"); expect(html).not.toContain("settings?tab="); expect(html).toContain('<option value="two2">Two</option>');
     html = await open("/docs/tracking?site=two2", browser); expect(tag(html)).toBe("two2"); expect(html).toContain('href="/two2/settings?tab=install"'); expect(html).toContain('href="/docs/server?site=two2"'); expect(html).not.toMatch(/href="\/docs\/server"/);
+    html = await open("/docs/attribution", browser); expect(html).toContain("Links into the app lead to"); expect(html).not.toContain("ines on this page"); for (const none of ["/docs/settings", "/docs/events", "/docs/api/get_leads", "/docs"]) expect(await open(none, browser), none).not.toMatch(/ines on this page|inks into the app/);
     for (const asked of ["theirs1", "no-such-1", "<script>"]) { html = await open(`/docs/tracking?site=${encodeURIComponent(asked)}`, browser); expect(tag(html), asked).toBe("your-site-id"); expect(html).not.toContain("Theirs"); expect(html).not.toContain(asked); }
     // The sign-in leads back to the address that somebody opened. Nothing else says that there is such a site.
     const back = `/login?next=${encodeURIComponent("/docs/tracking?site=one1")}`; html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).toContain(back); expect(html.replaceAll(back, "")).not.toMatch(/one1|One </);
