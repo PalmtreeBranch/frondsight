@@ -1,5 +1,6 @@
 import { setPassword } from "../lib/auth/password.ts";
 import { one, pool } from "../lib/core/db.ts";
+import { hosted } from "../lib/core/env.ts";
 import { randomToken } from "../lib/core/secret.ts";
 import { checkStart } from "../lib/core/start.ts";
 import { demo } from "./demo.ts";
@@ -10,6 +11,9 @@ const HELP = `Usage:
   demo               Add a site called Demo with six months of made-up data. Running it again replaces that site.
   password <email>   Set a new password for someone who is locked out.`;
 
+/** Loaded only when it is needed, so nothing in there can keep the commands above from working. */
+const operator = () => import("./operator.ts");
+
 try {
   if (command === "migrate") { await checkStart(); console.log("The database is up to date."); }
   else if (command === "demo") { await checkStart(); const made = await demo(); console.log(`Added the site "Demo" with ${made.accounts} accounts and ${made.visits} visits.`); }
@@ -19,6 +23,6 @@ try {
     if (!member) throw new Error(`Nobody signs in as ${email}.`);
     await setPassword(member.id, password);
     console.log(`New password for ${email}: ${password}`);
-  } else { console.log(HELP); process.exitCode = command ? 1 : 0; }
+  } else if (!command || !(await (await operator()).operate(process.argv.slice(2)))) { console.log(hosted() ? `${HELP}\n\n${(await operator()).HELP}` : HELP); process.exitCode = command ? 1 : 0; }
 } catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
-finally { await pool().end().catch(() => {}); }
+finally { await Promise.resolve().then(() => pool().end()).catch(() => {}); }
