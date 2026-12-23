@@ -38,7 +38,7 @@ The first time, this makes a file called `.env`, puts three secrets into it, and
 
 **Now put a copy of `.env` where you keep your passwords**, and do it again after every change. `BACKUP_KEY` opens the backups, and `APP_SECRET` what customers have stored with you. If the only copy is on the server and the server is gone, nobody can read the backups any more.
 
-After each change in `.env`, run `./service.sh start` again. The pages are away for a few seconds then, and no page view is lost.
+After each change in `.env`, run `./service.sh start` again. Nobody notices it, unless the change is about the domain or the database. Then requests wait for some seconds, or do not get through.
 
 A few of the settings go straight into the terms and the data processing agreement, so they have to be true:
 
@@ -187,6 +187,8 @@ git pull
 
 This builds the new version while the old one goes on, brings the tables up to date, and starts the new one next to the old one. Only when it works does the old one go, so nobody notices and no page view is lost. When the new version does not start, the old one simply goes on. Read [what changed](../CHANGELOG.md) first.
 
+An update can be interrupted, by a lost connection or because the server went down. The service then goes on with one of the two versions. Run the update again, or `./service.sh back` for the old one.
+
 Try it once before you rely on it. In one window:
 
 ```bash
@@ -201,7 +203,7 @@ When a new version turns out to be wrong later:
 ./service.sh back
 ```
 
-This puts in the one before again, in a few seconds, and keeps all data. `start` and `update` put in what lies in the folder, so get a version that is in order before you run one of them again. Only when the new version has damaged data is that not enough. Then go [back to the moment](#back-to-an-earlier-moment) before the update as well. `update` names that moment when it is done.
+This puts in the one before again, in about a minute, and keeps all data. `start` and `update` put in what lies in the folder, so get a version that is in order before you run one of them again. Only when the new version has damaged data is that not enough. Then go [back to the moment](#back-to-an-earlier-moment) before the update as well. `update` names that moment when it is done.
 
 Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for some seconds then, and the address itself is away for one or two, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
 

@@ -60,7 +60,7 @@ check() { once -e PGBACKREST_LOG_LEVEL_CONSOLE=warn backup check; }
 up() {
   docker compose up -d --wait --wait-timeout 300 "$@" && return
   local part
-  for part in $(compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || $3 ~ /^(starting|unhealthy)$/ {print $1}'); do say "" "The last lines of $part:"; compose logs --no-log-prefix --tail 15 "$part"; done >&2
+  for part in $(compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' "$@" | awk '$2 != "running" || $3 ~ /^(starting|unhealthy)$/ {print $1}'); do say "" "The last lines of $part:"; compose logs --no-log-prefix --tail 15 "$part"; done >&2
   return 1
 }
 
@@ -130,6 +130,12 @@ update() {
 # made while the service runs.
 back() {
   begin; alone
+  # An update that was stopped on its way has not made the new version the one that runs.
+  if [ -n "$(image :runs)" ] && [ "$(image :runs)" != "$(image "")" ]; then
+    call :runs ""; put
+    say "" "The update did not come to its end, and the version of before runs alone again. \"start\" and \"update\" put in what lies here."
+    return
+  fi
   [ -n "$(image :before)" ] || fail "The version before is no longer on this server. Get it with git checkout, and then: ./service.sh update"
   [ "$(image :before)" != "$(image :runs)" ] || fail "The version before the last update runs already."
   call :before ""; put
@@ -146,10 +152,18 @@ same() {
   local runs image; runs=$(compose ps -q db) image=$(docker image inspect -f '{{.Id}}' "$COMPOSE_PROJECT_NAME-db")
   [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$runs" 2>/dev/null)" = "$(compose config --hash db | cut -d' ' -f2) $image" ]
 }
+# Waits until a container of the app works. One that has ended does not, and Docker may have started it again since.
+works() {
+  local late=$((SECONDS + 120))
+  until [ "$(docker inspect -f '{{.State.Health.Status}}' "$1")" = healthy ]; do
+    [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$1")" = "true 0" ] && ((SECONDS < late)) || { docker logs --tail 15 "$1" >&2; return 1; }
+    sleep 1
+  done
+}
 # Puts in what lies here. The version before takes in page views until this one works, also while the tables are made ready for
 # it. Only when the database has to start again, Caddy holds them meanwhile, for up to a minute.
 put() {
-  local old new= late; old=$(compose ps -q web)
+  local old new=; old=$(compose ps -q web)
   compose stop worker
   admit || undo "The database does not answer."
   app migrate || undo "The tables could not be brought up to date, and are as they were."
@@ -161,15 +175,13 @@ put() {
     [ -z "$old" ] || docker start $old >/dev/null
   fi
   if [ -n "$old" ]; then
+    # Next to the old one, half of the requests go to the new one as soon as it is there. So it first shows where nobody comes that it works.
+    new=$COMPOSE_PROJECT_NAME-trial; docker rm -f "$new" >/dev/null 2>&1 || true
+    compose run -d --no-deps --name "$new" web >/dev/null && works "$new" || undo "The new version does not start."
+    docker rm -f "$new" >/dev/null; new=
     # One that ended would count as the second one.
     compose rm -f web >/dev/null 2>&1
-    compose up -d --no-deps --no-recreate --scale "web=$(($(wc -w <<<"$old") + 1))" web && new=$(compose ps -q web | grep -vxF "$old") || undo "The new version does not start."
-    late=$((SECONDS + 120))
-    until [ "$(docker inspect -f '{{.State.Health.Status}}' "$new")" = healthy ]; do
-      # Docker starts one that ended again, and again.
-      [ "$(docker inspect -f '{{.RestartCount}}' "$new")" = 0 ] && ((SECONDS < late)) || { docker logs --tail 15 "$new" >&2; undo "The new version does not start."; }
-      sleep 1
-    done
+    compose up -d --no-deps --no-recreate --scale "web=$(($(wc -w <<<"$old") + 1))" web && new=$(compose ps -q web | grep -vxF "$old") && works "$new" || undo "The new version does not start."
     docker stop $old >/dev/null; docker rm $old >/dev/null
   fi
   [ "$(image :runs)" = "$(image "")" ] || { [ -z "$(image :runs)" ] || call :runs :before; call "" :runs; }
@@ -180,7 +192,7 @@ put() {
 # What ran before is still there, and only has to go on.
 undo() {
   [ -n "$old" ] || fail "" "$1"
-  [ -z "$new" ] || docker rm -f "$new" >/dev/null
+  [ -z "$new" ] || docker rm -f "$new" >/dev/null 2>&1 || true
   [ -z "$(image :runs)" ] || call :runs ""
   compose start worker backup
   fail "" "$1 What ran before goes on."
@@ -192,10 +204,13 @@ status() {
   local parts; parts=$(compose ps -q)
   [ -z "$parts" ] || { say ""; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' $parts; }
   say ""; df -h "$(docker info -f '{{.DockerRootDir}}')"
-  say ""; backups info || true
+  say "" "The backups, in UTC:"
+  # The tool says seven lines about each one, and there are dozens of them. What goes wrong stands there as it comes.
+  backups info | awk '/^ *$|^stanza|^ *cipher|^ *db \(|wal archive|wal start|backup reference/ {next} / backup: / {kind = $1; next} /timestamp start/ {at = $(NF-1) " " substr($NF, 1, 5); next} /database size/ {size = $3; next}
+    /repo1: backup size/ {print "  " at "  " kind "  " size " " $NF " in the storage"; next} {sub(/^ +/, "  "); print}' || true
   say "" "Background work: $(compose exec -T web node -e 'fetch("http://127.0.0.1:3000/api/health?work").then(r => r.text()).then(text => console.log(text))' || true)"
   say "" "What the service has told you in the last days:"
-  ask "select to_char(noted_at at time zone 'utc', 'YYYY-MM-DD HH24:MI') || '  ' || text from frondsight.operator_notes order by noted_at desc limit 20" || true
+  ask "select coalesce(string_agg(to_char(noted_at at time zone 'utc', '  YYYY-MM-DD HH24:MI  ') || text, e'\n' order by noted_at desc), '  Nothing.') from (select noted_at, text from frondsight.operator_notes order by noted_at desc limit 20) n" || true
 }
 
 # A moment as the database reads it, and as people do.
@@ -222,7 +237,8 @@ rewind() {
   compose stop db
   # A database that was not ended properly leaves this behind, and then nobody may touch its files.
   once --entrypoint rm backup -f /var/lib/postgresql/data/postmaster.pid
-  backups restore --delta "${how[@]}" || fail "" "The files could not be brought back. The same command begins again."
+  # On an empty disk it says that there is nothing it could keep, which sounds worse than it is.
+  backups restore --delta "${how[@]}" | sed "/unable to find 'PG_VERSION'/d" || fail "" "The files could not be brought back. The same command begins again."
   compose up -d --no-deps --force-recreate db
   db=$(compose ps -aq db)
   until answers; do
@@ -246,7 +262,10 @@ restore() {
     at=${at:-$old} newest=${newest:-$last}
     [ "$newest" = "$at" ] || [ -f $REMOVALS ] || there=
   fi
+  # The version stays the same, also when an update was begun and not done.
+  [ -z "$(image :runs)" ] || call :runs ""
   docker image inspect "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || docker compose build
+  call "" :runs
   if [ -z "$there" ] || ! answers; then
     reach "$at"; [ -z "$newest" ] || reach "$newest"
     sure "This closes the service, and its database goes back to $([ -n "$at" ] && read_as "$at" || echo "the last moment that reached the storage"). What came later goes away." || fail "Nothing was changed."
@@ -308,8 +327,8 @@ rehearse() {
   app migrate
   [ "$(ask "select count(*) from frondsight.daily_salts")" = 0 ] || fail "" "The table daily_salts is not empty in the copy. It has to be, or a visitor could be found again. Do not go on, and find out why."
   docker compose up -d --no-deps --wait web
-  say "" "The copy was ready after $((SECONDS - began)) seconds. $(ask "select format('It holds %s workspaces, %s sites and %s events, the last one from %s UTC.',
-    (select count(*) from frondsight.workspaces), (select count(*) from frondsight.sites), count(*), to_char(max(received_at) at time zone 'utc', 'YYYY-MM-DD HH24:MI')) from frondsight.events")"
+  say "" "The copy was ready after $((SECONDS - began)) seconds. $(ask "select format('Workspaces: %s, sites: %s, events: %s%s.', (select count(*) from frondsight.workspaces), (select count(*) from frondsight.sites), count(*),
+    ', the last one from ' || to_char(max(received_at) at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC') from frondsight.events")"
   say "To look at it, run this on your own computer: ssh -L $port:localhost:$port you@$(value DOMAIN)" "Then open http://localhost:$port and sign in as always. When you have seen enough: ./service.sh rehearse stop"
 }
 
@@ -332,6 +351,6 @@ case "${1:-}" in
   start | back | status) "$1" ;;
   update | restore | rehearse) "$@" ;;
   views) begin; once web node --input-type=module -e "$(cat views.mjs)" <&3 ;;
-  backup) begin; compose exec -T backup backup now "${2:-incr}" ;;
+  backup) begin; compose exec -T -e PGBACKREST_LOG_LEVEL_CONSOLE=warn backup backup now "${2:-incr}" && say "The backup is in the storage." ;;
   *) begin; run "$@" ;;
 esac
