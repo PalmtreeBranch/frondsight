@@ -246,9 +246,10 @@ export const eventsSince = (alias: string, from: string, leads: boolean) => (lea
 export const LATE = "1 minute";
 /**
  * What a server, a database or a payment provider told of the account while a visit went on. They know nothing of visits, but it
- * belongs to this one. What another person of the same account did is not part of it.
+ * belongs to this one. What another person of the same account did is not part of it. Most visits have no account, and saying so
+ * keeps Postgres from looking for the events of nobody a million times.
  */
-export const meanwhile = (event: string, visit: string) => `${event}.site_id = ${visit}.site_id and ${event}.account_id = ${visit}.account_id and ${event}.session_id is null and ${event}.ts >= ${visit}.started_at and ${event}.ts <= ${visit}.last_at + interval '${LATE}'
+export const meanwhile = (event: string, visit: string) => `${event}.site_id = ${visit}.site_id and ${visit}.account_id is not null and ${event}.account_id = ${visit}.account_id and ${event}.session_id is null and ${event}.ts >= ${visit}.started_at and ${event}.ts <= ${visit}.last_at + interval '${LATE}'
   and (${event}.user_id is null or ${visit}.user_id is null or ${event}.user_id = ${visit}.user_id)`;
 
 /** What a table says about where somebody came from. A visit says everything. An account and a lead took along what is in here, and a cost knows what it was for. */

@@ -26,9 +26,10 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
     const units = start ? `select unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x ${passes && `join frondsight.${session ? "sessions" : "accounts"} ${alias} on ${alias}.site_id = ${id} and ${alias}.id = x.unit${passes}`} ${limit}`
       : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")}${passes} ${limit}`
         : `select unit from (select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from}${passes} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)) x ${limit}`;
+    // Unit by unit: left to itself, Postgres reads every event of the period for the few that belong to them.
     return `
     with units as materialized (${units}), steps as (
-      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units join frondsight.events e on ${column} = units.unit where ${inside}
+      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
   };
   const read = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return ask<T>(site.id, text, params.values); };

@@ -2,24 +2,27 @@ import type { Params } from "../core/db.ts";
 import { meaning } from "./meaning.ts";
 
 /**
+ * An id as a number of 64 bits, to tell ids apart and for nothing else. That takes half as long as with the ids themselves, and
+ * among a million of them two share a number in one of forty million reports.
+ */
+export const asNumber = (id: string) => `hashtextextended(${id}, 0)`;
+const told = (visitor: string, person: string) => `(count(distinct ${visitor}) - count(distinct ${visitor}) filter (where ${person} is not null) + count(distinct ${person}) filter (where ${visitor} is not null))`;
+/**
  * How many visitors. Without consent a visitor has a new id every day, so over a month somebody who comes daily counts thirty
  * times. Of whoever signed in we know better: they count once, however many days they came. Somebody who reads first and signs in
  * later on the same day has one id for both visits, and is one visitor as well.
  *
  * `alias` is a table with one row for each visit, or for each event, with `visitor_id` and `user_id`. What a server tells of a user
- * is not a visit. The ids are told apart byte by byte, because putting 200,000 of them in the order of a language takes seconds.
+ * is not a visit.
  */
-export const visitorsSql = (alias: string) => `(count(distinct ${alias}.visitor_id collate "C") - count(distinct ${alias}.visitor_id collate "C") filter (where ${alias}.user_id is not null) + count(distinct ${alias}.user_id collate "C") filter (where ${alias}.visitor_id is not null))`;
+export const visitorsSql = (alias: string) => told(asNumber(`${alias}.visitor_id`), asNumber(`${alias}.user_id`));
+/** The same for rows that hold the numbers of the ids, as `visitor` and `person`. */
+export const visitorsOf = (alias: string) => told(`${alias}.visitor`, `${alias}.person`);
 /**
- * The same number for every value of a long list, without putting the ids in order, which takes twice as long. `rows` has `value`,
- * `visitor_id`, `user_id` and `times`, the answer `value`, `visitors` and the sum of `times`. A table is read twice, as that is
- * fastest. What has to be put together first, such as the events of all visits, is read `once`.
+ * The same for every value of a long list. `rows` has `value`, `visitor`, `person` and `times`, the answer `value`, `visitors` and
+ * the sum of `times`. The values are told apart byte by byte, as putting them in the order of a language takes longer.
  */
-export const visitorsPer = (rows: string, once = false) => once ? `select value, (count(*) filter (where not by_user and not known) + count(user_id) filter (where by_user))::bigint as visitors, sum(times) filter (where not by_user) as times
-    from (select value, user_id, grouping(visitor_id) = 1 as by_user, bool_or(user_id is not null) as known, sum(times) as times from ${rows} group by grouping sets ((value, visitor_id), (value, user_id))) two group by 1`
-  : `select value, sum(n)::bigint as visitors, sum(times) as times from (
-    select value, count(*) filter (where not known) as n, sum(times) as times from (select value, visitor_id, bool_or(user_id is not null) as known, sum(times) as times from ${rows} group by 1, 2) v group by 1
-    union all select value, count(*), null from (select distinct value, user_id from ${rows} where user_id is not null) u group by 1) two group by 1`;
+export const visitorsPer = (rows: string) => `select r.value collate "default" as value, ${visitorsOf("r")}::bigint as visitors, sum(r.times) as times from (select value collate "C" as value, visitor, person, times from ${rows}) r group by r.value`;
 
 /**
  * Who a visit, an event or a lead is about: the account, else the user, else the visitor of that day. The same words stand in

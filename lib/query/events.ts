@@ -5,7 +5,7 @@ import { silentIn } from "./accounts.ts";
 import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
 import { besideAccount, eventsIn, silentEvent, type Filters } from "./filters.ts";
-import { visitorsSql } from "./people.ts";
+import { asNumber, visitorsOf, visitorsSql } from "./people.ts";
 import { slotsOf, type Range } from "./range.ts";
 
 /** Who an event is counted by. A click on the website often comes from a visitor who has no account yet. */
@@ -41,11 +41,9 @@ export async function eventList(site: Site, range: Range, filters: Filters = {})
   const [points, people, before] = await Promise.all([
     read<{ name: string; at: string; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
       select name, ${words("slot")}, count, last, origins from (select e.name, ${slot(range, params, site)} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2) x`),
-    // One row per event and account first: counting those is much faster than telling accounts apart in one go. Visitors are counted as `visitorsSql` does it.
     read<{ name: string; accounts: number; visitors: number }>(range.from, range.to, events => `
-      select name, count(account) as accounts, count(visitor) filter (where not known) + count(person) filter (where seen) as visitors
-      from (select e.name, e.account_id as account, e.visitor_id as visitor, e.user_id as person, bool_or(e.user_id is not null) as known, bool_or(e.visitor_id is not null) as seen from ${events}
-        group by grouping sets ((e.name, e.account_id), (e.name, e.visitor_id), (e.name, e.user_id))) x group by 1`),
+      select name, count(distinct account) as accounts, ${visitorsOf("x")} as visitors
+      from (select e.name, ${asNumber("e.account_id")} as account, ${asNumber("e.visitor_id")} as visitor, ${asNumber("e.user_id")} as person from ${events}) x group by 1`),
     read<{ name: string; count: number; last: Date }>(range.previousFrom, range.previousTo, events => `select e.name, count(*) as count, max(e.ts) as last from ${events} group by 1`),
   ]);
   const slots = new Map(slotsOf(range, site.timezone).map(({ at }, i) => [at, i])), counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
@@ -76,7 +74,7 @@ const NOTHING: EventTotals = { count: 0, accounts: 0, visitors: 0, revenue: 0 };
 export async function eventReport(site: Site, range: Range, name: string, filters: Filters = {}): Promise<EventReport | undefined> {
   const known = await askOne<{ first: Date | null; last: Date | null }>(site.id, "select min(ts) as first, max(ts) as last from frondsight.events where site_id = $1 and name = $2", [site.id, name]);
   if (!known?.last) return undefined;
-  const figures = (params: Params) => `count(*) as count, count(distinct e.account_id) as accounts, ${visitorsSql("e")} as visitors, coalesce(sum(e.revenue) filter (where e.currency = ${params.add(site.currency)}), 0)::float8 as revenue`;
+  const figures = (params: Params) => `count(*) as count, count(distinct ${asNumber("e.account_id")}) as accounts, ${visitorsSql("e")} as visitors, coalesce(sum(e.revenue) filter (where e.currency = ${params.add(site.currency)}), 0)::float8 as revenue`;
   const within = (part: { from: Date; to: Date }, params: Params) => which(params, site, part, filters, name);
   const whole = (part: { from: Date; to: Date }) => { const params = new Params(); return askOne<EventTotals & { origins: number | null }>(site.id, `select ${figures(params)}, ${BITS} as origins from ${within(part, params)}`, params.values); };
   const line = async (part: Range) => {
