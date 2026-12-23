@@ -1,3 +1,4 @@
+import { Resolver } from "node:dns/promises";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { GET as asks } from "../app/internal/ask/route.ts";
@@ -129,6 +130,10 @@ describe("Where a name leads", () => {
       const slow = await NameServer.open(); world.__frondsightNames = { ...world.__frondsightNames, server: (ip: string) => (ip === "203.0.113.53" ? theirs.address : ip === "203.0.113.54" ? slow.address : undefined) };
       dns.set("ns1.acme.com", { a: ["203.0.113.53", "203.0.113.54"] }); expect((await lookAt("x.acme.com", GOAL)).state).toBe("uneven"); await slow.close();
     } finally { await theirs.close(); world.__frondsightNames = { ...world.__frondsightNames, server: undefined }; }
+  });
+  it("is asked of nobody inside our own network, whatever a domain calls its name servers", async () => {
+    dns.set("x.acme.com", { cname: GOAL }); dns.set("acme.com", { ns: ["ns1.acme.com"] }); dns.set("ns1.acme.com", { a: ["127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1"] });
+    const told = vi.spyOn(Resolver.prototype, "setServers"); expect((await lookAt("x.acme.com", GOAL)).state).toBe("good"); expect(new Set(told.mock.calls.flatMap(([servers]) => servers))).toEqual(new Set([dns.address]));
   });
   it("nobody can say when no name server answers, and it never takes longer than it may", async () => {
     dns.set("x.acme.com", { silent: true });
