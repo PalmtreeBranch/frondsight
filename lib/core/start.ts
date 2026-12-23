@@ -3,8 +3,8 @@ import { hostedProblems } from "../operator.ts";
 import { settingsProblem } from "../places/file.ts";
 import { SEVERAL } from "../workspace/workspaces.ts";
 import { one, sql } from "./db.ts";
-import { hosted, hostedSays } from "./env.ts";
-import { makeIndexes } from "./indexes.ts";
+import { hosted, hostedSays, sleeps } from "./env.ts";
+import { tryIndexes } from "./indexes.ts";
 import { explainDatabaseError } from "./pg-errors.ts";
 
 /** The app does not start over this one. Any other error is the database, and that is asked again. */
@@ -32,15 +32,17 @@ export async function checkStart(): Promise<void> {
 /**
  * What the app does when it starts. Settings that do not fit end the process. The database gets the time it needs: after a
  * restart of the whole server it is often later than the app, and requests ask again by themselves. `work` begins after that.
+ * Where the process sleeps between two requests, all that goes on by itself is left to /api/cron (scheduler.ts), and `later` is
+ * told when the database did not answer.
  */
-export async function startUp(work: () => void): Promise<void> {
+export async function startUp(work: () => void, later = () => {}): Promise<void> {
   try {
     checkHosted();
     const places = settingsProblem();
     if (places) console.warn(`[frondsight] ${places}`);
     if (hosted()) {
       for (const problem of hostedProblems()) console.warn(`[frondsight] nobody can sign up yet: ${problem}`);
-      if (mailReady()) void mailProblem().then(problem => { if (problem) console.warn(`[frondsight] the mail server does not answer as it should, so no mail goes out: ${problem}`); });
+      if (mailReady() && !sleeps()) void mailProblem().then(problem => { if (problem) console.warn(`[frondsight] the mail server does not answer as it should, so no mail goes out: ${problem}`); });
     }
     for (let told = ""; ; await new Promise(resolve => setTimeout(resolve, 2_000).unref())) {
       try { await checkStart(); break; }
@@ -48,10 +50,12 @@ export async function startUp(work: () => void): Promise<void> {
         if (error instanceof WrongSettings) throw error;
         const text = explainDatabaseError(error, "DATABASE_URL");
         if (text !== told) console.error("[frondsight] database not ready:", (told = text));
+        later();
       }
     }
     console.log("[frondsight] database ready");
+    if (sleeps()) return;
     work();
-    makeIndexes().then(made => { if (made) console.log("[frondsight] new indexes are ready"); }, error => console.warn("[frondsight] an index could not be made, so some pages are slower. The next start tries again:", error instanceof Error ? error.message : error));
+    void tryIndexes();
   } catch (error) { console.error(`[frondsight] ${error instanceof Error ? error.message : error}`); process.exit(1); }
 }

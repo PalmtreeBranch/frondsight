@@ -7,7 +7,6 @@ import { domainToASCII } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
-import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
 import { openSite, openWorkspace, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
@@ -172,28 +171,6 @@ export async function eraseAccount(siteId: string, accountId: string) {
   if (result.ok) redirect(`/${siteId}/accounts`);
   return result;
 }
-
-/* Alerts */
-
-export const previewRule = async (siteId: string, input: unknown) => run(async () => {
-  const { site } = await openSite(siteId);
-  return { count: await countMatches(site.id, parseRule(input) as Rule) };
-});
-export const saveRule = async (siteId: string, input: unknown, id?: string) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), rule = parseRule(input), values = [site.id, rule.name, rule.kind, JSON.stringify(rule.config)];
-  // A changed alert starts afresh, so it does not send a pile of messages about accounts that match its new form already.
-  const [row] = id
-    ? await sql("update frondsight.alert_rules set name = $2, kind = $3, config = $4, created_at = case when kind = $3 and config = $4::jsonb then created_at else now() end where site_id = $1 and id = $5 returning id", [...values, idOf(id)])
-    : await tx(async db => { await roomFor("alerts", site.id, db); return (await db.query("insert into frondsight.alert_rules (site_id, name, kind, config) values ($1, $2, $3, $4) returning id", values)).rows; });
-  if (!row) throw new Error("This alert no longer exists.");
-  refresh();
-});
-export const toggleRule = async (siteId: string, id: string, enabled: boolean) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
-  // Switching a rule on starts it afresh, so nothing that happened while it was off is sent.
-  await sql("update frondsight.alert_rules set enabled = $3, created_at = case when $3 and not enabled then now() else created_at end where site_id = $1 and id = $2", [site.id, idOf(id), enabled === true]); refresh();
-});
-export const deleteRule = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await sql("delete from frondsight.alert_rules where site_id = $1 and id = $2", [site.id, idOf(id)]); refresh(); });
 
 /* Keys */
 

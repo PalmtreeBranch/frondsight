@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, makeSite, reset, sql, stop } from "./helpers.ts";
-import { countMatches, describeRule, getRule, matches, parseRule } from "../lib/alerts/rules.ts";
+import { countMatches, describeRule, getRule, matches, parseRule, type AccountRule } from "../lib/alerts/rules.ts";
 import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { Params } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
@@ -43,6 +43,13 @@ describe("what a step or an alert looks for", () => {
       [{ event: "order", filters: [{ key: "plan", op: "is", value: " " }] }, 'Write a value for "plan".'], [{ event: "order", filters: [{ key: "total", op: "gt", value: "many" }] }, '"many" is not a number.'],
     ] as const) expect(() => parseCondition(input), JSON.stringify(input)).toThrow(message);
   });
+  it("takes no sign that Postgres refuses or nobody sees, and leaves nothing out in silence", async () => {
+    const long = `${"x".repeat(199)}😀`, condition = parseCondition({ event: "or\u0000der\u200b", filters: [{ key: "pl\u0000an", op: "is", value: `Pr\u0000o` }, { key: "note", op: "contains", value: long }] });
+    expect(condition).toEqual({ event: "order", filters: [{ key: "plan", op: "is", value: "Pro" }, { key: "note", op: "contains", value: "x".repeat(199) }] });
+    const params = new Params(), where = conditionSql(condition, params); expect(await sql(`select 1 from frondsight.events e where ${where} and $${params.add(JSON.stringify(condition)).slice(1)}::jsonb is not null`, params.values)).toEqual([]);
+    expect(parseCondition({ page: `pri\u0000cing/${"x".repeat(400)}` }).page).toHaveLength(300); expect(parseCondition({ page: "\u200b", event: "order" })).toEqual({ event: "order" });
+    for (const [filters, message] of [[{ plan: "pro" }, "filters must be a list"], ["plan", "filters must be a list"], [Array(6).fill({ key: "plan", op: "exists" }), "5 filters are the most."], [[null], "Choose a property"], [[{ key: { toString: 1 }, op: "is", value: "x" }], "Choose a property"], [[{ key: "plan", op: "is", value: { toString: 1 } }], 'Write a value for "plan".']] as const) expect(() => parseCondition({ event: "order", filters }), JSON.stringify(filters)).toThrow(message);
+  });
   it("leaves a half written filter out of the numbers until it says enough", () => {
     const written = (key: string, op: string, value?: string) => isWritten({ key, op, value } as PropFilter);
     expect([written("plan", "is", "pro"), written("plan", "exists"), written("total", "gt", "10")]).toEqual([true, true, true]);
@@ -56,7 +63,7 @@ describe("what a step or an alert looks for", () => {
 
 describe("the accounts behind an alert", () => {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-  const rule = parseRule({ name: "No first call", kind: "stuck", config: { after: { event: "signup" }, until: { event: "call" }, hours: 24 } });
+  const rule = parseRule({ name: "No first call", kind: "stuck", config: { after: { event: "signup" }, until: { event: "call" }, hours: 24 } }) as AccountRule;
   it("come a page at a time, newest first, and none twice", async () => {
     const site = await makeSite();
     await recordServerEvents(site, events(Array.from({ length: 23 }, (_, i) => [`org${String(i).padStart(2, "0")}`, "signup", ago(30 + i)])));
@@ -78,7 +85,8 @@ describe("the accounts behind an alert", () => {
     expect(describeRule(parseRule({ name: "x", kind: "stuck", config: { after: "created", until: { event: "call" }, hours: 72 } }), "clinic")).toBe('No "Call" within 3 days of the clinic being created');
     expect(describeRule(parseRule({ name: "x", kind: "quiet", config: { event: "any", days: 1 } }))).toBe("No activity for 1 day");
     for (const hours of [0, 2161, "soon", undefined]) expect(() => parseRule({ name: "x", kind: "stuck", config: { after: "created", until: { event: "call" }, hours } })).toThrow("between 1 hour and 90 days");
-    expect(() => parseRule({ name: " ", kind: "quiet" })).toThrow("Give the alert a name.");
+    // Nobody has to find a name before they can save.
+    expect(parseRule({ name: " ", kind: "quiet", config: { event: { event: "call" }, days: 3 } }).name).toBe('No "Call" any more'); expect(() => parseRule({ kind: "nothing" })).toThrow("Choose what the alert is about.");
   });
 });
 
@@ -89,8 +97,8 @@ it("tells in the weekly message where a funnel loses people and who an alert is 
   const [funnel] = await sql<{ id: string }>(`insert into frondsight.funnels (site_id, name, steps) values ('s1', 'Start', '[{"event":"signup"},{"event":"call"}]') returning id`);
   const [rule] = await sql<{ id: string }>(`insert into frondsight.alert_rules (site_id, name, kind, config) values ('s1', 'No call', 'stuck', '{"after":{"event":"signup"},"until":{"event":"call"},"hours":24}') returning id`);
   const { lines, link } = await weeklyMessage(site, now);
-  expect(lines.at(-2)).toEqual({ text: 'Start: 1 of 3 finished. 2 have not reached "Call"', url: `https://analytics.example.com/s1/funnels/${funnel.id}` });
-  expect(lines.at(-1)).toEqual({ text: "No call: 2 accounts right now", url: `https://analytics.example.com/s1/alerts/${rule.id}` });
-  expect(link).toEqual({ label: "Open the overview", url: "https://analytics.example.com/s1" });
+  expect(lines.at(-2)).toEqual({ head: ["Funnels"], text: 'Start: 1 of 3 finished. 2 have not reached "Call"', url: `https://analytics.example.com/s1/funnels/${funnel.id}?range=custom&from=2026-12-14&to=2026-12-20` });
+  expect(lines.at(-1)).toEqual({ head: ["Alerts"], text: "No call: 2 accounts right now", url: `https://analytics.example.com/s1/alerts/${rule.id}` });
+  expect(link).toEqual({ label: "Open the overview", url: "https://analytics.example.com/s1?range=custom&from=2026-12-14&to=2026-12-20" });
   vi.unstubAllEnvs();
 });

@@ -14,8 +14,8 @@ export interface Mailbox {
   url: string;
   /** Everything that was taken, the latest last. */
   letters: Letter[];
-  /** Says for each address whether it is turned away. `box.refuse = () => true` turns away everybody. */
-  refuse: (address: string) => boolean;
+  /** Says for each address whether it is turned away, for good or for now. `box.refuse = () => true` turns away everybody. */
+  refuse: (address: string) => boolean | "later";
   /** Its answer to a line in place of the usual one, such as "535 wrong password" to one that begins with AUTH. */
   instead: (line: string) => string | undefined;
   close(): Promise<void>;
@@ -60,7 +60,7 @@ export async function openMailbox(secure?: Secure): Promise<Mailbox> {
         else if (secure && /^STARTTLS/i.test(line)) { say("220 go on"); socket.removeAllListeners("data"); return talk(encrypted(socket), true); }
         else if (/^AUTH/i.test(line)) say("235 come in");
         else if (/^MAIL/i.test(line)) { from = address; to = []; say("250 fine"); }
-        else if (/^RCPT/i.test(line)) { if (box.refuse(address)) say("550 nobody here has that name"); else { to.push(address); say("250 fine"); } }
+        else if (/^RCPT/i.test(line)) { const no = box.refuse(address); if (no) say(no === "later" ? "450 come back later" : "550 nobody here has that name"); else { to.push(address); say("250 fine"); } }
         else if (/^DATA/i.test(line)) { inside = true; say("354 go on"); }
         else if (/^QUIT/i.test(line)) { say("221 bye"); socket.end(); }
         else say("250 fine");

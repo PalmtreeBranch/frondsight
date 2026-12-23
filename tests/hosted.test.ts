@@ -7,6 +7,7 @@ import { setPassword } from "../lib/auth/password.ts";
 import { checkEmail, mailKey } from "../lib/auth/rules.ts";
 import { migrate, pool, tx } from "../lib/core/db.ts";
 import { hosted } from "../lib/core/env.ts";
+import { makeIndexes } from "../lib/core/indexes.ts";
 import { migrations } from "../lib/core/migrations.ts";
 import { startScheduler } from "../lib/core/scheduler.ts";
 import { sha256 } from "../lib/core/secret.ts";
@@ -111,6 +112,7 @@ describe("the start", () => {
     const direct = process.env.DATABASE_URL!, world = globalThis as unknown as Record<string, unknown>, POOL = ["__frondsightPool", "__frondsightReady", "__frondsightAddress", "__frondsightPooler"];
     let mine: unknown[], runtime: string | undefined, door: Server | undefined;
     const texts = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(call => call.join(" "));
+    const indexes = async () => (await sql("select 1 from pg_indexes where schemaname = 'frondsight' and indexname like 'events_paid%'")).length;
     const listen = (server: Server, port = 0) => new Promise<number>(resolve => server.listen(port, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
     beforeEach(() => {
       // A process that has not asked its database for anything yet. What waits two seconds for the next try waits only a moment.
@@ -137,6 +139,39 @@ describe("the start", () => {
       door = createServer(client => { const database = connect(to).on("error", () => client.destroy()); client.on("error", () => database.destroy()).pipe(database).pipe(client); }); await listen(door, port);
       await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledOnce(), { timeout: 10_000 });
       expect(texts(said)).toEqual(["[frondsight] database ready"]); expect(texts(failed)).toHaveLength(1); expect(exit).not.toHaveBeenCalled();
+    });
+    it("answers while its database takes its time", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {}); let open = () => {}; const opened = new Promise<void>(resolve => { open = resolve; }), address = new URL(direct), to = { port: Number(address.port || 5432), host: address.hostname };
+      door = createServer(client => { client.on("error", () => {}); void opened.then(() => { const database = connect(to).on("error", () => client.destroy()); client.pipe(database).pipe(client); }); });
+      address.hostname = "127.0.0.1"; address.port = String(await listen(door)); process.env.DATABASE_URL = address.href;
+      const started = performance.now(); await register(); expect(performance.now() - started).toBeLessThan(1_000); expect(startScheduler).not.toHaveBeenCalled();
+      open(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledOnce(), { timeout: 10_000 });
+    });
+    describe("where the host puts it to sleep after each answer", () => {
+      beforeEach(() => { process.env.VERCEL = "1"; }); afterEach(() => { delete process.env.VERCEL; });
+      it("lets the first request wait until it is through, and begins nothing that goes on by itself", async () => {
+        const said = vi.spyOn(console, "log").mockImplementation(() => {}), made = await indexes();
+        service(); await sql("drop index frondsight.events_paid_account"); await (world.__frondsightPool as { end(): Promise<void> }).end(); for (const name of POOL) delete world[name];
+        const mail = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+          await register(); expect(texts(said)).toEqual(["[frondsight] database ready"]);
+          await new Promise(resolve => setTimeout(resolve, 300)); expect(startScheduler).not.toHaveBeenCalled(); expect(await indexes()).toBe(made - 1); expect(mail).not.toHaveBeenCalled(); expect(texts(said)).toHaveLength(1);
+        } finally { await makeIndexes(); } expect(await indexes()).toBe(made);
+      });
+      it("lets nobody wait for a database that does not answer, and still looks at it as soon as it does", async () => {
+        const nobody = createServer(), port = await listen(nobody), address = new URL(direct), to = { port: Number(address.port || 5432), host: address.hostname }; await new Promise(resolve => nobody.close(resolve));
+        await insert("workspaces", { name: "One" }); await insert("workspaces", { name: "Two" }); await (world.__frondsightPool as { end(): Promise<void> }).end(); for (const name of POOL) delete world[name];
+        address.hostname = "127.0.0.1"; address.port = String(port); process.env.DATABASE_URL = address.href;
+        const failed = vi.spyOn(console, "error").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never), started = performance.now();
+        await register(); expect(performance.now() - started).toBeLessThan(2_000); expect(texts(failed)).toEqual([expect.stringContaining("Nothing answers at the address in DATABASE_URL")]); expect(exit).not.toHaveBeenCalled();
+        door = createServer(client => { const database = connect(to).on("error", () => client.destroy()); client.on("error", () => database.destroy()).pipe(database).pipe(client); }); await listen(door, port);
+        await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1), { timeout: 10_000 }); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
+      });
+      it("ends over settings that do not fit, before anybody is served", async () => {
+        const failed = vi.spyOn(console, "error").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+        await insert("workspaces", { name: "One" }); await insert("workspaces", { name: "Two" });
+        await register(); expect(exit.mock.calls).toEqual([[1]]); expect(texts(failed)).toEqual([expect.stringMatching(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./)]);
+      });
     });
     it("ends over settings that do not fit, before anybody is served", async () => {
       const failed = vi.spyOn(console, "error").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);

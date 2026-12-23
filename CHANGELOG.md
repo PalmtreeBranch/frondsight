@@ -10,7 +10,10 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
 - More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
 - Each site has one main figure, such as revenue or an event of your own. Every list of the overview says what its rows brought: leads, signups, customers and revenue.
+- Alerts can be about much more: any event or page, a payment, the first one of a customer or a refund, a trial that begins, ends or becomes a customer, somebody who cancels, an account that is likely to pay, and traffic that jumps or stops. With conditions, words of your own, a look at the message before you save, and a list of all that was sent. [Alerts and summaries](docs/alerts.md) says how.
 - Alerts and summaries also go to channels in Slack, Discord and Teams, to programs of your own, and as messages to your phone or browser. [Messages](docs/messages.md) says how.
+- The summary of a week was written anew, with tables and one thing that is worth a look. There is one of each month too, and one of every morning for whoever wants it. Everybody can stop what they do not want.
+- A program can read and change alerts, and an assistant can write one for you to save. An alert about payments has them read every five minutes.
 - The page Bots is new: which assistants, search engines and other bots read your site, which pages, and what they looked for in vain. Your own server tells it, by one file or one setting at Cloudflare. [Visits of bots](docs/bots.md) has the steps.
 - Payments and subscriptions can come from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify too, beside Stripe. [Payments from other providers](docs/payments.md) has the steps. They were tried against made-up servers only, so compare the totals.
 - Notes stand on the chart of the overview: what you write down, releases and commits from GitHub and GitLab, new entries of a feed, posts on Hacker News and Bluesky that link to you, and the first visitors from another site. A note says what the 48 hours after it brought. [Notes](docs/notes.md) says how. GitHub, GitLab, Hacker News and Bluesky were tried against made-up servers only.
@@ -31,6 +34,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.
 - The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
+- On Vercel and other hosts that put the app to sleep between two requests, a page no longer hangs after a pause on a connection that is gone, and an instance that falls asleep while it starts holds up no other one. [Hosting](docs/hosting.md#on-vercel-or-another-serverless-host) has the steps.
+- A connection pooler is recognised by its address, and also where the database of Supabase switches a setting off that FrondSight looked at before.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
 - Reports of a site with a long history are faster when they are filtered by page or event.
 - An alert no longer comes twice for the same account when old events were deleted in between.

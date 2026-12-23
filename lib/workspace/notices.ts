@@ -1,4 +1,5 @@
 import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, PAST_DUE_DAYS, planById, plans, WARN_DAYS } from "../billing/plans.ts";
+import { botMonth } from "../bots/count.ts";
 import { isUuid, one, sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
@@ -18,7 +19,7 @@ import { adminsOf } from "./workspaces.ts";
 interface About {
   row: WorkspaceRow; now: Date; facts: Record<string, string>;
   /** As if it were not suspended. What a suspension means is said besides. */ stands: Standing;
-  usage?: Usage;
+  usage?: Usage; /** How often bots came this month. */ bots?: number;
 }
 interface Words { subject: string; intro: string; lines: (string | false | null | undefined)[]; /** The tab where something can be done about it, and what. */ go?: [tab: "plan" | "data", label: string] }
 
@@ -122,6 +123,14 @@ const WORDS: Record<string, (about: About) => Words> = {
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
+  /** Nothing else stops with them, and this says so first. */
+  "bots-full": ({ row, stands, bots, now }) => {
+    const more = larger(stands, bots!), next = nextMonth(now);
+    return {
+      subject: `${named(row.name)} counts no more visits of bots until ${next}`, intro: `Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came ${count(bots!)} times, and ${holder(stands)} holds ${count(stands.limit!)} of their visits.`,
+      lines: [`What bots fetch until ${next} will be missing there.`, more ? `As soon as you choose ${more.name}, their visits are counted again. It holds ${count(more.events)} a month.` : ask()], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
+    };
+  },
   /** The first line is the subject, when more follows. */
   announcement: ({ facts: { text = "" } }) => { const [, first, rest] = /^([^\n]{1,150})\n+([^]+)$/.exec(text.trim()) ?? [, "News about the service that you use", text.trim()]; return { subject: first.trim(), intro: rest.trim(), lines: [] }; },
 
@@ -197,7 +206,7 @@ async function deliver(to: { email: string }[], mail: Mail, what: string, taken?
 export async function tell(row: WorkspaceRow, kind: string, { facts = {}, period, now = new Date() }: { facts?: Record<string, string>; period?: string; now?: Date } = {}): Promise<Outcome> {
   const what = `"${kind}" for workspace ${row.id}`;
   const send = async (taken?: () => Promise<unknown>) => {
-    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined });
+    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
     const outcome = await deliver(await adminsOf(row.id), mail, what, taken);
     if (outcome !== "sent" && !period) await tellOperator(`untold ${kind} ${row.id}`, `Nobody could be told by mail: ${mail.subject}. Write to the admins yourself. The command workspace ${row.id} shows who they are.`);
     return outcome;

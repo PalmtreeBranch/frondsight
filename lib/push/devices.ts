@@ -111,14 +111,18 @@ export interface About { id: string; name: string; hostnames: string[] }
  * the phone: say what happened, with plan and amount, and leave the account to the page behind the tap.
  */
 export async function tellPhones(site: About, memberId: string, words: Words, options?: PushOptions): Promise<Outcome> {
+  const may = isUuid(memberId) && (await sql(
+    `select 1 from frondsight.workspace_members p join frondsight.sites s on s.workspace_id = p.workspace_id join frondsight.workspaces w on w.id = s.workspace_id
+     where s.id = $1 and p.member_id = $2 and s.closed_at is null and w.closed_at is null and (p.only_sites is null or s.id = any (p.only_sites))`, [site.id, memberId])).length;
+  return may ? tellDevices(memberId, words, `Something new for ${site.hostnames[0] ?? site.name}`, options) : { state: "refused", why: pushProblem() ?? NO_DEVICE };
+}
+const NO_DEVICE = "This person has no device for messages, or may not see the site any more.";
+/** The same for a message that belongs to the person and to no single site. `little` is all that a device shows that is to say only that there is something new. */
+export async function tellDevices(memberId: string, words: Words, little: string, options?: PushOptions): Promise<Outcome> {
   const problem = pushProblem();
   if (problem) return { state: "refused", why: problem };
-  const rows = isUuid(memberId) ? await sql<Row>(
-    `select d.id, d.address_enc, d.short, d.created_at, d.failed_since from frondsight.push_devices d join frondsight.workspace_members p on p.member_id = d.member_id
-     join frondsight.sites s on s.workspace_id = p.workspace_id join frondsight.workspaces w on w.id = s.workspace_id
-     where s.id = $1 and d.member_id = $2 and s.closed_at is null and w.closed_at is null and (p.only_sites is null or s.id = any (p.only_sites)) order by d.created_at limit ${MOST}`, [site.id, memberId]) : [];
-  if (!rows.length) return { state: "refused", why: "This person has no device for messages, or may not see the site any more." };
-  const quiet: Words = { title: `Something new for ${site.hostnames[0] ?? site.name}`, path: words.path, tag: words.tag, again: words.again };
-  const outcomes = await Promise.all(rows.map(row => send(row, row.short ? quiet : words, options)));
+  const rows = await sql<Row>(`select id, address_enc, short, created_at, failed_since from frondsight.push_devices where member_id = $1 order by created_at limit ${MOST}`, [memberId]);
+  if (!rows.length) return { state: "refused", why: NO_DEVICE };
+  const outcomes = await Promise.all(rows.map(row => send(row, row.short ? { title: little, path: words.path, tag: words.tag, again: words.again } : words, options)));
   return outcomes.find(one => one.state === "sent") ?? outcomes.find(one => one.state === "later") ?? outcomes.find(one => one.state === "refused") ?? outcomes[0];
 }

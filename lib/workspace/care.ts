@@ -1,5 +1,6 @@
 import { endSubscription, refreshSubscription, repairSubscriptions } from "../billing/billing.ts";
 import { AGREEMENT_YEARS, ALONE_DAYS, PAST_DUE_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
+import { botMonth } from "../bots/count.ts";
 import { sql, tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { mailReady, sendMail } from "../mail.ts";
@@ -69,6 +70,8 @@ async function due(row: WorkspaceRow, now: Date): Promise<[kind: string, period:
     const { month, events, bytes } = await usageOf(row.id, now), ceiling = ceilingIn(stands, row, month)!;
     if (events >= ceiling || bytes >= ceiling * EVENT_BYTES) list.push(["usage-full", `${month}/${ceiling}`]);
     else if (events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
+    // Visits of bots have as much room again, beside the events.
+    if ((await botMonth(row.id, now)).used > limit) list.push(["bots-full", `${month}/${limit}`]);
   }
   return list;
 }

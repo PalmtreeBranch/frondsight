@@ -7,6 +7,7 @@ import { evaluateAlerts } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue } from "../lib/alerts/weekly.ts";
 import { getToKnow } from "../lib/core/db.ts";
 import { Gate } from "../lib/core/gate.ts";
+import { makeIndexes } from "../lib/core/indexes.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { applyRules, saveRules } from "../lib/core/rules.ts";
 import { dropOldData, lastRound, startScheduler, tick } from "../lib/core/scheduler.ts";
@@ -404,6 +405,15 @@ describe("what is asked from outside", () => {
     for (const loop of ["sources", "stripe", "sites", "care", "chores", "calls"]) await sql("insert into frondsight.leases values ($1, 'x', now() + interval '1 minute')", [`loop:${loop}`]);
     expect(await (await cron(ask("/api/cron", signed))).json()).toEqual({ busy: true, sites: [] });
     await sql("delete from frondsight.leases where name = 'loop:care'"); vi.mocked(careForWorkspaces).mockRejectedValueOnce(new Error("no")); await expect(cron(ask("/api/cron", signed))).rejects.toThrow("no");
+  });
+
+  it("cron makes the indexes that a start leaves undone where the host puts it to sleep, and nowhere else", async () => {
+    const there = async () => (await sql("select 1 from pg_indexes where schemaname = 'frondsight' and indexname = 'events_paid_account'")).length; vi.spyOn(console, "log").mockImplementation(() => {}); await sql("drop index frondsight.events_paid_account");
+    try {
+      await cron(ask("/api/cron", signed)); expect(await there()).toBe(0); vi.stubEnv("VERCEL", "1");
+      await sql("insert into frondsight.leases values ('tick', 'x', now() + interval '1 minute')"); expect(await (await cron(ask("/api/cron", signed))).json()).toEqual({ busy: true, sites: [] }); expect(await there()).toBe(0);
+      await sql("delete from frondsight.leases"); await cron(ask("/api/cron", signed)); expect(await there()).toBe(1);
+    } finally { await makeIndexes(); }
   });
 
   it("health says when each loop last came round, and that one is late", async () => {
