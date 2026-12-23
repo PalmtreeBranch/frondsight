@@ -39,6 +39,8 @@ export interface Call {
   /** How often to ask while the other side is busy, broken or silent. */ tries?: number;
   /** How many times the answer may lead to another address. Only for what is read. */ follow?: number;
   /** Ends the call. What it was ended with comes out. */ signal?: AbortSignal;
+  /** Goes through the guard on every install, because the address stands in a page that somebody else wrote. */ guard?: true;
+  /** What goes beyond `most` is left there, and the beginning is the answer. */ cut?: true;
 }
 export interface Answer { ok: boolean; status: number; headers: Headers; body: Buffer; /** Where it came from in the end. */ address: string; text(): string; json(): any }
 
@@ -125,11 +127,11 @@ const LEADS_ON = new Set([301, 302, 303, 307, 308]);
 const plainly = (url: URL) => `${url.origin}${url.pathname}`.slice(0, 200);
 
 async function once(address: string, call: Call): Promise<Answer> {
-  const { most = 2_000_000, timeout = 15_000, ours = false, hosts } = call, time = AbortSignal.timeout(timeout), signal = call.signal ? AbortSignal.any([time, call.signal]) : time;
+  const { most = 2_000_000, timeout = 15_000, ours = false, hosts } = call, guard = call.guard ?? hosted(), time = AbortSignal.timeout(timeout), signal = call.signal ? AbortSignal.any([time, call.signal]) : time;
   let headers: Record<string, string> = { "user-agent": `FrondSight/${VERSION}`, ...call.headers };
   try {
-    for (let url = readAddress(address, hosts), left = call.follow ?? 0; ; left--) {
-      const other = insteadOf(url), answer = await (!ours && hosted() && other === url ? guarded : plain)(other, { ...call, headers }, signal);
+    for (let url = readAddress(address, hosts, guard), left = call.follow ?? 0; ; left--) {
+      const other = insteadOf(url), answer = await (!ours && guard && other === url ? guarded : plain)(other, { ...call, headers }, signal);
       if (LEADS_ON.has(answer.status)) {
         const to = URL.parse(answer.headers.get("location") ?? "", url);
         answer.end();
@@ -137,12 +139,18 @@ async function once(address: string, call: Call): Promise<Answer> {
         if (left <= 0 || (call.method ?? "GET") !== "GET") throw new OutsideProblem("elsewhere", `This address leads on to ${plainly(to)}. Give that one instead.`);
         // A key is meant for the one that it was given to.
         if (to.origin !== url.origin) headers = { "user-agent": headers["user-agent"], ...(headers.accept ? { accept: headers.accept } : {}) };
-        url = readAddress(to.href, hosts);
+        url = readAddress(to.href, hosts, guard);
         continue;
       }
       const chunks: Uint8Array[] = [];
       let size = 0;
-      try { for await (const chunk of answer.body) { if ((size += chunk.length) > most) throw new OutsideProblem("large"); chunks.push(chunk); } } finally { answer.end(); }
+      try {
+        for await (const chunk of answer.body) {
+          if ((size += chunk.length) <= most) { chunks.push(chunk); continue; }
+          if (!call.cut) throw new OutsideProblem("large");
+          chunks.push(chunk.subarray(0, chunk.length - (size - most))); break;
+        }
+      } finally { answer.end(); }
       const body = Buffer.concat(chunks), text = () => body.toString("utf8");
       return { ok: answer.status >= 200 && answer.status < 300, status: answer.status, headers: answer.headers, body, address: url.href, text, json: () => { try { return JSON.parse(text()); } catch { throw new OutsideProblem("strange"); } } };
     }
@@ -152,12 +160,12 @@ async function once(address: string, call: Call): Promise<Answer> {
 /** Whether a host is one of these. `*.example.com` is every host below example.com, and not example.com itself. */
 const isOneOf = (host: string, hosts: readonly string[]) => hosts.some(name => (name.startsWith("*.") ? host.endsWith(name.slice(1)) && host.length > name.length - 1 : host === name));
 /** An address that can be called, or an `OutsideProblem` that says what is wrong with it. A name and a password in it would end up in logs. */
-export function readAddress(address: string, hosts?: readonly string[]): URL {
+export function readAddress(address: string, hosts?: readonly string[], guard = hosted()): URL {
   const url = URL.parse(address.trim());
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || address.length > 2_000) throw new OutsideProblem("address");
   if (hosts && (url.protocol !== "https:" || !isOneOf(url.hostname, hosts))) throw new OutsideProblem("other");
   // With many customers nobody looks around on other machines through this server.
-  if (hosted() && insteadOf(url) === url) {
+  if (guard && insteadOf(url) === url) {
     if (url.protocol !== "https:") throw new OutsideProblem("address");
     if (url.port) throw new OutsideProblem("address", `Leave out the :${url.port}. Only the usual port of https can be called.`);
   }
