@@ -239,6 +239,15 @@ describe("the past on a hosted install", () => {
     expect(turns).toBeGreaterThan(3); const asked = shop.asked.filter(path => path.startsWith("/v1/prices/")).map(path => path.split("?")[0]); expect(new Set(asked).size).toBe(50); expect(asked.length).toBeLessThan(50 + turns * 2);
     expect(await sql("select count(*) as n from frondsight.events where name = 'invoice_paid'")).toEqual([{ n: 21 }]);
   });
+  it("keeps the first half of a page when Stripe fails in the second", async () => {
+    const buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" })), sub = shop.add("/v1/subscriptions", subscription(buyer, [[shop.add("/v1/prices", price(10_000))]], "2026-01-05"));
+    for (let month = 1; month < 7; month++) shop.add("/v1/invoices", invoice(sub, [{ amount: 1_000 + month, from: `2026-0${month}-05`, to: `2026-0${month + 1}-05`, price: shop.add("/v1/prices", price(1_000 + month)) }]));
+    await connect(); while ((await link()).stage !== "subscriptions") await read({ forMs: -1 });
+    let prices = 0; shop.before = path => { if (path.startsWith("/v1/prices/") && ++prices > 3) shop.trouble.push(500); }; expect(await read()).toEqual({ error: "Try again later" });
+    expect((await link()).counts).toMatchObject({ invoices: 3, failed: 1 }); expect((await stored()).events.filter(row => row.revenue).map(row => row.revenue).sort()).toEqual([10.04, 10.05, 10.06]); await counted();
+    // Nothing is asked for a second time.
+    shop.before = undefined; shop.trouble.length = 0; shop.asked = []; expect((await through()).round).toEqual({ more: false }); expect(shop.asked.filter(path => path.startsWith("/v1/prices/"))).toHaveLength(3); expect((await stored()).events.filter(row => row.revenue)).toHaveLength(6);
+  });
   it("starts a list again whose last entry is gone, and counts nothing twice", async () => {
     shopWith(); await fill("2026-10-02"); await connect(); while ((await link()).counts.charges !== 100) await read({ forMs: -1 });
     const list = shop.lists.get("/v1/charges")!, last = (await link()).after_id; list.splice(list.findIndex(item => item.id === last), 1);
