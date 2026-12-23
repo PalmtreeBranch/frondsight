@@ -162,8 +162,27 @@ export async function tx<T>(run: (client: Queryable) => Promise<T>, options: { s
   }));
 }
 
-/** During an update the version from before still takes in visits, and a migration can wait for one that waits for the migration. So this too is run again. */
-export const migrate = (): Promise<void> => again(() => lend(async client => {
+/**
+ * The tables of a visit, in the order in which it takes them. Whoever changes several of them takes them all at once and in the
+ * same order, or the two wait for each other. No migration makes an index on one of them (indexes.ts).
+ */
+const VISIT = ["erased", "sessions", "events", "accounts", "sites"];
+
+/**
+ * During an update the version from before still takes in visits. The migration waits for them only for a moment at a time, since
+ * all that come later stand in line behind it, and then tries again. A report that reads for a minute can hold it up that long.
+ */
+export async function migrate(): Promise<void> {
+  for (const until = Date.now() + 120_000; ;) {
+    try { return await lend(change); }
+    catch (error) {
+      const busy = (error as { code?: string })?.code === "55P03";
+      if (!busy && !RETRY.has((error as { code?: string })?.code ?? "") || Date.now() > until) withoutRow(error);
+      await new Promise(resolve => setTimeout(resolve, (busy ? 1_000 : 100) * (1 + Math.random() * 2)));
+    }
+  }
+}
+async function change(client: pg.PoolClient): Promise<void> {
   await client.query(begin(true));
   // Two containers starting together must not both create the schema.
   await client.query("select pg_advisory_xact_lock(718203991)");
@@ -171,14 +190,17 @@ export const migrate = (): Promise<void> => again(() => lend(async client => {
   const exists = await client.query("select 1 from pg_namespace where nspname = 'frondsight'");
   if (!exists.rowCount) await client.query("create schema frondsight");
   await client.query("create table if not exists frondsight.migrations (id text primary key, ran_at timestamptz not null default now())");
-  const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id));
-  for (const migration of migrations) {
-    if (done.has(migration.id)) continue;
+  const done = new Set((await client.query("select id from frondsight.migrations")).rows.map(row => row.id)), missing = migrations.filter(({ id }) => !done.has(id));
+  if (missing.length && done.size) {
+    const there = new Set((await client.query("select tablename as name from pg_tables where schemaname = 'frondsight' and tablename = any($1)", [VISIT])).rows.map(row => row.name));
+    await client.query(`set local lock_timeout = '3s'; lock table ${VISIT.filter(name => there.has(name)).map(name => `frondsight.${name}`).join(", ")} in access exclusive mode; set local lock_timeout = 0`);
+  }
+  for (const migration of missing) {
     await client.query({ text: migration.sql, query_timeout: SLOW_LIMIT } as pg.QueryConfig);
     await client.query("insert into frondsight.migrations (id) values ($1)", [migration.id]);
   }
   await client.query("commit");
-}));
+}
 
 /** Collects bind values so a query can be assembled from parts without ever putting a value in its text. */
 export class Params {
