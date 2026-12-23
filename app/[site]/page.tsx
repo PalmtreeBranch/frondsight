@@ -17,7 +17,7 @@ import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
 import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/query/accounts.ts";
-import { filterLabel, parseName } from "@/lib/query/filters.ts";
+import { filterLabel } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
 import { choiceRows, outcomes } from "@/lib/query/outcomes.ts";
@@ -73,7 +73,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {seen && !only && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
-    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ name }) => `“${filterLabel(parseName(name)!.key, site.account_noun)}”`)))}. {own.left[0].why}</p>}
+    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ key, segment }) => `“${filterLabel(key, site.account_noun)}”${segment ? " of the segment" : ""}`)))}. {own.left[0].why}</p>}
     <UnknownAccounts silent={silent} noun={site.account_noun} so="how many are active or pay cannot be told" />
     {product && earlier && !unsaid && <Stats>
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />

@@ -17,6 +17,7 @@ import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
 import * as exclusions from "../app/actions/exclusions.ts";
 import * as search from "../app/actions/search.ts";
+import * as segments from "../app/actions/segments.ts";
 import * as shares from "../app/actions/shares.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
@@ -57,7 +58,7 @@ async function fill(id: string, workspace: string, email: string) {
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
-    paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
+    paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }), segment: await of("segments", { name: "Nordics", filters: JSON.stringify({ country: ["SE", "NO"] }) }),
     funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }),
   };
 }
@@ -105,6 +106,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
   saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), endSearchConsole: site => search.endSearchConsole(site),
+  saveSegment: (site, of) => segments.saveSegment(site, { name: "Taken", filters: { device: "Mobile" }, on: of.segment }), editSegment: (site, of) => segments.editSegment(site, of.segment, { name: "Taken" }), shiftSegment: (site, of) => segments.shiftSegment(site, of.segment, 1), removeSegment: (site, of) => segments.removeSegment(site, of.segment),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 
@@ -114,7 +116,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, segments].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);

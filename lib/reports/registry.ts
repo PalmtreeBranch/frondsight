@@ -14,7 +14,7 @@ import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { placesCredit } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
-import { DIMENSIONS, filtersFor } from "../query/filters.ts";
+import { alsoFor, DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
 import { listNotes } from "../notes/store.ts";
 import { KINDS as NOTE_KINDS } from "../notes/types.ts";
@@ -42,6 +42,7 @@ import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
+import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
 
@@ -152,7 +153,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), { filters, any, note } = await narrowedBy(site, args, "money", FULL), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
       // How the accounts stand goes by what an account keeps. With a filter about anything else it is left out, because the numbers of everybody would look like those of the few.
-      const own = filtersFor("accounts", FULL, filters), [left] = own.left, theirs = left ? {} : await whom(site, FULL, own.filters), stood = async (from: Date, to: Date) => (!any ? productTotals(site, from, to) : left ? null : accountTotals(site, from, to, theirs));
+      const own = alsoFor("accounts", FULL, filters), [left] = own.left, theirs = left ? {} : await whom(site, FULL, own.filters), stood = async (from: Date, to: Date) => (!any ? productTotals(site, from, to) : left ? null : accountTotals(site, from, to, theirs));
       const [web, came, past, product, earlier, unknown] = await Promise.all([webOverview(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), stood(range.from, range.to), stood(range.previousFrom, range.previousTo), left ? {} : notKnown(site, theirs)]);
       const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint) => tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat });
       return {
@@ -197,6 +198,7 @@ const every: Report[] = [
     name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}), everybody: "It lists the names that there are.",
     run: site => eventNames(site.id),
   },
+  { ...listSegments, run: (site, args) => listSegments.run(site, args, FULL) },
   {
     name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CHARTED, ...narrowBy("events") }, ["event"]),
     description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",

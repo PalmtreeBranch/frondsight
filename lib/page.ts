@@ -1,15 +1,17 @@
 import { notFound, redirect } from "next/navigation";
 import { siteFor, type Insider } from "./auth/rights.ts";
+import { can } from "./auth/roles.ts";
 import { currentMember, requireMember } from "./auth/session.ts";
 import { hosted } from "./core/env.ts";
 import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
 import { limits } from "./ingest/ratelimit.ts";
 import { placesTold, type PlacesTold } from "./places/told.ts";
-import { filtersFor, type Asked, type Subject } from "./query/filters.ts";
+import { filtersFor, testsOf, type Asked, type Subject } from "./query/filters.ts";
 import { periodOf } from "./query/period.ts";
 import { beside, chartPeriod, isoDate, type Range } from "./query/range.ts";
 import { whom } from "./query/whom.ts";
+import { segmentsOf, type Segment } from "./segments.ts";
 import { memberView, type Viewer } from "./share/view.ts";
 import { standing } from "./workspace/standing.ts";
 
@@ -39,7 +41,8 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   if (options.role === "admin" && role !== "admin") notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
-  return { member: { ...member, role }, site, query, range: await periodOf(site, timeOf(query)) };
+  // A copy, because `narrowed` takes out of it what no longer exists.
+  return { member: { ...member, role }, site, query: { ...query }, range: await periodOf(site, timeOf(query)) };
 }
 
 export function rangeProps(range: Range, timezone: string) {
@@ -48,15 +51,18 @@ export function rangeProps(range: Range, timezone: string) {
 }
 
 /** What <FilterButton> and <FilterBar> need to know about a page. */
-export interface BarProps { siteId: string; subject: Subject; noun: string; accounts: boolean; places: PlacesTold | null }
+export interface BarProps { siteId: string; subject: Subject; noun: string; accounts: boolean; places: PlacesTold | null; /** The segments of the site, for the menu. */ segments: Pick<Segment, "id" | "name">[]; /** The one that the page is narrowed to. */ segment: Segment | null; /** Whether whoever looks may change segments. */ manage: boolean }
 /**
  * What a page is narrowed to. Every page of a report asks this once, hands `filters` to each of its questions and `bar` to the
  * button and the bar. `subject` says what the page is made of, see `filtersFor`: what it cannot follow is not in `filters`, so
  * its numbers are those without it, and the bar says why.
  */
 export async function narrowed(site: Site, member: Insider, query: Query, subject: Subject): Promise<Asked & { viewer: Viewer; bar: BarProps; /** Whether any filter is followed. */ any: boolean }> {
-  const viewer = memberView(member.role), asked = filtersFor(subject, viewer, query);
+  const viewer = memberView(member.role), segments = await segmentsOf(site.id), segment = segments.find(({ id }) => id === text(query.segment)) ?? null;
+  // Everybody is shown when somebody has deleted it since. The bar says so, and no link or download of the page may name it any more.
+  if (!segment) delete query.segment;
+  const asked = filtersFor(subject, viewer, query, segment?.filters), tests = testsOf(asked.filters);
   // The countries of search terms are what Google says, and out of no file.
-  const places = subject === "search" ? null : await placesTold(Object.keys(asked.filters));
-  return { ...asked, filters: await whom(site, viewer, asked.filters), viewer, any: Object.keys(asked.filters).length > 0, bar: { siteId: site.id, subject, noun: site.account_noun, accounts: viewer.accounts, places } };
+  const places = subject === "search" ? null : await placesTold(tests.map(({ key }) => key));
+  return { ...asked, filters: await whom(site, viewer, asked.filters), viewer, any: tests.length > 0, bar: { siteId: site.id, subject, noun: site.account_noun, accounts: viewer.accounts, places, segments: segments.map(({ id, name }) => ({ id, name })), segment, manage: can(member.role, "manage") } };
 }

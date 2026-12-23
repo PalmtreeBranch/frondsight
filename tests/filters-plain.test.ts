@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, sql, stop } from "./helpers.ts";
-import { filtersOf, judge, KEYS, makeWorld, mixed, singles, type Judge, type Wanted, type World } from "./plain.ts";
+import { filtersOf, judge, KEYS, makeWorld, mixed, singles, twice, type Judge, type Wanted, type World } from "./plain.ts";
 import { Params } from "../lib/core/db.ts";
 import { accountsWhere, eventsIn, linkedSql, sessionWhere, testsOf, userSql, type Filters } from "../lib/query/filters.ts";
 import { whom } from "../lib/query/whom.ts";
@@ -52,6 +52,14 @@ describe("the same filter gives the same people everywhere", () => {
     for (let n = 0; n < 150; n++) {
       const wanted = mixed(all, n);
       expect({ wanted, ...(await asked(n % 2 ? filtersOf(wanted) : await whom(world.site, ALL, filtersOf(wanted)))) }).toEqual({ wanted, ...expected(wanted) });
+    }
+  }, 120_000);
+  it("with a segment and more on top of it, also by the same field: who passes both", async () => {
+    const all = singles(world);
+    for (let n = 0; n < 120; n++) {
+      const wanted = n % 3 ? twice(all, n) : mixed(all, n + 900), named = wanted.length > 1 ? 1 + n % (wanted.length - 1) : n % 2, filters = filtersOf(wanted, named);
+      expect(testsOf(filters)).toHaveLength(wanted.length);
+      expect({ wanted, ...(await asked(n % 2 ? filters : await whom(world.site, ALL, filters))) }).toEqual({ wanted, ...expected(wanted) });
     }
   }, 120_000);
   it("and what is not X is everything else, but for people who cannot be counted or have no account", async () => {

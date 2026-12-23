@@ -52,6 +52,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
 | `list_notes` | [What happened on which day](notes.md): what you wrote down, releases, commits, mentions and new sites, and what was unusual about a day. |
 | `list_events`, `get_event` | Event names, and one event over time and by property. |
+| `list_segments` | [Filters that somebody gave a name](filters.md#segments), which every report with filters takes. |
 | `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
 | `get_stuck_accounts`, `get_alerts` | Who stopped where, and what your alerts match right now. |
 | `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
@@ -68,6 +69,8 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 - `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. `filter.visits.least=2` is everybody who came at least twice, and `filter.visits.most` is the other way round.
 - Capital letters do not matter in the names of channels, countries, devices, browsers and systems. A country is written `SE` or `Sweden`, a page `/pricing` or as its whole address, a region `SE:Stockholm` and a city `US:Illinois:Springfield`. A region or a city by its name alone is every place that is called that. `(none)` is what has no value, and `/blog/*` every page below `/blog`.
 - `reached` takes the name of an event, or `signed_up`, `lead`, `paid`, `renewed`, `refunded`, `trial_started`, `subscription_started`, `subscription_resumed`, `subscription_upgraded`, `subscription_downgraded`, `subscription_canceled` or `subscription_ended`.
+
+`segment` takes the name or the id of a [segment](filters.md#segments), as in `segment=Nordics`. Filters beside it narrow further, and the answer says which segment it was.
 
 A filter that is not there, or that a report cannot follow, is refused with the reason. When nothing fits, `nothingFits` names the filter that is in the way, so that `Organic` in place of `Organic search` is not taken for a channel without visitors. `notKnown` says of how many accounts or events nobody knows what you asked, so that they are left out. With a filter for a region or a city, `filtersEstimated` says how sure that is. With a filter for a small place, single people are not listed, and `notListed` says so.
 

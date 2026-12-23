@@ -1,6 +1,6 @@
 import { insert, makeSite, sql } from "./helpers.ts";
 import type { Site } from "../lib/core/sites.ts";
-import { DIMENSIONS, FILTER_KEYS, filterName, filtersOfTests, testsFor, type FilterKey, type Filters } from "../lib/query/filters.ts";
+import { DIMENSIONS, FILTER_KEYS, filterName, filtersFor, filtersOfTests, testsFor, type FilterKey, type Filters } from "../lib/query/filters.ts";
 import { sourceName } from "../lib/services.ts";
 
 /**
@@ -178,6 +178,12 @@ function values(world: World, key: string): string[][] {
 export const KEYS = [...FILTER_KEYS, "account:plan", "account:seats", "account:vip", "account:__proto__", "account:plan.not", "account:missing"] as FilterKey[];
 /** Every field with every way to compare and everything that is worth asking. */
 export const singles = (world: World): Wanted[] => KEYS.flatMap(key => testsFor(key).flatMap(test => values(world, key).map(list => ({ key, test, values: test === "least" || test === "most" ? list.slice(0, 1) : list }) as Wanted)));
-export const filtersOf = (wanted: Wanted[]): Filters => filtersOfTests(wanted.map(({ key, test, values }) => ({ name: filterName(key as FilterKey, test), values })));
+/** With `named`, the first so many of them come with a segment, and the others stand on top of it. */
+export function filtersOf(wanted: Wanted[], named = 0): Filters {
+  const of = (some: Wanted[]) => filtersOfTests(some.map(({ key, test, values }) => ({ name: filterName(key as FilterKey, test), values })));
+  return named ? filtersFor("visits", { accounts: true }, of(wanted.slice(named)), of(wanted.slice(0, named))).filters : of(wanted);
+}
+/** Two filters of one name with other values, which only a segment with one on top of it can ask for. */
+export function twice(all: Wanted[], n: number): Wanted[] { const first = all[(n * 7919) % all.length], others = all.filter(item => item.key === first.key && item.test === first.test && item !== first); return others.length ? [first, others[n % others.length]] : [first]; }
 /** The nth mixture of up to three of them, the same every time. */
 export function mixed(all: Wanted[], n: number, most = 3): Wanted[] { return [...new Map(Array.from({ length: most }, (_, i) => all[(n * 7919 + i * 104_729) % all.length]).map(item => [`${item.key} ${item.test}`, item])).values()]; }

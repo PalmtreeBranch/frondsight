@@ -42,7 +42,7 @@ export async function SearchTerms({ site, member, range, query, filters, bar }: 
   try { report = await searchReport(site, range, { by, term, filters }); } catch (error) { if (!isSearchProblem(error)) throw error; problem = error.message; }
   const now = Date.now(), days = report?.days.filter(day => day.clicks !== null) ?? [], many = text(query.all) === "1" ? 1_000 : MANY, props = report && { report, query, path: `/${site.id}/sources`, many, currency: site.currency };
   return <>
-    <FilterBar {...bar} besides={testsOf(filters).filter(({ key }) => report?.left.includes(key)).map(({ name }) => ({ name, why: "Google cannot filter by this." }))} />
+    <FilterBar {...bar} besides={testsOf(filters).filter(({ key }) => report?.left.includes(key)).map(({ name, key, segment }) => ({ name, key, segment, why: "Google cannot filter by this." }))} />
     {term && <p><Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { term: null, by: null })}>Back to all terms</Link> Only people who typed <strong>{term}</strong>.</p>}
     {!admin && (problem ?? state.problem?.text) && <Alert tone="info" title={problem ?? state.problem!.text} />}
     {props && <Section title="From Google's search" hint={props.report.notes.join(" ") || undefined}>

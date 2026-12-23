@@ -13,7 +13,7 @@ import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/
 import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
-import { DIMENSIONS, filtersFor, type Filters, type Subject } from "@/lib/query/filters.ts";
+import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
@@ -24,6 +24,7 @@ import { hasSubscriptions, isRecurringBy, recurringReport } from "@/lib/query/re
 import { notSingly } from "@/lib/query/singly.ts";
 import { isBreakdownKey } from "@/lib/query/web.ts";
 import { whom } from "@/lib/query/whom.ts";
+import { filtersIn } from "@/lib/segments.ts";
 import { memberView, type Viewer } from "@/lib/share/view.ts";
 import { forMember } from "../../access.ts";
 
@@ -147,7 +148,7 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   const { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams), viewer = memberView(member.role);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
   // What the page cannot follow it says there, and its table leaves it out as well.
-  const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), subject = SUBJECTS[query.report], asked = subject ? filtersFor(subject, viewer, searchParams).filters : {}, hidden = SINGLY.has(query.report) ? notSingly(asked) : null;
+  const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), subject = SUBJECTS[query.report], asked = subject ? (await filtersIn(site, subject, viewer, searchParams)).filters : {}, hidden = SINGLY.has(query.report) ? notSingly(asked) : null;
   if (hidden) return json({ error: hidden }, 403);
   const make = async () => tables[query.report](site, range, query, await whom(site, viewer, asked), viewer);
   try {

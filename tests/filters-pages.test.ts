@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, stop } from "./helpers.ts";
-import { filtersOf, judge, makeWorld, mixed, singles, type Happened, type Judge, type User, type Visit, type Wanted, type World } from "./plain.ts";
+import { filtersOf, judge, makeWorld, mixed, singles, twice, type Happened, type Judge, type User, type Visit, type Wanted, type World } from "./plain.ts";
 import { accountCounts, accountTotals, listAccounts, silentAccounts, type Silent } from "../lib/query/accounts.ts";
 import { MODELS, type Model } from "../lib/query/attribution-math.ts";
 import { moneyReport, NONE, SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
@@ -23,12 +23,13 @@ import { memberView } from "../lib/share/view.ts";
 
 /** The same filters on every page, each against a slow plain count of the same people. */
 const ME = memberView("admin");
-let world: World, plain: Judge, range: Range, all: Wanted[], some: Wanted[][];
+let world: World, plain: Judge, range: Range, all: Wanted[], some: Wanted[][], /** From here on the first of them stands in a segment, and the others on top of it. */ named: number;
 beforeAll(async () => {
   // A month that is over, because some pages go by today's clock.
   await reset(); world = await makeWorld({ seed: 11, visits: 170, now: new Date(Date.now() - 3_600_000) }); plain = judge(world); range = resolveRange({ range: "30d" }, world.site.timezone, world.now); all = singles(world);
   // Alone, so that it is seen which one goes wrong, and up to three together.
-  some = [[], ...Array.from({ length: 45 }, (_, n) => [all[(n * 6151) % all.length]]), ...Array.from({ length: 45 }, (_, n) => mixed(all, n + 500))];
+  some = [[], ...Array.from({ length: 45 }, (_, n) => [all[(n * 6151) % all.length]]), ...Array.from({ length: 45 }, (_, n) => mixed(all, n + 500))]; named = some.length;
+  some.push(...Array.from({ length: 30 }, (_, n) => (n % 2 ? twice(all, n + 70) : mixed(all, n + 1_300))));
 });
 afterAll(stop);
 
@@ -41,7 +42,7 @@ async function agree<T>(pick: (wanted: Wanted[]) => boolean, page: (filters: Fil
   let told = 0;
   for (const [n, wanted] of some.entries()) {
     if (!pick(wanted)) continue;
-    const filters = n % 2 ? filtersOf(wanted) : await whom(world.site, ME, filtersOf(wanted));
+    const given = filtersOf(wanted, n < named ? 0 : 1), filters = n % 2 ? given : await whom(world.site, ME, given);
     expect({ wanted, says: await page(filters, wanted) }).toEqual({ wanted, says: slow(wanted) }); told++;
   }
   expect(told).toBeGreaterThan(30);
@@ -181,6 +182,13 @@ describe("when nothing fits", () => {
     // Before anything came, and for accounts on a site that has none.
     const early = { from: new Date(+range.from - 9e10), to: new Date(+range.from - 8e10) };
     expect(await fitWithout(what === "accounts" ? { ...world.site, id: "none" } : world.site, early, { country: "SE", device: "Tablet" }, what)).toEqual({ all: 0, without: null, some: false });
+  }, 120_000);
+  it("and a segment as a whole, with how many there are without it", async () => {
+    for (const what of ["visitors", "accounts", "events"] as const) for (let n = 0; n < 40; n++) {
+      const of = mixed(all, n + 12_000, 2), wanted = [...of, ...mixed(all, n * 3 + 13_000, 2)], named = of.length, said = await fitWithout(world.site, range, filtersOf(wanted, named), what), count = counts[what], above = wanted.slice(named);
+      const each = [...above.map(item => ({ name: item.test === "is" && item.key !== "account:plan.not" ? item.key : `${item.key}.${item.test}`, count: count(wanted.filter(other => other !== item)) })), { name: "segment", count: count(above) }], most = Math.max(...each.map(item => item.count));
+      expect({ wanted, what, all: said.all }).toEqual({ wanted, what, all: count(wanted) }); if (most > said.all) expect(each).toContainEqual(said.without); else expect(said.without).toBeNull(); if (said.without) expect(said.without.count).toBe(most);
+    }
   }, 120_000);
   it("an event that no browser ever sent is known by where it comes from", async () => {
     expect(await neverSeen("s1", ["checkout_paid"])).toBe("your payment provider"); expect(await neverSeen("s1", ["report_made"])).toBe("your server"); expect(await neverSeen("s1", ["invoice_paid"])).toBe("your server or your payment provider"); expect(await neverSeen("s1", ["report_made", "refund"])).toBe("your server or your payment provider");

@@ -15,6 +15,8 @@ export function withQuery(path: string, query: Record<string, string | string[] 
 
 /** The time a report is about, how its chart is cut, what it is compared with, and whether renewals count. */
 const TIME = new Set(["range", "from", "to", "per", "versus", "renewals"]);
+/** The filters are not all: the segment beneath them, and the one that is being changed, whose filters they are then. */
+const WHOM = new Set(["segment", "change"]);
 /**
  * What goes along from one report to another: the time, the filters and the segment. Every link of the menu and between reports is
  * made here. Everything else in an address belongs to its page, such as `by`, `sort`, `view`, `goal`, `q` or `p`, and stays behind.
@@ -25,7 +27,7 @@ const TIME = new Set(["range", "from", "to", "per", "versus", "renewals"]);
  */
 export function carry(path: string, query: Asked, own: Change = {}, what: "all" | "time" = "all"): string {
   const next = new URLSearchParams();
-  for (const [key, value] of query instanceof URLSearchParams ? query : Object.entries(query)) if (!(key in own) && (TIME.has(key) || (what === "all" && (key === "segment" || isFilterName(key))))) put(next, key, value);
+  for (const [key, value] of query instanceof URLSearchParams ? query : Object.entries(query)) if (!(key in own) && (TIME.has(key) || (what === "all" && (WHOM.has(key) || isFilterName(key))))) put(next, key, value);
   for (const [key, value] of Object.entries(own)) put(next, key, value);
   return written(path, next);
 }

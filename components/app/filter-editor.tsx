@@ -10,14 +10,18 @@ import { choiceLabel, filterWords, flagOf } from "@/lib/labels.ts";
 import type { PlacesTold } from "@/lib/places/told.ts";
 import { cleanValue, FILTER_KEYS, filterLabel, filterName, GROUPS, groupOf, MOST_FILTERS, MOST_VALUES, NONE, propOf, TESTS, testsFor, testsOf, TOO_MANY, whyNot, type FilterKey, type FilterTest, type Group, type Subject, type Test } from "@/lib/query/filters.ts";
 import { meaning } from "@/lib/query/meaning.ts";
+import { READY, type Ready } from "@/lib/query/ready.ts";
 import type { Choice, Choices } from "@/lib/query/values.ts";
+import type { Segment } from "@/lib/segments.ts";
 import styles from "./filter-bar.module.css";
 import { ui } from "./ui";
 import type { Changes } from "./use-query.ts";
 
 /** What a page says about itself, made by `narrowed()` in lib/page.ts. */
-export interface Bar { siteId: string; /** What the page is made of, which decides what it can be asked. */ subject: Subject; /** What the site calls an account. */ noun: string; /** Whether whoever looks may see customers. */ accounts: boolean; /** Other names for some of the fields. */ called?: Partial<Record<string, string>>; /** What has to be said of the places that the page is narrowed to. */ places?: PlacesTold | null }
+export interface Bar { siteId: string; /** What the page is made of, which decides what it can be asked. */ subject: Subject; /** What the site calls an account. */ noun: string; /** Whether whoever looks may see customers. */ accounts: boolean; /** Other names for some of the fields. */ called?: Partial<Record<string, string>>; /** What has to be said of the places that the page is narrowed to. */ places?: PlacesTold | null; /** The segments of the site. */ segments?: Pick<Segment, "id" | "name">[]; /** The one that the page is narrowed to. */ segment?: Segment | null; /** Whether whoever looks may change segments. */ manage?: boolean }
 
+/** What the first step of the menu offers besides the fields. */
+interface Offer { props: string[]; ready: string[] }
 /** What is offered comes once and stays for ten minutes, as it does on the server, so a menu that opens again is there at once. */
 const FRESH = 600_000, SHOWN = 100, lists = new Map<string, { at: number; work: Promise<unknown> }>();
 function ask<T>({ siteId, accounts }: Bar, by: string): Promise<T> {
@@ -27,6 +31,8 @@ function ask<T>({ siteId, accounts }: Bar, by: string): Promise<T> {
   lists.set(id, { at: Date.now(), work }); work.catch(() => lists.delete(id));
   return work as Promise<T>;
 }
+/** Asked while the pointer is still on its way, so that the menu does not grow under it. */
+export const askAhead = (bar: Bar) => { ask<Offer>(bar, "").catch(() => {}); };
 function useOffered<T>(bar: Bar, by: string | null): { data?: T; failed: boolean; again: () => void } {
   const [state, setState] = useState<{ of: string; data?: T; failed: boolean }>({ of: "", failed: false }), [turn, setTurn] = useState(0), of = `${bar.siteId} ${by}`;
   useEffect(() => {
@@ -47,11 +53,12 @@ const useFirst = (field: RefObject<HTMLInputElement | null>) => useEffect(() => 
 const includes = (text: string, part: string) => text.toLowerCase().includes(part);
 
 interface Option { id: string; label: string; /** Said beside it, such as a number. */ side?: ReactNode; /** Said to somebody who cannot see where the number stands. */ said?: string; hint?: string; flag?: string; on?: boolean }
+interface Offered { name?: string; options: Option[]; empty?: ReactNode; /** Beside each other instead of below. One that is on goes with another press. */ short?: boolean; /** What stands below it. */ note?: ReactNode }
 /**
  * A list to choose from with the keyboard alone: the text field keeps the focus, the arrows walk through the list, and Enter
  * takes the line they stand on. `groups` have a heading each.
  */
-function Choose({ label, text, onText, groups, many, onPick, onEnter, busy, children }: { label: string; text: string; onText: (text: string) => void; groups: { name?: string; options: Option[]; empty?: ReactNode }[]; many?: boolean; onPick: (id: string) => void; /** Enter while no line is marked. */ onEnter?: () => void; busy?: boolean; children?: ReactNode }) {
+function Choose({ label, text, onText, groups, many, onPick, onEnter, busy, children }: { label: string; text: string; onText: (text: string) => void; groups: Offered[]; many?: boolean; onPick: (id: string) => void; /** Enter while no line is marked. */ onEnter?: () => void; busy?: boolean; children?: ReactNode }) {
   const own = useId(), field = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), all = groups.flatMap(group => group.options), [at, setAt] = useState<{ index: number; text: string; on: boolean }>({ index: -1, text: "", on: false });
   // Whoever types means the first match. Whoever does not has marked nothing yet, so Enter goes on instead of adding the first line.
   const marked = at.text === text ? (at.on ? Math.min(at.index, all.length - 1) : -1) : text.trim() ? 0 : -1, option = all[marked];
@@ -69,15 +76,17 @@ function Choose({ label, text, onText, groups, many, onPick, onEnter, busy, chil
   return <>
     <SearchField ref={field} label={label} value={text} onValueChange={onText} onKeyDown={key} role="combobox" aria-expanded="true" aria-controls={`${own}-list`} aria-autocomplete="list" aria-activedescendant={option ? `${own}-${marked}` : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={300} />
     {(all.length > 0 || groups.some(group => group.empty)) && <div ref={box} id={`${own}-list`} role="listbox" aria-label={label} aria-multiselectable={many || undefined} aria-busy={busy} data-long={all.length > 3 || undefined} className={styles.list}>
-      {groups.map((group, i) => (group.options.length || group.empty ? <div key={group.name ?? i} role="group" aria-label={group.name} className={styles.group}>
+      {groups.map((group, i) => (group.options.length || group.empty ? <div key={group.name ?? i} role="group" aria-label={group.name} className={group.short ? styles.short : styles.group}>
         {group.name && <p className={styles.groupName} aria-hidden="true">{group.name}</p>}
-        {group.options.map(item => { line += 1; const mine = line; return <div key={item.id} id={`${own}-${mine}`} role="option" aria-selected={many ? !!item.on : mine === marked} aria-label={[item.label, item.said, item.hint].filter(Boolean).join(", ")} data-at={mine === marked} data-on={item.on || undefined} className={styles.option} title={item.label}
+        {group.options.map(item => { line += 1; const mine = line; return <div key={item.id} id={`${own}-${mine}`} role="option" aria-selected={many || group.short ? !!item.on : mine === marked} aria-label={[item.label, item.said, item.hint].filter(Boolean).join(", ")} data-at={mine === marked} data-on={item.on || undefined} className={styles.option} title={item.label}
           onPointerDown={event => { if (event.pointerType === "mouse") event.preventDefault(); }} onClick={() => pick(item.id, mine)}>
           {many && <span className={styles.tick} aria-hidden="true">{item.on && <Icon icon={Tick02Icon} size={14} />}</span>}
+          {group.short && item.on && <Icon icon={Tick02Icon} size={14} />}
           <span className={styles.name}>{item.flag && <span aria-hidden="true">{item.flag} </span>}{item.label}{item.hint && <small>{item.hint}</small>}</span>
           {item.side !== undefined && <span className={styles.side} aria-hidden="true">{item.side}</span>}
         </div>; })}
         {!group.options.length && <p className={ui.hint}>{group.empty}</p>}
+        {group.note && <p className={ui.hint}>{group.note}</p>}
       </div> : null))}
     </div>}
     {children}
@@ -87,22 +96,40 @@ function Choose({ label, text, onText, groups, many, onPick, onEnter, busy, chil
 const nameOf = (bar: Bar, key: FilterKey) => bar.called?.[key] ?? filterLabel(key, bar.noun);
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
-/** The first step: what to filter by. What this page cannot follow is not offered, and said below. */
-function Fields({ bar, tests, onPick }: { bar: Bar; tests: FilterTest[]; onPick: (key: FilterKey) => void }) {
-  const [text, setText] = useState(""), wanted = text.trim().toLowerCase(), props = useOffered<{ props: string[] }>(bar, bar.accounts ? "" : null), names = props.data?.props ?? [];
-  const every: FilterKey[] = [...FILTER_KEYS, ...names.map(name => `account:${name}` as FilterKey)].filter(key => !wanted || includes(nameOf(bar, key), wanted) || includes(GROUPS[groupOf(key)], wanted) || includes(key, wanted));
+/** So many segments stand in the menu before somebody types. */
+const FIRST = 8;
+const NO_SEGMENTS: Pick<Segment, "id" | "name">[] = [];
+/** Whether the page is narrowed to exactly this. */
+const isOn = ({ filters }: Ready, tests: FilterTest[]) => testsOf(filters).every(({ name, values }) => { const mine = tests.find(test => test.name === name)?.values; return mine?.length === values.length && values.every(value => mine.includes(value)); });
+
+/** The first step: what to filter by. What this page cannot follow is not offered, and said below. Above the fields stands what one press does: a filter that is ready, or a segment. */
+function Fields({ bar, tests, segment, onPick, onApply, onManage }: { bar: Bar; tests: FilterTest[]; /** The id of the one that is chosen. */ segment: string | null; onPick: (key: FilterKey) => void; onApply: (changes: Changes) => void; onManage?: () => void }) {
+  const [text, setText] = useState(""), wanted = text.trim().toLowerCase(), offer = useOffered<Offer>(bar, ""), names = offer.data?.props ?? [], full = tests.length >= MOST_FILTERS, all = bar.segments ?? NO_SEGMENTS;
+  const every: FilterKey[] = full ? [] : [...FILTER_KEYS, ...names.map(name => `account:${name}` as FilterKey)].filter(key => !wanted || includes(nameOf(bar, key), wanted) || includes(GROUPS[groupOf(key)], wanted) || includes(key, wanted));
   const reasons = new Map<string, string[]>();
   for (const key of every) { const why = whyNot(bar.subject, { key, test: "is" }); if (why) reasons.set(why, [...(reasons.get(why) ?? []), nameOf(bar, key)]); }
   const options = (group: Group): Option[] => every.filter(key => groupOf(key) === group && !whyNot(bar.subject, { key, test: "is" })).map(key => {
     const said = tests.filter(test => test.key === key).map(test => `${test.test === "is" ? "" : `${TESTS[test.test].replace("is ", "")} `}${filterWords(test).value}`).join(", ") || undefined;
     return { id: key, label: nameOf(bar, key), side: said, said };
   });
-  const groups = (Object.keys(GROUPS) as Group[]).filter(group => group !== "account" || bar.accounts).map(group => ({ name: GROUPS[group], options: options(group),
-    empty: group !== "account" || wanted ? undefined : props.failed ? "The properties of your accounts could not be read. Close this and try again." : !props.data ? "Loading…" : "Send properties of accounts, such as a plan, and they can be chosen here." }));
-  const found = groups.some(group => group.options.length);
-  return <Choose label="Filter by" text={text} onText={setText} groups={groups} onPick={id => onPick(id as FilterKey)}>
-    {!found && !reasons.size && <p className={ui.hint}>Nothing here is called that.</p>}
+  const fits = READY.filter(item => offer.data?.ready.includes(item.id) && testsOf(item.filters).every(test => !whyNot(bar.subject, test) && (!full || tests.some(({ name }) => name === test.name)))), called = all.filter(({ name }) => includes(name, wanted)), shown = wanted ? called : called.filter(({ id }, at) => at < FIRST || id === segment);
+  const quick: Offered[] = [
+    { name: "Ready filters", short: true, options: fits.filter(({ label }) => includes(label, wanted)).map(item => ({ id: `ready ${item.id}`, label: item.label, on: isOn(item, tests), said: isOn(item, tests) ? "on" : undefined })), empty: offer.data || offer.failed || wanted ? undefined : "Loading…" },
+    { name: "Segments", short: true, options: shown.map(({ id, name }) => ({ id: `segment ${id}`, label: name, on: id === segment, said: id === segment ? "on" : undefined })), note: called.length > shown.length ? `And ${count(called.length - shown.length)} more. Type to find them.` : undefined },
+  ];
+  const groups: Offered[] = (Object.keys(GROUPS) as Group[]).filter(group => !full && (group !== "account" || bar.accounts)).map(group => ({ name: GROUPS[group], options: options(group),
+    empty: group !== "account" || wanted ? undefined : offer.failed ? "The properties of your accounts could not be read. Close this and try again." : !offer.data ? "Loading…" : "Send properties of accounts, such as a plan, and they can be chosen here." }));
+  const pick = (id: string) => {
+    const [kind, which] = id.split(" "), ready = kind === "ready" && READY.find(item => item.id === which);
+    if (ready) { const off = isOn(ready, tests); onApply({ ...Object.fromEntries(testsOf(ready.filters).map(({ name, values }) => [name, off ? null : values])), p: null, after: null }); }
+    else if (kind === "segment") onApply({ segment: which === segment ? null : which, change: null, p: null, after: null });
+    else onPick(id as FilterKey);
+  };
+  return <Choose label="Filter by" text={text} onText={setText} groups={[...quick, ...groups]} onPick={pick}>
+    {!reasons.size && !full && ![...quick, ...groups].some(group => group.options.length) && <p className={ui.hint}>Nothing here is called that.</p>}
     {[...reasons].map(([why, unfit]) => <p key={why} className={ui.hint}>Not on this page: {list.format(unfit)}. {why}</p>)}
+    {full && <p className={ui.hint}>{TOO_MANY}</p>}
+    {onManage && all.length > 0 && <div><Button type="button" variant="ghost" size="sm" onClick={onManage}>Manage segments</Button></div>}
   </Choose>;
 }
 
@@ -179,9 +206,9 @@ export function applied(tests: FilterTest[], chip: FilterTest | null, key: Filte
 }
 
 /** The menu behind "Filter" and behind each chip. Without `start`, the filter of a chip, it asks first for the field: `step` is the one that was chosen. */
-export function FilterEditor({ bar, search, start, step, onStep, onApply }: { bar: Bar; search: URLSearchParams; start: FilterTest | null; step: FilterKey | null; onStep: (key: FilterKey | null) => void; onApply: (changes: Changes, name: string | null) => void }) {
+export function FilterEditor({ bar, search, start, step, onStep, onApply, onManage }: { bar: Bar; search: URLSearchParams; start: FilterTest | null; step: FilterKey | null; onStep: (key: FilterKey | null) => void; onApply: (changes: Changes, name: string | null) => void; /** Opens the list of segments, for whoever may change them. */ onManage?: () => void }) {
   const tests = testsOf(search), key = start?.key ?? step;
-  if (!key) return <div className={styles.menu}>{tests.length >= MOST_FILTERS ? <p className={ui.hint}>{TOO_MANY}</p> : <Fields bar={bar} tests={tests} onPick={onStep} />}</div>;
+  if (!key) return <div className={styles.menu}><Fields bar={bar} tests={tests} segment={search.get("segment")} onPick={onStep} onApply={changes => onApply(changes, null)} onManage={bar.manage ? onManage : undefined} /></div>;
   const mine = start ?? tests.find(item => item.key === key && !whyNot(bar.subject, item)) ?? { key, test: testsFor(key)[0], values: [] as string[] };
   return <Values key={key} bar={bar} start={mine} tests={tests} chip={!!start} onBack={start ? undefined : () => onStep(null)} onApply={(test, values) => { const { changes, name } = applied(tests, start, key, test, values); onApply(changes, name); }} />;
 }

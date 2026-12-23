@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { FullScreenIcon } from "@hugeicons/core-free-icons";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -16,6 +16,7 @@ import { useRemembered } from "@/components/app/use-remembered";
 import { LiveMap, type LiveShape } from "@/components/map/live-map";
 import { clock } from "@/lib/format.ts";
 import { filtersFor, isFilterName, namedIn, type FilterKey } from "@/lib/query/filters.ts";
+import type { BarProps } from "@/lib/page.ts";
 import type { LiveMoment, LiveNow } from "@/lib/query/live.ts";
 import { Lists } from "./lists";
 import styles from "./live.module.css";
@@ -27,33 +28,38 @@ import { LiveWall } from "./wall";
 
 export const SHAPES: { value: LiveShape; label: string }[] = [{ value: "map", label: "Map" }, { value: "globe", label: "Globe" }];
 
-/** What the page is narrowed to stands in the address, so a view can be shared and gone back from. Nothing of it needs a page from the server. */
+/** What the page is narrowed to stands in the address, so a view can be shared and gone back from. Nothing of it needs a page from the server, except which filters a segment has. */
 function useNarrow(accounts: boolean) {
-  const search = useSearchParams(), pathname = usePathname(), visit = search.get("visit"), asked = new URLSearchParams();
-  for (const [name, value] of search) if (isFilterName(name)) asked.append(name, value);
-  const set = (changes: Changes) => { const next = changed(window.location.search, changes); window.history.pushState(null, "", next.size ? `${pathname}?${next}` : pathname); }, { filters } = filtersFor("single", { accounts }, asked);
+  const router = useRouter(), [pending, start] = useTransition(), search = useSearchParams(), pathname = usePathname(), visit = search.get("visit"), asked = new URLSearchParams();
+  for (const [name, value] of search) if (isFilterName(name) || (name === "segment" && value)) asked.append(name, value);
+  const set = (changes: Changes) => {
+    const there = new URLSearchParams(window.location.search), next = changed(there, changes), url = next.size ? `${pathname}?${next}` : pathname;
+    if (next.get("segment") !== there.get("segment")) start(() => router.push(url, { scroll: false })); else window.history.pushState(null, "", url);
+  }, { filters } = filtersFor("single", { accounts }, asked);
   /** A second one joins the first, and one that is chosen goes. */
   const pick = (key: FilterKey, value: string) => { const chosen = namedIn(filters, key); set({ [key]: chosen.includes(value) ? chosen.filter(item => item !== value) : [...chosen, value] }); };
-  return { filters, visit, asked: asked.toString(), search: search as URLSearchParams, set, pick };
+  return { filters, visit, asked: asked.toString(), search: search as URLSearchParams, set, pending, pick };
 }
 
-export function LiveView({ siteId, siteName, timezone, noun, accounts, signup }: { siteId: string; siteName: string; timezone: string; noun: string; /** Whether whoever looks may see customers. */ accounts: boolean; signup: string }) {
-  const { filters, visit, asked, search, set, pick } = useNarrow(accounts), bar = { siteId, subject: "single" as const, noun, accounts, called: { exit: "Page" }, address: { search, set } }, address = `/api/app/${siteId}/live`, [back, setBack] = useState<string | null>(null), [wall, setWall] = useState(false), [shape, setShape] = useRemembered<LiveShape>("live-shape", "map", ["map", "globe"]);
+export function LiveView({ siteName, timezone, signup, ...page }: { siteName: string; timezone: string; signup: string; bar: BarProps }) {
+  const { siteId, noun, accounts } = page.bar, { filters, visit, asked, search, set, pending, pick } = useNarrow(accounts), router = useRouter(), bar = { ...page.bar, called: { exit: "Page" }, address: { search, set, pending } }, address = `/api/app/${siteId}/live`, [back, setBack] = useState<string | null>(null), [wall, setWall] = useState(false), [shape, setShape] = useRemembered<LiveShape>("live-shape", "map", ["map", "globe"]);
   const query = [asked, visit && `visit=${encodeURIComponent(visit)}`].filter(Boolean).join("&");
-  const { data, at, old, failed, signedOut } = usePolling<LiveNow>(query ? `${address}?${query}` : address, wall ? null : 5_000, { keep: true });
+  const { data, at, old, failed, signedOut, gone } = usePolling<LiveNow>(query ? `${address}?${query}` : address, wall ? null : 5_000, { keep: true });
   const past = usePolling<LiveMoment[]>(`${address}?history=1${asked && `&${asked}`}`, data && !visit && !wall ? 300_000 : null, { keep: true });
+  // Somebody deleted the segment meanwhile. The page knows what to say then, and goes on with everybody.
+  useEffect(() => { if (gone) router.refresh(); }, [gone, router]);
   // A step goes out of the eight hours while somebody looks at it, so then the oldest one is shown.
   const moment = back !== null && past.data?.length && !visit ? past.data.find(step => step.at === back) ?? past.data[0] : null, shown = moment ?? data;
 
-  const page = (children: ReactNode) => <Page title="Live" lead="Who is on the site, and what they do. It updates every five seconds." actions={<><FilterButton {...bar} /><Button variant="secondary" size="sm" onClick={() => setWall(true)}><Icon icon={FullScreenIcon} />Full screen</Button></>}>{children}</Page>;
-  if (signedOut) return page(<Alert tone="info" title="You are signed out"><Link className={ui.link} href={`/login?next=/${siteId}/live`}>Sign in again</Link> to go on watching.</Alert>);
-  if (!data || !shown) return page(failed ? <Alert tone="danger" title="The live view could not be read">It tries again every five seconds.</Alert> : <div className={ui.card}><Skeleton label="Loading the live view" lines={6} /></div>);
+  const show = (children: ReactNode) => <Page title="Live" lead="Who is on the site, and what they do. It updates every five seconds." actions={<><FilterButton {...bar} /><Button variant="secondary" size="sm" onClick={() => setWall(true)}><Icon icon={FullScreenIcon} />Full screen</Button></>}>{children}</Page>;
+  if (signedOut) return show(<Alert tone="info" title="You are signed out"><Link className={ui.link} href={`/login?next=/${siteId}/live`}>Sign in again</Link> to go on watching.</Alert>);
+  if (!data || !shown) return show(failed ? <Alert tone="danger" title="The live view could not be read">It tries again every five seconds.</Alert> : <div className={ui.card}><Skeleton label="Loading the live view" lines={6} /></div>);
 
   const only = (id: string) => { setBack(null); set({ visit: id }); }, name = data.visit ? data.visit.name : "One visitor";
-  if (visit && !old && data.visit === null) return page(<Gone onBack={() => set({ visit: null })} />);
+  if (visit && !old && data.visit === null) return show(<Gone onBack={() => set({ visit: null })} />);
 
   const lists = <Lists lists={shown.lists} filters={filters} onPick={pick} />;
-  return page(<>
+  return show(<>
     {failed && at && <Alert tone="warning" title={`Not up to date since ${clock(at, timezone)}`}>The connection dropped. It keeps trying.</Alert>}
     <FilterBar {...bar} more={visit ? [{ key: "visit", name: "Visitor", value: name }] : []} />
     <section className={cx(ui.card, styles.now)} aria-label={moment ? `Visitors at ${clock(moment.at, timezone)}` : "Visitors now"} data-old={old ? "" : undefined} aria-busy={old}>

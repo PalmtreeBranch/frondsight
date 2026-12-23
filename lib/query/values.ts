@@ -4,9 +4,10 @@ import type { Site } from "../core/sites.ts";
 import { COUNTRIES } from "../places/large.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask, askOne } from "./ask.ts";
-import { columnOf, isDimension, isPeople, NONE, NO_RIGHT, notExcluded, propOf, type FilterKey } from "./filters.ts";
+import { columnOf, isDimension, isPeople, NONE, NO_RIGHT, notExcluded, propOf, testsOf, type FilterKey } from "./filters.ts";
 import { eventNames } from "./known.ts";
 import { aboutCustomers, aboutMoney, MEANINGS, type Word } from "./meaning.ts";
+import { READY } from "./ready.ts";
 
 /**
  * What the menu of filters offers to choose from. The browser looks through these lists itself, so nobody is asked with each
@@ -52,4 +53,10 @@ export function valuesOf(site: Pick<Site, "id">, viewer: Who, key: FilterKey): P
     if (key === "country") { const seen = new Set(some.map(row => row.value)); some.push(...Object.keys(COUNTRIES).filter(code => !seen.has(code)).map(value => ({ value, count: 0 }))); }
     return { rows: some, more: rows.length > MOST };
   });
+}
+
+/** The filters with a name of their own that this site has something for, by their ids. */
+export async function readyFor(site: Pick<Site, "id">, viewer: Who): Promise<string[]> {
+  const keys = [...new Set(READY.flatMap(({ filters }) => testsOf(filters).map(({ key }) => key)))], there = new Map(await Promise.all(keys.map(async key => [key, new Set((await valuesOf(site, viewer, key)).rows.map(({ value }) => value))] as const)));
+  return READY.filter(({ filters }) => testsOf(filters).every(({ key, values }) => values.some(value => there.get(key)!.has(value)))).map(({ id }) => id);
 }

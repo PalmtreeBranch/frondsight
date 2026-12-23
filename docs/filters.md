@@ -10,6 +10,19 @@ What you chose stands above the report in words. Click it to change it. It goes 
 - What nobody knows can be chosen too, such as "Unknown country".
 - In the lists of the overview, a click on a row filters by it, and a click on a second row adds that one.
 
+On top of the menu stand filters that are ready to use, such as "Customers", "From ads" and "On a phone". One press sets them, and another takes them away. Each is there only when your site has something for it.
+
+## Segments
+
+A segment is a set of filters with a name, such as "Customers in the Nordics". Set the filters, press **Save as segment** and give it a name. Everybody who can open the site then finds it in the menu, on every page.
+
+- More filters on top of a segment narrow it further. A segment with Sweden and Norway, and "Country is Germany" on top, fits nobody.
+- Press the name of a segment to see its filters. **Change** puts them into the bar, where you change them like any others and save them for everybody. **Use as filters** does that for you alone.
+- **Manage segments** in the menu gives them other names, another order, or deletes them. A link to a segment that was deleted shows everybody, and says so.
+- A segment holds no period. A site has room for 100 of them.
+
+Whoever may only look can use segments. Making and changing them takes an admin or an editor.
+
 ## What you can filter by
 
 | | |

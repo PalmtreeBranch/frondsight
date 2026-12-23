@@ -83,13 +83,18 @@ export const TESTS = { is: "is", not: "is not", has: "contains", hasnt: "does no
 export type Test = keyof typeof TESTS;
 /** The ways to compare that make sense for a field. */
 export const testsFor = (key: FilterKey): readonly Test[] => (key === "visits" ? ["is", "not", "least", "most"] : key === "reached" ? ["is", "not"] : ["is", "not", "has", "hasnt"]);
-export type FilterName = FilterKey | `${FilterKey}.${Test}`;
+type Named = FilterKey | `${FilterKey}.${Test}`;
+export type FilterName = Named | `~${Named}`;
 /**
  * What a report is narrowed by. An address, a question over the API and this all write it the same way, for example
  * {"channel": "Email", "page.has": ["/blog", "/docs"]}. A visit has to pass every filter, with any one of its values.
+ *
+ * The filters of a segment stand beside the others, each with this sign before its name, so that both have to fit: a segment
+ * of Swedes with Norway on top is nobody. No address and no question can write such a name, see `filtersFor`.
  */
 export type Filters = { [name in FilterName]?: string | string[] };
-export interface FilterTest { name: FilterName; key: FilterKey; test: Test; values: string[] }
+const OF_SEGMENT = "~";
+export interface FilterTest { name: FilterName; key: FilterKey; test: Test; values: string[]; /** It came with a segment. */ segment?: true }
 
 /** A property can itself be called "plan.not". Then a filter that wants the value says so: "account:plan.not.is". */
 const PROP = /^(account:.+?)(?:\.(is|not|has|hasnt))?$/s;
@@ -107,8 +112,8 @@ export function parseName(name: string): Omit<FilterTest, "values"> | undefined 
 }
 export const isFilterName = (name: string): name is FilterName => parseName(name) !== undefined;
 
-/** So many filters at once, so many values in each, and so many signs in a value. */
-export const MOST_FILTERS = 10, MOST_VALUES = 50, MOST_SIGNS = 300;
+/** So many filters at once, so many values in each, so many signs in a value, and so many in the name of a segment. */
+export const MOST_FILTERS = 10, MOST_VALUES = 50, MOST_SIGNS = 300, SEGMENT_NAME = 60;
 const MOST_VISITS = 1_000;
 const place = (key: FilterKey) => { const at = (FILTER_KEYS as FilterKey[]).indexOf(key); return at < 0 ? FILTER_KEYS.length : at; };
 
@@ -144,20 +149,21 @@ export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, give
   return !whole || value === NONE ? value : stored(key, value);
 }
 
-/** Every filter that an address or a question names, whoever asks and whether it can be followed or not. */
-function readAll(input: URLSearchParams | Record<string, unknown>): FilterTest[] {
+/** Every filter that an address or a question names, whoever asks and whether it can be followed or not. `ours` are filters that were read before, where those of a segment stand beside the others. */
+function readAll(input: URLSearchParams | Record<string, unknown>, ours = false): FilterTest[] {
   const found = new Map<string, FilterTest>(), address = input instanceof URLSearchParams;
   for (const name of address ? new Set(input.keys()) : Object.keys(input)) {
-    const known = parseName(name), given = address ? input.getAll(name) : input[name];
+    const segment = ours && name.startsWith(OF_SEGMENT), known = parseName(segment ? name.slice(1) : name), given = address ? input.getAll(name) : input[name];
     if (!known) continue;
-    const values = [...new Set([found.get(known.name)?.values ?? [], given].flat().flatMap(value => cleanValue(known, value) ?? []))].slice(0, known.test === "least" || known.test === "most" ? 1 : MOST_VALUES);
-    if (values.length) found.set(known.name, { ...known, values });
+    const own = segment ? inSegment(known.name) : known.name, values = [...new Set([found.get(own)?.values ?? [], given].flat().flatMap(value => cleanValue(known, value) ?? []))].slice(0, known.test === "least" || known.test === "most" ? 1 : MOST_VALUES);
+    if (values.length) found.set(own, { ...known, name: own, values, ...(segment ? { segment } : {}) });
   }
-  return [...found.values()].sort((a, b) => place(a.key) - place(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || testsFor(a.key).indexOf(a.test) - testsFor(b.key).indexOf(b.test));
+  return [...found.values()].sort((a, b) => Number(!!a.segment) - Number(!!b.segment) || place(a.key) - place(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || testsFor(a.key).indexOf(a.test) - testsFor(b.key).indexOf(b.test));
 }
+const inSegment = (name: FilterName): FilterName => (name.startsWith(OF_SEGMENT) ? name : `${OF_SEGMENT}${name as Named}`);
 export const filtersOfTests = (tests: Pick<FilterTest, "name" | "values">[]): Filters => Object.fromEntries(tests.map(({ name, values }) => [name, values.length > 1 ? values : values[0]]));
-/** The filters one by one, in the order in which they are offered. */
-export const testsOf = (filters: Filters | URLSearchParams): FilterTest[] => readAll(filters);
+/** The filters one by one, in the order in which they are offered, and after them those of the segment. */
+export const testsOf = (filters: Filters | URLSearchParams): FilterTest[] => readAll(filters, !(filters instanceof URLSearchParams));
 
 /** Whether a filter says something about customers, which not everybody may ask. What events are called and how often they came is no secret. */
 const isPrivate = ({ key, test, values }: FilterTest) => propOf(key) !== null || (key === "reached" && values.some(aboutCustomers)) || (key === "event" && values.some(test === "is" || test === "not" ? aboutMoney : maybeMoney));
@@ -188,18 +194,42 @@ const PART: Partial<Record<Subject, string>> = {
 };
 export const NO_RIGHT = "Only people who may see customers can use this.", TOO_MANY = "Ten filters are the most. Take one away first.";
 
-export interface Said { name: FilterName; why: string }
+export interface Said { name: FilterName; key: FilterKey; why: string; /** It is a filter of the segment. */ segment?: true }
 /** The filters that a report follows. `left` are those it does not, each with the reason, and its numbers are those without them. `part` are those with something to know. */
 export interface Asked { filters: Filters; left: Said[]; part: Said[]; /** One of those that are left would need the right to see customers. */ noRight: boolean }
-export function filtersFor(subject: Subject, viewer: { accounts: boolean }, input: URLSearchParams | Record<string, unknown>): Asked {
+/** Reads an address or a question. `segment` are the filters of the segment that it names, see `lib/segments.ts`. */
+export const filtersFor = (subject: Subject, viewer: { accounts: boolean }, input: URLSearchParams | Record<string, unknown>, segment: Filters = {}): Asked => follow(subject, viewer, [...readAll(input), ...readAll(segment).map(item => ({ ...item, name: inSegment(item.name), segment: true as const }))]);
+/** The same for filters that were read before, when a page is also made of something else. */
+export const alsoFor = (subject: Subject, viewer: { accounts: boolean }, filters: Filters): Asked => follow(subject, viewer, testsOf(filters));
+function follow(subject: Subject, viewer: { accounts: boolean }, tests: FilterTest[]): Asked {
   const kept: FilterTest[] = [], left: Said[] = [], part: Said[] = [];
   let noRight = false;
-  for (const test of readAll(input)) {
-    const barred = !viewer.accounts && isPrivate(test), why = barred ? NO_RIGHT : whyNot(subject, test) ?? (kept.length >= MOST_FILTERS ? TOO_MANY : null), know = onlyPart(subject, test.key);
+  for (const test of tests) {
+    const { name, key, segment } = test, barred = !viewer.accounts && isPrivate(test), why = barred ? NO_RIGHT : whyNot(subject, test) ?? (kept.filter(item => item.segment === segment).length >= MOST_FILTERS ? TOO_MANY : null), know = onlyPart(subject, key), said = { name, key, ...(segment ? { segment } : {}) };
     noRight ||= barred;
-    if (why) left.push({ name: test.name, why }); else { kept.push(test); if (know) part.push({ name: test.name, why: know }); }
+    if (why) left.push({ ...said, why }); else { kept.push(test); if (know) part.push({ ...said, why: know }); }
   }
   return { filters: filtersOfTests(kept), left, part, noRight };
+}
+/** Whether some filters say something about customers, so that not everybody may use a segment that is made of them. */
+export const areAboutCustomers = (filters: Filters): boolean => testsOf(filters).some(isPrivate);
+/** The filters as they stand in a segment: what an address or a question says, cleaned, and nothing that is no filter. */
+export const ofSegment = (input: URLSearchParams | Record<string, unknown>): Filters => filtersOfTests(readAll(input));
+
+/** Whether two lists of values of a field can be compared by their letters alone: a visit has one of them, and nothing else is written another way. It has several pages and events, a page can end in a star, a place can be named without where it lies, and a campaign by its number. */
+const plainly = (key: FilterKey, values: string[]) => key === "visits" || propOf(key) !== null || (isDimension(key) && key !== "entry" && key !== "exit" && (key !== "region" && key !== "city" || values.every(value => value === NONE || value.includes(":"))) && (key !== "utm_campaign" || !values.some(value => /^\d{7,}/.test(value))));
+/** One set of filters that lets through whoever passes both, for a segment that is made of another one with more on top. Not everything can be written as one: "seen /a" and "seen /b" are two filters of one name. Then `why` says what is in the way. */
+export function together(segment: Filters, above: Filters, called: (key: FilterKey) => string): { filters: Filters; why: null } | { filters: null; why: string } {
+  const all = new Map(readAll(segment).map(item => [item.name, item]));
+  for (const item of readAll(above)) {
+    const { name, key, test } = item, there = all.get(name);
+    if (!there || [...there.values].sort().join("\n") === [...item.values].sort().join("\n")) { all.set(name, item); continue; }
+    const values = test === "not" || test === "hasnt" ? [...new Set([...there.values, ...item.values])] : test === "least" || test === "most" ? [String(Math[test === "least" ? "max" : "min"](Number(there.values[0]), Number(item.values[0])))]
+      : test === "is" && plainly(key, [...there.values, ...item.values]) ? there.values.filter(value => item.values.includes(value)) : [];
+    if (!values.length || values.length > MOST_VALUES) return { filters: null, why: `“${called(key)}” is in the segment and on top of it, and the two do not make one filter. Take one of them away first.` };
+    all.set(name, { ...item, values });
+  }
+  return all.size > MOST_FILTERS ? { filters: null, why: TOO_MANY } : { filters: filtersOfTests([...all.values()]), why: null };
 }
 
 /** Something somebody did. A renewal that a payment provider collects by itself says nothing about whether the product is used. */
@@ -324,7 +354,7 @@ export function peopleSql(params: Params, site: string, { key, test, values }: F
  */
 const FOUND = Symbol("whom the filters name");
 type Found = Map<string, string[]>;
-export const askedOf = ({ name, values }: Pick<FilterTest, "name" | "values">) => JSON.stringify([name, ...values]);
+export const askedOf = ({ key, test, values }: Pick<FilterTest, "key" | "test" | "values">) => JSON.stringify([filterName(key, test), ...values]);
 export const withFound = (filters: Filters, found: Found): Filters => Object.defineProperty({ ...filters }, FOUND, { value: found });
 /** The same filters without one of them. What was looked up about the others stays. */
 export const without = (filters: Filters, name: FilterName): Filters => sameFound(filters, Object.fromEntries(Object.entries(filters).filter(([key]) => key !== name)));

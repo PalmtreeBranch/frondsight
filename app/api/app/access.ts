@@ -5,6 +5,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { Busy, isBusy } from "@/lib/core/gate.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
+import { SegmentGone } from "@/lib/segments.ts";
 import { lockedText, standing } from "@/lib/workspace/standing.ts";
 
 /** `free` does not count towards the limit, for a number that every open tab asks for all the time. */
@@ -26,6 +27,7 @@ export async function forMember(params: Promise<{ site: string }>, work: (site: 
     return result instanceof Response ? result : json(result);
   } catch (error) {
     if (isBusy(error)) return json({ error: error.message }, 503, { "retry-after": "10" });
+    if (error instanceof SegmentGone) return json({ error: error.message }, 410);
     console.error("[frondsight] read failed:", error); return json({ error: "The data could not be read." }, 500);
   }
 }
