@@ -45,6 +45,8 @@ describe("a restore", () => {
   });
   it("says when there is nothing to bring back, and when a moment is out of reach", async () => {
     pad.rig.backups = []; const none = await pad.run(["restore"]); expect(none.code).toBe(1); expect(none.said).toContain("There is no backup in the storage that could be brought back.");
+    // When nobody could look into it, nobody knows, and in such an hour that is not the same.
+    pad.rig.deaf = true; for (const what of ["restore", "rehearse"]) { const deaf = await pad.run([what]); expect(deaf.code).toBe(1); expect(deaf.said).toContain("The storage for the backups does not answer as it should, so nobody knows which backups there are."); expect(deaf.said).not.toContain("There is no backup"); } pad.rig.deaf = false;
     pad.rig.backups = [EIGHT]; const early = await pad.run(["restore", later(EIGHT, -60)]); expect(early.code).toBe(1); expect(early.said).toContain(`The first backup in this storage is from ${later(EIGHT)} UTC`); expect((await pad.run(["restore", later(EIGHT, 86_400)])).said).toContain("has not come yet.");
     const no = await pad.run(["restore"], [[EMPTY[0][0], "no"]]); expect(no.code).toBe(1); expect(no.said).toMatch(/Nothing was changed\.\n$/); expect(pad.rig.restored).toBeUndefined();
     // The only backup that is left is from a time that was taken back. Nothing is touched then, and no empty database takes the place of the one that is asked for.

@@ -55,6 +55,9 @@ compose() { docker compose --progress quiet "$@"; }
 once() { compose run --rm --no-deps -T "$@"; }
 app() { once web node scripts/frondsight.ts "$@"; }
 backups() { once --entrypoint pgbackrest backup "$@"; }
+# What "info" of that tool says about the storage: 0 when backups are in it, 1 to 3 when it could look and there is none, and anything else
+# when it could not.
+stands() { grep -o '"status":{"code":[0-9]*' | tail -1 | grep -o '[0-9]*$'; }
 ask() { compose exec -T -u postgres db psql -XqAt -d frondsight -c "$1"; }
 # Whether the database is there, and not still on its way back to a moment.
 answers() { [ "$(ask "select pg_is_in_recovery()" 2>/dev/null)" = f ]; }
@@ -135,11 +138,11 @@ start() {
   built db
   if ! answers; then
     # A new database must not take the place of one that only has to be brought back.
-    once --entrypoint test db -s /var/lib/postgresql/data/PG_VERSION || case "$(backups info --output=json | grep -o '"status":{"code":[0-9]*' | tail -1 | grep -o '[0-9]*$')" in
+    once --entrypoint test db -s /var/lib/postgresql/data/PG_VERSION || case "$(backups info --output=json | stands)" in
       0) fail "" "There is no database on this server, but there are backups of one in the storage. To bring it back: ./service.sh restore" "For a new service, set BACKUP_S3_FOLDER in .env to a folder that is not in use." ;;
       1) ;;
       2) fail "" "That folder of the storage belongs to a database of which there is no backup. Set BACKUP_S3_FOLDER in .env to one that is not in use." ;;
-      *) backups info >&2; fail "" "The storage for the backups does not answer as it should. docs/service.md says what the errors mean. Nothing was started." ;;
+      *) backups info >&2 || true; fail "" "The storage for the backups does not answer as it should. docs/service.md says what the errors mean. Nothing was started." ;;
     esac
     up db || fail "" "The database does not start."
   fi
@@ -275,7 +278,13 @@ life_at() {
 # Only a moment between the first backup and now can be brought back.
 reach() {
   local first; first=$(made | tail -1 | cut -d' ' -f3) || first=''
-  [ -n "$first" ] || { backups info >&2; fail "" "There is no backup in the storage that could be brought back."; }
+  if [ -z "$first" ]; then
+    backups info >&2 || true
+    case "$(backups info --output=json | stands)" in
+      [0-3]) fail "" "There is no backup in the storage that could be brought back." ;;
+      *) fail "" "The storage for the backups does not answer as it should, so nobody knows which backups there are. docs/service.md says what the errors mean. The same command begins again." ;;
+    esac
+  fi
   [ -n "$1" ] || return 0
   (($(seconds "$1") > first)) || fail "The first backup in this storage is from $(date -u -d "@$first" '+%F %T') UTC, so what was before cannot be brought back from it." "When the backups went to another storage before, docs/service.md says how to go back, under \"Another storage for the backups\"."
   (($(seconds "$1") < $(date +%s))) || fail "$(read_as "$1") has not come yet."
@@ -406,7 +415,7 @@ rehearse() {
   [ -z "${1:-}" ] || at=$(moment "$1")
   [ -n "$there" ] || docker compose build web db || fail "" "$NOT_BUILT"
   reach "$at"
-  needs=$(backups info --output=json | grep -oE '"size":[0-9]+' | cut -d: -f2 | sort -n | tail -1); free=$(df --output=avail -B1 "$(docker info -f '{{.DockerRootDir}}')" | tail -1)
+  needs=$(backups info --output=json | grep -oE '"size":[0-9]+' | cut -d: -f2 | sort -n | tail -1) || needs=0; free=$(df --output=avail -B1 "$(docker info -f '{{.DockerRootDir}}')" | tail -1)
   ((needs * 5 / 4 < free)) || fail "The copy needs $((needs / 1000000)) MB, and this disk has $((free / 1000000)) MB left. A full disk stops the service." "So do it on another server: put FrondSight and your copy of .env there, and run the same command."
   compose stop web
   rewind "$at"

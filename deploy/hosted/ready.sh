@@ -95,7 +95,7 @@ due() { DUE=$((DUE + 1)); tell "[ ] $1" "${@:2}"; }
 # What only a person can know: a name, the settings that it depends on, and what has to be so. What was confirmed for other settings
 # has to be confirmed again. After a change of the legal texts, these have to be read again.
 ready() {
-  local day last port how key wrong=() unsure='' lacking='' DUE=0 ENDLESS=1
+  local day last port how kept key wrong=() unsure='' lacking='' DUE=0 ENDLESS=1
   case "${1:-}" in "") ;; --check) local CHECKING=1 ;; *) fail "Write it like this: ./service.sh ready, or: ./service.sh ready --check" ;; esac
   begin
   tell "Before the first customer:" ""
@@ -121,9 +121,8 @@ ready() {
     if hear "${how[@]}"; then good "SPF, DKIM and DMARC are there, so others trust the mails."; else due "The domain of the mails has not every line that it needs, so mails can land among the spam. This shows which: ./service.sh setup mail"; fi
   fi
 
-  # From 0 to 3 it could look into the storage, and there is none. Any other code means that it could not.
-  how=$(backups info --output=json 2>/dev/null) || how=""; last=$(grep -oE '"stop":[0-9]+' <<<"$how" | cut -d: -f2 | sort -n | tail -1) || last=""
-  if [ -z "$last" ] && ! grep -oE '"status":\{"code":[0-9]+' <<<"$how" | tail -1 | grep -q ':[0-3]$'; then due "The storage for the backups does not answer as it should, so nobody knows whether there is a backup. This shows what is wrong: ./service.sh status"
+  kept=$(backups info --output=json 2>/dev/null) || kept=""; last=$(grep -oE '"stop":[0-9]+' <<<"$kept" | cut -d: -f2 | sort -n | tail -1) || last=""
+  if [ -z "$last" ] && [[ "$(stands <<<"$kept")" != [0-3] ]]; then due "The storage for the backups does not answer as it should, so nobody knows whether there is a backup. This shows what is wrong: ./service.sh status"
   elif [ -z "$last" ]; then due "There is no backup in the storage yet. This makes one now: ./service.sh backup"
   elif (($(date +%s) - last > 26 * 3600)); then due "The last backup is from $(date -u -d "@$last" '+%F %H:%M') UTC, and there should be one every night. This makes one now, or says why it cannot: ./service.sh backup"
   else good "The last backup is from $(date -u -d "@$last" '+%F %H:%M') UTC."; fi
