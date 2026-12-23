@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
@@ -6,21 +7,40 @@ import { Combobox } from "@/components/arc/combobox/combobox";
 import { Input } from "@/components/arc/input/input";
 import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
+import { namesPerson } from "@/lib/ingest/privacy.ts";
 import type { Column, Table } from "@/lib/sync/catalog.ts";
-import type { AccountStream, EventStream, Where, WhereOp } from "@/lib/sync/mapping.ts";
-import { amountColumns, atTime, currencyColumns, dateColumns, keepable, linkColumns, moneyFrom, nameColumns, testColumns } from "@/lib/sync/suggest.ts";
-import { isOpen, plainTable } from "@/lib/sync/words.ts";
+import { amountColumns, currencyColumns, dateColumns, keepable, linkColumns, moneyFrom, nameColumns, testColumns } from "@/lib/sync/columns.ts";
+import { columnsOf, type EventStream, type Hop, type LeadStream, type Line, type Where, type WhereOp } from "@/lib/sync/mapping.ts";
+import { isText, snake } from "@/lib/sync/names.ts";
+import { statusColumns } from "@/lib/sync/offers.ts";
+import { atTime } from "@/lib/sync/suggest.ts";
+import { isOpen, listed, plainTable } from "@/lib/sync/words.ts";
 import { ui } from "./ui";
 
 /** A choice in a list has to have a value, also the one that means nothing. */
 const NONE = "*";
-const named = (column: Column) => ({ value: column.name, label: column.name });
+export interface Option { value: string; label: string }
+export const named = (column: Column): Option => ({ value: column.name, label: column.name });
 /** What is chosen now stays in the list, also when it would not be proposed. */
-const withChosen = (options: { value: string; label: string }[], value?: string) => (!value || options.some(option => option.value === value) ? options : [...options, { value, label: value }]);
+export const withChosen = (options: Option[], value?: string): Option[] => (!value || options.some(option => option.value === value) ? options : [...options, { value, label: value }]);
+/** Columns with a word in them that says nothing about who somebody is. */
+export const plainText = (table: Table) => table.columns.filter(column => isText(column) && !namesPerson(snake(column.name)));
+
+/** The column that does one job in a line. `none` says what it means that there is no such column. */
+export function ColumnSelect({ label, value, options, none = "None", description, onChange }: { label: string; value?: string; options: Option[]; none?: string; description?: string; onChange: (column: string | undefined) => void }) {
+  return <Select label={label} description={description} value={value ?? NONE} options={[{ value: NONE, label: none }, ...withChosen(options, value)]} onValueChange={next => onChange(next === NONE ? undefined : next)} />;
+}
+
+/** Whose a row is. The way there through other tables is a choice like any column, and does not get lost after another one was tried. */
+export function OwnerSelect({ stream, table, label, required, onChange }: { stream: { account?: string; through?: Hop[] }; table: Table; label: string; required?: boolean; onChange: (change: { account?: string; through?: Hop[] }) => void }) {
+  const [way] = useState(stream.through?.length ? { account: stream.account, through: stream.through } : undefined), links = linkColumns(table).map(named), now = stream.through?.length ? "way" : stream.account;
+  return <Select label={label} value={now ?? (required ? "" : NONE)} placeholder="Pick a column" options={[...(way ? [{ value: "way", label: `${way.account}, through ${listed(way.through.map(hop => plainTable(hop.table)), "and")}` }] : []), ...(required ? [] : [{ value: NONE, label: "None" }]), ...withChosen(links, stream.through?.length ? undefined : stream.account)]}
+    onValueChange={next => onChange(next === "way" ? way! : { account: next === NONE ? undefined : next, through: undefined })} />;
+}
 
 /** Which columns go along with every row. What names a person, ids and free text are never on this list. */
-export function Keep({ legend, table, stream, onChange }: { legend: string; table: Table; stream: AccountStream | EventStream; onChange: (props: Record<string, string> | undefined) => void }) {
-  const props = stream.props ?? {}, taken = [stream.account, "user" in stream ? stream.user : undefined, "revenue" in stream ? stream.revenue?.amount : undefined], offered = keepable(table, taken);
+export function Keep({ legend, table, line, onChange }: { legend: string; table: Table; line: Line; onChange: (props: Record<string, string> | undefined) => void }) {
+  const props = line.stream.props ?? {}, offered = keepable(table, columnsOf({ ...line, stream: { ...line.stream, props: undefined, where: undefined } } as Line));
   const all = [...offered, ...Object.entries(props).filter(([, column]) => !offered.some(item => item.column === column)).map(([key, column]) => ({ column, key, likely: true, values: undefined }))];
   const isOn = (column: string) => Object.values(props).includes(column);
   const set = (column: string, key: string, on: boolean) => { const next = Object.fromEntries(Object.entries(props).filter(([, own]) => own !== column)); if (on) next[key] = column; onChange(Object.keys(next).length ? next : undefined); };
@@ -62,30 +82,55 @@ export function Only({ table, time, where, onChange }: { table: Table; time: str
   </div>;
 }
 
+/** A name that is the same for every row, or one that every row brings along. */
+function NameFields({ table, name, label, plain, max, onChange }: { table: Table; name: string | { column: string; prefix?: string }; label: string; /** What to call them to begin with, once no column says it. */ plain: string; max: number; onChange: (name: string | { column: string; prefix?: string }) => void }) {
+  const column = typeof name === "string" ? undefined : name.column, prefix = typeof name === "string" ? "" : name.prefix ?? "", names = nameColumns(table);
+  return <>
+    {(names.length > 0 || column) && <ColumnSelect label="Name" value={column} none="The same for every row" options={names.map(item => ({ value: item.name, label: `Taken from ${item.name}` }))} onChange={next => onChange(next ? { column: next } : plain)} />}
+    {column ? <Input label="Written in front of every name" value={prefix} placeholder="Nothing" maxLength={40} onChange={event => onChange({ column, ...(event.target.value ? { prefix: event.target.value } : {}) })} /> : <Input label={label} value={name as string} maxLength={max} autoCapitalize="none" spellCheck={false} onChange={event => onChange(event.target.value)} required />}
+  </>;
+}
+const wordFor = (table: string) => plainTable(table).split(".").pop()!;
+
 /** Everything about one event that can be read from a table. */
-export function LineFields({ stream, table, noun, currency, onChange }: { stream: EventStream; table: Table; noun: string; currency: string; onChange: (next: EventStream) => void }) {
-  const set = (change: Partial<EventStream>) => onChange({ ...stream, ...change }), column = typeof stream.event === "string" ? undefined : stream.event.column, prefix = typeof stream.event === "string" ? "" : stream.event.prefix ?? "";
-  const names = nameColumns(table), dates = dateColumns(table), links = linkColumns(table).map(named), amounts = amountColumns(table), money = stream.revenue, own = money && typeof money.currency === "object" ? money.currency.column : undefined;
+export function EventFields({ stream, table, noun, currency, onChange }: { stream: EventStream; table: Table; noun: string; currency: string; onChange: (next: EventStream) => void }) {
+  const set = (change: Partial<EventStream>) => onChange({ ...stream, ...change }), amounts = amountColumns(table), money = stream.revenue, own = money && typeof money.currency === "object" ? money.currency.column : undefined;
   // The condition that comes with the date is said by the date itself.
   const isMoment = (item: Where) => item.op === "not_null" && item.column === stream.time, moment = (stream.where ?? []).filter(isMoment), only = (stream.where ?? []).filter(item => !isMoment(item));
-  const way = stream.through?.length ? `${stream.account}, through ${stream.through.map(hop => plainTable(hop.table)).join(" and ")}` : undefined;
   return <div className={ui.lineBody}>
     <div className={ui.fields}>
-      {(names.length > 0 || column) && <Select label="Name" value={column ?? NONE} options={[{ value: NONE, label: "The same for every row" }, ...withChosen(names.map(item => ({ value: item.name, label: `Taken from ${item.name}` })), column)]} onValueChange={next => set({ event: next === NONE ? `${plainTable(stream.table).split(".").pop()}_created`.toLowerCase() : { column: next } })} />}
-      {column ? <Input label="Written in front of every name" value={prefix} placeholder="Nothing" maxLength={40} onChange={event => set({ event: { column, ...(event.target.value ? { prefix: event.target.value } : {}) } })} /> : <Input label="Event name" value={stream.event as string} maxLength={80} autoCapitalize="none" spellCheck={false} onChange={event => set({ event: event.target.value })} required />}
-      <Select label="When it happened" value={stream.time} options={withChosen(dates.map(named), stream.time)} onValueChange={next => onChange(atTime(stream, table, next))} />
-      <Select label={`Column with the ${noun}`} value={way ? "way" : stream.account ?? NONE} options={[...(way ? [{ value: "way", label: way }] : []), { value: NONE, label: "None" }, ...withChosen(links, way ? undefined : stream.account)]} onValueChange={next => { if (next !== "way") set({ account: next === NONE ? undefined : next, through: undefined }); }} />
-      <Select label="Column with the person" value={stream.user ?? NONE} options={[{ value: NONE, label: "None" }, ...withChosen(links, stream.user)]} onValueChange={next => set({ user: next === NONE ? undefined : next })} />
-      {(amounts.length > 0 || money) && <Select label="Money" value={money?.amount ?? NONE} options={[{ value: NONE, label: "Not revenue" }, ...withChosen(amounts.map(named), money?.amount)]} onValueChange={next => set({ revenue: next === NONE ? undefined : moneyFrom(table, table.columns.find(item => item.name === next)!, currency) })} />}
-      {money && <Select label="Currency" value={own ?? NONE} options={[{ value: NONE, label: `Always ${typeof money.currency === "string" ? money.currency : currency}` }, ...withChosen(currencyColumns(table).map(item => ({ value: item.name, label: `Taken from ${item.name}` })), own)]} onValueChange={next => set({ revenue: { ...money, currency: next === NONE ? currency : { column: next } } })} />}
+      <NameFields table={table} name={stream.event} label="Event name" plain={`${wordFor(stream.table)}_created`.toLowerCase()} max={80} onChange={event => set({ event })} />
+      <Select label="When it happened" value={stream.time} options={withChosen(dateColumns(table).map(named), stream.time)} onValueChange={next => onChange(atTime(stream, table, next))} />
+      <OwnerSelect label={`Column with the ${noun}`} stream={stream} table={table} onChange={set} />
+      <ColumnSelect label="Column with the person" value={stream.user} options={linkColumns(table).map(named)} onChange={user => set({ user })} />
+      {(amounts.length > 0 || money) && <ColumnSelect label="Money" value={money?.amount} none="Not revenue" options={amounts.map(named)} onChange={next => set({ revenue: next ? moneyFrom(table, table.columns.find(item => item.name === next)!, currency) : undefined })} />}
+      {money && <ColumnSelect label="Currency" value={own} none={`Always ${typeof money.currency === "string" ? money.currency : currency}`} options={currencyColumns(table).map(item => ({ value: item.name, label: `Taken from ${item.name}` }))} onChange={next => set({ revenue: { ...money, currency: next ? { column: next } : currency } })} />}
     </div>
     {money && <Checkbox label="The amount is in cents or öre" description="100 then counts as 1.00." checked={(money.divide_by ?? 1) === 100} onCheckedChange={on => set({ revenue: { ...money, divide_by: on === true ? 100 : undefined } })} />}
     <Only table={table} time={stream.time} where={only} onChange={next => { const where = [...moment, ...next]; set({ where: where.length ? where : undefined }); }} />
-    <Keep legend="Keep with every event" table={table} stream={stream} onChange={props => set({ props })} />
+    <Keep legend="Keep with every event" table={table} line={{ kind: "events", stream }} onChange={props => set({ props })} />
   </div>;
 }
 
-/** Any table that leads to a customer can be followed, also one that no suggestion was made for. */
-export function AddLine({ options, onAdd }: { options: { value: string; label: string; detail?: string; disabled?: boolean }[]; onAdd: (table: string) => void }) {
-  return <Combobox key={options.length} label="Follow another table" options={options} value="" placeholder="Pick a table" onValueChange={onAdd} />;
+/** Everything about people who asked for something that can be read from a table. Who they are is never offered. */
+export function LeadFields({ stream, table, noun, onChange }: { stream: LeadStream; table: Table; noun: string; onChange: (next: LeadStream) => void }) {
+  const set = (change: Partial<LeadStream>) => onChange({ ...stream, ...change }), [from] = useState(stream.attribution), texts = plainText(table).map(named), word = wordFor(stream.table).replace(/[_-]+/g, " ");
+  return <div className={ui.lineBody}>
+    <div className={ui.fields}>
+      <NameFields table={table} name={stream.kind} label="What you call them" plain={word.charAt(0).toUpperCase() + word.slice(1)} max={80} onChange={kind => set({ kind })} />
+      <Select label="When it came in" value={stream.time} options={withChosen(dateColumns(table).map(named), stream.time)} onValueChange={time => set({ time, ...(stream.cursor === stream.time ? { cursor: time } : {}) })} />
+      <OwnerSelect label={`Column with the ${noun} it became`} stream={stream} table={table} onChange={set} />
+      <ColumnSelect label="What became of it" value={stream.status} options={statusColumns(table).filter(isText).map(named)} onChange={status => set({ status })} />
+      <ColumnSelect label="Column with the visit" value={stream.visit} options={texts} description="What the hidden field in your form sent along. It ties a lead to its visit, so one that the page told of too counts once." onChange={visit => set({ visit })} />
+      <ColumnSelect label="Page it was sent from" value={stream.path} options={texts} onChange={path => set({ path })} />
+    </div>
+    {from && <Checkbox label="Where they came from" description={`Taken from ${listed(Object.values(from), "and")}`} checked={!!stream.attribution} onCheckedChange={on => set({ attribution: on === true ? from : undefined })} />}
+    <Only table={table} time={stream.time} where={stream.where ?? []} onChange={where => set({ where: where.length ? where : undefined })} />
+    <Keep legend="Keep with every lead" table={table} line={{ kind: "leads", stream }} onChange={props => set({ props })} />
+  </div>;
+}
+
+/** Any table that fits can be read, also one that no suggestion was made for. */
+export function AddLine({ label, options, onAdd }: { label: string; options: { value: string; label: string; detail?: string; disabled?: boolean }[]; onAdd: (table: string) => void }) {
+  return <Combobox key={options.length} label={label} options={options} value="" placeholder="Pick a table" onValueChange={onAdd} />;
 }

@@ -27,7 +27,7 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
       body: <><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("reset"); // on sign-out`} /><p className={ui.hint}>Use the ids from your own database, never names or email addresses.</p></>,
     },
     server: { title: "Bring in what happens in your product", text: "What already happened becomes history here, from the first day.", body: <p>{to("settings?tab=database", "Read it from your Postgres database")}, without changing your code, or {to("settings?tab=install", "send events from your server")}.</p> },
-    money: { title: "Bring in payments", text: "Shows which source leads to money, and not only to visits.", body: <p>{to("settings?tab=stripe", "Connect Stripe")}, or send an event with an amount from your server or database.</p> },
+    money: { title: "Bring in payments", text: "Shows which source leads to money, and not only to visits.", body: <p>{to("settings?tab=stripe", "Connect Stripe")} with a key that can only read, and everything since your first sale is here. What you invoice yourself can be {to("settings?tab=database", "read from your database")}, or sent from your server as an event with an amount.</p> },
     funnel: { title: "Build a funnel", text: `Shows where ${nouns} stop on their way to value.`, body: <p>{to("funnels/new", "Start from a suggestion")} made from the events you already have.</p> },
     alert: { title: "Get told when somebody gets stuck", text: "A message in Slack or by email, while there is still time to help.", body: <p>{to("alerts", "Make an alert")}, for example for a new {noun} that has not finished setup within two days.</p> },
   };

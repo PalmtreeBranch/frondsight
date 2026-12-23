@@ -7,9 +7,11 @@ import { SetupList } from "@/components/app/setup-list";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money, pointLabels } from "@/lib/format.ts";
+import { withQuery } from "@/lib/href.ts";
 import { openPage, rangeProps, type Search } from "@/lib/page.ts";
 import { productTotals } from "@/lib/query/accounts.ts";
 import { readFilters } from "@/lib/query/filters.ts";
+import { recurringTotals } from "@/lib/query/recurring.ts";
 import { breakdown, webOverview, type SeriesPoint } from "@/lib/query/web.ts";
 import { isRunning } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
@@ -29,19 +31,22 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const [any, origin] = await Promise.all([setupState(site), requestOrigin()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
   if (!any.events) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
 
-  const [web, product, before, ...lists] = await Promise.all([
-    webOverview(site, range, filters), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo),
+  const write = (value: number) => money(Math.round(value), site.currency), [web, product, before, recurring, ...lists] = await Promise.all([
+    webOverview(site, range, filters), productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo), any.recurring ? recurringTotals(site, range) : null,
     ...(["channel", "page", "country", "device", "event"] as const).map(key => breakdown(site, range, key, filters, 6)),
   ]);
   const points: BoardPoint[] = web.series.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: values(web.previousSeries[i]) }));
   return <Page title="Overview" actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
-    {any.account && !Object.keys(filters).length && <Stats>
+    {(any.account || any.lead) && !Object.keys(filters).length && <Stats>
+      {any.lead && <Stat label="Leads" value={<Link className={ui.rowLink} href={withQuery(`/${site.id}/leads`, query, {})}>{count(product.leads)}</Link>} delta={<Delta value={product.leads} previous={before.leads} />} />}
       <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta value={product.active} previous={before.active} />} />
       <Stat label={`New ${nouns}`} value={count(product.created)} delta={<Delta value={product.created} previous={before.created} />} />
-      <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta value={product.paying} previous={before.paying} />} />
-      <Stat label="Revenue" value={money(product.revenue, site.currency)} delta={<Delta value={product.revenue} previous={before.revenue} format={value => money(value, site.currency)} />} />
+      {/* With subscriptions, paying is a state and not something that happened in the period. */}
+      {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta value={recurring.totals.payers} previous={recurring.totals.openingPayers} />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta value={recurring.totals.closing} previous={recurring.totals.opening} format={write} />} /></>
+        : <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta value={product.paying} previous={before.paying} />} />}
+      {(!recurring || product.revenue !== 0 || before.revenue !== 0) && <Stat label={recurring ? "Payments" : "Revenue"} value={write(product.revenue)} delta={<Delta value={product.revenue} previous={before.revenue} format={write} />} />}
     </Stats>}
     {any.visit ? <>
       <Section title="Website">

@@ -24,10 +24,10 @@ export async function campaignOf(db: Queryable, siteId: string, tag: string | nu
   return { name: known ?? number ?? id, id, auto: true };
 }
 
-/** Brings the visits, the customers and the costs of campaigns under the names they have now. Says whether a visit or an account got another one. */
+/** Brings the visits, the leads, the customers and the costs of campaigns under the names they have now. Says whether anything but a cost got another one. */
 async function spread(db: Queryable, siteId: string, ids: string[]): Promise<boolean> {
   let changed = 0;
-  if (ids.length) for (const [table, only] of [["sessions", "x.auto_campaign"], ["accounts", "true"]] as const) changed += (await db.query(
+  if (ids.length) for (const [table, only] of [["sessions", "x.auto_campaign"], ["accounts", "true"], ["leads", "true"]] as const) changed += (await db.query(
     `update frondsight.${table} x set utm_campaign = c.name from frondsight.campaigns c
      where c.site_id = $1 and c.id = any($2) and x.site_id = $1 and x.campaign_id = c.id and ${only} and x.utm_campaign is distinct from c.name`, [siteId, ids])).rowCount ?? 0;
   // A cost without a number still finds its campaign by the title, as long as only one campaign is called that.

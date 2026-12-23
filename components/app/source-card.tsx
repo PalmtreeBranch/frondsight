@@ -7,9 +7,9 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
-import { count } from "@/lib/format.ts";
+import { count, several } from "@/lib/format.ts";
 import type { Mapping } from "@/lib/sync/mapping.ts";
-import { describeAccount, describeEvent, eventLabel, plainTable, sayOnce } from "@/lib/sync/words.ts";
+import { listed, listLines, sayOnce } from "@/lib/sync/words.ts";
 import { useAct } from "./act";
 import { ConfirmDialog } from "./confirm";
 import { useToast } from "./providers";
@@ -23,9 +23,10 @@ export function SourceCard({ siteId, source, variables, ...words }: { siteId: st
   const { busy, act } = useAct(), toast = useToast(), router = useRouter(), [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false), [forget, setForget] = useState(false);
   // The first read of a large database takes minutes, so the row counts move while it runs.
   useEffect(() => { if (!source.reading) return; const timer = setInterval(() => router.refresh(), 2000); return () => clearInterval(timer); }, [source.reading, router]);
-  const lines = [...(source.mapping.accounts ?? []).map((stream, i) => ({ name: stream.name, label: i ? describeAccount(stream) : words.nouns.charAt(0).toUpperCase() + words.nouns.slice(1), from: `From ${plainTable(stream.table)}` })), ...(source.mapping.events ?? []).map(stream => ({ name: stream.name, label: eventLabel(stream), from: describeEvent(stream) }))];
-  const run = () => act(() => syncNow(siteId, source.id), result => toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : result.events ? `${count(result.events)} new ${result.events === 1 ? "event" : "events"}.` : "No new events since the last read."), reason => { toast("The sync failed", reason); router.refresh(); });
-  const disconnect = async () => { const result = await deleteSource(siteId, source.id, forget); if (result.ok) toast("Database disconnected", result.events || result.accounts ? `Removed ${count(result.events)} ${result.events === 1 ? "event" : "events"} and ${count(result.accounts)} ${result.accounts === 1 ? words.noun : words.nouns}.` : undefined); return result; };
+  const lines = listLines(source.mapping, words.nouns), sold = !!source.mapping.subscriptions?.length;
+  const said = (found: { events: number; subscriptions: number; leads: number; accounts?: number }) => { const parts = [found.accounts && several(found.accounts, words.noun, words.nouns), found.subscriptions && several(found.subscriptions, "subscription"), found.events && several(found.events, "event"), found.leads && several(found.leads, "lead")].filter(part => !!part); return { text: listed(parts, "and"), one: parts.length === 1 && /^1 /.test(String(parts[0])) }; };
+  const run = () => act(() => syncNow(siteId, source.id), result => { const { text, one } = said(result); toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : text ? `${text} ${one ? "is" : "are"} new or changed.` : "Nothing new since the last read."); }, reason => { toast("The sync failed", reason); router.refresh(); });
+  const disconnect = async () => { const result = await deleteSource(siteId, source.id, forget); if (result.ok) { const { text } = said(result); toast("Database disconnected", text ? `Removed ${text}.` : undefined); } return result; };
   return <div className={ui.stack}><div className={ui.group}>
       <div className={ui.item}><div className={ui.itemText}><strong>{source.name}</strong><span className={ui.hint}>{source.state}</span></div>
         <div className={ui.itemActions}>{source.error ? <Badge tone="danger">Failing</Badge> : source.enabled ? <Badge tone="success">On</Badge> : <Badge>Paused</Badge>}
@@ -36,7 +37,7 @@ export function SourceCard({ siteId, source, variables, ...words }: { siteId: st
     {source.error && <Alert tone="danger" title="The last sync failed">{source.error}</Alert>}
     {source.warnings.length > 0 && <Alert tone="warning" title="Worth a look"><ul className={ui.list}>{sayOnce(source.warnings, source.mapping).map(warning => <li key={warning}>{warning}</li>)}</ul></Alert>}
     {editing && <SourceBuilder {...words} siteId={siteId} source={source} variables={variables} onDone={() => setEditing(false)} />}
-    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${source.name}?`} text="Nothing new is read from it. What has been read stays in your reports, unless you remove that too." confirm="Disconnect" action={disconnect}><Checkbox label="Also remove what it brought" description={`Its events, and the ${words.nouns} that nothing else has spoken of.`} checked={forget} onCheckedChange={on => setForget(on === true)} /></ConfirmDialog>
+    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${source.name}?`} text={`Nothing new is read from it. ${sold ? "Its subscriptions leave the reports, because nobody would say any more when one ends. Everything else that" : "What"} has been read stays, unless you remove that too.`} confirm="Disconnect" action={disconnect}><Checkbox label="Also remove what it brought" description={`Its events${source.mapping.leads?.length ? " and leads" : ""}, and the ${words.nouns} that nothing else has spoken of.`} checked={forget} onCheckedChange={on => setForget(on === true)} /></ConfirmDialog>
   </div>;
 }
 

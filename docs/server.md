@@ -54,18 +54,84 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 }
 ```
 
+## Leads
+
+[The attribute on the page](tracking.md#leads) says that somebody asked. Your server knows who it was, so it can follow the lead until it pays, also weeks later and on another computer.
+
+Put a hidden field in the form. The script fills it in when the form is sent:
+
+```html
+<form data-frondsight-lead="Demo request">
+  <input type="hidden" name="frondsight_visit">
+  ...
+</form>
+```
+
+Then tell about the lead twice, with the id it has in your own database:
+
+```js
+// When the form has been saved
+await analytics.lead({ id: request.id, kind: "Demo request", visit: form.frondsight_visit });
+
+// When you know which account it became
+await analytics.lead({ id: request.id, status: "won", accountId: org.id });
+```
+
+The page and your server are talking about the same lead here, and it counts once. For that, `visit` has to come along and the kind has to be the same on both sides. The same `id` always means the same lead: what you send changes, and what you leave out stays.
+
+In any other language, send one lead, or up to 100 as `{"leads":[...]}`:
+
+```bash
+curl https://analytics.example.com/api/v1/leads \
+  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \
+  -d '{"id":"call_81","kind":"Phone call","status":"new","props":{"minutes":4},"attribution":{"utm_source":"facebook","utm_medium":"paid_social","utm_campaign":"autumn-video"}}'
+```
+
+| Field | |
+| --- | --- |
+| `id` | Your own id for the request, the call or the booking. |
+| `kind` | What it is, in your own words. One of `kind`, `id` and `visit` is required. |
+| `visit` | What the hidden field held, or `frondsight.visit` from the page. |
+| `accountId`, `userId` | Whom the lead became. |
+| `status` | How far it got, in your own words, such as `called` or `won`. |
+| `props` | Details to split the report by: text, numbers, true or false. |
+| `timestamp`, `path` | When it happened, and on which page. |
+| `attribution` | Where a lead without a visit came from, with the same fields as for an account. |
+
+The last one is for a call to a number that stands only in one ad. When the caller becomes a customer, the ad gets the credit.
+
 ## Stripe
 
-**Settings → Stripe** has the address to add as a webhook in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Paste the signing secret back, and payments count from then on. Stripe has to be able to reach your FrondSight, so this does not work on localhost.
+**Settings → Stripe** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. `STRIPE_EVERY_MINUTES` in `.env` changes that.
 
-A payment finds its account in one of two ways:
+A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works on your own computer.
 
-- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`.
+If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
+
+If nothing is ticked when the page opens, set eight permissions to Read by hand, and leave the rest at None.
+These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products and Subscriptions.
+
+### How a payment finds its account
+
+- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`. If the customer already carries an id that FrondSight knows, under any name, that works too. An id you add later also counts for the payments before it.
 - **The visit.** With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Somebody who buys without an account in your product then becomes one, under their Stripe customer id.
 
-Paid invoices, one-time checkouts and refunds count, with VAT included. Test payments do not, but the settings page says when one has arrived. Amounts, currencies and ids are stored. Names, emails and card details are not.
+Payments of which nobody knows whose they are still count as revenue. The settings page says how many there are.
 
-Payments from a form of your own, with a PaymentIntent and no invoice, are left out. What Stripe sends about them does not say whether they belong to an invoice, and counting both would double the money. Send [an event with `revenue`](#javascript) when one succeeds. Their refunds do arrive from Stripe.
+### What counts
+
+- Paid invoices, checkouts, payments through a form of your own, and refunds. An invoice that you marked as paid outside Stripe counts as well.
+- Payments are what came in, VAT included. What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted the way Stripe does it: without tax, trials and usage, and after discounts that never end.
+- A dispute is not subtracted, not even a lost one.
+- Amounts, currencies, ids, plan names and dates are stored. Names, emails and card details are not.
+
+A key from a sandbox works too, to try it out. Its payments leave again when you connect the real one.
+
+### A webhook, to know at once
+
+When half an hour is too long to wait for a payment, open **Set up a webhook** on the same page. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work on your own computer.
+
+Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue. It also leaves out payments from a form of your own, with a PaymentIntent and no invoice: what Stripe sends about them does not say whether they belong to an invoice.
 
 ## Ad spend
 

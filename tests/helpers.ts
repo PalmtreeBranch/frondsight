@@ -69,7 +69,7 @@ let made = 0;
  */
 export async function workspaceIn(state: State, extra: Record<string, unknown> = {}, subscription: Record<string, unknown> = {}): Promise<string> {
   const n = ++made, [daysOld, workspace, plan] = STATES[state], { id } = await insert("workspaces", { name: "Acme", created_at: new Date(inDays(-daysOld).getTime() + n * 1_000), ...workspace, ...extra });
-  if (plan || Object.keys(subscription).length) await insert("subscriptions", { workspace_id: id, ...(plan ? { customer_id: `cus_${n}`, subscription_id: `sub_${n}`, ...plan } : {}), ...subscription });
+  if (plan || Object.keys(subscription).length) await insert("billing", { workspace_id: id, ...(plan ? { customer_id: `cus_${n}`, subscription_id: `sub_${n}`, ...plan } : {}), ...subscription });
   return id;
 }
 

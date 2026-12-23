@@ -2,10 +2,16 @@
  * The tracking script. No cookies and nothing stored on the device, unless the page calls frondsight("consent", true).
  * URLs are scrubbed here before they are sent, and once more on the server.
  *
- * On the script tag: data-site is required. data-track="outbound downloads forms" counts those by themselves, data-payments
- * marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to you, and
- * data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out, ?frondsight=count
- * brings it back.
+ * On the script tag: data-site is required. data-track="leads outbound downloads forms" counts those by themselves,
+ * data-payments marks Stripe payment links, data-hash reads routes such as #/orders, data-auto="false" leaves page views to
+ * you, and data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out,
+ * ?frondsight=count brings it back.
+ *
+ * Where an address can hold a secret, frondsight("page", "/booking?utm_source=news") says what to count in its place, and
+ * frondsight("page", null) that nothing may be sent from this page. Both hold until the next page view.
+ *
+ * On anything else: data-frondsight-event="name" counts a click, and data-frondsight-lead="Demo request" counts a lead, when
+ * the form is sent, the calendar inside is booked, or the link or button is clicked.
  */
 type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
 
@@ -23,28 +29,35 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   const KEY = "frondsight_id";
 
   let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", visit = "";
+  /** The page that everything is counted on: what the address bar says, unless the site gave another address. */
+  let at: URL | Location | undefined = location;
 
   const local = !on("local") && /^(localhost$|127\.|\[::1\]|.*\.(local|localhost|test)$)/.test(location.hostname);
-  const muted = () => nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || local || location.protocol === "file:";
+  const muted = () => !at || nav.webdriver || !!store(s => s.getItem("frondsight_ignore")) || local || location.protocol === "file:";
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""));
 
-  // How this page was reached: the host that linked here, and the campaign in the address. It counts until the visitor moves on.
-  const query = new URLSearchParams(location.search), own = query.get("frondsight");
+  const own = new URLSearchParams(location.search).get("frondsight");
   if (own === "ignore") store(s => s.setItem("frondsight_ignore", "1")); else if (own === "count") store(s => s.removeItem("frondsight_ignore"));
-  if (local) console.info('[frondsight] Visits on this address are not counted. Add data-local="true" to the script tag to try it here.');
+  if (local) console.info('[frondsight] Visits here are not counted. Add data-local="true" to the script tag to try it out.');
   else if (own) console.info(`[frondsight] Visits from this browser are ${muted() ? "left out" : "counted"}.`);
-  const tag = (...keys: string[]) => { for (const key of keys) { const value = query.get(key); if (value) return value.slice(0, 120); } return undefined; };
   let from: string | undefined;
-  try { from = document.referrer ? new URL(document.referrer).origin : undefined; } catch { /* not a URL */ }
-  // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
-  const mark = [...query.keys()].filter(key => /^(gclid|[gw]braid|gad_source|msclkid|yclid|ttclid|twclid|li_fat_id|rdt_cid|sccid|fbclid|epik)$/i.test(key)).pop();
-  let entry: Record<string, string | undefined> = {
-    r: from, us: tag("utm_source", "ref", "via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
-    // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
-    ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
+  try { from = new URL(document.referrer).origin; } catch { /* nobody did, or the browser keeps it to itself */ }
+  /** How a page was reached: the site that linked here, and the campaign in the address. */
+  const arrival = (): Record<string, string | undefined> => {
+    const query = new URLSearchParams(at!.search);
+    const tag = (key: string) => (query.get(key) || "").slice(0, 120) || undefined;
+    // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
+    const mark = [...query.keys()].filter(key => /^(gclid|[gw]braid|gad_source|msclkid|yclid|ttclid|twclid|li_fat_id|rdt_cid|sccid|fbclid|epik)$/i.test(key)).pop();
+    return {
+      r: from, us: tag("utm_source") || tag("ref") || tag("via"), um: tag("utm_medium"), uc: tag("utm_campaign"), ut: tag("utm_content"), ux: tag("utm_term"), ci: mark,
+      // The campaign's number. Google puts it on every ad, and a link that somebody copied from an ad and posted elsewhere still has it.
+      ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
+    };
   };
+  // It counts until the visitor moves on.
+  let entry = arrival();
 
-  const here = () => { const route = on("hash") && /^#!?\/([^?]*)/.exec(location.hash); return route ? `${location.pathname.replace(/\/$/, "")}/${route[1]}` : location.pathname; };
+  const here = () => { const { pathname, hash } = at!, route = on("hash") && /^#!?\/([^?]*)/.exec(hash); return route ? `${pathname.replace(/\/$/, "")}/${route[1]}` : pathname; };
   /** Ids, tokens and addresses never leave the page, and neither does the query string. */
   const scrub = (path: string) => path.split("/").map(part => {
     let text = part;
@@ -63,10 +76,13 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     else nav.sendBeacon?.(endpoint, new Blob([body], { type: "text/plain" }));
   };
 
-  const page = (again = false) => {
+  const page = (again?: boolean) => {
+    // Loaded ahead of time, and maybe never looked at.
+    if ((document as any).prerendering) { document.addEventListener("prerenderingchange", () => page(again)); return; }
+    if (!at) return;
     const now = here();
     if (now === last && !again) return;
-    if (last) entry = {};
+    entry = last ? {} : arrival();
     last = now;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
@@ -74,16 +90,30 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     send("$pageview", undefined, key);
   };
 
+  const lead = (kind?: unknown, props?: object) => send("lead", { ...props, kind });
+  /** What an element says next to its name: data-frondsight-prop-plan="pro" becomes plan: "pro". */
+  const details = (element: HTMLElement) => {
+    const props: Record<string, string> = {}, all = element.dataset;
+    for (const key in all) if (/^frondsightProp./.test(key) && all[key]) props[key[14].toLowerCase() + key.slice(15)] = all[key]!;
+    return props;
+  };
+  const MARK = "[data-frondsight-lead]", asked = (element: HTMLElement) => lead(element.dataset.frondsightLead, details(element));
+
   const run = (command: string, ...args: any[]) => {
     if (command === "track" && typeof args[0] === "string") send(args[0], args[1]);
+    else if (command === "lead") lead(args[0], args[1]);
     else if (command === "identify") {
       const next = args[0] || {}, text = (value: unknown) => (value === undefined || value === null ? undefined : String(value)), u = text(next.userId), a = text(next.accountId);
       const changed = u !== uid || a !== aid || next.accountProps;
       uid = u; aid = a;
       if (changed && (uid || aid)) send("$identify", next.accountProps);
     } else if (command === "reset") { uid = aid = undefined; if (vid) { vid = undefined; store(s => s.removeItem(KEY)); } }
-    else if (command === "page") page(true);
-    else if (command === "consent") {
+    else if (command === "page") {
+      at = args.length ? undefined : location;
+      // An address that is missing or broken is no reason to fall back on the address bar. Nothing is sent from that page then.
+      if (args[0]) try { at = new URL(args[0], location.origin); } catch { /* broken */ }
+      page(true);
+    } else if (command === "consent") {
       if (args[0] && !nav.globalPrivacyControl) {
         if (vid) return;
         vid = id(); justAgreed = 1; store(s => s.setItem(KEY, vid!));
@@ -94,12 +124,12 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   };
 
   const queued = w.frondsight?.q || [];
-  const api: Api = Object.assign((command: string, ...args: any[]) => run(command, ...args), { loaded: true });
+  const api: Api = Object.assign(run, { loaded: true });
   w.frondsight = api;
   for (const args of queued) run(...(Array.from(args) as [string]));
 
   if (data.auto !== "false") {
-    const later = () => setTimeout(() => page(), 0);
+    const later = () => setTimeout(() => { at = location; page(); }, 0);
     for (const method of ["pushState", "replaceState"] as const) {
       const original = history[method];
       history[method] = function (...args: any) { const result = original.apply(this, args); later(); return result; };
@@ -107,16 +137,18 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     addEventListener("popstate", later);
     // Back to a page that the browser kept as it was: no script runs again, but it is a new view.
     addEventListener("pageshow", event => { if (event.persisted) page(true); });
-    if ((document as any).prerendering) document.addEventListener("prerenderingchange", () => page(), { once: true }); else page();
+    page();
   }
 
   const clicked = (event: MouseEvent) => {
     if (event.button > 1) return;
-    const target = event.target as Element | null, marked = target?.closest?.("[data-frondsight-event]") as HTMLElement | null, link = target?.closest?.("a[href]") as HTMLAnchorElement | null;
-    if (marked && event.type === "click") {
-      const props: Record<string, string> = {};
-      for (const [key, value] of Object.entries(marked.dataset)) if (key.startsWith("frondsightProp") && value) { const name = key.slice(14); props[name.charAt(0).toLowerCase() + name.slice(1)] = value; }
-      send(marked.dataset.frondsightEvent!, props);
+    const target = event.target as Element | null, near = (what: string) => target?.closest?.(what) as HTMLElement | null | undefined, marked = near("[data-frondsight-event]"), link = near("a[href]") as HTMLAnchorElement | null;
+    if (event.type === "click") {
+      if (marked) send(marked.dataset.frondsightEvent!, details(marked));
+      const wish = near(MARK), way = link && /^(?:tel|sms|(mailto)):[^?]/.exec(link.href);
+      // Around a form or a calendar the mark waits until that is done. A click on the text beside it says nothing.
+      if (wish) { if (near("a,button,input") && !wish.matches("form") && !wish.querySelector("form,iframe")) asked(wish); }
+      else if (way && wants("leads")) lead(way[1] ? "Email" : "Phone");
     }
     if (!link || !/^https?:$/.test(link.protocol)) return;
     if (on("payments") && (link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
@@ -129,7 +161,26 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   };
   document.addEventListener("click", clicked, true);
   document.addEventListener("auxclick", clicked, true);
-  if (wants("forms")) document.addEventListener("submit", event => { const form = event.target as HTMLFormElement; send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined }); }, true);
+  document.addEventListener("submit", event => {
+    const form = event.target as HTMLFormElement, wish = form.closest(MARK) as HTMLElement | null, field = form.querySelector("[name=frondsight_visit]") as HTMLInputElement | null;
+    // With this hidden field, a form hands the name of the visit to your server, and the visit can be credited later.
+    if (field) field.value = visit;
+    if (wish) asked(wish);
+    if (wants("forms")) send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined });
+  }, true);
+
+  // Calendars and forms from other services live in a frame of their own, and tell the page when somebody is done:
+  // Calendly, Cal.com and HubSpot meetings; then HubSpot forms, Typeform and Tally.
+  const done = (kind: string, inside: (wish: HTMLElement) => unknown) => {
+    const wish = [...document.querySelectorAll<HTMLElement>(MARK)].find(inside);
+    if (wish) asked(wish); else if (wants("leads")) lead(kind);
+  };
+  addEventListener("message", event => {
+    const told = event.data || {}, text = typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded].join();
+    const said = /calendly\.event_scheduled|bookingSuccessful|,,,true$|(onFormSubmitted|form-submit|Tally\.FormSubmitted)/.exec(text);
+    if (said) done(said[1] ? "Form" : "Booking", wish => [...wish.querySelectorAll("iframe")].some(frame => frame.contentWindow === event.source));
+  });
+  addEventListener("hs-form-event:on-submission:success", () => done("Form", wish => wish.querySelector("[data-form-id]")));
 
   // One small message when the page is hidden, so the time on the last page is known.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && last) send("$ping"); });

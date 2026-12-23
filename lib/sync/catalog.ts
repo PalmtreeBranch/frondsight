@@ -1,6 +1,7 @@
 import { quoteIdent as q } from "../core/db.ts";
-import type { Reader } from "./run.ts";
-import { isLog, NAMED_BY, snake } from "./suggest.ts";
+import type { Reader } from "./connection.ts";
+import { isLog, NAMED_BY, snake } from "./names.ts";
+import { soldAgain } from "./offers.ts";
 
 /** A column that the database describes. No row has been read to know this, except for `values`. */
 export interface Column {
@@ -36,6 +37,8 @@ const NOT_YOURS = "^(pg_.*|information_schema|frondsight|auth|storage|realtime|_
 const MOST_TABLES = 400;
 /** Only columns that sort rows into kinds are looked into, and only when they are short text. */
 const SORTS = /(^|_)(status|state|type|kind|action|event|event_name|event_type|activity|activity_type|environment|stage)$/;
+/** In a table of subscriptions, also what decides how much one is worth. */
+const PRICES = /(^|_)(plan|plan_name|plan_key|plan_code|plan_slug|tier|package|product|interval|period|cycle|frequency)$/;
 
 /** A column with more different values than this does not sort anything. */
 const MANY = 40;
@@ -93,7 +96,7 @@ export async function readKinds(reader: Reader, tables: Table[]): Promise<void> 
   for (const table of tables) {
     if (table.guarded && !table.policy) continue;
     if (table.rows === null && !table.view && table.columns.some(column => column.allowed)) unsized.push(table);
-    if (!table.view) for (const column of table.columns) if (column.allowed && !column.values && (SORTS.test(snake(column.name)) || (isLog(table.name) && NAMED_BY.includes(snake(column.name)))) && /^(text|character varying|character|citext)$/.test(column.type)) wanted.push({ table, column });
+    if (!table.view) for (const column of table.columns) if (column.allowed && !column.values && (SORTS.test(snake(column.name)) || (isLog(table.name) && NAMED_BY.includes(snake(column.name))) || (soldAgain(table) && PRICES.test(snake(column.name)))) && /^(text|character varying|character|citext)$/.test(column.type)) wanted.push({ table, column });
   }
   await reader.look(async read => {
     const asked = wanted.slice(0, 40), sized = unsized.slice(0, 80);

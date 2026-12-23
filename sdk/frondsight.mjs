@@ -4,6 +4,7 @@
  *
  *   const analytics = createFrondSight({ url: "https://analytics.example.com", key: process.env.FRONDSIGHT_WRITE_KEY });
  *   analytics.track("onboarding_completed", { accountId: org.id, userId: user.id, props: { plan: "pro" } });
+ *   analytics.lead({ id: request.id, kind: "Demo request", visit: request.visit });
  *   await analytics.flush(); // before a serverless function returns
  */
 export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, maxWaiting = 10_000, onError = error => console.warn("[frondsight]", error.message), fetch: send = globalThis.fetch }) {
@@ -19,7 +20,7 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
       const response = await send(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(10_000) });
       if (response.status >= 500 || response.status === 429) throw Object.assign(new Error(`FrondSight answered ${response.status}`), { retry: true, after: Number(response.headers.get("retry-after")) || 0 });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || `FrondSight answered ${response.status}`);
+      if (!response.ok && !result.errors?.length) throw new Error(result.error || `FrondSight answered ${response.status}`);
       for (const error of result.errors || []) report(new Error(error.message));
       return result;
     } catch (error) {
@@ -62,6 +63,15 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
     identify(options) {
       if (!enabled) return Promise.resolve();
       try { return watch(post("/api/v1/identify", JSON.stringify(options))); } catch (error) { report(error); return Promise.resolve(); }
+    },
+    /**
+     * Somebody who raised a hand. options: id, kind, visit, accountId, userId, status, props, timestamp, path, attribution.
+     * Send the same id again when you know more, such as the account the lead became.
+     */
+    lead(options) {
+      if (!enabled) return Promise.resolve();
+      // With an id of its own, a message that is sent twice after an error still counts once.
+      try { return watch(post("/api/v1/leads", JSON.stringify(options.id == null && !options.visit ? { ...options, id: globalThis.crypto.randomUUID() } : options))); } catch (error) { report(error); return Promise.resolve(); }
     },
     flush,
   };

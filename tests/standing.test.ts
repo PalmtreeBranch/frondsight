@@ -1,19 +1,19 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostedOn, inDays, insert, reset, sql, stop, workspaceIn } from "./helpers.ts";
-import { ceilingIn, forgetStanding, lockedText, standing, standingOf, type Standing, type State, type SubscriptionRow } from "../lib/workspace/standing.ts";
+import { ceilingIn, forgetStanding, lockedText, standing, standingOf, type Standing, type State, type BillingRow } from "../lib/workspace/standing.ts";
 import type { Workspace } from "../lib/workspace/workspaces.ts";
 import { refusal, refusedDays, usageByMonth, usageOf } from "../lib/usage/meter.ts";
 
 const now = new Date("2026-12-22T12:00:00Z"), days = (n: number, from = now) => new Date(from.getTime() + n * 86_400_000), M = 1_000_000;
 /** Made in January with a trial that is over, and nothing since. */
 const workspace = (over: Partial<Workspace> = {}): Workspace => ({ id: "w", name: "Acme", created_at: new Date("2026-01-01T00:00:00Z"), trial_ends_at: new Date("2026-01-15T00:00:00Z"), gift_plan: null, gift_until: null, lifted_until: null, suspended_at: null, suspended_for: null, ended_at: null, closed_at: null, delete_after: null, ...over });
-const subscription = (over: Partial<SubscriptionRow> = {}): SubscriptionRow => ({ workspace_id: "w", customer_id: "cus_1", subscription_id: "sub_1", checkout_id: null, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: days(20), cancel_at: null, past_due_since: null, checked_at: now, ...over });
+const subscription = (over: Partial<BillingRow> = {}): BillingRow => ({ workspace_id: "w", customer_id: "cus_1", subscription_id: "sub_1", checkout_id: null, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: days(20), cancel_at: null, past_due_since: null, checked_at: now, ...over });
 
 const everything = { reports: true, collects: true }, nothing = { reports: false, collects: false }, noLimit = { limit: null, ceiling: null, past: null }, noEnd = { endedAt: null, stopsAt: null, deletesAt: null };
 const starter: Partial<Standing> = { plan: "starter", limit: 100_000, ceiling: 300_000, past: 2.4 * M }, growth: Partial<Standing> = { plan: "growth", limit: 500_000, ceiling: 1.5 * M, past: 12 * M }, scale: Partial<Standing> = { plan: "scale", limit: M, ceiling: 3 * M, past: 24 * M };
 const inTrial = { trial_ends_at: days(3) }, never = { trial_ends_at: null }, noTrial = { trial_ends_at: new Date("2026-01-01T00:00:00Z") };
 
-const cases: [name: string, workspace: Partial<Workspace> | undefined, subscription: Partial<SubscriptionRow> | undefined, expected: Partial<Standing>][] = [
+const cases: [name: string, workspace: Partial<Workspace> | undefined, subscription: Partial<BillingRow> | undefined, expected: Partial<Standing>][] = [
   ["no such workspace", undefined, undefined, { state: "closed", ...nothing, ...noEnd }],
   ["closed, whatever else is true", { closed_at: days(-1), suspended_at: days(-1), ...never }, {}, { state: "closed", ...nothing, ...noEnd }],
 
@@ -80,8 +80,8 @@ describe("standingOf", () => {
   it("keeps its promises for everything that can come together", () => {
     const every = <T extends object>(options: { [K in keyof T]: T[K][] }): T[] => (Object.entries(options) as [keyof T, T[keyof T][]][]).reduce<T[]>((rows, [name, values]) => rows.flatMap(row => values.map(value => ({ ...row, [name]: value }))), [{} as T]);
     const workspaces = every<Partial<Workspace>>({ trial_ends_at: [null, workspace().created_at, days(-100), now, days(3)], gift_plan: [null, "starter", "huge"], gift_until: [null, days(-1), days(9)], lifted_until: [null, days(1)], ended_at: [null, days(-3), days(-30)], suspended_at: [null, days(-1)], closed_at: [null, days(-1)] }).map(workspace);
-    const bought = [undefined, ...every<Partial<SubscriptionRow>>({ status: ["none", "incomplete", "incomplete_expired", "trialing", "active", "past_due", "unpaid", "paused", "canceled", "something_new"], plan: [null, "growth"], events: [null, 100_000, 5 * M], past_due_since: [null, days(-3), days(-30)], cancel_at: [null, days(2)] }).map(subscription)];
-    const broken = new Set<string>(), seen = new Set<State>(); let row: Workspace, sub: SubscriptionRow | undefined, checked = 0;
+    const bought = [undefined, ...every<Partial<BillingRow>>({ status: ["none", "incomplete", "incomplete_expired", "trialing", "active", "past_due", "unpaid", "paused", "canceled", "something_new"], plan: [null, "growth"], events: [null, 100_000, 5 * M], past_due_since: [null, days(-3), days(-30)], cancel_at: [null, days(2)] }).map(subscription)];
+    const broken = new Set<string>(), seen = new Set<State>(); let row: Workspace, sub: BillingRow | undefined, checked = 0;
     const holds = (promise: string, kept: boolean) => { if (!kept) broken.add(`${promise}: ${JSON.stringify([row, sub])}`); };
     const time = (date: Date | null) => date?.getTime();
     for (row of workspaces) for (sub of bought) for (const billing of [true, false]) {

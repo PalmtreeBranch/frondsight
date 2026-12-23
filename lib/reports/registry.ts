@@ -1,6 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
+import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
 import { countMatches, describeRule, listRules, matches } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
@@ -11,9 +12,12 @@ import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { DIMENSIONS, FILTER_KEYS, readFilters } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
+import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
+import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
+import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
@@ -52,6 +56,15 @@ const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), descriptio
 const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
+/** What the page about recurring revenue shows, in words an assistant cannot read wrong. */
+function recurringFigures(figures: Figures) {
+  const { opening, closing, openingPayers, payers, moves, kept, grown, months } = figures, rate = lossRate(figures);
+  return { monthly: closing, monthlyAtStart: opening, paying: payers, payingAtStart: openingPayers, ...moves, ...(rate === null || months < 10 ? {} : { lostPerMonthPercent: percent(rate) }), ...(opening ? { keptPercent: percent(kept / opening), keptWithUpgradesPercent: percent(grown / opening) } : {}) };
+}
+
+/** A lead without the ids that only mean something inside FrondSight. */
+const leadOf = ({ id, at, kind, status, page, props, accountId, channel, source, campaign, referrer }: LeadRow) => ({ ...(givenId(id) ? { id: givenId(id) } : {}), at, kind, status, page, account: accountId, channel, ...(source ? { source } : {}), ...(campaign ? { campaign } : {}), ...(referrer ? { referrer } : {}), props });
+
 const FUNNEL = {
   funnel_id: { type: "string", description: "A saved funnel, from list_funnels. Leave it out and give steps to try a funnel that is not saved." },
   steps: {
@@ -81,7 +94,7 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
 export const reports: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...RANGE, ...FILTERS }),
-    description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
+    description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, leads, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
     async run(site, args) {
       const range = rangeOf(site, args), web = await webOverview(site, range, readFilters(args.filters ?? {}));
       const [product, before] = await Promise.all([productTotals(site, range.from, range.to), productTotals(site, range.previousFrom, range.previousTo)]);
@@ -177,22 +190,40 @@ export const reports: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]),
-    description: "One account: properties, every visit that led to its first payment, how far it got in each funnel, its most common events and its latest timeline.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline.",
     async run(site, args) {
       const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
-      const [timeline, path] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id)]);
-      return { ...detail, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, timeline };
+      const [timeline, path, leads] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id), accountLeads(site.id, id)]);
+      return { ...detail, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), timeline };
     },
   },
   {
     name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, goal: { type: "string", description: "An event name from list_events, to count next to signups and payments." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...FILTERS }),
-    description: "Where visitors came from, and how many signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
+    description: "Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
     async run(site, args) {
       const by = args.by || "channel", range = rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
       const [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: args.goal ? String(args.goal).slice(0, 80) : null, filters: readFilters(args.filters ?? {}) }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, currency: site.currency, period: said(range), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
+    },
+  },
+  {
+    name: "get_leads", title: "Leads", input: object({ by: { type: "string", description: `One of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or a detail that leads came with such as "prop:plan". Default channel.` }, kind: { type: "string", description: 'Only leads of this kind, such as "Demo request".' }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest leads to list. Default 20." }, ...RANGE, ...FILTERS }),
+    description: "Everyone who sent a form, booked a demo or tapped a phone number in a period, and what became of them by today: accounts that signed up, customers, and what those paid and pay a month, for each source, kind or status. ads holds what was spent and how many leads the channels it was spent on brought. daysToCustomer is the usual time from asking to paying. alreadyCustomers counts leads from somebody who paid before, which are not new customers. details lists what else leads can be split by. (unknown) is a lead without a recorded visit.",
+    async run(site, args) {
+      const by = args.by || "channel", range = rangeOf(site, args);
+      if (!isLeadBy(by)) throw new Error(`by must be one of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or prop: and the name of a detail.`);
+      const kinds = await leadKinds(site.id), kind = args.kind ? kindKey(String(args.kind)) : null;
+      if (kind && !kinds.some(item => item.key === kind)) throw new Error(kinds.length ? `No leads go by that name. There are ${kinds.map(item => item.label).join(", ")}.` : "No leads have been recorded yet.");
+      const [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters: readFilters(args.filters ?? {}) }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
+      const figures = ({ days, already, ...rest }: typeof report.totals) => ({ ...rest, daysToCustomer: days, alreadyCustomers: already });
+      return tidy({
+        by, credit: report.model, currency: site.currency, period: said(range), totals: figures(report.totals), before: figures(report.previous), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
+        rows: report.rows.slice(0, 100).map(row => (by === "link" || by === "kind" ? { ...row, value: valueLabel(by, row.value, names) } : row)), ads: report.ads,
+        latest: (await leadRows(site.id, report.listed.slice(0, limitOf(args.limit, 20, 200)))).map(lead => { const became = report.became.get(lead.id); return { ...leadOf(lead), customer: became === "already" ? "before this lead" : became ? `after ${Math.round(became.days)} days` : null }; }),
+        truncated: report.truncated, open: linkTo(site, "/leads"),
+      });
     },
   },
   {
@@ -203,6 +234,22 @@ export const reports: Report[] = [
       if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);
       const [{ rows, series: _, recent, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit) }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, currency: site.currency, period: said(range), rows: rows.slice(0, 50).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)), latestPayments: recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel })) });
+    },
+  },
+  {
+    name: "get_recurring", title: "Recurring revenue", input: object({ by: { type: "string", description: `Split by plan, by something a subscription comes with such as "sub:interval", by one of ${Object.keys(SOURCE_BY).join(", ")}, or by an account property such as "prop:seller". Default plan.` }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest changes to list. Default 20." }, ...RANGE }),
+    description: "What subscriptions bring in a month, and how that changed in a period: new customers, those who came back, upgraded, downgraded and left (moves, each with the number of customers and the change in amount a month), the same for every plan, source or property, trials that went on to pay, what is known to come (trials that end, subscriptions that end, late payments) and the latest changes. Counted per customer and day, so switching plans is not leaving. Free subscriptions and trials are worth nothing. perCustomer says what an average customer pays before leaving, and is missing while too few have left to say. The words behind sub: are listed in subscriptionDetails.",
+    async run(site, args) {
+      const by = args.by || "plan", range = rangeOf(site, args);
+      if (!isRecurringBy(by)) throw new Error(`by must be plan, one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: or sub: and the name of a property.`);
+      const [report, names, details] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200) }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id)]), { totals, left } = report, life = lifetime(totals);
+      return tidy({
+        currency: site.currency, period: said(range), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, before: recurringFigures(report.previous),
+        by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ value: by === "link" ? valueLabel(by, value, names) : value, ...recurringFigures(figures) })), subscriptionDetails: details,
+        trials: { ended: report.trials.over, wentOnToPay: report.trials.paid }, coming: { trialsThatEnd: report.coming.trial, subscriptionsThatEnd: report.coming.ends, latePayments: report.coming.late, next: report.coming.first.map(({ props: _, ...item }) => item) },
+        changes: report.changed, latestChanges: report.changes.map(({ props: _, ...item }) => item),
+        notCounted: { endedWithinDays: site.short_days || undefined, ended: left.short || undefined, free: left.free, otherCurrencies: left.currencies }, notTiedToAnAccount: left.unlinked, ...(left.soon ? { hint: `${left.soon.short} of the ${left.soon.ended} that ever ended did so within two weeks. They may be tests or mistakes. Settings, Site can leave those out.` } : {}), truncated: report.truncated, open: linkTo(site, "/revenue?view=recurring"),
+      });
     },
   },
   {
@@ -222,8 +269,11 @@ export const reports: Report[] = [
     },
   },
   {
-    name: "get_data_status", title: "Data status", description: "Whether the synced databases are up to date. Check it when a number looks too low.", input: object({}),
-    async run(site) { return sql("select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1", [site.id]); },
+    name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
+    async run(site) {
+      return sql(`select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1
+        union all select 'Stripe', true, ok_at, error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb from frondsight.stripe_connections where site_id = $1`, [site.id]);
+    },
   },
 ];
 

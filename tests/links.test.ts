@@ -3,7 +3,7 @@ import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { classify } from "../lib/ingest/channel.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
-import { recordStripe } from "../lib/ingest/stripe.ts";
+import { recordStripe } from "../lib/stripe/record.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { withLease } from "../lib/core/lease.ts";
 import { dropOldData } from "../lib/core/scheduler.ts";

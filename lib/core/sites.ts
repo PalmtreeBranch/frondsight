@@ -6,7 +6,7 @@ export interface Site {
   id: string; workspace_id: string; name: string; hostnames: string[]; timezone: string; currency: string; privacy_guard: boolean; signup_event: string;
   account_noun: string; account_label_prop: string | null; account_link_template: string | null; slack_webhook_enc: string | null;
   stripe_secret_enc: string | null; alert_emails: string[]; weekly_summary: boolean; last_weekly_on: string | null; created_at: Date;
-  retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[];
+  retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[]; /** A subscription that ended within so many days was a mistake, not a customer who left. */ short_days: number;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
 }

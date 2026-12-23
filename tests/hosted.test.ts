@@ -172,7 +172,7 @@ describe("the database", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const site = await makeSite(), jo = await makeMember(), now = new Date();
     await tellOperator("disk", "The disk is full."); expect(await resetLink(jo.email)).toBeUndefined(); countUsage(site.workspace_id, now, { events: 1 }); await written(); await roomFor("sites", site.workspace_id); await standing(site.workspace_id, true); await setPassword(jo.id, "another long password");
-    const made = [...migrations.find(item => item.id === "008_workspaces")!.sql.matchAll(/create table frondsight\.(\w+)/g)].map(match => match[1]), full: string[] = [];
+    const made = [...migrations.find(item => item.id === "011_workspaces")!.sql.matchAll(/create table frondsight\.(\w+)/g)].map(match => match[1]), full: string[] = [];
     for (const table of made) if ((await sql(`select 1 from frondsight.${table} limit 1`)).length) full.push(table);
     expect(made.length).toBeGreaterThan(10); expect(full).toEqual(["workspaces", "workspace_members"]);
   });

@@ -1,7 +1,7 @@
 import { json, parse, readBody } from "@/lib/api/http.ts";
 import { siteById } from "@/lib/core/sites.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
-import { recordStripe, stripeSecret, verifyStripe } from "@/lib/ingest/stripe.ts";
+import { recordStripe, stripeSecret, verifyStripe } from "@/lib/stripe/record.ts";
 
 export async function POST(request: Request, { params }: { params: Promise<{ site: string }> }) {
   const site = await siteById((await params).site), secret = site && stripeSecret(site);

@@ -405,7 +405,144 @@ alter table frondsight.spend alter column auto_channel set not null;
 `,
   },
   {
-    id: "008_workspaces",
+    id: "008_recurring",
+    sql: /* sql */ `
+-- One key per site that can only read. Stripe is asked what is new, so nothing has to be set up over there.
+create table frondsight.stripe_connections (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  key_enc text not null,
+  key_end text not null,
+  -- Everything a sandbox holds is a test, so such a key belongs to a site that is made for trying things out.
+  test boolean not null default false,
+  connected_at timestamptz not null default date_trunc('milliseconds', now()),
+  -- When Stripe was last asked, and when that last worked.
+  asked_at timestamptz,
+  ok_at timestamptz,
+  error text,
+  -- What the key may not read, although the rest works.
+  without text[] not null default '{}',
+  -- Where the reading of the past stands: which list, and the last thing read in it. Empty once all of it is here.
+  stage text,
+  after_id text,
+  since timestamptz,
+  counts jsonb not null default '{}',
+  -- Everything that happened before this moment is here, and these are the last events that were read.
+  heard_at timestamptz not null,
+  heard text[] not null default '{}'
+);
+
+-- What a customer pays again and again, whoever says so: Stripe, your database or your server.
+create table frondsight.subscriptions (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  id text not null,
+  source text not null check (source in ('server', 'sync', 'stripe')),
+  account_id text,
+  customer_id text,
+  plan text,
+  status text not null check (status in ('trial', 'active', 'late', 'paused', 'ended')),
+  currency text not null,
+  -- What it is worth a month while it runs.
+  monthly numeric(16, 4) not null,
+  started_at timestamptz not null,
+  trial_ends_at timestamptz,
+  -- When the customer said no, when it will end, and when it did.
+  canceled_at timestamptz,
+  ends_at timestamptz,
+  ended_at timestamptz,
+  props jsonb not null default '{}',
+  -- Discounts that last as long as the subscription does.
+  lasting text[] not null default '{}',
+  primary key (site_id, id)
+);
+create index subscriptions_account on frondsight.subscriptions (site_id, account_id) where account_id is not null;
+create index subscriptions_customer on frondsight.subscriptions (site_id, customer_id) where customer_id is not null;
+
+-- From when on a subscription was worth how much a month. The last row before a day says what it was worth that day.
+create table frondsight.subscription_changes (
+  site_id text not null,
+  subscription_id text not null,
+  at timestamptz not null,
+  -- Empty while a bill has only told that something changed, and not yet to what.
+  monthly numeric(16, 4),
+  plan text,
+  how text not null check (how in ('start', 'bill', 'seen', 'planned')),
+  primary key (site_id, subscription_id, at),
+  foreign key (site_id, subscription_id) references frondsight.subscriptions (site_id, id) on delete cascade
+);
+create index subscription_changes_planned on frondsight.subscription_changes (site_id, at) where how = 'planned';
+
+-- A subscription that ended within so many days was a mistake or a test, and never a customer who left.
+alter table frondsight.sites add column short_days integer not null default 0 check (short_days between 0 and 90);
+`,
+  },
+  {
+    id: "009_leads",
+    sql: /* sql */ `
+-- Somebody who raised a hand: sent a form, booked a demo, tapped a phone number. A row of its own, because it changes
+-- afterwards: it gets a status, and some day perhaps an account.
+create table frondsight.leads (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  id text not null,
+  source text not null check (source in ('browser', 'server', 'sync')),
+  at timestamptz not null,
+  kind text not null,
+  -- Without case, spaces and signs, so "Demo request" on the page and "demo_request" from the server are one kind.
+  kind_key text not null,
+  visitor_id text,
+  session_id uuid,
+  user_id text,
+  account_id text,
+  path text,
+  status text,
+  props jsonb not null default '{}',
+  -- Where it came from, when no visit can say it: a phone call never had one, and old visits are deleted.
+  channel text,
+  auto_channel text,
+  referrer_host text,
+  utm_source text,
+  utm_medium text,
+  utm_campaign text,
+  utm_content text,
+  utm_term text,
+  landing_path text,
+  campaign_id text,
+  primary key (site_id, id)
+);
+create index leads_time on frondsight.leads (site_id, at);
+create index leads_account on frondsight.leads (site_id, account_id, at) where account_id is not null;
+create index leads_visitor on frondsight.leads (site_id, visitor_id) where visitor_id is not null;
+create index leads_session on frondsight.leads (session_id) where session_id is not null;
+-- A lead that was erased must not come back with the next reading of your database.
+alter table frondsight.erased drop constraint erased_kind_check;
+alter table frondsight.erased add constraint erased_kind_check check (kind in ('account', 'user', 'customer', 'lead'));
+`,
+  },
+  {
+    id: "010_own_tables",
+    sql: /* sql */ `
+-- Which line of your database told of a subscription, so that it can leave with that line, and what its row said the last
+-- time, so that one that says the same again costs nothing.
+alter table frondsight.subscriptions add column line text, add column told text;
+create index subscriptions_line on frondsight.subscriptions (site_id, line) where line is not null;
+alter table frondsight.leads add column told text;
+-- When somebody last looked for rows that are gone.
+alter table frondsight.source_cursors add column checked_at timestamptz;
+-- A database can say who pays for whom, just as Stripe can. This is the one that did, when Stripe did not.
+alter table frondsight.stripe_customers add column made_by uuid;
+-- A database that was disconnected and left what it brought. Connected again, it carries on as the same one, so that
+-- nothing stands there twice.
+create table frondsight.former_sources (
+  id uuid primary key,
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  url_env text not null,
+  mapping jsonb not null,
+  left_at timestamptz not null default now()
+);
+create index former_sources_site on frondsight.former_sources (site_id, url_env);
+`,
+  },
+  {
+    id: "011_workspaces",
     sql: /* sql */ `
 create table frondsight.workspaces (
   id uuid primary key default gen_random_uuid(),
@@ -492,7 +629,7 @@ create table frondsight.usage (
   events bigint not null default 0, browser bigint not null default 0, bytes bigint not null default 0, browser_bytes bigint not null default 0, refused bigint not null default 0, slowed bigint not null default 0,
   primary key (workspace_id, day)
 );
-create table frondsight.subscriptions (
+create table frondsight.billing (
   workspace_id uuid primary key references frondsight.workspaces(id) on delete cascade,
   customer_id text unique, subscription_id text unique, checkout_id text,
   plan text, interval text check (interval in ('month', 'year')), events bigint,

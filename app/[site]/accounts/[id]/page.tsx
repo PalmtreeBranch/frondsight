@@ -9,20 +9,24 @@ import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, STATUS } from "@/lib/names.ts";
 import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
+import { accountLeads } from "@/lib/query/leads.ts";
+import { accountSubscriptions } from "@/lib/query/recurring.ts";
 
 export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
-  const [detail, events, path] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id)]);
+  const [detail, events, path, subscriptions, leads] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
   if (!detail) notFound();
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
   type Mark = { at: Date; title: string; detail?: string };
-  const way: Mark[] = path.steps.map(step => ({ at: step.at, title: step.channel, detail: [[step.source, step.medium, step.campaign].filter(Boolean).join(", ") || step.referrer, step.page, step.recorded && "noted at signup"].filter(Boolean).join(", ") }));
+  // A lead that says itself where it came from is a step of its own. The others happened during one of the visits.
+  const way: Mark[] = path.steps.map(step => ({ at: step.at, title: step.lead === null ? step.channel : `Lead: ${step.lead}`, detail: [step.lead !== null && step.channel, [step.source, step.medium, step.campaign].filter(Boolean).join(", ") || step.referrer, step.page, step.recorded && "noted at signup"].filter(Boolean).join(", ") }));
+  for (const lead of leads) if (!path.steps.some(step => step.lead !== null && step.at.getTime() === lead.at.getTime())) way.push({ at: lead.at, title: `Lead: ${lead.kind}` });
   if (path.born) way.push({ at: path.born, title: "Signed up" });
   if (path.firstPaid) way.push({ at: path.firstPaid, title: "First payment" });
   way.sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -35,15 +39,18 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
     </Stats>
     <div className={ui.split}>
       <Timeline key={hide ? "events" : "all"} siteId={site.id} accountId={id} timezone={site.timezone} first={JSON.parse(JSON.stringify(events))} />
-      <div className={ui.stack}>
+      <div className={cx(ui.stack, ui.aside)}>
         <section className={cx(ui.card, ui.stack)} aria-label="Activity"><h2 className={ui.cardTitle}>Events per day</h2>
           <div className={cx(ui.bars, ui.barsTall)} role="img" aria-label={`Events per day over ${days.length} days, at most ${most}`}>{days.map(day => <i key={day.date} title={`${date(`${day.date}T12:00:00Z`, "UTC")}: ${day.events}`} style={{ height: `${(day.events / most) * 100}%` }} />)}</div></section>
-        {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gap: 6 }}>
+        {subscriptions.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Subscriptions"><h2 className={ui.cardTitle}>Subscriptions</h2><ul className={ui.list}>{subscriptions.map(own => <li key={own.id}>
+          <span className={ui.itemText}><span>{own.plan ?? "No plan"}</span><span className={ui.cellSub}>{own.status === "ended" ? `${day(own.started)} to ${own.ended ? day(own.ended) : "unknown"}` : [STATUS[own.status], own.status === "trial" ? own.trialEnds && `until ${day(own.trialEnds)}` : own.ends ? `ends ${day(own.ends)}` : `since ${day(own.started)}`].filter(Boolean).join(", ")}</span></span>
+          <span className={own.status === "ended" ? ui.muted : undefined}>{own.status === "ended" ? "Ended" : `${money(Math.round(own.monthly), own.currency)} a month`}</span></li>)}</ul></section>}
+        {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <span><Link className={ui.rowLink} href={`/${site.id}/funnels/${funnel.id}`}>{funnel.name}</Link> <span className={ui.muted}>{funnel.reached} of {funnel.steps.length}</span></span>
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>
           <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}
         {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
-        <section className={cx(ui.card, ui.stack)} aria-label="The way here"><h2 className={ui.cardTitle}>The way here</h2>{path.steps.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
+        <section className={cx(ui.card, ui.stack)} aria-label="The way here"><h2 className={ui.cardTitle}>The way here</h2>{way.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
         {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><Link className={ui.rowLink} href={`/${site.id}/events/${encodeURIComponent(event.name)}`}>{humanEvent(event.name)}</Link><span>{count(event.count)}</span></li>)}</ul></section>}
         {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
       </div>

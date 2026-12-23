@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { admin, makeSite, own, reset, sql, stop } from "./helpers.ts";
-import { checkSource, syncSource } from "../lib/sync/run.ts";
+import { checkSource } from "../lib/sync/check.ts";
+import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
+import { syncSource } from "../lib/sync/run.ts";
 
 /** Looks like the user that FrondSight makes for itself. */
 const ROLE = own("frondsight_reader");
@@ -44,7 +46,7 @@ it("warns about row level security instead of reading nothing, and works once th
   const after = await checkSource("SOURCE_TEST_URL", mapping);
   expect(after.problems).toEqual([]);
   // The restricted user cannot read a column that was not listed.
-  const { openSource } = await import("../lib/sync/run.ts"), reader = await openSource("SOURCE_TEST_URL");
+  const reader = await openSource("SOURCE_TEST_URL");
   await expect(reader.read("select name from shop.orgs")).rejects.toThrow(/permission denied/);
   await expect(reader.read("delete from shop.orgs")).rejects.toThrow();
   await reader.end();

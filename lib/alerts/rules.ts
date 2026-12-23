@@ -4,6 +4,7 @@ import { plural, type Site } from "../core/sites.ts";
 import { accountName } from "../names.ts";
 import { conditionLabel, conditionSql, parseCondition, type Condition } from "../query/conditions.ts";
 import type { Message } from "../mail.ts";
+import { isActivity } from "../query/filters.ts";
 import { canNotify, notify } from "./notify.ts";
 
 export interface StuckConfig { after: Condition | "created"; until: Condition; hours: number }
@@ -59,7 +60,7 @@ function matchSql(params: Params, siteId: string, rule: Pick<Rule, "kind" | "con
   const { event, days } = rule.config as QuietConfig, wait = `${params.add(days)}::int * interval '1 day'`;
   return `
     select s.account_id, s.since, s.since + ${wait} as due, a.props, a.last_seen_at, a.channel
-    from (select account_id, max(ts) as since from frondsight.events e where site_id = ${site} and account_id is not null and ts <= now() ${event === "any" ? "" : `and ${conditionSql(event, params)}`} group by 1) s
+    from (select account_id, max(ts) as since from frondsight.events e where site_id = ${site} and account_id is not null and ts <= now() and ${event === "any" ? isActivity("e") : conditionSql(event, params)} group by 1) s
     join frondsight.accounts a on a.site_id = ${site} and a.id = s.account_id and not a.excluded
     where s.since + ${wait} <= now()`;
 }

@@ -6,7 +6,7 @@ import { encrypt } from "../lib/core/secret.ts";
 import { eraseAccount } from "../lib/ingest/erase.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
-import { recordStripe } from "../lib/ingest/stripe.ts";
+import { recordStripe } from "../lib/stripe/record.ts";
 
 beforeEach(reset);
 afterAll(stop);

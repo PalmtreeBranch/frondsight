@@ -28,11 +28,17 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 ## What you get
 
-**Sources.** One line per channel, campaign or link: visitors, signups, new customers, revenue, what the ads cost and what came back.
+**Sources.** One line per channel, campaign or link: visitors, leads, signups, new customers, revenue, what the ads cost and what came back.
+
+**Leads.** One attribute on a form, a phone number or a calendar counts everybody who asks for something. You see which campaigns bring them, what one costs, and which became customers. [Leads](docs/attribution.md#leads).
+
+![Leads per channel, with how many signed up, how many pay, and what one costs in ads](docs/leads.png)
 
 **Revenue by source.** Each payment is traced to the visits before it. Six ways to give credit stand next to each other, so you see which channels introduce people and which ones close them. [Where customers come from](docs/attribution.md).
 
 ![The same revenue per channel, under six ways to give credit](docs/revenue.png)
+
+**Recurring revenue.** What subscriptions bring in a month, and why it changed: new, back, upgraded, downgraded, lost. By plan, by campaign, or by anything you know about the account. It comes from Stripe, from the table where you keep the customers you invoice yourself, or from both. [How it is counted](docs/attribution.md#recurring-revenue).
 
 **Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels and alerts](docs/funnels.md).
 
@@ -51,9 +57,9 @@ Use one of these, or all of them together. They meet in the account id.
 | | |
 | --- | --- |
 | [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 3 KB, without cookies. |
-| [Your own Postgres](docs/database.md) | Pick the tables on a screen. It only reads, and past events come along, so funnels are full on day one. |
+| [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
-| [Stripe](docs/server.md#stripe) | Paid invoices, one-time payments and refunds. |
+| [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |
 
 ## Good to know
 

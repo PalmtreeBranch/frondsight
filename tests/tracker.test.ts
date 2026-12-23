@@ -2,12 +2,14 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
+import { QUEUE } from "../lib/snippet.ts";
 
 const code = transformSync(readFileSync(new URL("../tracker/tracker.ts", import.meta.url), "utf8"), { loader: "ts" }).code;
-type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean };
+type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** What is on the page. */ body?: any };
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. */
-function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old }: Options = {}) {
+function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, body }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {};
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
   const location = { href: url } as any, move = (to: string) => { const next = new URL(to, location.href || url); for (const key of ["href", "origin", "pathname", "search", "hash", "hostname", "protocol"] as const) location[key] = next[key]; };
@@ -19,14 +21,36 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     history: { pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, blob: any) => { requests.push({ address, beacon: true }); sent.push(JSON.parse(blob.parts[0])); return true; } },
-    document: { referrer, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen },
+    document: { referrer, prerendering: early, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [] },
   };
   window.window = window;
   runInNewContext(`${before}\n${code}`, window);
   const fire = (name: string, event: any = {}) => { for (const handler of listeners[name] ?? []) handler(event); };
   return { sent, requests, said, storage, window, api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire, hide: () => { window.document.visibilityState = "hidden"; fire("visibilitychange"); } };
 }
-const link = (href: string, dataset = {}) => { const a = { href, dataset, get hostname() { return new URL(this.href).hostname; }, get protocol() { return new URL(this.href).protocol; }, get pathname() { return new URL(this.href).pathname; } }; return { a, event: { type: "click", button: 0, target: { closest: (what: string) => (what.startsWith("a[") ? a : null) } } }; };
+/** As much of an element as the script looks at: its name, its attributes, and what is around and inside it. */
+function el(tag: string, attributes: Record<string, string> = {}, ...children: any[]) {
+  const camel = (name: string) => name.slice(5).replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+  const node: any = {
+    tag, children, contentWindow: tag === "iframe" ? { frame: true } : undefined, dataset: Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith("data-")).map(([name, value]) => [camel(name), value])),
+    getAttribute: (name: string) => attributes[name] ?? null, value: attributes.value,
+    matches: (what: string) => what.split(",").some(one => { const [, name, attribute, value] = /^(\w*)(?:\[([\w-]+)(?:=([\w-]+))?\])?$/.exec(one)!; return (!name || name === tag) && (!attribute || (attribute in attributes && (value === undefined || attributes[attribute] === value))); }),
+    closest: (what: string) => { for (let at = node; at; at = at.parent) if (at.matches(what)) return at; return null; },
+    querySelectorAll: (what: string) => children.flatMap(child => [...(child.matches(what) ? [child] : []), ...child.querySelectorAll(what)]),
+    querySelector: (what: string) => node.querySelectorAll(what)[0] ?? null,
+  };
+  if (attributes.href) { node.href = attributes.href; for (const key of ["hostname", "protocol", "pathname"] as const) Object.defineProperty(node, key, { get: () => new URL(node.href)[key] }); }
+  for (const child of children) child.parent = node;
+  return node;
+}
+/** The elements of a piece of HTML, for code that is given to people to paste. */
+function read(html: string) {
+  const plain = (text: string) => text.replaceAll("&lt;", "<").replaceAll("&quot;", '"').replaceAll("&amp;", "&"), tokens = [...html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(\/?)(\w+)((?:[^>"]|"[^"]*")*)>/g)];
+  const inside = (): any[] => { const found: any[] = []; for (let token = tokens.shift(); token && !token[1]; token = tokens.shift()) found.push(el(token[2], Object.fromEntries([...token[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, name, value]) => [name, plain(value ?? "")])), ...(token[2] === "input" ? [] : inside()))); return found; };
+  return inside();
+}
+const click = (target: any, type = "click", button = 0) => ({ type, button, target });
+const link = (href: string) => { const a = el("a", { href }); return { a, event: click(a) }; };
 
 describe("the script on a website", () => {
   it("counts a page with where the visit came from, and nothing that could name anybody", () => {
@@ -57,6 +81,30 @@ describe("the script on a website", () => {
     expect(new Set(page.sent.map(message => message.k)).size).toBe(4);
     page.fire("pageshow", { persisted: true }); page.fire("pageshow", { persisted: false });
     expect(page.sent).toHaveLength(5);
+  });
+  it("waits with a page that the browser loads ahead of time until somebody looks at it", () => {
+    for (const auto of ["true", "false"]) {
+      const page = open("https://shop.example/", { early: true, data: { auto }, before: `${QUEUE};${auto === "false" ? "frondsight('page');" : ""}` }); expect(page.sent).toEqual([]);
+      page.window.document.prerendering = false; page.fire("prerenderingchange"); expect(page.sent.map(message => message.n)).toEqual(["$pageview"]);
+    }
+  });
+  it("counts the address that the page gives, and sends nothing of the one in the address bar", () => {
+    const page = open("https://shop.example/t/qf7zk2lmn9xb?utm_source=sms&ref=anna&gclid=abc#qf7", { referrer: "https://news.example/a", data: { auto: "false" }, before: `${QUEUE};frondsight("page","/t?utm_source=spring");` });
+    page.api("lead", "Demo request"); page.go("/t/another-one"); page.api("track", "exported"); page.hide();
+    expect(page.sent.map(message => [message.n, message.u, message.us, message.r])).toEqual(["$pageview", "lead", "exported", "$ping"].map(name => [name, "https://shop.example/t", "spring", "https://news.example"]));
+    page.api("page", "https://shop.example/prices?utm_source=other"); expect(page.sent[4]).toMatchObject({ n: "$pageview", u: "https://shop.example/prices" }); expect(page.sent[4].us).toBeUndefined();
+    expect(JSON.stringify(page.sent)).not.toMatch(/qf7|another|anna|gclid|sms/);
+    // Without an address it is the address bar again.
+    page.api("page"); expect(page.sent[5].u).toBe("https://shop.example/t/another-one");
+  });
+  it("sends nothing at all from a page that has no address to give", () => {
+    for (const none of [null, undefined, "", "https://"]) {
+      const page = open("https://shop.example/t/qf7zk2lmn9xb?utm_source=sms", { data: { auto: "false" }, before: `${QUEUE};` });
+      page.api("page", none); page.api("lead", "Demo request"); page.api("identify", { userId: "u1" }); page.hide(); expect(page.sent, String(none)).toEqual([]);
+      // The campaign is credited to the first page that is counted, and who signed in on the way is known.
+      page.api("page", "/prices?utm_source=spring"); page.api("page", none); page.api("lead", "Callback"); page.hide();
+      expect(page.sent.map(message => [message.n, message.u, message.us, message.uid])).toEqual([["$pageview", "https://shop.example/prices", "spring", "u1"]]);
+    }
   });
   it("says who is signed in, once, and forgets it on sign-out", () => {
     const page = open("https://shop.example/", { before: "window.frondsight=function(){(frondsight.q=frondsight.q||[]).push(arguments)}; frondsight('identify', { accountId: 7, userId: 'u1' });" });
@@ -94,5 +142,67 @@ describe("the script on a website", () => {
     page.fire("click", link("https://other.example/x?secret=1").event); page.fire("click", link("https://shop.example/files/price-list.pdf").event); page.fire("click", link("https://shop.example/about").event);
     expect(page.sent.slice(1).map(message => [message.n, message.p])).toEqual([["outbound_link_clicked", { to: "other.example" }], ["file_downloaded", { file: "price-list.pdf", type: "pdf" }]]);
     const quiet = open("https://shop.example/"); quiet.fire("click", link("https://other.example/").event); expect(quiet.sent).toHaveLength(1);
+  });
+  it("counts a click on what is marked, with its details", () => {
+    const icon = el("svg"), button = el("button", { "data-frondsight-event": "demo_opened", "data-frondsight-prop-place": "top", "data-frondsight-prop-room-size": "5", "data-frondsight-prop-empty": "" }, icon), page = open("https://shop.example/", { body: button });
+    page.fire("click", click(icon)); page.fire("auxclick", click(icon, "auxclick", 1));
+    expect(page.sent.slice(1).map(message => [message.n, message.p])).toEqual([["demo_opened", { place: "top", roomSize: "5" }]]);
+  });
+});
+
+describe("leads", () => {
+  const lead = { "data-frondsight-lead": "Demo request", "data-frondsight-prop-plan": "pro" };
+  const leads = (page: ReturnType<typeof open>) => page.sent.filter(message => message.n === "lead").map(message => message.p);
+
+  it("count when the form is sent, also when the mark is around it, and the form hands on its visit", () => {
+    const field = el("input", { name: "frondsight_visit", type: "hidden" }), form = el("form", {}, field, el("input", { name: "email", value: "anna@example.com" }), el("button")), around = el("div", lead, el("h2"), form), page = open("https://shop.example/demo", { body: around });
+    page.fire("click", click(form.children[2])); page.fire("click", click(around.children[0])); expect(leads(page)).toEqual([]);
+    page.fire("submit", { target: form }); expect(leads(page)).toEqual([{ kind: "Demo request", plan: "pro" }]);
+    expect(field.value).toBe(page.window.frondsight.visit); expect(field.value).toBe(`fs_visit_${page.sent[0].k}`); expect(JSON.stringify(page.sent)).not.toContain("anna");
+    const own = el("form", lead), other = open("https://shop.example/", { body: own }); other.fire("click", click(own)); other.fire("submit", { target: own }); expect(leads(other)).toHaveLength(1);
+    // Every form with that field gets it, and only marked ones count.
+    const plain = el("form", {}, el("input", { name: "frondsight_visit" })), quiet = open("https://shop.example/", { body: plain }); quiet.fire("submit", { target: plain }); expect(quiet.sent).toHaveLength(1); expect(plain.children[0].value).toMatch(/^fs_visit_/);
+  });
+  it("count when a marked link or button is clicked, once, and the text beside it does nothing", () => {
+    const phone = el("a", { href: "tel:+46101234567", ...lead }), page = open("https://shop.example/", { body: phone, data: { track: "leads outbound" } });
+    page.fire("click", click(phone)); page.fire("auxclick", click(phone, "auxclick", 1)); expect(leads(page)).toEqual([{ kind: "Demo request", plan: "pro" }]); expect(page.sent).toHaveLength(2);
+    const text = el("p"), button = el("button", {}, el("span")), box = el("div", lead, text, button), other = open("https://shop.example/", { body: box });
+    other.fire("click", click(text)); expect(leads(other)).toEqual([]); other.fire("click", click(button.children[0])); expect(leads(other)).toHaveLength(1);
+  });
+  it("count by themselves when asked to: phone and mail links with somebody at the other end", () => {
+    const page = open("https://shop.example/", { data: { track: "leads" } });
+    for (const href of ["tel:+46101234567", "mailto:hello@shop.example", "sms:+46101234567", "mailto:?subject=Look", "https://shop.example/about"]) page.fire("click", link(href).event);
+    expect(leads(page)).toEqual([{ kind: "Phone" }, { kind: "Email" }, { kind: "Phone" }]); expect(JSON.stringify(page.sent)).not.toMatch(/4610|hello@/);
+    const quiet = open("https://shop.example/"); quiet.fire("click", link("tel:+46101234567").event); expect(quiet.sent).toHaveLength(1);
+  });
+  it("count when a calendar or a form of another service says that somebody is done", () => {
+    const said: [unknown, string | null][] = [
+      [{ event: "calendly.event_scheduled", payload: {} }, "Booking"], [{ event: "calendly.date_and_time_selected" }, null], [{ originator: "CAL", type: "bookingSuccessfulV2", data: {} }, "Booking"], [{ originator: "CAL", type: "__iframeReady" }, null], [{ meetingBookSucceeded: true, meetingsPayload: {} }, "Booking"],
+      [{ type: "hsFormCallback", eventName: "onFormSubmitted", id: "x" }, "Form"], [{ type: "hsFormCallback", eventName: "onFormReady" }, null], [{ type: "form-submit", embedId: "1", responseId: "2" }, "Form"], [{ type: "form-ready" }, null], [JSON.stringify({ event: "Tally.FormSubmitted", payload: {} }), "Form"], [JSON.stringify({ event: "Tally.FormLoaded" }), null],
+      ["[iFrameSizer]message:0:0:false:true", null], ["true", null], [null, null], [7, null], [true, null], [["x", true], null],
+    ];
+    for (const [data, kind] of said) { const page = open("https://shop.example/", { data: { track: "leads" } }); page.fire("message", { data, source: null }); expect(leads(page), JSON.stringify(data)).toEqual(kind ? [{ kind }] : []); }
+    const page = open("https://shop.example/", { data: { track: "leads" } }); page.fire("hs-form-event:on-submission:success", { detail: { formId: "1" } }); expect(leads(page)).toEqual([{ kind: "Form" }]);
+  });
+  it("go by the mark around the frame that said so, and need no other switch then", () => {
+    const calendar = el("iframe"), other = el("iframe"), body = el("body", {}, el("div", { "data-frondsight-lead": "Newsletter" }, other), el("div", lead, calendar), el("div", { "data-frondsight-lead": "Callback" }, el("div", { "data-form-id": "1" })));
+    const page = open("https://shop.example/", { body }); page.fire("message", { data: { event: "calendly.event_scheduled" }, source: calendar.contentWindow }); page.fire("message", { data: { event: "calendly.event_scheduled" }, source: { stranger: true } }); page.fire("hs-form-event:on-submission:success", {});
+    expect(leads(page)).toEqual([{ kind: "Demo request", plan: "pro" }, { kind: "Callback" }]);
+  });
+  it("can be told by your own code, also before the script is there", () => {
+    const page = open("https://shop.example/thanks", { before: "window.frondsight=function(){(frondsight.q=frondsight.q||[]).push(arguments)}; frondsight('lead', 'Demo request', { size: '5 rooms' });" });
+    page.api("lead", "Callback"); expect(leads(page)).toEqual([{ kind: "Demo request", size: "5 rooms" }, { kind: "Callback" }]);
+  });
+  it("are counted by every piece of code that the page about leads gives, whatever they are called", () => {
+    const origin = "https://stats.example.com", kind = 'Demo "now" & <b>later</b>', code = (key: string) => LEAD_TAGS.find(tag => tag.key === key)!.code(kind, origin, "s1"), told = (page: ReturnType<typeof open>) => page.sent.filter(message => message.n === "lead").map(message => message.p.kind);
+    expect(LEAD_TAGS.map(tag => tag.key)).toEqual(["form", "phone", "embed", "page", "all"]);
+    const [form] = read(code("form")), [phone] = read(code("phone")), [around] = read(code("embed")), frame = el("iframe"), page = open("https://shop.example/", { body: el("body", {}, form, phone, around) });
+    page.fire("submit", { target: form }); page.fire("click", click(phone)); around.children.push(frame); frame.parent = around;
+    page.fire("message", { data: { event: "calendly.event_scheduled" }, source: frame.contentWindow }); expect(told(page)).toEqual([kind, kind, kind]);
+    const script = /^<script>([\s\S]*)<\/script>$/.exec(code("page"))![1]; expect(script).not.toContain("</"); expect(told(open("https://shop.example/thanks", { before: `${QUEUE};${script}` }))).toEqual([kind]);
+    const [tag] = read(code("all")), plain = open("https://shop.example/", { data: tag.dataset, body: el("body", {}, frame) });
+    plain.fire("click", link("tel:+4681234567").event); plain.fire("message", { data: "{\"event\":\"Tally.FormSubmitted\"}", source: frame.contentWindow }); expect(told(plain)).toEqual(["Phone", "Form"]);
+    // The form also hands on the visit, so that the server can tell about the same lead.
+    const [trail] = read(leadTrail(kind, "account").form); page.fire("submit", { target: trail }); expect(trail.children[0].value).toBe(page.window.frondsight.visit);
   });
 });

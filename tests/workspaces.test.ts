@@ -116,7 +116,7 @@ describe("a new workspace", () => {
     await makeMember("jo@example.com", "viewer", await workspaceIn("trial")); await makeMember("jo@example.com", "admin", await workspaceIn("active")); await makeMember("jo@example.com", "admin", await workspaceIn("closed"));
     const last = await Promise.allSettled([make(jo), make(jo), make(jo)]);
     expect(last.map(result => result.status).sort()).toEqual(["fulfilled", "rejected", "rejected"]); for (const result of last) if (result.status === "rejected") expect(result.reason.message).toMatch(full);
-    await insert("subscriptions", { workspace_id: one, status: "active", plan: "starter", events: 100_000 }); await make(jo); await expect(make(jo)).rejects.toThrow(full);
+    await insert("billing", { workspace_id: one, status: "active", plan: "starter", events: 100_000 }); await make(jo); await expect(make(jo)).rejects.toThrow(full);
     await closeWorkspace(two); await make(jo); await expect(make(jo)).rejects.toThrow(full);
   });
   it("is refused to an admin of a suspended one, also when that one is closed", async () => {
@@ -223,7 +223,7 @@ describe("room", () => {
   it("is smaller during the trial", async () => {
     const id = await workspaceIn("trial"); await makeSite("s1", { workspace_id: id }); await makeSite("s2", { workspace_id: id });
     for (const [kind, each] of [["databases", 1], ["alerts", 10]] as const) { const [table, columns, values] = rows[kind]; for (const site of ["s1", "s2"]) await fill(table, columns, values, site, each); expect(await say(roomFor(kind, "s1"))).toMatch(/^During the trial a workspace has room for (2 databases|20 alerts)\. Choose a plan to add more\.$/); }
-    await insert("subscriptions", { workspace_id: id, status: "trialing", plan: "starter", events: 100_000 }); expect(await say(roomFor("databases", "s1"))).toBe("room");
+    await insert("billing", { workspace_id: id, status: "trialing", plan: "starter", events: 100_000 }); expect(await say(roomFor("databases", "s1"))).toBe("room");
   });
   it("counts people together with the invitations that are still open", async () => {
     const id = await workspaceIn("active"), { id: ann } = await makeMember("ann@example.com", "admin", id);

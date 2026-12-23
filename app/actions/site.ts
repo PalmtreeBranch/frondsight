@@ -16,9 +16,13 @@ import { weeklyMessage } from "@/lib/alerts/weekly.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { sentNames } from "@/lib/query/known.ts";
-import { changeSource, removeSource } from "@/lib/sync/change.ts";
+import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
+import { readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
+import { addSource, changeSource, formerMapping, removeSource } from "@/lib/sync/change.ts";
+import { checkSource, exploreSource } from "@/lib/sync/check.ts";
+import { readerLogin, sourceUrl } from "@/lib/sync/connection.ts";
 import { grantSql, parseMapping } from "@/lib/sync/mapping.ts";
-import { checkSource, exploreSource, listSources, readerLogin, sourceUrl, syncSoon, syncSource } from "@/lib/sync/run.ts";
+import { listSources, syncSoon, syncSource } from "@/lib/sync/run.ts";
 import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { run } from "./run.ts";
 
@@ -57,6 +61,8 @@ export async function createSite(_: unknown, form: FormData) {
   return result;
 }
 
+const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
+
 export const saveSite = async (id: string, form: FormData) => run(async () => {
   await admin(); await siteOf(id);
   const link = word(form.get("account_link_template"), 300);
@@ -64,8 +70,15 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
   const months = Math.trunc(Number(form.get("retention_months")));
-  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11 where id = $1",
-    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null]);
+  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12 where id = $1",
+    [id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, form.get("privacy_guard") === "on", months >= 1 && months <= 120 ? months : null, shortDays(form.get("short_days"))]);
+  forgetSite(id); refresh();
+});
+
+/** Subscriptions that ended within so many days are a mistake or a test, and not a customer who left. */
+export const leaveOutShort = async (id: string, days: number) => run(async () => {
+  await admin(); await siteOf(id);
+  await sql("update frondsight.sites set short_days = $2 where id = $1", [id, shortDays(days)]);
   forgetSite(id); refresh();
 });
 
@@ -164,10 +177,10 @@ export const sendTest = async (siteId: string) => run(async () => { await admin(
 /** The names of tables and columns, and what the suggestions have to know about this site. */
 export const lookAtSource = async (siteId: string, id: string | null, urlEnv: string) => run(async () => {
   await admin(); const site = await siteOf(siteId), env = word(urlEnv, 80);
-  const [found, sent, sources] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId)]);
+  const [found, sent, sources, stripe, former] = await Promise.all([exploreSource(env), sentNames(siteId), listSources(siteId), one("select 1 from frondsight.stripe_connections where site_id = $1", [siteId]), id ? undefined : formerMapping(siteId, env)]);
   // A second database can bring the same event as the first.
   const others = sources.filter(source => source.id !== id).flatMap(source => (source.mapping.events ?? []).flatMap(stream => (typeof stream.event === "string" ? [stream.event] : [])));
-  return { ...found, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!site.stripe_secret_enc } };
+  return { ...found, former, site: { signup: site.signup_event, currency: site.currency, sent: [...new Set([...sent, ...others])], stripe: !!stripe || !!site.stripe_secret_enc, stripeKey: !!stripe } };
 });
 export const testSource = async (siteId: string, input: { url_env: string; mapping: string }) => run(async () => {
   await admin(); const site = await siteOf(siteId);
@@ -184,8 +197,9 @@ export const saveSource = async (siteId: string, id: string | null, input: { nam
   await admin(); await siteOf(siteId);
   const mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database", env = word(input.url_env, 80);
   sourceUrl(env);
-  if (id) await changeSource(siteId, id, { name, url_env: env, mapping }, input.forget === true);
-  const source = id ?? (await one<{ id: string }>("insert into frondsight.sources (site_id, name, url_env, mapping) values ($1, $2, $3, $4) returning id", [siteId, name, env, JSON.stringify(mapping)]))!.id;
+  const next = { name, url_env: env, mapping }, forget = input.forget === true;
+  if (id) await changeSource(siteId, id, next, forget);
+  const source = id ?? await addSource(siteId, next, forget);
   // The first read can take minutes, so it runs after the answer. The page shows how far it got.
   after(() => syncSoon(source).catch(error => console.error("[frondsight] first sync failed:", error.message)));
   refresh();
@@ -196,11 +210,27 @@ export const syncNow = async (siteId: string, id: string) => run(async () => {
   if (!(await one("select 1 from frondsight.sources where site_id = $1 and id = $2", [siteId, id]))) throw new Error("This source no longer exists.");
   const result = await syncSource(id); refresh();
   if (result.error) throw new Error(result.error);
-  return { events: result.events, skipped: !!result.skipped };
+  return { events: result.events, subscriptions: result.subscriptions, leads: result.leads, skipped: !!result.skipped };
 });
 export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { await admin(); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [siteId, id, enabled]); refresh(); });
 export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { await admin(); const removed = await removeSource(siteId, id, forget === true); refresh(); return removed; });
 
+export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
+  await admin(); await siteOf(siteId);
+  await connectStripe(siteId, word(form.get("key"), 300));
+  // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
+  after(() => readStripeSoon(siteId).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));
+  refresh();
+});
+export const askStripe = async (siteId: string) => run(async () => {
+  await admin();
+  const round = await readStripe(siteId, { forMs: 20_000 }); refresh();
+  if (round.error) throw new Error(round.error);
+  return { busy: !!round.skipped };
+});
+export const unlinkStripe = async (siteId: string) => run(async () => { await admin(); await disconnectStripe(siteId); refresh(); });
+
+/** The secret of a webhook, for who wants payments the moment they happen. */
 export const saveStripe = async (siteId: string, form: FormData) => run(async () => {
   await admin(); await siteOf(siteId);
   const secret = word(form.get("secret"), 200);

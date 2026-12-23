@@ -1,4 +1,5 @@
 import type { Params } from "../core/db.ts";
+import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { tidyTag } from "../links.ts";
 
 /** Dimensions of a visit that a report can be narrowed by. The keys are also the URL parameters. */
@@ -33,6 +34,8 @@ export function readFilters(input: Record<string, string | string[] | undefined>
   return filters;
 }
 
+/** Something somebody did. A renewal that Stripe collects by itself says nothing about whether the product is used. */
+export const isActivity = (alias: string) => `${alias}.source <> 'stripe' and ${alias}.name not in ('${LIFECYCLE.join("', '")}')`;
 /** Accounts marked "exclude from reports" (your own, demos, tests) are left out of every number. */
 export const notExcluded = (alias: string) => `not exists (select 1 from frondsight.accounts x where x.site_id = ${alias}.site_id and x.id = ${alias}.account_id and x.excluded)`;
 

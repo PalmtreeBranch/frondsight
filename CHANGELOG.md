@@ -15,6 +15,27 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 - Links tagged with `paid_search`, `cpa`, `banner` or a site such as `facebook.com` landed in the wrong channel. New visits are sorted right, and earlier ones keep the channel they were given.
 - Campaign tags are written in one way: lower case, with a dash for a space. Names stored before are changed too.
 
+**Stripe**
+
+- One key that can only read is enough. Every payment, refund and subscription since your first day comes in, also the payments through a form of your own, and every 30 minutes what is new. The webhook is still there for who wants to know at once.
+- A payment finds its account by any id in Stripe's metadata that FrondSight knows, and earlier payments follow when you add one later.
+- A payment or a renewal no longer counts as activity. A customer who only pays is quiet, and the alert says so.
+
+**Recurring revenue**
+
+- What subscriptions bring in a month, and what changed: new, came back, upgraded, downgraded and lost, with how many stay and what a customer is worth. By plan, by source, or by anything you know about the account.
+- Subscriptions can also be read from a table in your own database, for customers you invoice yourself or who pay through another service. The price is in the row, in a table of plans, or written down on the page. One that is in Stripe too counts once.
+- What comes next: trials that end, subscriptions that will end, and late payments.
+- Sources shows what the new customers of each channel and campaign are worth a month. The weekly message, the page of an account, the downloads and Claude have it too.
+
+**Leads**
+
+- One attribute on a form, a phone number or a button counts who asks for something: `data-frondsight-lead="Demo request"`. Around a calendar or form from Calendly, Cal.com, HubSpot, Typeform or Tally it counts when a time is booked or the form is sent. A builder writes the tag and shows the first lead as it arrives.
+- A Leads page: which campaigns bring them, how many sign up and how many pay, how long that takes, and what one costs in ads.
+- A table with requests in your own database becomes leads too, with what became of each and which account it is now.
+- A lead is followed to the customer by its visit, by a message from your server with the id of the request, or by hand for somebody who called. An account without a source takes the one of its lead.
+- Leads are on Sources, the overview, the page of an account, in the weekly message, the downloads and for Claude.
+
 **Funnels**
 
 - Suggestions made from your own events, and live numbers while you edit.
@@ -24,6 +45,8 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 **Set up**
 
 - A database is connected by picking tables on a screen, with a preview of real rows. Writing the mapping by hand still works.
+- A database that was disconnected and is connected again carries on where it was. Its events used to count twice.
+- Rows whose `updated_at` is empty until somebody changes them are read as well. They were left out without a word. If you connected such a database before, its card says how many. Open **Manage → Change what is read** and save it once.
 - A list on the first page leads through the setup. Code to paste for eleven kinds of websites, and a prompt for coding assistants.
 - **Settings → Server** looks up what usually goes wrong with an installation.
 - With `DOMAIN` in `.env`, `PUBLIC_URL` is no longer needed.
@@ -33,6 +56,7 @@ Update with `git pull` and `docker compose up -d --build`. The tables change by 
 
 - An Events page.
 - Visitors with an ad blocker are counted when FrondSight runs on another domain than the site. The script sent its messages in a way that the common block lists stop without a word. It now sends them without cookies, too.
+- Where an address is itself a key, such as a booking link, a page can [say what to count](docs/tracking.md#addresses-that-hold-a-secret) in its place. Then only the domain is read from the address bar.
 - With ids that are numbers, `identify` sends one message instead of one for every call.
 - Claude and other MCP programs can sign in instead of using a key, and read more reports.
 - Visits and events can be deleted after a time you choose.

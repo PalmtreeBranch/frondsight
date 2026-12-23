@@ -29,8 +29,8 @@ export interface Standing {
   endedAt: Date | null; stopsAt: Date | null; deletesAt: Date | null;
 }
 
-/** A row of frondsight.subscriptions. */
-export interface SubscriptionRow {
+/** A row of frondsight.billing. */
+export interface BillingRow {
   workspace_id: string; customer_id: string | null; subscription_id: string | null; checkout_id: string | null;
   plan: string | null; interval: Interval | null; events: number | null; /** "none" as long as nothing was bought, otherwise Stripe's own word. */ status: string;
   period_end: Date | null; cancel_at: Date | null; past_due_since: Date | null; checked_at: Date;
@@ -40,7 +40,7 @@ const OPEN: Standing = Object.freeze({ state: "open", plan: null, gift: false, l
 const later = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000);
 
 /** The first case that fits counts, from the top down. `billing` is whether there are plans at all. */
-export function standingOf(workspace: Workspace | undefined, subscription: SubscriptionRow | undefined, billing: boolean, now = new Date()): Standing {
+export function standingOf(workspace: Workspace | undefined, subscription: BillingRow | undefined, billing: boolean, now = new Date()): Standing {
   if (!workspace || workspace.closed_at) return { ...OPEN, state: "closed", reports: false, collects: false };
   if (workspace.suspended_at) return { ...standingOf({ ...workspace, suspended_at: null }, subscription, billing, now), state: "suspended", reports: false, collects: false };
   if (!billing) return OPEN;
@@ -71,8 +71,8 @@ export function standingOf(workspace: Workspace | undefined, subscription: Subsc
 }
 
 /** A workspace and what was bought for it in one row, which is both arguments of `standingOf`. The names of the columns do not overlap. */
-export const WORKSPACE = "select s.*, w.* from frondsight.workspaces w left join frondsight.subscriptions s on s.workspace_id = w.id";
-export type WorkspaceRow = Workspace & SubscriptionRow;
+export const WORKSPACE = "select b.*, w.* from frondsight.workspaces w left join frondsight.billing b on b.workspace_id = w.id";
+export type WorkspaceRow = Workspace & BillingRow;
 
 // Shared by the two copies of this file, like the sites in lib/core/sites.ts.
 const holder = globalThis as unknown as { __frondsightStandings?: Map<string, { standing: Standing; until: number }> };

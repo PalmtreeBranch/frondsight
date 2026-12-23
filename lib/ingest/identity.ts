@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
+import { ORIGIN, visitOrigin } from "./origin.ts";
 import type { Props } from "./privacy.ts";
 
 const DAY = 86_400_000;
@@ -109,18 +110,22 @@ export const markCreated = (db: Queryable, siteId: string, accountId: string, at
   db.query("update frondsight.accounts set created_at = least(created_at, $3) where site_id = $1 and id = $2 and created_at is distinct from least(created_at, $3)", [siteId, accountId, at]);
 
 /**
- * First-touch attribution. An account takes its channel from the first visit linked to it, and only from a visit before it
- * was created or within a day after. Without that rule, an old customer who signs in would look like a new "Direct" one.
+ * First-touch attribution. An account takes its channel from the first visit linked to it, or from a lead before that visit
+ * which says itself where it came from, such as a phone call. Only what came before the account was created counts, or within
+ * a day after. Without that rule, an old customer who signs in would look like a new "Direct" one.
  */
 export async function attributeAccounts(db: Queryable, siteId: string, accountId?: string) {
+  const open = "x.channel is null and x.created_at is not null and ($2::text is null or x.id = $2)", soon = "x.created_at + interval '1 day'";
   await db.query(
-    `update frondsight.accounts a set channel = s.channel, auto_channel = coalesce(s.auto_channel, s.channel), referrer_host = s.referrer_host, utm_source = s.utm_source, utm_medium = s.utm_medium,
-       utm_campaign = s.utm_campaign, campaign_id = case when s.auto_campaign then s.campaign_id end, utm_content = s.utm_content, utm_term = s.utm_term, landing_path = s.entry_path, attributed_by = 'visit'
+    `update frondsight.accounts a set ${ORIGIN.map(name => `${name} = t.${name}`).join(", ")}, attributed_by = t.told_by
      from (
-       select distinct on (s.account_id) s.* from frondsight.sessions s join frondsight.accounts x on x.site_id = s.site_id and x.id = s.account_id
-       where s.site_id = $1 and x.channel is null and x.created_at is not null and ($2::text is null or x.id = $2)
-         and s.started_at <= x.created_at + interval '1 day'
-       order by s.account_id, s.started_at
-     ) s
-     where a.site_id = $1 and a.id = s.account_id and a.channel is null`, [siteId, accountId ?? null]);
+       select distinct on (account_id) * from (
+         select s.account_id, s.started_at as at, 'visit' as told_by, ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s join frondsight.accounts x on x.site_id = s.site_id and x.id = s.account_id
+         where s.site_id = $1 and ${open} and s.started_at <= ${soon}
+         union all
+         select l.account_id, l.at, 'lead', ${ORIGIN.map(name => `l.${name}`).join(", ")} from frondsight.leads l join frondsight.accounts x on x.site_id = l.site_id and x.id = l.account_id
+         where l.site_id = $1 and l.channel is not null and ${open} and l.at <= ${soon}) seen
+       order by account_id, at, told_by desc
+     ) t
+     where a.site_id = $1 and a.id = t.account_id and a.channel is null`, [siteId, accountId ?? null]);
 }

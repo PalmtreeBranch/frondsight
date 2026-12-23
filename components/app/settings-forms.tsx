@@ -28,7 +28,8 @@ function SaveForm({ action, done, submit = "Save changes", variant = "primary", 
   </form>;
 }
 
-export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null }
+export interface SiteValues { id: string; name: string; hostnames: string[]; timezone: string; currency: string; account_noun: string; signup_event: string; account_label_prop: string | null; account_link_template: string | null; privacy_guard: boolean; retention_months: number | null; short_days: number }
+const EARLY = [[0, "Counts as lost"], [1, "Does not count within a day"], [3, "Does not count within 3 days"], [7, "Does not count within a week"], [14, "Does not count within 14 days"], [30, "Does not count within 30 days"]] as const;
 const KEEP = [[0, "For good"], [3, "3 months"], [6, "6 months"], [12, "1 year"], [24, "2 years"], [36, "3 years"], [60, "5 years"]] as const;
 export function SiteForm({ site, events }: { site: SiteValues; events: string[] }) {
   return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">
@@ -40,6 +41,7 @@ export function SiteForm({ site, events }: { site: SiteValues; events: string[] 
       <Input label="Link to a customer in your app" name="account_link_template" type="url" defaultValue={site.account_link_template ?? ""} placeholder="https://admin.acme.com/orgs/{id}" />
     </div>
     <Select label="Keep visits and events" name="retention_months" defaultValue={String(site.retention_months ?? 0)} options={(KEEP.some(([months]) => months === (site.retention_months ?? 0)) ? KEEP : [...KEEP, [site.retention_months!, `${site.retention_months} months`] as const]).map(([months, label]) => ({ value: String(months), label }))} description="Older ones are deleted every few minutes. Payments and customers stay." />
+    <Select label="A subscription that ends soon after it began" name="short_days" defaultValue={String(site.short_days)} options={(EARLY.some(([days]) => days === site.short_days) ? EARLY : [...EARLY, [site.short_days, `Does not count within ${site.short_days} days`] as const]).map(([days, label]) => ({ value: String(days), label }))} description="Tests and mistakes look like customers who left. Leave them out if yours end within days." />
     <datalist id="events">{events.map(name => <option key={name} value={name} />)}</datalist>
     <Switch name="privacy_guard" label="Drop values that look personal" defaultChecked={site.privacy_guard} />
     <p className={ui.hint}>Email addresses, phone numbers and long free text are removed before anything is stored. Keep this on unless you have a reason not to.</p>
@@ -69,8 +71,8 @@ export function DeliveryForm({ siteId, emails, weekly, slack, unreadable, emailR
 }
 
 export function StripeForm({ siteId, saved }: { siteId: string; saved: boolean }) {
-  return <SaveForm action={form => saveStripe(siteId, form)} done={saved ? "New secret saved" : "Stripe connected"} submit={saved ? "Replace secret" : "Connect Stripe"} reset
-    extra={saved && <ConfirmButton size="md" title="Disconnect Stripe?" text="New payments and refunds stop arriving here. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." confirm="Disconnect" done="Stripe disconnected" action={() => saveStripe(siteId, new FormData())}>Disconnect</ConfirmButton>}>
+  return <SaveForm action={form => saveStripe(siteId, form)} done={saved ? "New secret saved" : "Webhook connected"} submit={saved ? "Replace secret" : "Save secret"} variant="secondary" reset
+    extra={saved && <ConfirmButton size="md" title="Disconnect the webhook?" text="It no longer brings payments and refunds. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." confirm="Disconnect" done="Webhook disconnected" action={() => saveStripe(siteId, new FormData())}>Disconnect</ConfirmButton>}>
     <PasswordField label={saved ? "New signing secret" : "Signing secret"} name="secret" placeholder="whsec_..." autoComplete="off" description="Shown by Stripe when you open the webhook. It is stored encrypted." required />
   </SaveForm>;
 }

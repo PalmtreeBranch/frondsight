@@ -26,11 +26,11 @@ export function Section({ id, title, hint, action, children }: { id?: string; ti
   </section>;
 }
 
-/** Change on the period before. With few cases it is written as a count, because one more or less would swing a percentage. */
+/** Change on the period before. With few cases it is written as a count, because one more or less would swing a percentage. So is anything beyond ten times as much. */
 export function Delta({ value, previous, lowerIsBetter, format = count, share }: { value: number; previous: number; lowerIsBetter?: boolean; format?: (value: number) => string; share?: boolean }) {
   const difference = value - previous;
   if (Math.abs(difference) < (share ? .0005 : 1e-9)) return <span className={styles.delta}>No change</span>;
-  const written = share ? `${Math.abs(difference * 100).toFixed(1)} points` : previous >= 30 ? percent(Math.abs(difference) / previous) : format(Math.abs(difference));
+  const written = share ? `${Math.abs(difference * 100).toFixed(1)} points` : previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : format(Math.abs(difference));
   return <span className={styles.delta} data-tone={difference > 0 !== !!lowerIsBetter ? "good" : "bad"}>{difference > 0 ? "+" : "−"}{written}</span>;
 }
 
