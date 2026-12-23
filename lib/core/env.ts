@@ -13,6 +13,9 @@ export function hostedSays(): boolean | undefined {
  */
 export const hosted = () => hostedSays() !== false;
 
+/** Whether the host puts this process to sleep as soon as nobody waits for an answer, as Vercel and AWS Lambda do. Nothing can go on in the background there: /api/cron does it. */
+export const sleeps = () => !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
 /** Where people reach this install, or "". A scheme that was left out, a slash at the end and capitals are all put right. */
 export function publicUrl(): string {
   const text = process.env.PUBLIC_URL?.trim();

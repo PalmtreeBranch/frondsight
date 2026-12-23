@@ -27,7 +27,7 @@ export function faultOf(error: unknown): Fault {
 /** What Postgres and the poolers in front of it are known to say where the code tells nothing. Only our own word for it is passed on, and never a part of the text. */
 const KNOWN: [RegExp, string][] = [
   [/pg_hba|allow_?list|not allowed to connect/i, "not from here"], [/no such user|tenant or user not found|tenant\/user .{0,200}not found/i, "unknown user"], [/no such database/i, "unknown database"],
-  [/authentication fail/i, "wrong password"], [/too many (?:clients|connections)|connection slots|no more connections|max clients/i, "too many"],
+  [/authentication fail/i, "wrong password"], [/too many (?:clients|connections)|connection slots|no more connections|max client/i, "too many"],
 ];
 /** What the driver throws has our word in it already. */
 export const knownIn = (text: string) => KNOWN.find(([words, ours]) => ours === text || words.test(text))?.[1] ?? "";
