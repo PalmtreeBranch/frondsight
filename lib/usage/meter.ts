@@ -1,4 +1,4 @@
-import { one, sql, type Queryable } from "../core/db.ts";
+import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { standing } from "../workspace/standing.ts";
@@ -13,6 +13,13 @@ export interface Amount { events?: number; browser?: number; bytes?: number; bro
 export function countUsage(_workspaceId: string, _at: Date, _amount: Amount): void {}
 /** Resolves once everything counted so far is stored. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. Stub: usage writes for real. */
 export async function written(): Promise<void> {}
+/**
+ * A transaction that stores for one site, in place of `tx`. What `tally` puts down inside of it counts once it has gone
+ * through, so one that fails counts nothing. Stub: usage counts for real.
+ */
+export const storing = <T>(_site: Pick<Site, "id" | "workspace_id">, run: (db: Queryable) => Promise<T>, options?: { slow?: boolean }): Promise<T> => tx(run, options);
+/** Puts down what a statement has just stored, by the day it happened. Outside of `storing` it does nothing. Stub: usage keeps it for real. */
+export function tally(_db: Queryable, _at: Date, _amount: Amount): void {}
 /** Takes events and their bytes off again, in the transaction that deletes them because they are read anew. The key is the day. Stub: usage takes off for real. */
 export async function uncount(_db: Queryable, _workspaceId: string, _days: Map<string, Amount>): Promise<void> {}
 
@@ -49,7 +56,8 @@ export async function refusedDays(workspaceId: string): Promise<{ day: string; r
 
 /** Why something is not stored. The text is for the customer and names the way out. */
 export interface Refusal { reason: "stopped" | "suspended" | "full"; text: string }
-export type From = "browser" | "key" | "database";
+/** Payments get some room beyond a full month, because a sum with holes in it is worse than none. */
+export type From = "browser" | "key" | "database" | "payments";
 
 /** Undefined when an event of this site from that day may be stored. Remembered for a few seconds. Stub: usage also looks at how full the month is. */
 export async function refusal(site: Pick<Site, "id" | "workspace_id">, _from: From, _at = new Date()): Promise<Refusal | undefined> {

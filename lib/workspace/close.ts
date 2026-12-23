@@ -10,8 +10,11 @@ import { forgetStanding } from "./standing.ts";
  */
 
 const LATER = `now() + ${CLOSE_DAYS} * interval '1 day'`;
-/** A read that is running notices the new version and stops. */
-const stopReads = (db: Queryable, sites: string[]) => db.query("update frondsight.sources set version = version + 1 where site_id = any($1)", [sites]);
+/** A read that is running, from a database or from Stripe, notices that something changed and stops at its next page. */
+async function stopReads(db: Queryable, sites: string[]) {
+  await db.query("update frondsight.sources set version = version + 1 where site_id = any($1)", [sites]);
+  await db.query("update frondsight.stripe_connections set connected_at = greatest(date_trunc('milliseconds', now()), connected_at + interval '1 millisecond') where site_id = any($1)", [sites]);
+}
 
 /** Somebody deletes a workspace. `by` is their address. A plan ends with what is paid. */
 export async function closeWorkspace(workspaceId: string, _by?: string): Promise<void> {

@@ -595,6 +595,12 @@ alter table frondsight.sources alter column url_env drop not null, add column ad
   add constraint sources_address check (num_nonnulls(url_env, address_enc) = 1);
 -- What this stream had to leave out, by day. frondsight.usage.refused holds the sum of all of them.
 alter table frondsight.source_cursors add column left_out jsonb not null default '{}';
+-- A database that comes back is known by the name of its setting, or by a hash of its host, port and name when a customer gave the address.
+alter table frondsight.former_sources alter column url_env drop not null, add column place_hash text,
+  add constraint former_sources_place check (num_nonnulls(url_env, place_hash) = 1);
+create index former_sources_address on frondsight.former_sources (site_id, place_hash) where place_hash is not null;
+-- Standing.past as it was when payments were left out, as for a source.
+alter table frondsight.stripe_connections add column full_at bigint;
 
 create table frondsight.invitations (
   id uuid primary key default gen_random_uuid(),

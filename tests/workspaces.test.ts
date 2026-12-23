@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { charge, FakeStripe } from "./fake-stripe.ts";
 import { addMember, changePassword, createSite, removeMember, setRole } from "../app/actions/site.ts";
 import { setUp } from "../app/actions/auth.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
@@ -7,6 +8,9 @@ import { createKey, siteForKey } from "../lib/auth/keys.ts";
 import { currentMember, requireMember, startSession } from "../lib/auth/session.ts";
 import { tx } from "../lib/core/db.ts";
 import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
+import { stripeClient } from "../lib/stripe/client.ts";
+import { connectStripe } from "../lib/stripe/connect.ts";
+import { readStripe } from "../lib/stripe/run.ts";
 import { roomFor } from "../lib/workspace/caps.ts";
 import { closeSite, closeWorkspace, removeClosed, reopenSite, reopenWorkspace } from "../lib/workspace/close.ts";
 import { standing } from "../lib/workspace/standing.ts";
@@ -261,6 +265,17 @@ describe("closing", () => {
     await expect(closeSite("s1")).rejects.toThrow("This site no longer exists.");
     await reopenSite("s1"); expect(await seen()).toEqual(Array(5).fill("s1")); await expect(reopenSite("s1")).rejects.toThrow(/no closed site with this id/);
     await closeSite("s1"); await sql("update frondsight.sites set delete_after = now() - interval '1 second'"); await expect(reopenSite("s1")).rejects.toThrow(/no closed site with this id/);
+  });
+  it("stops a read from Stripe in the middle, and lets it go on once the site is back", async () => {
+    const jo = await makeMember(); await makeSite("s1", { workspace_id: jo.workspace }); const shop = new FakeStripe(); process.env.STRIPE_API_URL = await shop.start();
+    try {
+      const key = "rk_live_working1234567890", client = (given: string) => stripeClient(given, async () => {}), kept = () => count("events"); shop.add("/v1/charges", charge(5_000, "2026-05-01"));
+      await connectStripe("s1", key, client);
+      // Somebody deletes the site while the list with the payment is on its way.
+      shop.before = async path => { if (path === "/v1/charges") { shop.before = undefined; await closeSite("s1"); } };
+      expect(await readStripe("s1", { client })).toEqual({ skipped: true }); expect(await kept()).toBe(0);
+      await reopenSite("s1"); expect(await readStripe("s1", { client })).toEqual({ more: false }); expect(await kept()).toBe(1);
+    } finally { await shop.stop(); delete process.env.STRIPE_API_URL; }
   });
   it("takes a workspace away with all of its sites", async () => {
     const jo = await makeMember("jo@example.com", "admin", await workspaceIn("ended")), id = jo.workspace; await makeSite("s1", { workspace_id: id }); await makeSite("s2", { workspace_id: id }); await closeSite("s2");
