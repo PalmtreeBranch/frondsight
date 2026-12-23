@@ -14,7 +14,9 @@ import { previewRule } from "../app/actions/site.ts";
 import { weeklyMessage } from "../lib/alerts/weekly.ts";
 import { sql } from "../lib/core/db.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { reports } from "../lib/reports/registry.ts";
+import { FILES } from "../lib/workspace/download.ts";
 import { demo } from "../scripts/demo.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, stop, workspaceIn } from "./helpers.ts";
 
@@ -30,7 +32,7 @@ const PAGES: Record<string, string[]> = {
 };
 const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts"];
 /** What the routes below /api/app/<site> can be asked for. */
-const ROUTES = ["live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`)];
+const ROUTES = ["live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
 
 type Things = { account: string; funnel: string; rule: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
@@ -60,6 +62,8 @@ beforeAll(async () => {
 
   // It is about noon in all of them, so that no day ends while they are asked.
   const hour = now.getUTCHours(), timezone = `Etc/GMT${hour < 12 ? "-" : "+"}${Math.abs(hour - 12)}`;
+  // More files than somebody gets in an hour.
+  vi.spyOn(limits.download, "allow").mockReturnValue(true);
   off = hostedOn(); const ours = await workspaceIn("active", { name: "Ours" }); workspace = await workspaceIn("active", { name: "Theirs" }); const admin = await makeMember("ann@example.com", "admin", ours), other = await makeMember("bob@example.com", "admin", workspace); ann = await signedIn(admin);
   await sql("update frondsight.sites set workspace_id = $1, timezone = $2", [ours, timezone]); forgetSite("demo"); await sql("delete from frondsight.workspaces where id not in ($1, $2)", [ours, workspace]); for (const [id, workspace_id] of [["empty", ours], ["begun", ours], ["twin", workspace]]) await makeSite(id, { workspace_id, timezone });
   const visit = async (site: string, started_at: Date, names: string[]) => { const session = await of("sessions", { id: randomUUID(), visitor_id: "somebody", started_at, last_at: started_at, entry_path: "/", exit_path: "/", channel: "Direct" }, site); for (const name of names) await of("events", { ts: started_at, name, source: "browser", visitor_id: "somebody", session_id: session.id, path: "/" }, site); };
