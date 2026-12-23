@@ -29,7 +29,7 @@ check("is healthy and serves the script and the SDK", async () => {
 });
 check("keeps strangers out", async () => {
   const page = await fetch(`${base}/${site}`, { redirect: "manual" }); assert([302, 303, 307].includes(page.status)); assert.match(page.headers.get("location") ?? "", /login|setup/);
-  for (const path of ["live", "breakdown", "timeline", "status"]) assert.equal((await fetch(`${base}/api/app/${site}/${path}`)).status, 401, path);
+  for (const path of ["live", "breakdown", "timeline", "status", "props", "export?report=accounts"]) assert.equal((await fetch(`${base}/api/app/${site}/${path}`)).status, 401, path);
   assert.equal((await post("/api/v1/events", { event: "x" })).status, 401);
   assert.equal((await post("/api/v1/events", { event: "x" }, auth(read))).status, 401);
   assert.equal((await fetch(`${base}/api/v1/reports/overview`, { headers: auth(write) })).status, 401);

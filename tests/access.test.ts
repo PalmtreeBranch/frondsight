@@ -1,21 +1,29 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import * as apps from "../app/actions/apps.ts";
+import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as delivery from "../app/actions/delivery.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
+import Login from "../app/login/page.tsx";
+import New from "../app/new/page.tsx";
+import SetUp from "../app/setup/page.tsx";
 import { closeSite } from "../lib/workspace/close.ts";
+import { hashPassword } from "../lib/core/secret.ts";
 import { forgetSite } from "../lib/core/sites.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+
+/** The form for a new site shows here which workspaces it was given. */
+vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Record<string, unknown>) => `[${JSON.stringify({ places, chosen })}]` }));
 
 /** Two workspaces with the same things in them. Ann runs the first, Vic may read it, and Bob runs the other. */
 let off = () => {}, ann: Browser, vic: Browser, bob: Browser, nobody: Browser, ours: Home, theirs: Home;
@@ -34,7 +42,7 @@ async function fill(id: string, workspace: string, email: string) {
   await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
-    id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
+    id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
     key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
     funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }),
   };
@@ -208,6 +216,31 @@ describe("a route of the dashboard", () => {
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
     await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(name === "status" ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+  });
+});
+
+describe("a door before any site", () => {
+  const words = "correct horse battery", enter = (who: Browser, email: string, password = words, next = "") => who.run(() => signIn(null, form({ email, password, next }))), start = (who: Browser) => who.run(() => setUp(null, form({ email: "first@example.com", password: words }))), wrong = refused("The email or password is wrong.");
+  const person = async (email: string) => insert("members", { email, password_hash: await hashPassword(words) });
+
+  it("lets nobody become the first admin of a service, not even while it is empty", async () => {
+    off = hostedOn(); nobody = await signedIn(); expect(await nobody.show(SetUp)).toBe(404); expect(await start(nobody)).toEqual(refused("This install does not offer that.")); expect(await sql("select 1 from frondsight.members")).toEqual([]);
+    expect(await nobody.show(Login)).toContain("Sign in"); expect(await nobody.show(New)).toBe("/login"); expect(await nobody.run(signOut)).toBe("/login");
+  });
+  it("lets the first one in on an install of one's own, and shows the next one where to sign in", async () => {
+    nobody = await signedIn(); expect(await nobody.show(SetUp)).toContain("Create the first admin"); expect(await nobody.show(Login)).toBe("/setup"); expect(await nobody.show(New)).toBe("/setup"); expect(await nobody.run(signOut)).toBe("/setup"); expect(await start(nobody)).toBe("/");
+    const other = await signedIn(); expect(await other.show(SetUp)).toBe("/login"); expect(await start(other)).toEqual(refused("This install already has an admin. Sign in instead.")); expect(await nobody.show(Login)).toBe("/"); expect(await nobody.show(New)).not.toMatch(/workspace/i); expect(await nobody.run(signOut)).toBe("/login"); expect(await nobody.show(New)).toBe("/login");
+  });
+  it("opens for the right password, and does not say which addresses it knows", async () => {
+    off = hostedOn(); await person("jo@example.com"); const jo = await signedIn();
+    expect([await enter(jo, "jo@example.com", "wrong"), await enter(jo, "none@example.com"), await enter(jo, "none@example.com", "x".repeat(300))]).toEqual([wrong, wrong, wrong]); expect(await jo.show(New)).toBe("/login");
+    expect(await enter(jo, " Jo@Example.com ", words, "/shop?range=7d")).toBe("/shop?range=7d"); expect(await jo.show(New)).toContain("An admin has to add the first site."); for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) expect(await enter(jo, "jo@example.com", words, next)).toBe("/");
+  });
+  it("offers a new site only to who runs a workspace, and names no other one", async () => {
+    await service(); const offered = async (who: Browser, workspace?: string) => { const found = /\[(\{.*\})\]/.exec(String(await who.show(New, {}, workspace ? { workspace } : {})).replaceAll("&quot;", '"')); return found && JSON.parse(found[1]); };
+    expect(await vic.show(New)).toContain("An admin has to add the first site."); expect(await offered(ann)).toEqual({}); expect(await offered(ann, theirs.workspace)).toEqual({});
+    await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [theirs.workspace, ours.member]); expect(await offered(ann)).toEqual({}); await sql("update frondsight.workspace_members set role = 'admin'");
+    const places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], third = await workspaceIn("active"); expect(await offered(ann)).toEqual({ places }); expect(await offered(ann, theirs.workspace)).toEqual({ places, chosen: theirs.workspace }); expect(await offered(ann, third)).toEqual({ places });
   });
 });
 
