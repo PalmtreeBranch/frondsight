@@ -105,13 +105,13 @@ async function look(workspaceId: string, ended?: string): Promise<Found | undefi
   return { row, all, counts };
 }
 
-/** Whether an invoice can still be paid afterwards. A person has to look at one that Stripe does not void. */
+/** Voids an invoice that nobody has to pay any more, and says whether somebody has paid it. A person has to look at one that Stripe does not void. */
 async function voided(id: string): Promise<{ paid: boolean }> {
   try { await stripe.post(`/v1/invoices/${id}/void`); return { paid: false }; }
   catch (error) {
     if (!(error instanceof StripeError) || canPass(error)) throw error;
     const { status } = await stripe.get(`/v1/invoices/${id}`);
-    if (status === "open") await tellOperator(`billing invoice ${id}`, `The plan of invoice ${id} is over, but Stripe does not void it. Do it by hand, or it can still be paid. ${error.message}`);
+    if (status === "open") await tellOperator(`billing invoice ${id}`, `Nobody has to pay invoice ${id} any more, but Stripe does not void it. Do it by hand, or it can still be paid. ${error.message}`);
     return { paid: status === "paid" };
   }
 }
@@ -325,6 +325,11 @@ export interface Change {
 /** The tax in an invoice, and the credit from before that pays for a part of it. */
 export const taxIn = (invoice: any): number => invoice.total - (invoice.total_excluding_tax ?? invoice.total);
 export const creditIn = (invoice: any): number => Math.max(0, Math.min(-(invoice.starting_balance ?? 0), invoice.total));
+/** A change that waits for its payment holds credit, and a preview does not see it. It comes back when nobody pays, and when another change takes the place of that one. */
+export function withHeld(invoice: any, waiting: any): any {
+  const back = waiting?.status === "open" ? waiting.starting_balance - waiting.ending_balance : 0, starting_balance = invoice.starting_balance + back;
+  return back ? { ...invoice, starting_balance, amount_due: Math.max(0, invoice.total + starting_balance) } : invoice;
+}
 /** With Stripe as the seller, buyers can pay in their own currency, and only Stripe knows the rate. Its invoices stay in ours. */
 export function convertedAt(sub: any): string | undefined {
   const theirs = sub.presentment_details?.presentment_currency;
@@ -340,21 +345,21 @@ async function changing(workspaceId: string, plan: Plan, interval: Interval) {
   if (!runs(sub)) throw new Error("This workspace has no plan to change. Choose one and buy it.");
   const item = sub.items.data[0];
   if (isCancelled(sub)) throw new Error(`This plan ends on ${date(timeOf(sub.cancel_at ?? item.current_period_end)!, "UTC")}. Keep it first, then you can change it.`);
-  const price = await priceOf(plan, interval), trial = sub.status === "trialing";
+  const price = await priceOf(plan, interval), trial = sub.status === "trialing", waiting = sub.pending_update ? await stripe.get(`/v1/invoices/${idOf(sub.latest_invoice)}`) : undefined;
   // In a trial Stripe moves no day of billing: it is the end of the trial.
-  return { sub, item, price, trial, items: [{ id: item.id as string, price: price.id as string }], ...(!trial && price.recurring.interval !== item.price.recurring.interval ? { anchor: { billing_cycle_anchor: { type: "now" } } } : {}) };
+  return { sub, item, price, trial, waiting, items: [{ id: item.id as string, price: price.id as string }], ...(!trial && price.recurring.interval !== item.price.recurring.interval ? { anchor: { billing_cycle_anchor: { type: "now" } } } : {}) };
 }
 
 export async function previewChange(workspaceId: string, planId: PlanId, interval: Interval): Promise<Change> {
   const plan = chosen(planId, interval);
   notAgain(workspaceId);
   return inWords(async () => {
-    const { sub, item, price, trial, items, anchor } = await changing(workspaceId, plan, interval);
+    const { sub, item, price, trial, waiting, items, anchor } = await changing(workspaceId, plan, interval);
     if (price.id === item.price.id) throw new Error("That is the plan you have already.");
     const prorationDate = Math.min(Math.max(seconds(), item.current_period_start), item.current_period_end);
     const ask = (how: object) => stripe.post("/v1/invoices/create_preview", { customer: idOf(sub.customer), subscription: sub.id, subscription_details: { items, ...anchor, ...how } });
     // The second one leaves out what is settled between the two plans, and that is what every later period costs.
-    const [now, later] = await Promise.all([trial ? undefined : ask({ proration_behavior: "always_invoice", proration_date: prorationDate }), ask({ proration_behavior: "none" })]);
+    const [now, later] = await Promise.all([trial ? undefined : ask({ proration_behavior: "always_invoice", proration_date: prorationDate }).then(invoice => withHeld(invoice, waiting)), ask({ proration_behavior: "none" })]);
     const ends = later.lines.data.map((line: any) => line.period.end);
     return {
       price: price.id, currency: later.currency.toUpperCase(), due: !now ? 0 : now.total < 0 ? now.total : now.amount_due, then: later.total, from: timeOf(anchor ? Math.max(...ends) : item.current_period_end), prorationDate,
@@ -373,16 +378,18 @@ async function tooSmall(workspaceId: string, plan: Plan): Promise<string | undef
 export async function changePlan(workspaceId: string, planId: PlanId, interval: Interval, seen: Pick<Change, "price" | "prorationDate"> & Partial<Pick<Change, "due">>): Promise<string | undefined> {
   const plan = chosen(planId, interval), old = () => new Error("The amounts have changed since you looked at them. Look at the change once more.");
   return alone(workspaceId, async () => {
-    const { sub, item, price, trial, items, anchor } = await changing(workspaceId, plan, interval);
+    const { sub, item, price, trial, waiting, items, anchor } = await changing(workspaceId, plan, interval);
     // Somebody pressed twice, or another admin was faster.
     if (price.id === item.price.id) return undefined;
     // What was seen counts to the second for an hour, and only inside the period: with an older date, somebody could have a month for nothing.
     if (price.id !== seen?.price || !Number.isInteger(seen.prorationDate) || Math.abs(seconds() - seen.prorationDate) > HOUR || seen.prorationDate < item.current_period_start || seen.prorationDate > item.current_period_end) throw old();
     const how = trial ? { proration_behavior: "none" } : { ...anchor, proration_behavior: "always_invoice", proration_date: seen.prorationDate };
     if (seen.due !== undefined && !trial) {
-      const now = await stripe.post("/v1/invoices/create_preview", { customer: idOf(sub.customer), subscription: sub.id, subscription_details: { items, ...how } });
+      const now = withHeld(await stripe.post("/v1/invoices/create_preview", { customer: idOf(sub.customer), subscription: sub.id, subscription_details: { items, ...how } }), waiting);
       if (seen.due !== (now.total < 0 ? now.total : now.amount_due)) throw old();
     }
+    // One that waits goes first. Stripe would drop it too, but this way its credit is back for sure, and nobody pays it in between.
+    if (waiting && (await voided(waiting.id)).paid) throw old();
     try {
       const changed = await stripe.post(`/v1/subscriptions/${sub.id}`, { items, ...how, ...(trial ? {} : { payment_behavior: "pending_if_incomplete" }), expand: ["latest_invoice"] });
       await settle(workspaceId);

@@ -7,7 +7,7 @@ import { billingReady, supportEmail } from "../operator.ts";
 import { fromMinor } from "../stripe/amounts.ts";
 import { usageByMonth, usageOf, type Usage } from "../usage/meter.ts";
 import { standingOf, WORKSPACE, type BillingRow, type Standing, type State, type WorkspaceRow } from "../workspace/standing.ts";
-import { convertedAt, creditIn, firstPayment, inTime, isCancelled, lives, mayAsk, owes, runs, taxIn, timeOf, type Change } from "./billing.ts";
+import { convertedAt, creditIn, firstPayment, inTime, isCancelled, lives, mayAsk, owes, runs, taxIn, timeOf, withHeld, type Change } from "./billing.ts";
 import { monthOf, thePlan, tooLarge, type Month } from "./month.ts";
 import { planById, plans, type Interval, type PlanId } from "./plans.ts";
 import { stripe } from "./stripe.ts";
@@ -166,8 +166,8 @@ async function leftFor(row: BillingRow): Promise<Payments | undefined> {
 }
 async function paymentsAt(row: BillingRow): Promise<Payments> {
   const sub = await stripe.get(`/v1/subscriptions/${row.subscription_id}`, { expand: ["latest_invoice"] }), item = sub.items.data[0], { unit_amount, currency, recurring: every } = item.price;
-  const coming = runs(sub) && !isCancelled(sub) ? await stripe.post("/v1/invoices/create_preview", { customer: row.customer_id!, subscription: sub.id }) : undefined;
   const open = sub.latest_invoice?.status === "open" && (sub.pending_update || owes(sub)) ? sub.latest_invoice : undefined, left = open && amount(open.amount_remaining, open.currency);
+  const coming = runs(sub) && !isCancelled(sub) ? withHeld(await stripe.post("/v1/invoices/create_preview", { customer: row.customer_id!, subscription: sub.id }), open) : undefined;
   const tax = coming ? taxIn(coming) : 0, credit = coming ? creditIn(coming) : 0, wanted = planById(sub.pending_update?.subscription_items?.[0]?.price?.metadata?.plan);
   return {
     costs: unit_amount === null || !every ? null : `${amount(unit_amount, currency)} ${every.interval_count === 1 ? `a ${every.interval}` : `every ${every.interval_count} ${every.interval}s`}, without tax`,

@@ -478,7 +478,7 @@ describe("asking Stripe", () => {
     fails(/void$/, { status: 400 }, { always: true });
     await refreshSubscription(other.workspace);
     expect((await row(other.workspace)).status).toBe("canceled");
-    expect((await notes()).at(-1)).toMatch(/^The plan of invoice in_\d+ is over, but Stripe does not void it\. Do it by hand, or it can still be paid\./);
+    expect((await notes()).at(-1)).toMatch(/^Nobody has to pay invoice in_\d+ any more, but Stripe does not void it\. Do it by hand, or it can still be paid\./);
   });
   it("voids nothing else, also when several look at the same time", async () => {
     const { workspace, sub } = await bought();
@@ -630,6 +630,30 @@ describe("changing", () => {
     expect(() => stripe.payInvoice(third!)).toThrow("This invoice is void");
     await refreshSubscription(workspace);
     expect([(await row(workspace)).plan, stripe.customers.get(sub.customer).balance]).toEqual(["scale", 0]);
+  });
+
+  it("gives back the credit that a waiting change holds, when another one takes its place", async () => {
+    const workspace = await workspaceIn("ended"), sub = await buy(workspace, "scale"), customer = stripe.customers.get(sub.customer), change = async (plan: PlanId, interval: Interval) => { const seen = await previewChange(workspace, plan, interval); return { seen, address: await changePlan(workspace, plan, interval, seen) }; };
+    await change("starter", "month");
+    const credit = -customer.balance;
+    expect(credit).toBeGreaterThan(1_000);
+    stripe.card(sub.customer, "confirm");
+    const first = await change("scale", "year");
+    expect([first.seen.credit, customer.balance]).toEqual([credit, 0]);
+    // The first one is dropped after a day when nobody pays it, so the next payment has the credit again.
+    expect((await paymentsOf(workspace))!.next).toMatch(/^The next payment is EUR\s0 on .*, after EUR\s6\.25 of credit\.$/);
+    const second = await change("growth", "year"), [open, ...more] = invoices("open");
+    expect([second.seen.credit, second.address, open.starting_balance, open.amount_remaining, more]).toEqual([credit, open.hosted_invoice_url, -credit, second.seen.due, []]);
+    expect(() => stripe.payInvoice(first.address!)).toThrow("This invoice is void");
+    // What somebody saw a while ago, with another amount, drops nothing.
+    await expect(changePlan(workspace, "scale", "year", { ...second.seen, price: priceOf("scale", "year").id })).rejects.toThrow("The amounts have changed");
+    expect(invoices("open")).toEqual([open]);
+    // And when the one that waits is paid in this very moment, that is what counts.
+    const third = await previewChange(workspace, "scale", "month");
+    meanwhile(/void$/, () => stripe.payInvoice(second.address!));
+    await expect(changePlan(workspace, "scale", "month", third)).rejects.toThrow("The amounts have changed since you looked at them. Look at the change once more.");
+    await refreshSubscription(workspace);
+    expect([await row(workspace), customer.balance, invoices("open")]).toMatchObject([{ plan: "growth", interval: "year" }, 0, []]);
   });
 
   it("counts what somebody saw, and nothing else", async () => {
@@ -1622,6 +1646,9 @@ describe("what is paid, in words", () => {
     // Somebody who began to buy and never did has nothing left, and neither has one who is gone at Stripe.
     const other = await workspaceIn("ended"); await startCheckout(other, "growth", "month", JO);
     expect(await payments(other)).toBeUndefined();
+    // Above zero it is no credit: an amount that was too small to charge, for the next invoice.
+    Object.assign(stripe.customers.get((await row(other)).customer_id!), { balance: 40, currency: "eur" });
+    expect(await payments(other)).toBeUndefined();
     for (const traces of [true, false]) { stripe.deleteCustomer((await row(other)).customer_id!, traces); expect(await payments(other)).toBeUndefined(); }
   });
 
@@ -1636,6 +1663,9 @@ describe("what is paid, in words", () => {
     expect(await payments(workspace)).toEqual({ costs: "EUR 12 a month, without tax", next: null, waits: { text: "EUR 15 is still open.", address: open.hosted_invoice_url } });
     stripe.payInvoice(open.hosted_invoice_url);
     expect((await payments(workspace))!.waits).toBeNull();
+    // Every invoice is open for a while before Stripe charges the card by itself. Nobody has to do anything about it.
+    invoices().find(invoice => invoice.id === sub.latest_invoice).status = "open";
+    expect([sub.status, (await payments(workspace))!.waits]).toEqual(["active", null]);
   });
 
   it("names a change that waits for its payment", async () => {
@@ -1765,6 +1795,8 @@ describe("coming back to the page", () => {
     const seen = await Promise.allSettled(Array.from({ length: 80 }, () => openPortal(workspace))), refused = seen.filter(one => one.status === "rejected");
     expect(refused.length).toBeGreaterThan(15);
     expect(refused[0].reason.message).toBe("That was asked a lot of times just now. Wait a minute, then try again.");
+    // The page goes without the amounts then.
+    expect((await Promise.all(Array.from({ length: 80 }, () => paymentsOf(workspace)))).filter(found => !found).length).toBeGreaterThan(15);
     // The next workspace has its own.
     const other = await workspaceIn("ended");
     await buy(other);
