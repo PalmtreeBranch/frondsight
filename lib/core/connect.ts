@@ -32,6 +32,15 @@ function next(ways: string[], at: number, error: unknown): number {
   return -1;
 }
 
+/** Drops a connection without a word to the other side. */
+export const cut = (client: pg.Client) => { client.connection.stream.destroy(); };
+/** Ends a connection. The other side gets two seconds to close it too. One that never does would hold up all that comes after. */
+export async function close(client: pg.Client): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([client.end().catch(() => {}), new Promise<void>(done => { timer = setTimeout(() => { cut(client); done(); }, 2_000); })]);
+  clearTimeout(timer);
+}
+
 const worked = new Map<string, number>();
 
 /** Connects the safest way the server allows, and remembers it, so the detour is made once. */
@@ -43,7 +52,7 @@ export async function connect(address: string, options: pg.ClientConfig = {}): P
     client.on("error", () => {});
     try { await client.connect(); worked.set(address, at); return { client, address: ways[at] }; }
     catch (error) {
-      await client.end().catch(() => {});
+      await close(client);
       worked.delete(address);
       const following = next(ways, at, error);
       if (following <= at) throw error;

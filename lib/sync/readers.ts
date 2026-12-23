@@ -7,7 +7,7 @@ import { cleanId, cleanName, looksPersonal, scrubPath, type Props } from "../ing
 import { visitKey } from "../ingest/visit.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { priceColumn, type AccountStream, type Attributed, type EventStream, type LeadStream, type Line, type SubscriptionStream } from "./mapping.ts";
-import { accountOf, columnOf, condition, FUTURE, iso, propsOf } from "./rows.ts";
+import { accountOf, columnOf, condition, FUTURE, iso, propsOf, short, shortAddress } from "./rows.ts";
 import { intervalIn, neverPaid, ONCE, stateOf, statusIn } from "./worth.ts";
 
 type Row = Record<string, any>;
@@ -45,8 +45,8 @@ export interface Known { id: string; props: Props; createdAt: Date | null; exclu
 export function accountReader(site: Site, stream: AccountStream, types: Types, warnings: Warnings): RowReader<Known> {
   const props = propsOf(site, stream, types, warnings), given = asked(stream.attribution), params: unknown[] = [];
   const exclude = stream.exclude_when?.length ? `(${stream.exclude_when.map(item => condition(item, params)).join(" and ")})` : null;
-  const select = [`${q(stream.account)}::text as a`, ...(stream.created_at ? [`${iso(q(stream.created_at))} as c`] : []), ...(stream.stripe_customer ? [`${q(stream.stripe_customer)}::text as sc`] : []), ...props.select,
-    ...given.map(([, column], i) => `${q(column)}::text as t${i}`), ...(exclude ? [`coalesce(${exclude}, false)::text as x`] : [])];
+  const select = [`${short(q(stream.account))} as a`, ...(stream.created_at ? [`${iso(q(stream.created_at))} as c`] : []), ...(stream.stripe_customer ? [`${short(q(stream.stripe_customer))} as sc`] : []), ...props.select,
+    ...given.map(([, column], i) => `${shortAddress(q(column))} as t${i}`), ...(exclude ? [`coalesce(${exclude}, false)::text as x`] : [])];
   const read = (row: Row, now: Date): Known | null => {
     const { id, rejected } = cleanId(row.a, site.privacy_guard);
     if (rejected) warnings.add(`${stream.name}: some account ids look like personal data and were skipped.`);
@@ -65,8 +65,8 @@ export interface Copied { ts: string; at: Date; name: string; account: string | 
 export function eventReader(site: Site, stream: EventStream, types: Types, warnings: Warnings): RowReader<Copied> {
   const props = propsOf(site, stream, types, warnings), dynamic = typeof stream.event === "object" ? stream.event : null, revenue = stream.revenue;
   const currencyColumn = typeof revenue?.currency === "object" ? revenue.currency.column : null;
-  const select = [`${iso(q(stream.time))} as ts`, ...(stream.account ? [`${accountOf(stream)}::text as a`] : []), ...(stream.user ? [`${q(stream.user)}::text as u`] : []), ...(dynamic ? [`${q(dynamic.column)}::text as e`] : []),
-    ...props.select, ...(revenue ? [`${q(revenue.amount)}::text as r`] : []), ...(currencyColumn ? [`${q(currencyColumn)}::text as cur`] : [])];
+  const select = [`${iso(q(stream.time))} as ts`, ...(stream.account ? [`${short(accountOf(stream))} as a`] : []), ...(stream.user ? [`${short(q(stream.user))} as u`] : []), ...(dynamic ? [`${short(q(dynamic.column))} as e`] : []),
+    ...props.select, ...(revenue ? [`${short(q(revenue.amount))} as r`] : []), ...(currencyColumn ? [`${short(q(currencyColumn))} as cur`] : [])];
 
   const read = (row: Row, now: Date): Copied | null => {
     const at = happened(stream.name, row.ts, now, warnings);
@@ -94,7 +94,7 @@ export function eventReader(site: Site, stream: EventStream, types: Types, warni
 const customerIn = (value: unknown) => (typeof value === "string" && /^cus_[A-Za-z0-9]{1,100}$/.test(value.trim()) ? value.trim() : null);
 /** The subscription in Stripe that a row is about: a column says so, or the row goes by its id. */
 export const stripeIn = (stream: SubscriptionStream, row: Row): string | null => [row.si, row.__id].find(value => typeof value === "string" && /^sub_[A-Za-z0-9]{1,100}$/.test(value.trim()))?.trim() ?? null;
-export const stripeSelect = (stream: SubscriptionStream) => (stream.stripe_subscription ? [`${q(stream.stripe_subscription)}::text as si`] : []);
+const stripeSelect = (stream: SubscriptionStream) => (stream.stripe_subscription ? [`${short(q(stream.stripe_subscription))} as si`] : []);
 
 export interface SubscriptionRow {
   /** The row itself, its subscription in Stripe, and who pays for it there. */
@@ -124,10 +124,10 @@ export const UNKNOWN = {
 
 export function subscriptionReader(site: Site, stream: SubscriptionStream, types: Types, warnings: Warnings): RowReader<SubscriptionRow> {
   const props = propsOf(site, stream, types, warnings), note = (text: string) => { warnings.add(`${stream.name}: ${text}`); }, { status, interval, prices } = stream;
-  const currencyColumn = typeof stream.currency === "object" ? stream.currency.column : null, asked = typeof interval === "object" ? interval : null, price = priceColumn(stream), column = (name: string) => `${columnOf(stream, name)}::text`;
-  const select = [`${accountOf(stream)}::text as a`, ...DATES.flatMap(([key, name]) => (stream[name] ? [`${iso(q(stream[name]))} as d_${key}`] : [])), ...(status ? [`${q(status.column)}::text as st`] : []), ...(stream.plan ? [`${column(stream.plan)} as pl`] : []),
-    ...(price ? [`${column(price)} as r`] : []), ...(stream.quantity ? [`${q(stream.quantity)}::text as n`] : []), ...(currencyColumn ? [`${column(currencyColumn)} as cur`] : []), ...(asked ? [`${column(asked.column)} as iv`] : []),
-    ...stripeSelect(stream), ...(stream.stripe_customer ? [`${q(stream.stripe_customer)}::text as sc`] : []), ...props.select];
+  const currencyColumn = typeof stream.currency === "object" ? stream.currency.column : null, asked = typeof interval === "object" ? interval : null, price = priceColumn(stream), column = (name: string) => short(columnOf(stream, name));
+  const select = [`${short(accountOf(stream))} as a`, ...DATES.flatMap(([key, name]) => (stream[name] ? [`${iso(q(stream[name]))} as d_${key}`] : [])), ...(status ? [`${short(q(status.column))} as st`] : []), ...(stream.plan ? [`${column(stream.plan)} as pl`] : []),
+    ...(price ? [`${column(price)} as r`] : []), ...(stream.quantity ? [`${short(q(stream.quantity))} as n`] : []), ...(currencyColumn ? [`${column(currencyColumn)} as cur`] : []), ...(asked ? [`${column(asked.column)} as iv`] : []),
+    ...stripeSelect(stream), ...(stream.stripe_customer ? [`${short(q(stream.stripe_customer))} as sc`] : []), ...props.select];
 
   /** What it is worth a month, and how long one period is. Nothing when nobody can tell, and "none" when it is not paid again and again. */
   function worth(row: Row, plan: string | null): { monthly: number; interval?: string; quantity: number } | "none" | null {
@@ -182,8 +182,8 @@ export interface LeadRow { id: string; at: Date; kind: string; status: string | 
 
 export function leadReader(site: Site, stream: LeadStream, types: Types, warnings: Warnings): RowReader<LeadRow> {
   const props = propsOf(site, stream, types, warnings), given = asked(stream.attribution), dynamic = typeof stream.kind === "object" ? stream.kind : null;
-  const select = [`${iso(q(stream.time))} as ts`, ...(stream.account ? [`${accountOf(stream)}::text as a`] : []), ...(stream.user ? [`${q(stream.user)}::text as u`] : []), ...(dynamic ? [`${q(dynamic.column)}::text as k`] : []), ...(stream.status ? [`${q(stream.status)}::text as st`] : []),
-    ...(stream.visit ? [`${q(stream.visit)}::text as v`] : []), ...(stream.path ? [`${q(stream.path)}::text as pa`] : []), ...given.map(([, column], i) => `${q(column)}::text as t${i}`), ...props.select];
+  const select = [`${iso(q(stream.time))} as ts`, ...(stream.account ? [`${short(accountOf(stream))} as a`] : []), ...(stream.user ? [`${short(q(stream.user))} as u`] : []), ...(dynamic ? [`${short(q(dynamic.column))} as k`] : []), ...(stream.status ? [`${short(q(stream.status))} as st`] : []),
+    ...(stream.visit ? [`${short(q(stream.visit))} as v`] : []), ...(stream.path ? [`${shortAddress(q(stream.path))} as pa`] : []), ...given.map(([, column], i) => `${shortAddress(q(column))} as t${i}`), ...props.select];
   const read = (row: Row, now: Date): LeadRow | null => {
     const at = happened(stream.name, row.ts, now, warnings);
     if (!at) return null;
