@@ -67,6 +67,11 @@ describe("The tab for a domain of one's own", () => {
     dns.set("stats.acme.com", { silent: true }); await ann.run(() => addOwnName("shop", "stats.acme.com")); const looks = () => dns.asked.filter(question => question === "ns acme.com").length, before = looks();
     await Promise.all([watch(ann), watch(ann), watch(ann)]); await watch(ann); expect(looks() - before).toBe(1); expect((await watch(ann)).names[0].says).toContain("did not answer. We ask again by ourselves.");
   }, 20_000);
+  it("does not offer once more what led to a mistake", async () => {
+    await ann.run(() => addOwnName("shop", "stats.acme.com")); expect(await read(ann, "domain")).toContain("If the form wants the whole name, that is stats.acme.com.");
+    dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await ann.run(() => checkOwnName("shop", "stats.acme.com"))).toEqual({ ok: true }); const shown = await read(ann, "domain");
+    expect(shown).toContain("Write only stats into the field for the name."); expect(shown).toContain("This is how the record has to look there:"); expect(shown).not.toContain("If the form wants the whole name");
+  });
   it("says that it goes on asking only while it does", async () => {
     try {
       asked.last = { failed: true }; expect(await read(ann, "domain")).toContain("The server does not answer right now. We go on asking.");

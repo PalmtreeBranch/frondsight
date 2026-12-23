@@ -186,8 +186,10 @@ describe("A new name", () => {
     const says = async (records?: Records) => { dns.set("stats.acme.com", records); await tend(site.id, "stats.acme.com", 8_000); return (await view(site))!.says; };
     expect(await says({ a: ["198.51.100.20"] })).toBe(`stats.acme.com leads to 198.51.100.20, and it has to lead to ${GOAL}. If something of yours runs there, remove this name here and take another one. If not, change the record.`);
     expect(await says({ a: ["104.20.23.154"] })).toContain('Set the proxy status of the record to "DNS only".');
-    expect(await says({ cname: `${GOAL}.acme.com` })).toContain(`Put a full stop behind ${GOAL}.`);
-    dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await says()).toContain("Write only stats into the field for the name."); dns.set("stats.acme.com.acme.com");
+    expect(await says({ cname: `${GOAL}.acme.com` })).toContain(`Put a full stop behind ${GOAL}.`); expect(await view(site)).toMatchObject({ wrong: true, records: [{ name: "stats", value: `${GOAL}.` }] });
+    // The one that is there is right, and another one has to go. So there is none to create.
+    expect(await says({ a: [HERE], aaaa: ["2a00:1450::5"] })).toBe("stats.acme.com has an AAAA record as well, which leads to 2a00:1450::5. Browsers go there first. Delete that record."); expect((await view(site))!.records).toEqual([]);
+    dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await says()).toContain("Write only stats into the field for the name."); expect((await view(site))!.records).toMatchObject([{ name: "stats", value: GOAL }]); dns.set("stats.acme.com.acme.com");
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from pki.goog only. Ours come from letsencrypt.org. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "letsencrypt.org; accounturi=https://acme.example.com/acct/1"]] }); expect(await says({ a: [HERE] })).toBe('The CAA records of your domain allow certificates from letsencrypt.org for another account or another kind of check only. Add one more CAA record beside them: 0 issue "letsencrypt.org".');
     expect(caddy.asked).toEqual([]);

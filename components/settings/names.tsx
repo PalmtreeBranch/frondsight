@@ -29,7 +29,7 @@ function Copied({ label, text }: { label: string; text: string }) {
 }
 /** The records of a name, the way the form of a provider asks for them. */
 function Records({ records, wrong, at, stage }: Pick<NameShown, "records" | "wrong" | "at" | "stage">) {
-  const there = at ? "there" : "where your domain is managed", alias = records[0].type === "CNAME", hints = [alias && (at === "Cloudflare" ? 'Set the proxy status to "DNS only".' : !at && 'At Cloudflare, set the proxy status to "DNS only".'), records[0].name !== records[0].whole && `If the form wants the whole name, that is ${records[0].whole}.`].filter(Boolean);
+  const there = at ? "there" : "where your domain is managed", alias = records[0].type === "CNAME", hints = [alias && (at === "Cloudflare" ? 'Set the proxy status to "DNS only".' : !at && 'At Cloudflare, set the proxy status to "DNS only".'), !wrong && records[0].name !== records[0].whole && `If the form wants the whole name, that is ${records[0].whole}.`].filter(Boolean);
   return <div className={styles.records}>
     <p>{stage === "ready" ? "This record has to stay as it is:" : `${at ? `Your domain is managed at ${at}. ` : ""}${wrong || stage === "broken" ? `This is how the record has to look ${there}:` : `Create this record ${there}${alias ? "" : " as well"}:`}`}</p>
     {records.map((record: NameRecord) => <dl key={record.type} className={styles.record}><div><dt>Type</dt><dd><span>{record.type}</span></dd></div><Copied label="Name" text={record.name} /><Copied label={record.type === "CNAME" ? "Target" : "Value"} text={record.value} /></dl>)}
