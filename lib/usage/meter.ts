@@ -111,10 +111,14 @@ export function firstOfAll(): boolean {
 const tallies = new WeakMap<Queryable, Map<string, Full>>();
 /**
  * A transaction that stores for one site, in place of `tx`. What `tally` puts down inside of it counts once it has gone
- * through, so one that fails counts nothing. `together` writes the counts with the transaction, so not even a crash comes
- * between the two. That is for a read of many rows: page views would have to wait for each other.
+ * through, so one that fails counts nothing. `together` is for whoever writes many rows at once, such as a page of a database
+ * or of Stripe. It writes the counts with the transaction, so not even a crash comes between the two, and in one site only one
+ * of these runs at a time: each comes upon the accounts in an order of its own, so two of them would wait for each other in a
+ * circle, page after page. Page views are not written like this. They would have to wait for each other.
  */
-export async function storing<T>(site: Pick<Site, "id" | "workspace_id">, run: (db: Queryable) => Promise<T>, options?: { slow?: boolean; together?: boolean }): Promise<T> {
+export async function storing<T>(site: Pick<Site, "id" | "workspace_id">, work: (db: Queryable) => Promise<T>, options?: { slow?: boolean; together?: boolean }): Promise<T> {
+  // Before anything else, so nobody holds what the others need while waiting for this.
+  const run = options?.together ? async (db: Queryable) => { await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`together:${site.id}`]); return work(db); } : work;
   if (!hosted()) return tx(run, options);
   let days = new Map<string, Full>(), now: [string, Full][] = [];
   const result = await tx(async db => {

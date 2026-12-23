@@ -18,7 +18,7 @@ import { syncSource } from "../sync/run.ts";
 import { storing } from "../usage/meter.ts";
 import { careForWorkspaces } from "../workspace/care.ts";
 import { standing } from "../workspace/standing.ts";
-import { getToKnow, sql, tx } from "./db.ts";
+import { getToKnow, sql } from "./db.ts";
 import { hosted, numberEnv } from "./env.ts";
 import { cameRound, LATE, LOOPS, withLease, type Loop } from "./lease.ts";
 import { applyRules } from "./rules.ts";
@@ -96,7 +96,7 @@ const tell = (about: string, errors: string[]) => { for (const error of errors) 
 /** What every round does for a site after its databases were read. On a hosted install the reports of a customer can be locked, and one with a lot to look through has to stop at some point. */
 async function careFor(site: Site, entry: Entry, forMs?: number) {
   await attempt(entry.errors, () => storing(site, db => settlePlanned(db, site.id), { together: true }));
-  await attempt(entry.errors, () => tx(db => attributeAccounts(db, site.id)));
+  await attempt(entry.errors, () => storing(site, db => attributeAccounts(db, site.id), { together: true }));
   await attempt(entry.errors, async () => {
     if (!(await standing(site.workspace_id)).reports) return;
     await patiently(async () => {

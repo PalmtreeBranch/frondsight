@@ -8,6 +8,7 @@ import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest
 import { LEAD, saveLead } from "../ingest/leads.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
+import { storing } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Place } from "./address.ts";
 import { awaited, explain, locate, openSource, type Reader } from "./connection.ts";
@@ -84,7 +85,7 @@ async function run(sourceId: string, forMs: number): Promise<SyncResult> {
     // Nothing is wrong with what was read when this cannot be answered.
     for (const line of linesOf(mapping)) { const lost = await countLost(reader.read, line).catch(() => 0); if (lost) warnings.add(lostRows(line, lost)); }
     await growth.end();
-    await tx(db => attributeAccounts(db, site.id));
+    await storing(site, db => attributeAccounts(db, site.id), { together: true });
     return await end(undefined, "last_ok_at = now(),");
   } catch (error) {
     if (error instanceof Changed) return { ...news, warnings: [], skipped: true };
