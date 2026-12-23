@@ -34,6 +34,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
 - Reports of a site with a long history are faster when they are filtered by page or event.
 - An alert no longer comes twice for the same account when old events were deleted in between.
+- The documentation can be read in the browser, under `/docs`: by everybody on a service, and on an install of your own by whoever is signed in. It has a search, the lines to copy carry your own address and the id of your site, and every report and address of the API has a page with all its fields and a form that asks for your own numbers. An assistant gets each page as Markdown, and beside [Claude](docs/claude.md) there are steps for ChatGPT, Codex and Cursor. [All chapters](docs/README.md).
+- Help is new in the menu. It says what the open page is for, leads to its chapter, searches the docs, shows what is new, and begins the mail to whoever runs FrondSight for you.
 
 ## 0.2.0, 22 December 2026
 

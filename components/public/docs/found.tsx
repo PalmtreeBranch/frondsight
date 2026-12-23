@@ -21,7 +21,7 @@ export async function FoundPage() {
   const { asked: said, way } = await reading(), asked = said.trim(), few = !asked || mayAsk(await headers()), found = asked && few ? search(asked, 20) : [], out = wayOut("Docs: search");
   return <article className={styles.text}>
     <header><h1>{!asked || !few ? "Search the docs" : <>{found.length ? "Found for" : "Nothing about"} “{asked}”</>}</h1></header>
-    {!asked ? <p>Write a word or a question in the field. What people call it elsewhere works too, such as MRR, cookie banner or goals.</p>
+    {!asked ? <p>Write a word or a question in the field. What people call it elsewhere works too, such as MRR, goals or internal traffic.</p>
       : !few ? <p>That was a lot of searches in a short time. Wait a minute, then load this page again.</p>
       : !found.length ? <p>Try another word, or <a className={ui.link} href={out.href}>{out.label}</a>.</p>
       : <ol className={styles.hits}>{found.map(one => <li key={one.to}><a className={ui.link} href={way(one.to)}>{one.page}{one.heading && <> <span aria-hidden="true">›</span> {one.heading}</>}</a><p><Line line={one.line} /></p></li>)}</ol>}
