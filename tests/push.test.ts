@@ -319,13 +319,13 @@ describe("what the service answers", () => {
     expect((await row(device.id)).failed_since).toBeNull();
   });
   it("is never asked for at an address of somebody else, also when one lies in the table", async () => {
-    const called: string[] = [], { member, browser, device } = await withPhone(), site = await makeSite("s1");
+    const called: string[] = [], { member, browser, device } = await set();
     // Everything outside would arrive here, so nothing but the list can stop it.
     holder.__frondsightOutside = { instead: to => { called.push(to.hostname); return service.url; } };
     for (const host of ["evil.example.com", "fcm.googleapis.com.example.com", "push.apple.com"]) {
       const { keys } = browser.address;
       await sql("update frondsight.push_devices set address_enc = $2, failed_since = null where id = $1", [device.id, encrypt(JSON.stringify({ endpoint: browser.address.endpoint.replace("fcm.googleapis.com", host), ...keys }))]);
-      expect((await tellPhones(site, member.id, words)).state, host).toBe("refused");
+      expect(await tellPhones(site, member.id, words), host).toMatchObject({ state: "refused", why: expect.stringContaining("could not be reached") });
     }
     expect([called, browser.came]).toEqual([[], []]);
   });
