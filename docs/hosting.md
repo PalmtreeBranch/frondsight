@@ -4,6 +4,8 @@ FrondSight is one container and one Postgres, 14 or newer. Idle, the two use abo
 
 Settings go in a file called `.env` next to `docker-compose.yml`. [`.env.example`](../.env.example) lists them all. Run `docker compose up -d` after a change.
 
+This page is for an install of your own, for one team. To offer FrondSight to many customers, read [Running it as a service](service.md).
+
 ## On a server with a domain
 
 Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
@@ -130,17 +132,21 @@ docker compose up -d --build
 
 With a Postgres of your own, add `--no-deps app` to the second line. Tables are updated when the app starts. [What changed](../CHANGELOG.md).
 
+Make a [backup](#back-up) first. An older version does not know the new tables. After the update from 0.2 to this one, 0.2 still takes in visits and shows reports, but it can add no site and connect no app. To go back for good, [restore](#restore-or-move-to-another-server) the backup under the older version.
+
 ## Back up
 
 The database holds everything but one secret, which encrypts what Slack and Stripe need.
 
 ```bash
-docker compose exec db pg_dump -U frondsight -n frondsight -f /tmp/frondsight.sql frondsight
+docker compose exec db pg_dump -U frondsight -n frondsight --exclude-table-data=frondsight.daily_salts -f /tmp/frondsight.sql frondsight
 docker compose cp db:/tmp/frondsight.sql frondsight.sql
 docker compose exec app cat /data/app-secret
 ```
 
 Keep the file and the secret in different places. If you set `APP_SECRET` yourself, that is the secret, and the last line finds no file.
+
+The table `daily_salts` stays out on purpose. With it, whoever has the file could work out [who a visitor was](privacy.md). It is empty after a restore, and the app fills it again.
 
 ## Restore, or move to another server
 
