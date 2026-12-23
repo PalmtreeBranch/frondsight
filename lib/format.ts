@@ -1,4 +1,6 @@
 /** Formatting with a fixed locale and an explicit time zone, so the server and the browser always write the same text. */
+import type { Bucket } from "./query/range.ts";
+
 const whole = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -54,10 +56,11 @@ export function ago(at: When | null, now: number): string {
   return days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : `${Math.floor(days / 30)} months ago`;
 }
 
-/** Labels for a chart point. `at` is already local time, written as YYYY-MM-DDTHH:MM. */
-export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month"): { label: string; long: string } {
+/** What a point of a chart is called, together with where it begins. `at` is already local time, written as YYYY-MM-DDTHH:MM. */
+export const pointLabels = (at: string, bucket: Bucket) => ({ ...namesOf(at, bucket), at });
+function namesOf(at: string, bucket: Bucket): { label: string; long: string } {
   const value = new Date(`${at}Z`), format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(value);
-  if (bucket === "hour") return { label: format({ hour: "2-digit", minute: "2-digit" }), long: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
+  if (bucket === "minute" || bucket === "hour") return { label: format({ hour: "2-digit", minute: "2-digit" }), long: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
   if (bucket === "month") return { label: format({ month: "short" }), long: format({ month: "long", year: "numeric" }) };
   if (bucket === "week") return { label: format({ day: "numeric", month: "short" }), long: `Week of ${format({ day: "numeric", month: "short" })}` };
   return { label: format({ day: "numeric", month: "short" }), long: format({ weekday: "short", day: "numeric", month: "short" }) };

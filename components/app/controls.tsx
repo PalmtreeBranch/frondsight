@@ -1,7 +1,7 @@
 "use client";
-import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, StarIcon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { usePathname } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
@@ -9,12 +9,14 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { headingOf, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
+import { headingOf, isoDate, RANGE_OPTIONS, resolveRange, STARS, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
 import { withTime, type Added } from "@/lib/href.ts";
 import { Panel, pop } from "./panel";
-import { ui } from "./ui";
+import styles from "./period.module.css";
+import { cx, ui } from "./ui";
 import { useQuery, waitsFor } from "./use-query.ts";
-import { useKeep, useNamed, useView } from "./use-view";
+import { useRefresh } from "./use-refresh.ts";
+import { useKeep, useNamed, useStars, useView } from "./use-view";
 
 export { useQuery };
 
@@ -69,20 +71,43 @@ function usePeriod(page: Heading, timezone: string, now: string, search: URLSear
   }, [page, timezone, now, search, pending, range, versus]);
 }
 
+/** All periods. The arrow keys go through them, and a star puts one beside the button. */
+function Periods({ value, closer, onPick }: { value: RangeKey; closer: boolean; onPick: (key: RangeKey) => void }) {
+  const kept = useStars(), stars = kept?.[0] ?? [], grid = useRef<HTMLDivElement>(null), options = RANGE_OPTIONS.filter(({ key }) => closer || key !== "30m"), second = options.findIndex(({ key }) => key === "24h"), columns = [options.slice(0, second), options.slice(second)];
+  const [at, setAt] = useState<RangeKey>(value), here = options.some(({ key }) => key === at) ? at : options[0].key;
+  const onKeyDown = (event: KeyboardEvent) => {
+    const column = columns.findIndex(column => column.some(({ key }) => key === here)), row = columns[column].findIndex(({ key }) => key === here), { length } = columns[column], other = columns[1 - column];
+    const next = event.key === "ArrowDown" ? columns[column][(row + 1) % length] : event.key === "ArrowUp" ? columns[column][(row + length - 1) % length] : event.key === "ArrowLeft" || event.key === "ArrowRight" ? other[Math.min(row, other.length - 1)] : event.key === "Home" ? options[0] : event.key === "End" ? options.at(-1) : null;
+    if (!next) return;
+    event.preventDefault(); setAt(next.key); grid.current?.querySelector<HTMLElement>(`[data-period="${next.key}"]`)?.focus();
+  };
+  return <>
+    <div ref={grid} className={styles.columns} role="group" aria-label="Periods" onKeyDown={onKeyDown}>{columns.map((column, i) => <div key={i}>{column.map(({ key, label }) => { const starred = stars.includes(key); return <div key={key} className={cx(styles.row, kept && styles.starred)}>
+      <button type="button" data-period={key} className={ui.option} aria-pressed={key === value} tabIndex={key === here ? 0 : -1} onFocus={() => setAt(key)} onClick={() => onPick(key)}><span>{label}</span></button>
+      {kept && <button type="button" className={styles.star} aria-pressed={starred} aria-label={`Star ${label}`} title={starred ? "Take it away from beside the button" : stars.length < STARS ? "Put it beside the button" : `${STARS} at most`} disabled={!starred && stars.length >= STARS} tabIndex={key === here ? 0 : -1} onClick={() => kept[1](starred ? stars.filter(star => star !== key) : [...stars, key])}><Icon icon={StarIcon} size={14} /></button>}
+    </div>; })}</div>)}</div>
+    {kept && !stars.length && <p className={ui.hint}>Give the ones you use most a star, and they stand beside the button.</p>}
+  </>;
+}
+
 /**
  * The period of a page. What was filled in for it stands in the address from then on, and what somebody presses is there again
  * the next time. A press is seen here at once, so an arrow can be pressed again and again until the period is the right one.
  */
-export function RangePicker({ page, timezone, now, added }: { /** What the page is about. */ page: Heading; timezone: string; /** The clock of the server. */ now: string; added: Added }) {
-  const { search, set, pending } = useQuery(), { value, label, from, to, versus, earlier, later } = usePeriod(page, timezone, now, search, pending), today = isoDate(new Date(now), timezone), keep = useKeep(), [open, setOpen] = useState(false), [dates, setDates] = useState({ from, to });
+export function RangePicker({ page, timezone, now, added, closer = true }: { /** What the page is about. */ page: Heading; timezone: string; /** The clock of the server. */ now: string; added: Added; /** Whether the last 30 minutes can be chosen. */ closer?: boolean }) {
+  const { search, set, pending } = useQuery(), { value, label, from, to, versus, earlier, later } = usePeriod(page, timezone, now, search, pending), today = isoDate(new Date(now), timezone), keep = useKeep(), stars = useStars()?.[0] ?? [], [open, setOpen] = useState(false), [dates, setDates] = useState({ from, to });
   useNamed(added);
-  const pick = (key: RangeKey) => { setOpen(false); set({ range: key, from: null, to: null }); keep({ range: key }); };
+  // Half an hour is over soon, so the page moves on with the clock.
+  useRefresh(value === "30m" && !pending ? 60_000 : null);
+  const pick = (key: RangeKey) => { setOpen(false); set({ range: key, from: null, to: null }); if (key !== "30m") keep({ range: key }); };
   const beside = (name: string, icon: typeof ArrowLeft01Icon, address: RangeAddress | null) => <Button variant="secondary" size="sm" iconOnly aria-label={name} disabled={!address} onClick={() => address && set({ ...address }, { series: true })}><Icon icon={icon} /></Button>;
-  return <div className={ui.period} role="group" aria-label="Period">{beside("Earlier period", ArrowLeft01Icon, earlier)}<Popover open={open} onOpenChange={next => { setOpen(next); if (next) setDates({ from, to }); }}>
+  return <>
+    {stars.length > 0 && <div className={styles.stars} role="group" aria-label="Periods with a star">{RANGE_OPTIONS.filter(({ key }) => stars.includes(key)).map(({ key, label }) => <Button key={key} variant="ghost" size="sm" aria-label={label} aria-pressed={key === value} onClick={() => pick(key)}>{label.replace(/^Last (?=\d)/, "")}</Button>)}</div>}
+    <div className={ui.period} role="group" aria-label="Period">{beside("Earlier period", ArrowLeft01Icon, earlier)}<Popover open={open} onOpenChange={next => { setOpen(next); if (next) setDates({ from, to }); }}>
     <PopoverTrigger asChild><Button variant="secondary" size="sm" aria-label={`Period: ${label}`} className={pending ? ui.pending : undefined}><Icon icon={Calendar03Icon} />{label}</Button></PopoverTrigger>
     <Panel align="end" aria-label="Choose a period">
       <div className={pop}>
-        <div className={ui.periods}>{RANGE_OPTIONS.map(option => <button key={option.key} type="button" className={ui.option} aria-pressed={option.key === value} onClick={() => pick(option.key)}><span>{option.label}</span>{option.key === value && <Icon icon={Tick02Icon} />}</button>)}</div>
+        <Periods value={value} closer={closer} onPick={pick} />
         <hr className={ui.divider} />
         <form className={ui.form} onSubmit={event => { event.preventDefault(); setOpen(false); set({ range: "custom", from: dates.from, to: dates.to }); }}>
           <div className={ui.dates}>
@@ -94,7 +119,8 @@ export function RangePicker({ page, timezone, now, added }: { /** What the page 
         {value !== "all" && <><hr className={ui.divider} /><Select label="Compare with" value={versus} onValueChange={next => { const other = next === "before" ? null : next as "year" | "none"; set({ versus: other }); keep({ versus: other }); }} options={Object.entries(VERSUS).map(([key, name]) => ({ value: key, label: name }))} /></>}
       </div>
     </Panel>
-  </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>;
+    </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>
+  </>;
 }
 
 interface Choice { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string; /** Where it is kept for the next time: as what a table is split by, as its order, or as the event that is counted. */ keep?: { tabs: string } | { sorts: string } | "goal" }

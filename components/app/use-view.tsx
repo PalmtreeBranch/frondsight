@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { named, type Added } from "@/lib/href.ts";
+import type { RangeKey } from "@/lib/query/range.ts";
 import type { View, ViewChange } from "@/lib/remember.ts";
 import { onItsWay } from "./use-query.ts";
 
@@ -56,6 +57,13 @@ export function useView<Name extends Plain>(name: Name): [View[Name] | null | un
 export function useViewOf(kind: "tabs" | "sorts", table: string): [string | null | undefined, (value: string | null) => void] {
   const keepIt = useKeep();
   return [useChosen(view => view[kind]?.[table]), useCallback(value => keepIt({ [kind]: { [table]: value } }), [keepIt, kind, table])];
+}
+
+const NONE: RangeKey[] = [];
+/** The periods that somebody has given a star. Null where nothing is kept, as on a shared page. */
+export function useStars(): [RangeKey[], (stars: RangeKey[]) => void] | null {
+  const inside = useContext(Site) !== null, keepIt = useKeep(), stars = useChosen(view => view.stars), choose = useCallback((next: RangeKey[]) => keepIt({ stars: next.length ? next : null }), [keepIt]);
+  return inside ? [stars ?? NONE, choose] : null;
 }
 
 /** Writes into the address what the page filled in, so that a copied link shows the same to everybody. The server is not asked again. */

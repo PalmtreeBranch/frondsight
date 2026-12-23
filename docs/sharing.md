@@ -13,7 +13,7 @@ A link shows the overview of one site to people without an account, such as inve
 
 Visitors, visits, page views, bounce rate and visit time, with what came of the visits, such as leads and signups. Below the chart stand ten rows each for channels, pages, countries, devices and events.
 
-What fewer than three visitors share is left out of these lists, because it could tell something about one of them. The page never shows single visits, accounts, users, properties, notes or who is on the site right now.
+What fewer than three visitors share is left out of these lists, because it could tell something about one of them. The page never shows single visits, accounts, users, properties, notes or who is on the site right now, and nothing closer than by the hour.
 
 Paths of pages and names of events stand there as they are. If a path on your site says something that strangers should not read, do not share the site, or leave that path out of tracking first.
 

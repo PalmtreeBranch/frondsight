@@ -183,6 +183,8 @@
 .tooltip[data-side="right"] { transform: translateX(12px); }
 .tooltip[data-side="left"] { transform: translateX(calc(-100% - 12px)); }
 .tooltipDate { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
+.tooltipHint { display: none; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
+@media (hover: hover) { .tooltipHint { display: block; } }
 .tooltipRow { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); white-space: nowrap; }
 .tooltipRow b { margin-left: auto; padding-left: 12px; color: var(--foreground); font-weight: 500; }
 .tooltipDelta { color: var(--danger); font-size: var(--v2-text-caption, 12px); }

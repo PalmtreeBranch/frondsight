@@ -59,7 +59,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 
-`range` is `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `12m`, `week`, `month`, `year` or `all`, or give `from` and `to` as days. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `hour`, `day` and `month` work the same way. Ask for a report that does not exist, and the answer lists all of them with their settings.
+`range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. Or give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is the first that does not count. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `minute` (up to three hours), `hour` (up to two weeks), `day` and `month` work the same way. Ask for a report that does not exist, and the answer lists all of them with their settings.
 
 ### Filters
 

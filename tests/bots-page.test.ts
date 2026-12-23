@@ -43,6 +43,12 @@ describe("the page Bots", () => {
     const { ann } = await start(); await came("chatgpt-user", "/read", 3); await insert("events", { site_id: "s1", name: "$pageview", source: "browser", path: "/unread", ts: new Date(Date.now() - 7_200_000) });
     expect(words(await ann.show(BotsPage, { site: "s1" }))).not.toContain("Never read"); await came("ccbot", "/old", 1, { ago: 24 * 9 }); expect(words(await ann.show(BotsPage, { site: "s1" }))).toMatch(/Never read by search or answers .* \/unread 1/);
   });
+  it("shows whole hours when somebody asks for less, and says so", async () => {
+    const { ann } = await start(), now = new Date(), hour = (back: number) => new Date(Math.floor(now.getTime() / 3_600_000 - back) * 3_600_000).toISOString(); await came("gptbot", "/", 20, { ago: 3 }); await came("gptbot", "/", 7, { ago: 4 });
+    const at = (minutes: number) => new Date(Date.parse(hour(3)) + minutes * 60_000).toISOString(), some = words(await ann.show(BotsPage, { site: "s1" }, { from: at(20), to: at(40) })); expect(some).toMatch(/Bots are counted by the hour, so this is \d{4}-\d{2}-\d{2}, \d{2}:00 to .*\d{2}:00 \./); expect(some).toMatch(/Pages fetched 20 /);
+    expect(words(await ann.show(BotsPage, { site: "s1" }, { from: hour(4), to: hour(2) }))).not.toContain("counted by the hour"); expect(words(await ann.show(BotsPage, { site: "s1" }, { range: "30m" }))).toContain("counted by the hour");
+    const site = (await siteById("s1"))!; expect(await reportByName("get_bots")!.run(site, { from: at(20), to: at(40) })).toMatchObject({ totals: { fetches: 20 }, period: { from: hour(3), to: hour(2) } });
+  });
   it("answers the same for Claude", async () => {
     await start(); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/llms.txt", 5, { status: 404 }); await came("ccbot", "/", 7, { proof: "failed" }); const site = (await siteById("s1"))!, ask = (name: string, args = {}) => reportByName(name)!.run(site, args) as Promise<any>;
     expect(await ask("get_bots")).toMatchObject({ connected: true, unconfirmed: 7, totals: { fetches: 45 }, companies: [{ company: "OpenAI", fetches: 45, bots: [{ id: "chatgpt-user", class: "answer" }, { id: "gptbot", shareWithError: 1 }] }] });

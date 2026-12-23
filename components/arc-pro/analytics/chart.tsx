@@ -143,15 +143,16 @@ function barPaths(bars: ChartBars, width: number) {
 
 /**
  * The main chart: an area for the current period and a dashed line for the earlier one, which `before` names. Hover or arrow keys inspect a
- * day; dragging across the plot (or Shift with the arrows, then Enter) selects days to zoom into. The line is dotted from
+ * point; dragging across the plot (or Shift with the arrows, then Enter) selects some to zoom into, and a double click (or Enter
+ * alone) opens the one, where `opens` says so. The line is dotted from
  * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
  * needs a second axis, and `about` says in words what the two make together at a point.
  */
-export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom, opens, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** What a double click does, when it does anything. */ opens?: string; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
-  const dragging = useRef(false);
+  const dragging = useRef(false), began = useRef(0);
   const plotRef = useRef<HTMLDivElement>(null);
   const descId = useId();
   const [plotWidth, setPlotWidth] = useState(800);
@@ -189,7 +190,7 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
     if (event.button !== 0) return;
     const i = indexAt(event.clientX);
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragging.current = true;
+    dragging.current = true; began.current = event.clientX;
     setDrag({ from: i, to: i });
     setActive(i);
   };
@@ -198,15 +199,17 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
     setActive(i);
     if (dragging.current) setDrag(current => current && { ...current, to: i });
   };
-  const onUp = () => {
+  const onUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragging.current) return;
     dragging.current = false;
-    if (drag && Math.abs(drag.to - drag.from) >= 2) { onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setActive(null); }
+    // Two points that lie far apart are meant as well. Close together it may have been a hand that shook.
+    if (drag && (Math.abs(drag.to - drag.from) >= 2 || (drag.to !== drag.from && Math.abs(event.clientX - began.current) >= 24))) { onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setActive(null); }
     setDrag(null);
   };
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const last = points.length - 1;
-    if (event.key === "Enter" && drag && Math.abs(drag.to - drag.from) >= 2) { event.preventDefault(); onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setDrag(null); return; }
+    if (event.key === "Enter" && drag && drag.to !== drag.from) { event.preventDefault(); onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setDrag(null); return; }
+    if (event.key === "Enter" && opens && active !== null) { event.preventDefault(); onZoom(active, active); return; }
     if (event.key === "Escape" && (drag || active !== null)) { event.preventDefault(); event.stopPropagation(); setDrag(null); setActive(null); return; }
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -235,9 +238,10 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
       {band && <div className={styles.yBars}>{band.ticks.map(tick => <span key={tick.value} style={{ top: `${tick.top}%` }}>{bars!.axis(tick.value)}</span>)}</div>}
     </div>
     <div ref={plotRef} className={styles.chartArea} tabIndex={0} role="img" aria-describedby={descId}
-      aria-label={`${metric.label}${bars ? ` and ${bars.label.toLowerCase()}` : ""} over time. Arrow keys inspect a point; hold Shift to select a range, then Enter to zoom.`}
-      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+      aria-label={`${metric.label}${bars ? ` and ${bars.label.toLowerCase()}` : ""} over time. Arrow keys inspect a point${opens ? " and Enter opens it" : ""}; hold Shift to select a range, then Enter to zoom.`}
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { dragging.current = false; setDrag(null); }}
       onPointerLeave={event => { if (event.pointerType === "mouse" && !dragging.current) setActive(null); }}
+      onDoubleClick={event => { if (opens) { const i = indexAt(event.clientX); setActive(null); onZoom(i, i); } }}
       onKeyDown={onKey} onBlur={() => { setActive(null); setDrag(null); }}>
       <div className={styles.linePlot}>
         <div className={styles.grid} aria-hidden="true">{chart.scale.ticks.map(t => <span key={t} />)}</div>
@@ -275,6 +279,7 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
           {bar && split.length !== 1 && <span className={styles.tooltipRow}>{split.length ? <i className={styles.barSwatch} data-part="none" /> : <i className={styles.barSwatch} data-part={0} />}{bars!.label}<b>{bars!.format(bar.total)}</b></span>}
           {barWas !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} data-mark="" />{before}<b>{bars!.format(barWas)}</b></span>}
           {more && <span className={styles.tooltipDate}>{more}</span>}
+          {opens && <span className={styles.tooltipHint}>{opens}</span>}
         </div>
       </>}
       <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more ? `. ${more}` : ""}` : ""}</span>

@@ -4,7 +4,7 @@ import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, UNKNOWN, type Model } from "./attribution-math.ts";
 import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type Kind } from "./filters.ts";
 import { asNumber, eventPersonSql, personSql, visitorsOf, visitorsPer } from "./people.ts";
-import { isoDate, type Range } from "./range.ts";
+import { byTheClock, isoDate, type Range } from "./range.ts";
 
 /**
  * Where signups and money came from.
@@ -245,10 +245,10 @@ export function share(person: Person | undefined, path: Step[], model: Model, na
   credit(path, model).forEach((weight, i) => { if (weight && path[i].inside) add(path[i].values[0] ?? UNKNOWN, weight); });
 }
 
-/** What was spent in the range, per value. A row that covers more days than the range counts for its part of them. */
+/** What was spent in the range, per value. A row that covers more days than the range counts for its part of them, and of a part of a day nobody knows it. */
 export async function spendIn(site: Site, range: Range, by: MoneyBy, filters: Filters = {}): Promise<Map<string, number> | null> {
   const known: string[] = ["channel", "service", "utm_source", "utm_campaign"] satisfies Dimension[];
-  if (!known.includes(by) || testsOf(filters).some(({ key }) => !known.includes(key))) return null;
+  if (byTheClock(range) || !known.includes(by) || testsOf(filters).some(({ key }) => !known.includes(key))) return null;
   const params = new Params(), siteId = params.add(site.id), first = params.add(isoDate(range.from, site.timezone)), last = params.add(isoDate(new Date(range.to.getTime() - 1000), site.timezone));
   const tests = testsOf(filters).map(item => ` and ${rowPasses(params, "c", { ...item, key: item.key as Dimension }, "cost")}`).join("");
   const rows = await ask<{ value: string | null; amount: number }>(site.id,

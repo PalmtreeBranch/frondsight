@@ -44,6 +44,13 @@ describe("a link to the numbers of a site", () => {
     expect(await nobody.run(() => generateMetadata({ params: Promise.resolve({ id }) }))).toMatchObject({ title: "Acme shop", robots: { index: false } });
   });
 
+  it("never comes closer than an hour, or single people could be picked out of it", async () => {
+    const id = await make(), day = at(30).toISOString().slice(0, 10), heading = async (query: Record<string, string>) => /aria-label="Period: ([^"]*)"/.exec(String(await see(id, nobody, query)))?.[1];
+    expect(await heading({ range: "30m" })).toBe("Last 24 hours"); expect(await heading({ from: `${day}T10:00Z`, to: `${day}T10:05Z`, per: "minute" })).toBe(day); expect(await heading({ range: "3m" })).toBe("Last 3 months");
+    // And the chart does not know where its first hour begins, so no part of it can be opened.
+    const shown = String(await see(id, nobody, { from: day, to: day })); expect(shown).not.toContain("Enter opens it"); expect(String(await see(id, nobody, { range: "7d" }))).toContain("Enter opens it");
+  });
+
   it("keeps amounts out of what is sent, unless they were chosen", async () => {
     const site = (await siteById("s1"))!, range = await periodOf(site, { range: "30d" }), ask = (shows: string[]) => sharedOverview(site, range, shareView(shows), "x");
     const plain = JSON.stringify(await ask(["web"])), all = JSON.stringify(await ask(["web", "money"]));

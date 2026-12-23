@@ -33,10 +33,10 @@ describe("how somebody left a site", () => {
     expect(await left()).toEqual({ range: "12m", tabs: { where: "x", pages: "x", devices: "x", sources: "x" } }); expect(await raw()).toMatchObject({ order: ["s1"], last: "s1" });
   });
   it("takes nothing but what has the right form", async () => {
-    const nonsense = { range: "custom", per: "constructor", versus: "before", renewals: true, stars: ["7d", "7d", "nope", 5, "24h", "30d", "90d", "12m", "all"], figure: "", aim: 7, goal: "x".repeat(81), compare: "yes", tabs: { "": "a", where: "b", "with space": "c", pages: 3, __proto__: "d", devices: "e\u0000" }, sorts: [], at: 9e9, more: { of: "it" } };
-    await keepView(ann.id, "s1", nonsense); expect(await left()).toEqual({ stars: ["7d", "24h", "30d", "90d", "12m"], tabs: { where: "b" } });
+    const nonsense = { range: "custom", per: "constructor", versus: "before", renewals: true, stars: ["7d", "7d", "nope", 5, "30m", "30d", "90d", "12m", "all"], figure: "", aim: 7, goal: "x".repeat(81), compare: "yes", tabs: { "": "a", where: "b", "with space": "c", pages: 3, __proto__: "d", devices: "e\u0000" }, sorts: [], at: 9e9, more: { of: "it" } };
+    await keepView(ann.id, "s1", nonsense); expect(await left()).toEqual({ stars: ["7d", "30m", "30d", "90d", "12m"], tabs: { where: "b" } });
     for (const prefs of [{ "view:s1": 5 }, { "view:s1": [] }, { "view:s1": null }, { "view:s1": { tabs: "x", stars: "y", sorts: { a: {} } } }]) expect(viewOf(prefs, "s1")).toEqual({});
-    for (const range of ["custom", "30m", "constructor", "", null, 30]) expect(viewOf({ "view:s1": { range } }, "s1"), String(range)).toEqual({});
+    for (const range of ["custom", "30m", "constructor", "", null, 30]) expect(viewOf({ "view:s1": { range } }, "s1"), String(range)).toEqual({}); expect(viewOf({ "view:s1": { per: "minute" } }, "s1")).toEqual({});
     for (const change of [null, "x", 5, []]) expect(merged({ range: "7d" }, change)).toEqual({ range: "7d" });
   });
   it("stays small: what was chosen last finds room, and the 25 sites that changed last stay", async () => {

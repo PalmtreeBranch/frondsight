@@ -1,7 +1,7 @@
 import { keepWithin } from "./auth/prefs.ts";
 import { tx } from "./core/db.ts";
 import { said, type Added } from "./href.ts";
-import { BUCKETS, RANGE_OPTIONS, type Bucket, type RangeKey } from "./query/range.ts";
+import { BUCKETS, RANGE_OPTIONS, STARS, type Bucket, type RangeKey } from "./query/range.ts";
 
 /**
  * How somebody left a site: the period, how charts are cut, which tab of a card is open, how each table is sorted. It is kept
@@ -26,7 +26,7 @@ export interface View {
 export type ViewChange = { [Name in Exclude<keyof View, "tabs" | "sorts">]?: View[Name] | null } & { tabs?: Record<string, string | null>; sorts?: Record<string, string | null> };
 
 /** In bytes for one site, and how many sites of one person. The ones that changed last stay. */
-const MOST = 600, SITES = 25, STARS = 5;
+const MOST = 600, SITES = 25;
 const PREFIX = "view:";
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
@@ -38,7 +38,7 @@ const period = (value: unknown) => RANGE_OPTIONS.find(({ key }) => key === value
 function tidy(value: unknown): View {
   const given = record(value), stars = Array.isArray(given.stars) ? [...new Set(given.stars.flatMap(star => period(star) ?? []))].slice(0, STARS) : [];
   const view: View = {
-    range: period(given.range), per: typeof given.per === "string" && Object.hasOwn(BUCKETS, given.per) ? given.per as Bucket : undefined, versus: given.versus === "year" || given.versus === "none" ? given.versus : undefined, renewals: given.renewals === "without" ? "without" : undefined,
+    range: given.range === "30m" ? undefined : period(given.range), per: typeof given.per === "string" && given.per !== "minute" && Object.hasOwn(BUCKETS, given.per) ? given.per as Bucket : undefined, versus: given.versus === "year" || given.versus === "none" ? given.versus : undefined, renewals: given.renewals === "without" ? "without" : undefined,
     stars: stars.length ? stars : undefined, figure: word(given.figure), aim: word(given.aim), goal: word(given.goal), compare: given.compare === true ? true : undefined, tabs: words(given.tabs), sorts: words(given.sorts),
   };
   return Object.fromEntries(Object.entries(view).filter(([, item]) => item !== undefined));

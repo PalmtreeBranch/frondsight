@@ -27,7 +27,7 @@ import { CLASSES } from "../bots/data.ts";
 import { idsOf, wordsIn } from "../bots/groups.ts";
 import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
 import { periodOf } from "../query/period.ts";
-import { before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
+import { before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, wholeHours, type Range } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention, type Period } from "../query/retention.ts";
@@ -57,27 +57,30 @@ export interface Report {
 }
 
 const RANGE = {
-  range: { type: "string", enum: RANGE_OPTIONS.map(option => option.key), description: "Period, in the site's time zone. Default 30d. week, month and year have begun and go until now, 24h is the hour that goes on and the 23 before it, and all is everything there is. Ignored when from and to are given." },
-  from: { type: "string", description: "First day, YYYY-MM-DD. Use together with to." },
-  to: { type: "string", description: "Last day, YYYY-MM-DD, included." },
+  range: { type: "string", enum: RANGE_OPTIONS.map(option => option.key), description: "Period, in the site's time zone. Default 30d. week, month and year have begun and go until now, 3m, 6m and 12m are so many calendar months with the one that goes on, 24h is the hour that goes on and the 23 before it, 30m is the minute that goes on and the 29 before it, and all is everything there is. Ignored when from and to are given." },
+  from: { type: "string", description: "First day, YYYY-MM-DD, or a moment with its time zone, such as 2026-12-01T09:00:00Z. Use together with to." },
+  to: { type: "string", description: "Last day, YYYY-MM-DD, included, or the moment where the period is over." },
 };
 /** What an assistant can do nothing with: the picture that goes with a made-up name. */
 const plain = <T extends LivePerson>({ look: _, ...visit }: T) => visit;
 const NO_VISITS = "This site does not show visits one by one. An admin can switch that on in Settings.";
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
-const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
+const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period. minute goes up to three hours, and hour up to two weeks." } };
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
 async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
   const { range, from, to, per, versus } = args;
   if (range && !RANGE_OPTIONS.some(option => option.key === range)) throw new Error(`range must be one of ${RANGE_OPTIONS.map(option => option.key).join(", ")}. For other periods, give from and to.`);
-  if (!from !== !to) throw new Error("Give both from and to, as YYYY-MM-DD.");
+  if (!from !== !to) throw new Error("Give both from and to, as YYYY-MM-DD or as moments.");
+  for (const end of [from, to]) if (typeof end === "string" && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(end)) throw new Error("Write the time with its zone, such as 2026-12-01T09:00:00Z or 2026-12-01T09:00:00+01:00.");
   if (per && !Object.hasOwn(BUCKETS, per)) throw new Error(`per must be one of ${Object.keys(BUCKETS).join(", ")}.`);
   if (versus && !Object.hasOwn(VERSUS, versus)) throw new Error(`versus must be one of ${Object.keys(VERSUS).join(", ")}.`);
   const found = await periodOf(site, { range, from, to, per, versus });
-  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, with from first.");
+  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, or moments such as 2026-12-01T09:00:00Z, with from first.");
   if (per && found.bucket !== per) throw new Error(`This period cannot be cut into one entry per ${per}, only per ${found.buckets.join(" or per ")}.`);
   return found;
 }
+/** Fetches of bots are counted by the hour, so the answer is about the whole hours that the period lies in, and says so in `period`. */
+const byHour = async (site: Site, args: Record<string, any>) => wholeHours(await rangeOf(site, args), site.timezone);
 const said = (range: Range) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: range.versus === "none" ? null : { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 /** Figures of the period it is compared with. Without one they are left out, because zeros would say that nothing happened then. */
 const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
@@ -363,9 +366,9 @@ const every: Report[] = [
   },
   {
     name: "get_bots", title: "Bots", input: object({ ...BOTS, ...COMPARED }), everybody: "Bots are not visitors. Use class and bot.",
-    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. connected is false when the server of the site does not report visits of bots yet.",
+    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. connected is false when the server of the site does not report visits of bots yet. Fetches are counted by the hour.",
     async run(site, args) {
-      const range = await rangeOf(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]);
+      const range = await byHour(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]);
       const figures = (sums: BotSums) => ({ fetches: sums.fetches, shareWithError: errorShare(sums) });
       return tidy({
         connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact,
@@ -379,7 +382,7 @@ const every: Report[] = [
     name: "get_bot_pages", title: "Pages that bots read", input: object({ ...BOTS, page: { type: "string", description: "A path such as /llms.txt, a pattern such as /blog/*, or a part of a path." }, missing: { type: "boolean", description: "Only what bots asked for and did not find (404 and 410)." }, limit: { type: "integer", minimum: 1, maximum: 100 }, ...COMPARED }), everybody: "Bots are not visitors. Use class, bot and page.",
     description: "The pages and files that bots fetched, the most fetched first, with which bots came and what the server answered. files says who reads robots.txt, llms.txt, sitemaps and Markdown. neverRead lists pages that people opened in the period and that no assistant or search engine has ever fetched.",
     async run(site, args) {
-      const range = await rangeOf(site, args), filters: BotFilters = { ...botsOf(args), ...(args.page ? { page: String(args.page) } : {}) }, [{ pages, of }, files, never] = await Promise.all([botPages(site, range, filters, { missed: args.missing === true, limit: limitOf(args.limit, 50, 100) }), botFiles(site, range, filters), neverFetched(site, range, ["class:answer", "class:search"], { limit: 20 })]);
+      const range = await byHour(site, args), filters: BotFilters = { ...botsOf(args), ...(args.page ? { page: String(args.page) } : {}) }, [{ pages, of }, files, never] = await Promise.all([botPages(site, range, filters, { missed: args.missing === true, limit: limitOf(args.limit, 50, 100) }), botFiles(site, range, filters), neverFetched(site, range, ["class:answer", "class:search"], { limit: 20 })]);
       return tidy({ period: said(range), pages: pages.map(page => ({ path: page.path || "(other pages)", fetches: page.fetches, ...held(range, { before: page.before }), bots: page.bots.slice(0, 10).map(bot => bot.name), answers: page.statuses.filter(item => item.status) })), pagesInAll: of, files: files.map(file => ({ file: file.name, fetches: file.fetches, bots: file.bots.slice(0, 10).map(bot => bot.name) })), neverRead: never.pages.map(({ path, views }) => ({ path, views })), open: linkTo(site, "/bots") });
     },
   },

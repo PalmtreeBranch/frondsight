@@ -23,12 +23,24 @@ A segment is a set of filters with a name, such as "Customers in the Nordics". S
 
 Whoever may only look can use segments. Making and changing them takes an admin or an editor.
 
+## Periods
+
+The button with the calendar chooses the period of a report, and the arrows beside it go to the one before and after.
+
+- **Last 30 minutes** shows each minute and renews itself.
+- **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
+- A star puts a period beside the button, up to five of them.
+- Drag across a chart to look at a part of it. A double click opens one month, one day or one hour. Up to three hours are drawn minute by minute. **Reset period** leads back.
+- An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
+
+Some things are not known by the minute. Bots are counted by the hour and searches at Google by the day, so there the report shows the whole hour or day and says so. What ads cost is known by the day too, and is left out when a period begins or ends within one.
+
 ## What a site remembers
 
 You find a site as you left it: the period, the steps of the chart, what the period is compared with, the figure on the chart and what the lists count, the open tab and the order of each list and table. It is kept for you alone, for each site, and comes along to your other devices.
 
 - A link counts for more. It always names its period, so whoever opens yours sees what you saw, and it changes nothing that is remembered for them.
-- Filters are not remembered, nor are days that you chose yourself. A forgotten filter would show too little without anybody noticing. Save them as a segment, and they are one press away.
+- Filters are not remembered, nor are the last 30 minutes and days that you chose yourself. A forgotten filter would show too little without anybody noticing. Save them as a segment, and they are one press away.
 - Choose the usual again, such as "Last 30 days", and it stays that way.
 
 ## What you can filter by

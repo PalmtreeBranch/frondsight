@@ -7,7 +7,7 @@ import { countryOfZone } from "../lib/places/names.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
 import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { before, beside, localMidnight, resolveRange, slotsOf } from "../lib/query/range.ts";
+import { before, beside, byTheClock, chartPeriod, farther, localMidnight, namesPeriod, RANGE_OPTIONS, resolveRange, slotsOf, wholeDays, wholeHours } from "../lib/query/range.ts";
 import { narrow } from "../lib/narrow.ts";
 import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
@@ -174,6 +174,56 @@ describe("ranges", () => {
     expect(go({}, -1, 1)).toEqual({ range: "30d", from: null, to: null });
     for (const range of ["today", "24h", "week", "month", "year", "7d", "30d", "12m"]) expect(go({ range }, 1), range).toBeNull();
     expect([go({ range: "all" }, -1), go({ range: "all" }, 1)]).toEqual([null, null]);
+  });
+  it("shows the last 30 minutes minute by minute, and months from the first of one", () => {
+    const now = "2026-12-23T09:00:40Z", half = resolveRange({ range: "30m" }, zone, new Date(now)), slots = slotsOf(half, zone);
+    expect(spans({ range: "30m" }, now)).toEqual(["2026-12-23 09:31 > 2026-12-23 10:00", "2026-12-23 09:01 > 2026-12-23 09:30"]);
+    expect([half.bucket, half.buckets, slots.length, slots[0].at, slots.at(-1)!.at, byTheClock(half)]).toEqual(["minute", ["minute"], 30, "2026-12-23T09:31", "2026-12-23T10:00", true]);
+    expect(spans({ range: "30m", versus: "year" }, now)[1]).toBe("2025-12-23 09:31 > 2025-12-23 10:00");
+    expect(spans({ range: "3m" }, now)).toEqual(["2026-10-01 00:00 > 2026-12-23 10:00", "2026-07-01 00:00 > 2026-09-22 11:00"]);
+    expect(spans({ range: "6m" }, now)).toEqual(["2026-07-01 00:00 > 2026-12-23 10:00", "2026-01-01 00:00 > 2026-06-25 12:00"]);
+    expect(RANGE_OPTIONS.filter(({ key }) => byTheClock(resolveRange({ range: key }, zone, new Date(now)))).map(({ key }) => key)).toEqual(["30m"]);
+  });
+  it("opens a stretch by the clock, up to three hours of it by the minute", () => {
+    const now = "2026-12-23T09:00:00Z", at = (from: string, to: string, more = {}) => resolveRange({ from, to, ...more }, zone, new Date(now));
+    expect(spans({ from: "2026-12-10T13:00:00Z", to: "2026-12-10T14:00:00Z" }, now)).toEqual(["2026-12-10 14:00 > 2026-12-10 15:00", "2026-12-10 13:00 > 2026-12-10 14:00"]);
+    expect(spans({ from: "2026-12-10T13:00:00Z", to: "2026-12-10T14:00:00Z", versus: "year" }, now)[1]).toBe("2025-12-10 14:00 > 2025-12-10 15:00");
+    // From one hour to the same hour is held against the days before, also where the clocks change in between.
+    expect(spans({ from: "2026-10-25T09:00:00+01:00", to: "2026-10-26T09:00:00+01:00" }, now)).toEqual(["2026-10-25 09:00 > 2026-10-26 09:00", "2026-10-24 09:00 > 2026-10-25 09:00"]);
+    // One that goes on is held against as much of the hour before.
+    expect(spans({ from: "2026-12-23T09:40:00+01:00", to: "2026-12-23T10:40:00+01:00" }, now)).toEqual(["2026-12-23 09:40 > 2026-12-23 10:00", "2026-12-23 08:40 > 2026-12-23 09:00"]);
+    expect([at("2026-12-10T13:00Z", "2026-12-10T16:00Z"), at("2026-12-10T13:00Z", "2026-12-10T16:00Z", { per: "hour" }), at("2026-12-10T13:00Z", "2026-12-10T16:01Z"), at("2026-12-10T13:00Z", "2026-12-10T16:01Z", { per: "minute" }), at("2026-12-10", "2026-12-10", { per: "minute" })].map(range => range.bucket)).toEqual(["minute", "hour", "hour", "hour", "hour"]);
+    expect([at("2026-12-10T13:00Z", "2026-12-10T14:30Z").label, at("2026-12-10T21:00Z", "2026-12-11T02:00Z").label]).toEqual(["2026-12-10, 14:00 to 15:30", "2026-12-10, 22:00 to 2026-12-11, 03:00"]);
+    // Whole days are whole days, however they are written, and a plus sign that became a space still is one.
+    expect([at("2026-12-09T23:00Z", "2026-12-10T23:00Z").label, at("2026-11-01T00:00:00 01:00", "2026-12-01T00:00:00 01:00").label, byTheClock(at("2026-12-09T23:00Z", "2026-12-10T23:00Z"))]).toEqual(["2026-12-10", "November 2026", false]);
+    // A time without a zone could mean two moments, and one that ends before it begins none.
+    for (const [from, to] of [["2026-12-10T13:00", "2026-12-10T14:00"], ["2026-12-10T14:00Z", "2026-12-10T13:00Z"], ["2026-13-10T14:00Z", "2026-13-10T15:00Z"], ["2026-12-10T14:00Z", ""], ["2026-12-10T14:00Z; drop", "2026-12-10T15:00Z"]]) expect(at(from, to).key, from).toBe("30d");
+    expect([["2026-12-10T13:00Z", "2026-12-10"], ["2026-12-10T13:00", "2026-12-10"]].map(([from, to]) => namesPeriod({ from, to }))).toEqual([true, false]);
+  });
+  it("goes from one stretch of the clock to the next, and back to the last 30 minutes", () => {
+    const now = new Date("2026-12-23T09:00:40Z"), step = (input: object, direction: -1 | 1) => beside(resolveRange(input, zone, now), direction, zone, now);
+    expect(step({ range: "30m" }, -1)).toEqual({ range: "custom", from: "2026-12-23T08:01Z", to: "2026-12-23T08:31Z" }); expect(step({ range: "30m" }, 1)).toBeNull();
+    expect(step({ from: "2026-12-23T08:01Z", to: "2026-12-23T08:31Z" }, 1)).toEqual({ range: "30m", from: null, to: null });
+    // Two minutes later that is still the way back.
+    expect(beside(resolveRange({ from: "2026-12-23T08:01Z", to: "2026-12-23T08:31Z" }, zone, new Date("2026-12-23T09:03:10Z")), 1, zone, new Date("2026-12-23T09:03:10Z"))).toMatchObject({ range: "30m" });
+    expect(step({ from: "2026-12-10T13:00Z", to: "2026-12-10T14:00Z" }, -1)).toEqual({ range: "custom", from: "2026-12-10T12:00Z", to: "2026-12-10T13:00Z" });
+    expect(step({ from: "2026-12-23T08:00Z", to: "2026-12-23T09:00Z" }, 1)).toEqual({ range: "custom", from: "2026-12-23T09:00Z", to: "2026-12-23T10:00Z" });
+    expect(step({ from: "2026-12-23T09:00Z", to: "2026-12-23T10:00Z" }, 1)).toBeNull();
+    // From nine to nine stays from nine to nine when the clocks change.
+    expect(step({ from: "2026-10-24T09:00:00+02:00", to: "2026-10-25T09:00:00+01:00" }, -1)).toEqual({ range: "custom", from: "2026-10-23T07:00Z", to: "2026-10-24T07:00Z" });
+  });
+  it("widens a stretch for what is counted by the hour or by the day, and leaves days alone", () => {
+    const now = new Date("2026-12-23T09:10:40Z"), at = (input: object) => resolveRange(input, zone, now), hours = (input: object) => { const range = wholeHours(at(input), zone, now); return `${local(range.from)} > ${local(range.to)} ${range.bucket}`; };
+    expect(hours({ range: "30m" })).toBe("2026-12-23 09:00 > 2026-12-23 10:10 hour"); expect(hours({ from: "2026-12-10T13:20Z", to: "2026-12-10T14:00Z" })).toBe("2026-12-10 14:00 > 2026-12-10 15:00 hour");
+    expect(wholeDays(at({ range: "30m", versus: "none" }), zone, now)).toMatchObject({ label: "2026-12-23", versus: "none" }); expect(wholeDays(at({ from: "2026-12-10T21:00Z", to: "2026-12-11T02:00Z" }), zone, now).label).toBe("2026-12-10 to 2026-12-11");
+    for (const input of [{ range: "7d" }, { range: "24h" }, { from: "2026-12-01", to: "2026-12-05" }]) { const range = at(input); expect(wholeHours(range, zone, now)).toBe(range); expect(wholeDays(range, zone, now)).toBe(range); }
+    const whole = at({ from: "2026-12-10T13:00Z", to: "2026-12-10T15:00Z" }); expect(wholeHours(whole, zone, now)).toBe(whole);
+    // Nobody who only has a link gets as close as a minute.
+    expect([farther({ range: "30m" }), farther({ range: "custom", from: "2026-12-10T13:20Z", to: "2026-12-10T13:25Z", per: "minute" }), farther({ range: "7d", per: "hour" })]).toEqual([{ range: "24h" }, { range: "custom", from: "2026-12-10", to: "2026-12-10", per: null }, { range: "7d", per: "hour" }]);
+  });
+  it("tells a chart where its first point begins when that can be opened", () => {
+    const now = new Date("2026-12-23T09:10:40Z"), start = (input: object) => { const { start, renews } = chartPeriod(resolveRange(input, zone, now), zone); return [start && new Date(start).toISOString(), renews]; };
+    expect(start({ range: "today" })).toEqual(["2026-12-22T23:00:00.000Z", undefined]); expect(start({ range: "30m" })).toEqual(["2026-12-23T08:41:00.000Z", true]); expect(start({ range: "30d" })).toEqual([undefined, undefined]);
   });
   it("accepts custom dates and ignores nonsense", () => {
     expect(resolveRange({ from: "2026-11-01", to: "2026-11-30" }, "UTC", new Date("2026-12-22T09:00:00Z")).to.toISOString()).toBe("2026-12-01T00:00:00.000Z");

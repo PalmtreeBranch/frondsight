@@ -28,7 +28,7 @@ const PLACE = {
  */
 export function kindFor(filters: Filters, per: Bucket, list?: ListKey): Kind | null {
   const kinds = new Set(testsOf(filters).map(({ key }) => PLACE[key]?.[0]));
-  if (per === "hour" || kinds.has("page") || kinds.has("event")) return null;
+  if (per === "minute" || per === "hour" || kinds.has("page") || kinds.has("event")) return null;
   if (list) kinds.add(PLACE[list]?.[0]);
   return kinds.size > 1 || kinds.has(undefined) ? null : [...kinds][0] ?? "all";
 }

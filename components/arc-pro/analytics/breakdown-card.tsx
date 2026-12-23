@@ -55,11 +55,11 @@ export function BreakdownCard({ first, ...card }: CardProps & { first: Coming<Li
   return <Suspense fallback={<Waiting {...card} address={first.address} />}><Listed {...card} first={first} /></Suspense>;
 }
 function Waiting({ address, ...card }: CardProps & { address: string }) { usePart(true, address); return <Card {...card} />; }
-function Listed({ first, ...card }: CardProps & { first: Coming<ListRow[]> }) { const [came, coming] = useComing(first); return <Card {...card} came={came} coming={coming} />; }
+function Listed({ first, ...card }: CardProps & { first: Coming<ListRow[]> }) { const [came, coming] = useComing(first); return <Card {...card} came={came} coming={coming} page={first.come} />; }
 
 interface CardProps { siteId: string; /** What its tab and its order are kept under. */ name: string; title: string; tabs: BreakdownTab[]; /** The tab whose list the page brings. */ by: BreakdownKey; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean; /** What the page filled in for its address. */ added?: Added }
 /** The card without a list, with the one that came, or while the next is `coming` with the one from before. */
-function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, empty, results = [], aim = null, currency = "EUR", map = false, added = {} }: CardProps & { came?: Came<ListRow[]>; coming?: boolean }) {
+function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, empty, results = [], aim = null, currency = "EUR", map = false, added = {}, page }: CardProps & { came?: Came<ListRow[]>; coming?: boolean; /** Another one with every answer of the server, also when it was asked for the same once more. */ page?: unknown }) {
   const search = useSearchParams(), { pending } = useQuery(), [kept, keepTab] = useViewOf("tabs", name), [order, setOrder] = useViewOf("sorts", name), chosen = kept === null ? tabs[0].key : tabs.find(({ key }) => key === kept)?.key ?? brings, [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), [result] = useAim(results, aim), byResult = order?.replace(UP, "") === RESULT;
   const [loaded, setLoaded] = useState<List>({ id: "" }), [all, setAll] = useState<List>({ id: "" });
   // Which result is shown changes nothing about the numbers, so it asks for nothing.
@@ -74,7 +74,7 @@ function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, emp
     const waits = new AbortController(), { signal } = waits;
     read(need, signal).then(rows => { if (!signal.aborted) setLoaded({ id: `${need} ${id}`, rows }); }, () => { if (!signal.aborted) setLoaded({ id: `${need} ${id}`, failed: true }); });
     return () => waits.abort();
-  }, [id, own, need]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, own, need, page]); // eslint-disable-line react-hooks/exhaustive-deps
   // What stood there for this tab stays until the next is there. The page brings another tab when that one was open the last time.
   const [stood, setStood] = useState<{ by: BreakdownKey; mapped: boolean; rows: ListRow[] }>(), before = stood?.by === tab && stood.mapped === mapped ? stood.rows : undefined;
   const state: List = own ? (loaded.id === `${need} ${id}` ? loaded : { id, rows: before ?? (tab === brings && !coming ? came?.list : undefined), old: true }) : coming || came?.left ? { id, rows: before, old: true } : { id, rows: came?.list, said: came?.said }, sorted = byResult && result;
