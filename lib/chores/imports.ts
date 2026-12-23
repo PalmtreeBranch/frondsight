@@ -1,10 +1,13 @@
-import { canReach, notify } from "../alerts/notify.ts";
-import { publicUrl } from "../core/env.ts";
+import { tellSite } from "../alerts/tell.ts";
+import { placesFor, waysOf } from "../alerts/where.ts";
+import { tx } from "../core/db.ts";
 import { importChore } from "../history/chore.ts";
+import { runSoon } from "./soon.ts";
 
-/** Reads the history of other tools with a key, makes the last sums of what a page has sent, and deletes what was taken back. When a mail does not go out, the import is asked again later and tells then. */
-export const imports = importChore(async (site, _key, { subject, lines: [first, ...more], go }) => {
-  if (!(await canReach(site))) return;
-  const base = publicUrl();
-  await notify(site, { subject, intro: first, lines: more.map(text => ({ text })), ...(base ? { link: { label: "Open the imports", url: `${base}/${encodeURIComponent(site.id)}/${go}` } } : {}) });
+/** Reads the history of other tools with a key, makes the last sums of what a page has sent, and deletes what was taken back. Where nobody gets messages there is nobody to tell, and the page of the imports says it. */
+export const imports = importChore(async (site, key, { subject, lines, go }) => {
+  const ways = await waysOf(site);
+  if (!placesFor(ways).places.length) return;
+  await tx(db => tellSite(db, site, ways, { kind: "import", key, about: { type: "message", path: `/${encodeURIComponent(site.id)}/${go}`, message: { subject, intro: lines.join("\n"), lines: [] } }, label: "Open the imports" }));
+  await runSoon("messages", null);
 });

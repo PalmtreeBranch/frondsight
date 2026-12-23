@@ -1,6 +1,6 @@
 # Send events from your server
 
-Create a write key under **Settings → Tracking**. It can send events and erase accounts, so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
+Create a write key under **Settings → Tracking**. It can send events, erase accounts and [change alerts](alerts.md#from-a-program), so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
 
 ## JavaScript
 

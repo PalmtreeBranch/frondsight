@@ -1,4 +1,3 @@
-import { createServer, type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
@@ -9,11 +8,10 @@ import { accept, decline, invitationsFor, invite as inviteTo, inviteAgain, join,
 import { DEAD } from "../lib/accounts/links.ts";
 import { changePlace, leave as leaveNow, peopleOf, removePerson, rename, wayIn } from "../lib/accounts/people.ts";
 import { askToSignUp, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
-import { chosenReaders, notify, nowhere, readers } from "../lib/alerts/notify.ts";
-import { setStop, stopLink, stopOf } from "../lib/alerts/stops.ts";
+import { chosenReaders, readers } from "../lib/alerts/notify.ts";
 import { workspacesFor, type Role } from "../lib/auth/rights.ts";
 import { pool, tx } from "../lib/core/db.ts";
-import { encrypt, hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
+import { hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { homeWorkspace, NOT_OFFERED } from "../lib/workspace/workspaces.ts";
@@ -486,10 +484,9 @@ describe("the people of a workspace", () => {
 });
 
 describe("messages about a site", () => {
-  const message = { subject: "Fewer visits than usual", intro: "What happened on the site.", lines: [{ text: "42 visits" }] };
   /** A workspace with a few people, and a site whose messages go to all of them. */
   const watched = async (names: string[], extra: Record<string, unknown> = {}) => { const { workspace, boss } = await team(); for (const name of names) await person(`${name}@example.com`, "viewer", workspace); return { workspace, boss, site: await makeSite("s1", { workspace_id: workspace, name: "Shop", alert_emails: ["boss", ...names].map(name => `${name}@example.com`), ...extra }) }; };
-  it("go to those who were chosen among the people of the workspace, and to each alone", async () => {
+  it("go to those who were chosen among the people of the workspace", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"], { name: "evil.example" }), out = await person("out@example.com", "admin", await workspaceIn("active", { name: "Other" })), [, lena, sam] = await peopleOf(workspace);
     // Whoever is not inside cannot be chosen, whatever the form sends.
     const chosen = await tx(db => chosenReaders(db, site, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
@@ -497,14 +494,6 @@ describe("messages about a site", () => {
     // Even one who got on the list some other way gets nothing.
     const list = { ...site, alert_emails: [...chosen, "out@example.com", "stranger@example.com"] };
     expect(await readers(list)).toEqual([{ id: boss.id, email: "boss@example.com", on: true }, { id: lena.id, email: "lena@example.com", on: true }, { id: sam.id, email: "sam@example.com", on: false }]);
-    expect(await notify(list, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.to]).sort()).toEqual(chosen.map(address => [[address], address]));
-    for (const { to, headers: named, text, html } of box.letters) {
-      expect(JSON.stringify([named, text, html])).not.toContain(chosen.find(address => address !== to[0]));
-      expect(text).toContain("42 visits"); expect(text).toContain("You can take it off in your account (https://stats.example.com/account).");
-      // The name of a site is what a customer typed: text, and no link.
-      expect(text.replaceAll("\u200c", "")).toContain("You get this because your address is on the list for messages about evil.example."); expect(text + html).not.toContain("evil.example");
-    }
   });
   it("stop for somebody who leaves while the list is being saved", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"]), [, lena, sam] = await peopleOf(workspace), row = `frondsight.workspaces where id = '${workspace}'`, list = async () => (await siteById("s1", true))!.alert_emails;
@@ -516,48 +505,6 @@ describe("messages about a site", () => {
     await sql("update frondsight.sites set alert_emails = '{}'");
     expect(await whileItWaits(() => deleteAccount(sam.id, PASSWORD), row, "update frondsight.sites set alert_emails = array['boss@example.com', 'sam@example.com']")).toBe("done");
     expect(await list()).toEqual(["boss@example.com"]);
-  });
-  it("reach the others when one address is turned away, and count as sent when one of them was reached", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { site } = await watched(["a", "b", "c", "d", "e", "f"]);
-    box.refuse = address => /^[a-e]@/.test(address);
-    expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => letter.to[0]).sort()).toEqual(["boss@example.com", "f@example.com"]);
-    box.refuse = () => true;
-    await expect(notify(site, message)).rejects.toThrow(/^The mail could not be sent$/);
-    expect(await sql("select key from frondsight.operator_notes")).toEqual([{ key: "mail refused" }]);
-  });
-  it("do not wait for a mail server once for everybody, and still go to Slack", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    let tried = 0;
-    const dead = createServer(socket => { tried++; socket.destroy(); }), { site } = await watched([..."abcdefghijk"]);
-    await new Promise<void>(resolve => dead.listen(0, "127.0.0.1", resolve));
-    try {
-      service({ SMTP_URL: `smtp://127.0.0.1:${(dead.address() as AddressInfo).port}` });
-      await expect(notify(site, message)).rejects.toThrow(/^The mail could not be sent$/);
-      expect(tried).toBe(5);
-      const slack = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok")), both = { ...site, slack_webhook_enc: encrypt("https://hooks.slack.com/services/a/b/c") };
-      expect(await notify(both, message)).toEqual({ sent: ["Slack"] });
-      slack.mockResolvedValue(new Response("no", { status: 404 }));
-      await expect(notify(both, message)).rejects.toThrow(/^Slack answered 404; The mail could not be sent$/);
-    } finally { dead.close(); }
-  });
-  it("are counted by whoever gets them, for all sites of a workspace together", async () => {
-    const { workspace, site } = await watched(["lena"]), second = await makeSite("s2", { workspace_id: workspace, alert_emails: ["boss@example.com"] });
-    limits.alertMail.allow(workspace, 499);
-    await expect(notify(site, message)).rejects.toThrow(/^This workspace has sent as many messages by mail as it can in a day$/);
-    expect(box.letters).toEqual([]);
-    expect(await notify(second, message)).toEqual({ sent: ["email"] });
-    await expect(notify(second, message)).rejects.toThrow("as many messages by mail");
-  });
-  it("say what is missing in words for a customer, who has no server to look after", async () => {
-    const { site } = await watched([]), all = (over: object) => ({ ...site, ...over });
-    await expect(notify(all({ alert_emails: [] }), message)).rejects.toThrow(/^No Slack webhook is set up, and nobody is chosen to get these messages by mail\.$/);
-    await expect(notify(all({ alert_emails: ["gone@example.com"] }), message)).rejects.toThrow(/^Nobody who was chosen for these messages is in this workspace any more\. Choose somebody else in the settings of the site\.$/);
-    service({ SMTP_URL: undefined });
-    await expect(notify(site, message)).rejects.toThrow(/^Mail cannot be sent right now\. Try again later, or write to support@example\.com\.$/);
-    const unreadable = all({ alert_emails: [], slack_webhook_enc: Buffer.from("not ours") });
-    expect(nowhere(unreadable as never)).toBe("The saved Slack webhook cannot be read any more. Paste it again.");
   });
 });
 
@@ -581,22 +528,5 @@ describe("an install for one team", () => {
     expect(await sql("select email from frondsight.members")).toEqual([{ email: "boss@example.com" }]);
     // The list of addresses is written by hand there, and can hold anybody. Somebody who was taken out still gets nothing more.
     expect((await siteById("s1"))!.alert_emails).toEqual(["somebody@example.com"]);
-  });
-  it("sends its messages to every address on the list, and says what the server lacks", async () => {
-    const site = await makeSite("s1", { name: "Shop", alert_emails: ["jo@example.com", "team@example.com"] }), message = { subject: "Fewer visits", intro: "What happened.", lines: [] };
-    limits.alertMail.allow(site.workspace_id, 500);
-    expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.to, letter.text.trimEnd()])).toEqual(["jo@example.com", "team@example.com"].map(address => [[address], address, `What happened.\n\n\n--\nStop these mails: ${stopLink("s1", "alerts", address)}`]));
-    await setStop(stopOf("s1", "alerts", "team@example.com"), true); box.letters.length = 0;
-    expect(await notify(site, message)).toEqual({ sent: ["email"] }); expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com"]]);
-    await setStop(stopOf("s1", "alerts", "jo@example.com"), true); box.letters.length = 0;
-    expect(await notify(site, message)).toEqual({ sent: [] }); expect(box.letters).toEqual([]);
-    expect(await notify(site, message, "weekly")).toEqual({ sent: ["email"] }); await sql("delete from frondsight.mail_stops");
-    box.refuse = () => true;
-    await expect(notify(site, message)).rejects.toThrow(/^Email: .+/);
-    service({ HOSTED: undefined, SMTP_URL: undefined });
-    await expect(notify(site, message)).rejects.toThrow(/^Email needs SMTP_URL and MAIL_FROM on the server\.$/);
-    await expect(notify({ ...site, alert_emails: [] }, message)).rejects.toThrow(/^No Slack webhook or email address is set up\.$/);
-    expect(nowhere({ ...site, slack_webhook_enc: Buffer.from("not ours") } as never)).toBe("The saved Slack webhook cannot be read any more, because APP_SECRET is not the one it was saved with. Paste the webhook again.");
   });
 });

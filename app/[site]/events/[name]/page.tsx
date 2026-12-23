@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
-import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
+import { EventAlert } from "@/components/app/event/alert";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { can } from "@/lib/auth/roles.ts";
@@ -18,7 +17,7 @@ import { fromAddress, openPage, rangeProps, text, timeOf, type Search } from "@/
 import { propKeys } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventReport, latestEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
-import { known, knownProps } from "@/lib/query/known.ts";
+import { knownProps } from "@/lib/query/known.ts";
 import { chartPeriod } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; name: string }>;
@@ -33,7 +32,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
-  const [split, accounts, latest, names] = await Promise.all([splitEvent(site, range, name, by, who), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name), can(member.role, "manage") ? known(site.id) : null]);
+  const [split, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who), who === "account" ? eventAccounts(site, range, name, 10) : [], latestEvents(site, range, name)]);
   const { numbers } = split, amount = (value: number) => decimal(value), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
@@ -41,8 +40,8 @@ export default async function EventPage({ params, searchParams }: { params: Para
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />
       <LinkButton variant="secondary" href={withQuery(`/${site.id}/journeys`, period, { unit: who === "account" ? "account" : null, show: "events", start: name })}>See what follows</LinkButton>
-      {names && <LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, period, { start: name })}>Make a funnel</LinkButton>}
-      {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
+      {can(member.role, "manage") && <LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, period, { start: name })}>Make a funnel</LinkButton>}
+      <EventAlert site={site} role={member.role} name={name} /></>}>
     <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />
     {!totals.count ? <p className={ui.hint}>It did not happen in this period. Choose a longer one to see more.</p> : <>

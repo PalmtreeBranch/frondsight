@@ -3,12 +3,14 @@ import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { onlyOutside, OutsideProblem, publicAddresses } from "../core/outside.ts";
 import { decrypt, encrypt } from "../core/secret.ts";
+import { forgetSite, type Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { cleanName } from "../ingest/privacy.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { standing } from "../workspace/standing.ts";
 import { nextTry } from "./outcome.ts";
-import { readHook, sendChat, sendOwn, type Address, type Kind, type Sent } from "./send.ts";
+import type { Kind } from "./kinds.ts";
+import { readHook, sendChat, sendOwn, type Address, type Sent } from "./send.ts";
 import type { Note } from "./shapes.ts";
 
 /**
@@ -18,13 +20,14 @@ import type { Note } from "./shapes.ts";
 export interface Hook {
   id: string; name: string; kind: Kind; /** All that is shown of the address. */ host: string; enabled: boolean;
   /** It took a message at least once. Before that it gets nothing but tests, so nobody can have us call a stranger all day. */ works: boolean;
+  /** A program of one's own that also hears which account was erased, so it can do the same. */ erased: boolean;
   lastAt: Date | null; failingSince: Date | null; /** What went wrong the last time, in our words. */ error: string | null; createdAt: Date;
   /** Who put the address there. Empty when their account is gone. */ madeBy: string | null;
 }
 /** Who does it. On an install of one's own only an admin may name an address inside the own network. */
 export interface By { id: string; admin: boolean }
 
-interface Row { id: string; site_id: string; name: string; url_enc: string; secret_enc: string; enabled: boolean; failing_since: Date | null; last_at: Date | null; last_error: string | null; created_by: string | null; created_at: Date }
+interface Row { id: string; site_id: string; name: string; url_enc: string; secret_enc: string; enabled: boolean; erased: boolean; failing_since: Date | null; last_at: Date | null; last_error: string | null; created_by: string | null; created_at: Date }
 const ask = async <T>(db: Queryable, text: string, values: unknown[]) => (await db.query(text, values)).rows as T[];
 /** Behind the address stands whether an admin vouched for it. An address has no spaces. */
 const open = (row: Pick<Row, "url_enc">) => { const [url, inside] = (decrypt(row.url_enc) ?? "").split(" "); return { url, inside: inside === "inside" }; };
@@ -33,7 +36,7 @@ function shape(row: Row): Hook {
   let to: Address | undefined;
   const { url } = open(row);
   try { to = readHook(url); } catch { /* It says so below. */ }
-  return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at, madeBy: row.created_by };
+  return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, erased: row.erased, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at, madeBy: row.created_by };
 }
 /** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they are in the workspace. */
 export const listHooks = async (siteId: string): Promise<(Hook & { maker: string | null })[]> => (await sql<Row & { maker: string | null }>(`select h.*, m.email as maker from frondsight.hooks h join frondsight.sites s on s.id = h.site_id
@@ -73,8 +76,11 @@ export async function addHook(siteId: string, by: By, given: { name?: unknown; a
   return { hook: shape(row), ...(to.kind === "own" ? { secret } : {}) };
 }
 const missing = () => new Error("This address is no longer on the list. Reload the page.");
+/** The id of the webhook that a site was given before there was a list. It is saved with the site, and can be tested and removed like the others. */
+export const SLACK = "slack";
+export async function sendBefore(stored: string, note: Note): Promise<Sent> { const webhook = decrypt(stored); return webhook ? sendChat(webhook, note) : { state: "refused", why: "The saved Slack webhook cannot be read any more. Remove it, and add it again." }; }
 /** Another name or address, or on and off. A new address has to take a test first, and one that becomes a program of one's own gets a new secret. */
-export async function changeHook(siteId: string, id: string, by: By, change: { name?: unknown; address?: unknown; enabled?: boolean }): Promise<{ hook: Hook; secret?: string }> {
+export async function changeHook(siteId: string, id: string, by: By, change: { name?: unknown; address?: unknown; enabled?: boolean; erased?: boolean }): Promise<{ hook: Hook; secret?: string }> {
   if (!isUuid(id)) throw missing();
   const name = change.name === undefined ? null : cleanName(change.name), to = change.address === undefined ? null : await allowed(change.address, by);
   if (change.name !== undefined && !name) throw new Error("Give the address a name. An email address or a phone number is none.");
@@ -82,10 +88,10 @@ export async function changeHook(siteId: string, id: string, by: By, change: { n
     if (to) await room(siteId, to.url, db, id);
     const [row] = await ask<Row>(db, "select * from frondsight.hooks where site_id = $1 and id = $2 for update", [siteId, id]);
     if (!row) throw missing();
-    const other = to && open(row).url !== to.url, secret = other && to.kind === "own" && shape(row).kind !== "own" ? newSecret() : null, on = change.enabled ?? (other ? true : null);
-    const [now] = await ask<Row>(db, `update frondsight.hooks set name = coalesce($3, name), url_enc = coalesce($4, url_enc), secret_enc = coalesce($5, secret_enc), enabled = coalesce($6, enabled), last_at = case when $7 then null else last_at end, created_by = case when $7 then $8::uuid else created_by end,
+    const other = to && open(row).url !== to.url, own = (to ?? shape(row)).kind === "own", secret = other && own && shape(row).kind !== "own" ? newSecret() : null, on = change.enabled ?? (other ? true : null);
+    const [now] = await ask<Row>(db, `update frondsight.hooks set name = coalesce($3, name), url_enc = coalesce($4, url_enc), secret_enc = coalesce($5, secret_enc), enabled = coalesce($6, enabled), last_at = case when $7 then null else last_at end, created_by = case when $7 then $8::uuid else created_by end, erased = $9,
         failing_since = case when $7 or ($6 and not enabled) then null else failing_since end, last_error = case when $7 or ($6 and not enabled) then null else last_error end where site_id = $1 and id = $2 returning *`,
-      [siteId, id, name, to ? to.stored : null, secret && encrypt(secret), on, Boolean(other), by.id]);
+      [siteId, id, name, to ? to.stored : null, secret && encrypt(secret), on, Boolean(other), by.id, own && (change.erased ?? row.erased)]);
     return { hook: shape(now), ...(secret ? { secret } : {}) };
   });
 }
@@ -100,7 +106,10 @@ export async function renewSecret(siteId: string, id: string, now = Date.now()):
     return secret;
   });
 }
-export async function removeHook(siteId: string, id: string): Promise<void> { if (isUuid(id)) await sql("delete from frondsight.hooks where site_id = $1 and id = $2", [siteId, id]); }
+export async function removeHook(siteId: string, id: string): Promise<void> {
+  if (id === SLACK) { await sql("update frondsight.sites set slack_webhook_enc = null where id = $1", [siteId]); forgetSite(siteId); }
+  else if (isUuid(id)) await sql("delete from frondsight.hooks where site_id = $1 and id = $2", [siteId, id]);
+}
 
 /** One message. `id` stays the same for each try, so the other side can tell what it has already. */
 export interface Delivery { id: string; /** Such as `alert.payment`. */ type: string; /** When it happened, not when it is sent. */ at: Date; /** What is known, by its names: account, amount, currency, plan. Only a program of one's own gets it. */ about?: Record<string, unknown> }
@@ -117,14 +126,14 @@ async function send(row: Row, site: { id: string; name: string }, note: Note | u
 
 export interface Tested { ok: boolean; /** What the other side answered, when it did. */ status?: number; /** How long it took. */ ms: number; /** What to show. */ text: string }
 /** Sends a test and says what came of it, for the page where the address stands. */
-export async function testHook(site: { id: string; name: string; workspace_id: string }, id: string): Promise<Tested> {
-  const row = isUuid(id) ? await one<Row>("select * from frondsight.hooks where site_id = $1 and id = $2", [site.id, id]) : undefined;
-  if (!row) throw missing();
+export async function testHook(site: Pick<Site, "id" | "name" | "workspace_id"> & { slack_webhook_enc?: string | null }, id: string): Promise<Tested> {
+  const before = id === SLACK ? site.slack_webhook_enc : null, row = isUuid(id) ? await one<Row>("select * from frondsight.hooks where site_id = $1 and id = $2", [site.id, id]) : undefined;
+  if (!row && !before) throw missing();
   if (!limits.connect.allow(limitKey(site))) throw new Error("That was a lot of tests. Wait a minute, then try again.");
-  const { kind, host } = shape(row), started = performance.now(), note: Note = { subject: `Messages from FrondSight about ${site.name}`, intro: "This is a test. Whatever you choose to hear about arrives here from now on.", lines: [] };
-  const sent = await send(row, site, note, { id: `test_${randomBytes(12).toString("hex")}`, type: "hook.test", at: new Date() }), ms = Math.round(performance.now() - started), ok = sent.state === "sent";
-  if (ok) await sql("update frondsight.hooks set last_at = now(), failing_since = null, last_error = null where id = $1 and url_enc = $2", [id, row.url_enc]);
-  else await sql("update frondsight.hooks set last_error = $3 where id = $1 and url_enc = $2", [id, row.url_enc, sent.why]);
+  const { kind, host } = row ? shape(row) : { kind: "slack" as const, host: "" }, started = performance.now(), note: Note = { subject: `Messages from FrondSight about ${site.name}`, intro: "This is a test. Whatever you choose to hear about arrives here from now on.", lines: [] };
+  const sent: Sent = row ? await send(row, site, note, { id: `test_${randomBytes(12).toString("hex")}`, type: "hook.test", at: new Date() }) : await sendBefore(before!, note), ms = Math.round(performance.now() - started), ok = sent.state === "sent";
+  if (row && ok) await sql("update frondsight.hooks set last_at = now(), failing_since = null, last_error = null where id = $1 and url_enc = $2", [id, row.url_enc]);
+  else if (row) await sql("update frondsight.hooks set last_error = $3 where id = $1 and url_enc = $2", [id, row.url_enc, sent.state === "sent" ? null : sent.why]);
   const took = { slack: "Slack took the test. Look into the channel.", discord: "Discord took the test. Look into the channel.", teams: "Teams took the test. Look into the channel: only there you see whether the workflow posted it.", own: `${host} took the test.` };
   return { ok, ...(sent.status ? { status: sent.status } : {}), ms, text: sent.state === "sent" ? took[kind] : sent.why };
 }

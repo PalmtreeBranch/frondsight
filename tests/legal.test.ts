@@ -255,16 +255,17 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   notes: ["dpa", "Notes: What somebody of yours writes about a day, with a link if they like", "id site_id day at kind body link key source_id made_by member_id hidden created_at link_id word"],
   seen_hosts: ["dpa", "Which sites have sent you visitors, so that a new one can be told", "site_id host first_day"],
   imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
-  alert_firings: ["dpa", "Alerts: Which rule went off, when, and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
+  alert_firings: ["dpa", "Alerts: Which rule went off, when and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
   signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
   // What we know about our own customers and their people.
-  sent: ["dpa", "The words of a message to a channel, a program or a device, until it has arrived", "id site_id rule_id kind key place account_id event_id about at delivered_at attempts try_at last_error"],
+  sent: ["dpa", "what the message said and where it went. The words are deleted after 30 days", "id site_id rule_id rule kind key place account_id event_id events about at delivered_at attempts try_at last_error"],
   push_devices: ["privacy", "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message", "id member_id endpoint_hash address_enc name short created_at ok_at failed_since"],
   mail_stops: ["privacy", "When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind", "site_id kind address_hash at"],
+  mornings: ["privacy", "at what hour and about which sites you want the numbers of the day before", "member_id hour timezone sites way next_at sent_at last_error"],
   shares: ["privacy", "which links to the numbers of a site you made", "id site_id kind name shows settings password_hash expires_at created_by created_at seen_at views"],
-  hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at"],
+  hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at erased"],
   members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since prefs"],
   workspace_members: ["privacy", "your workspaces with your role and your sites in each and since when", "workspace_id member_id role only_sites created_at"],
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash expires_at made_with created_at last_used_at created_by rights sites"],
@@ -275,7 +276,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites"],
+  sites: ["privacy", "whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
@@ -286,7 +287,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons skipped source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons skipped source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
@@ -391,6 +392,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("050ad248cb9cb94498dab3e681fd0b381fbe693c7baac85aa797004b947572e4");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f3f85901d503902311a222f64c3a159ba30b368564a364e189442de68f97943b");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

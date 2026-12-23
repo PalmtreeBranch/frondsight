@@ -4,11 +4,10 @@ import { notFound } from "next/navigation";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
-import { Button } from "@/components/arc/button/button";
-import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { LinkButton } from "@/components/app/link-button";
 import { Part } from "@/components/app/part";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { can } from "@/lib/auth/roles.ts";
@@ -23,7 +22,6 @@ import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
 import { getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
-import { known } from "@/lib/query/known.ts";
 import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
 
 type Params = Promise<{ site: string; id: string }>;
@@ -37,7 +35,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** An alert for whoever stops at this step from now on. It watches accounts, so it needs both steps to be about one. */
-function stuckRule(funnel: Funnel, step: number): RuleDraft {
+function stuckRule(funnel: Funnel, step: number) {
   const [{ label: _, ...after }, { label: __, ...until }] = [funnel.steps[step], funnel.steps[step + 1]];
   return { name: `Stopped after "${stepLabel(funnel.steps[step]).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
 }
@@ -81,7 +79,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const names: Names = funnel.entity === "account" ? { one: site.account_noun, many: plural(site.account_noun) } : funnel.entity === "user" ? { one: "user", many: "users" } : { one: "visitor", many: "visitors" }, noun = (n: number) => (n === 1 ? names.one : names.many);
   const watchable = editable && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
-  const [stopped, events] = await Promise.all([owned && lost[step] ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
+  const stopped = owned && lost[step] ? await stoppedAt(site, funnel, progress, step, now, LISTED) : [];
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: withQuery(`/${site.id}/funnels`, timeOf(query), {}), label: "Funnels" }}
@@ -101,7 +99,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
 
     {entered > 0 && <div id="stopped"><Section title={`Stopped after "${steps[step].label}"`} hint={lost[step] ? `${count(lost[step])} ${noun(lost[step])} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
       action={lost[step] > 0 && <div className={ui.row}>{owned && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}
-        {events && <RuleDialog siteId={site.id} known={events} noun={site.account_noun} nouns={plural(site.account_noun)} draft={stuckRule(funnel, step)}><Button variant="secondary" size="sm">Tell me when this happens</Button></RuleDialog>}</div>}>
+        {watchable && <LinkButton variant="secondary" href={withQuery(`/${site.id}/alerts/new`, {}, { draft: JSON.stringify(stuckRule(funnel, step)) })}>Tell me when this happens</LinkButton>}</div>}>
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
         {owned && <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>

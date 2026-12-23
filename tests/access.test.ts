@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import * as ads from "../app/actions/ads.ts";
+import * as alerts from "../app/actions/alerts.ts";
 import * as apps from "../app/actions/apps.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
@@ -60,7 +61,7 @@ async function fill(id: string, workspace: string, email: string) {
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
     paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
-    funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }),
+    funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }), sent: await of("sent", { kind: "quiet", key: "x", place: "none", rule: `Quiet at ${id}`, try_at: null, about: { type: "alert.accounts", path: `/${id}`, accounts: ["acme"], words: { subject: `Said at ${id}`, body: "x", ready: true } } }),
   };
 }
 async function service() {
@@ -103,7 +104,7 @@ const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark:
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
   saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
-  setExcluded: site => sites.setExcluded(site, "acme", true), previewRule: site => sites.previewRule(site, quiet), saveRule: (site, of) => sites.saveRule(site, quiet, of.rule), toggleRule: (site, of) => sites.toggleRule(site, of.rule, false), deleteRule: (site, of) => sites.deleteRule(site, of.rule),
+  setExcluded: site => sites.setExcluded(site, "acme", true), saveRule: (site, of) => alerts.saveRule(site, quiet, of.rule), toggleRule: (site, of) => alerts.toggleRule(site, of.rule, false), deleteRule: (site, of) => alerts.deleteRule(site, of.rule), testRule: site => alerts.testRule(site, quiet), sendAgain: (site, of) => alerts.sendAgain(site, Number(of.sent)),
   createKey: site => sites.createKey(site, "Taken", "read"), deleteKey: (site, of) => sites.deleteKey(site, of.key),
   lookAtSource: (site, of) => sources.lookAtSource(site, of.source, "SOURCE_MAIN_URL"), testSource: site => sources.testSource(site, input), saveSource: (site, of) => sources.saveSource(site, of.source, input), syncNow: (site, of) => sources.syncNow(site, of.source), toggleSource: (site, of) => sources.toggleSource(site, of.source, false), deleteSource: (site, of) => sources.deleteSource(site, of.source, true),
   linkStripe: site => payments.linkStripe(site, form({ key: "rk_live_short" })), askStripe: site => payments.askStripe(site), saveStripe: site => payments.saveStripe(site, form({ secret: "whsec_taken" })), unlinkStripe: site => payments.unlinkStripe(site),
@@ -126,8 +127,8 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
 };
 /** What each of them needs. Whoever adds an action decides it here once more. */
 const NEEDS: Record<Right, string[]> = {
-  read: ["previewRule"], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
-  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions"],
+  read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
+  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions"],
   share: ["lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
@@ -140,16 +141,15 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
     const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
     for (const name of Object.keys(ACTIONS)) {
       expect(await call(pat, name, "ours", ours), name).toEqual(refused(noSite));
       expect(await call(bob, name, "ours", ours), name).toEqual(refused(noSite)); expect(await call(bob, name, "none", ours), name).toEqual(refused(noSite));
-      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); if (name !== "previewRule") expect(await call(vic, name, "ours", ours), name).toEqual(only(neededFor(name)));
+      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); expect(await call(vic, name, "ours", ours), name).toEqual(only(neededFor(name)));
     }
-    expect(await call(vic, "previewRule", "ours", ours)).toMatchObject({ ok: true });
     expect(await everything(ours)).toEqual(before);
   });
   it("goes as far as the role of an editor, who deletes nothing for good, takes no rows along and ends no key", async () => {
@@ -184,8 +184,8 @@ describe("an action about a site", () => {
     for (const name of Object.keys(ACTIONS)) { const said = await call(pat, name, "beside", ours); expect({ ...(await everything(ours)), usage: before.usage }, name).toEqual(before); if (!can("editor", neededFor(name))) expect(said, name).toEqual(only(neededFor(name))); else expect(said.error ?? "", name).not.toMatch(/^Only |This site no longer/); }
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
-    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, key: ours.workspace, source: ours.workspace, link: ours.workspace };
-    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
+    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace };
+    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
   });
   it("is not upset by nonsense where an id belongs", async () => {
     const before = await everything(ours);
@@ -202,7 +202,7 @@ describe("an action about a site", () => {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
       // Who may not do it at all reads that first.
-      expect(await call(vic, name, "ours", ours), name).toEqual(["removeSite", "deleteSite"].includes(name) ? refused(noSite) : name === "previewRule" ? refused(/^The trial/) : only(neededFor(name)));
+      expect(await call(vic, name, "ours", ours), name).toEqual(["removeSite", "deleteSite"].includes(name) ? refused(noSite) : only(neededFor(name)));
       if (name === "removeSite") await reopenSite("ours");
     }
   });
@@ -263,7 +263,7 @@ describe("a page", () => {
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
       const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       // A page that is not for their role says so, and leads on. Every other one is there.
-      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
+      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
       for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
   });
@@ -288,8 +288,8 @@ describe("a page", () => {
     // To show that all of it is there: whoever is in for every site reads who wrote the note.
     expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
     for (const me of ["cleo", "pam"] as const) {
-      for (const name of files) { const shown = await see(who[me], name, "ours", ours); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(named(shown).filter(name => name !== me), `${me} at ${name}`).toEqual([]); }
-      // An editor chooses who gets the messages of a site, among those who may open it.
+      // An editor chooses who gets the messages of a site and of an alert, among those who may open it.
+      for (const name of files) { const shown = await see(who[me], name, "ours", ours), others = named(shown).filter(name => name !== me); expect(shown, name).toMatch(/^(<!--.*?-->)*</); if (me === "pam" && name.startsWith("alerts/")) expect(["ann", "cleo", "eve", "vic"], name).toEqual(expect.arrayContaining(others)); else expect(others, `${me} at ${name}`).toEqual([]); }
       for (const tab of tabs) expect(named(await who[me].show(Page, { site: "ours" }, { tab })), `${me} at ${tab}`).toEqual(me === "pam" && tab === "notifications" ? ["ann", "cleo", "eve", "pam", "vic"] : []);
     }
   });
@@ -330,7 +330,7 @@ describe("a page", () => {
 describe("a route of the dashboard", () => {
   const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => !["download", "import", "search"].includes(name));
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
-  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }] }) } : {}) }); };
+  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], ...quiet }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   const pictures = () => sql("insert into frondsight.site_icons (site_id, host, type, body) select id, 'example.com', 'image/png', 'x' from frondsight.sites");
   beforeEach(service);
@@ -407,7 +407,7 @@ describe("an install of one's own", () => {
     expect(Object.keys(PLAN)).toHaveLength(6); for (const who of [ann, vic, nobody]) for (const [name, act] of Object.entries(PLAN)) expect(await who.run(() => act(ours.workspace)), name).toEqual(refused("This install does not offer that."));
   });
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
-    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); if (name !== "previewRule") expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(only(neededFor(name))); }
+    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(only(neededFor(name))); }
     const acts: (() => Promise<unknown>)[] = [() => people.addMember({ email: "new@example.com", role: "viewer", sites: null }), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member, []), () => people.changeMember(ours.workspace, ours.member, { role: "viewer", sites: null }, []), () => people.giveOwnership(ours.workspace, ours.member, "x")];
     for (const act of acts) { for (const who of [vic, eve]) expect(await who.run(act)).toEqual(only("people")); expect(await nobody.run(act)).toBe("/login"); }
     expect(await vic.run(() => sites.createSite(null, form({ name: "Shop" })))).toEqual(refused("Only an editor or an admin who is in for every site can add one."));

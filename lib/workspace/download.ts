@@ -23,6 +23,8 @@ interface File {
   by: string[];
   /** What the chosen days are about. A file without it is always whole. */
   at?: string;
+  /** Leaves out rows that only the program needs. */
+  only?: string;
 }
 const CAME = "channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term";
 
@@ -47,7 +49,7 @@ const files: Record<string, File> = {
   channel_rules: { title: "Channel rules", holds: "Which visits belong to which channel.", by: ["position", "id"], columns: "id field op value channel position created_at" },
   funnels: { title: "Funnels", holds: "Their steps, and how they count.", by: ["position", "id"], columns: "id name entity ordering window_hours steps position off_at created_at" },
   alerts: { title: "Alerts", holds: "What each one looks for.", from: "alert_rules", by: ["created_at", "id"], columns: "id name kind config subject body enabled created_at" },
-  sent_alerts: { title: "Sent alerts", holds: "Which account set off which alert, and when.", from: "alert_firings", by: ["fired_at", "id"], at: "fired_at", columns: "id rule_id account_id since fired_at delivered_at" },
+  sent_alerts: { title: "Sent alerts", holds: "Which alerts and summaries of the last 90 days went out, when, where to, and for 30 days what they said.", from: "sent", by: ["at", "id"], at: "at", only: "t.place <> 'raised'", columns: "id rule_id rule kind key place account_id event_id events about at delivered_at last_error" },
   segments: { title: "Saved filters", holds: "The filters that you gave a name.", by: ["id"], columns: "id name filters position created_at" },
   event_names: { title: "Names of events", holds: "What you call them, and which ones you hid.", by: ["name"], columns: "name title note color hidden" },
   notes: { title: "Notes", holds: "What happened on a day: your own notes, releases and mentions.", by: ["id"], columns: "id day at kind body link word key source_id link_id made_by hidden created_at" },
@@ -115,7 +117,7 @@ const MOMENT = /(^|_)at$|^(ts|since|hour)$/, column = (name: string) => (MOMENT.
 /** Postgres writes the lines, so no number is rounded on the way, and it ends a page that gets too large to hold. */
 async function read(table: string, { file, from, to }: Chosen, site: Place, before: Page): Promise<Page> {
   const order = file.by.map(name => `t.${name}`).join(", "), values: unknown[] = [site.id], given = (value: unknown) => `$${values.push(value)}`;
-  const where = [`t.${table === "settings" ? "id" : "site_id"} = $1`, ...(before.after ? [`(${order}) > (${before.after.map(given).join(", ")})`] : [])];
+  const where = [`t.${table === "settings" ? "id" : "site_id"} = $1`, ...(file.only ? [file.only] : []), ...(before.after ? [`(${order}) > (${before.after.map(given).join(", ")})`] : [])];
   // Costs are written for days and not for moments, and one of them can reach over many days.
   const [last, first] = table === "spend" ? ["last_day", "first_day"] : [file.at, file.at], moment = table !== "spend";
   if (from) where.push(`t.${last} >= ${given(moment ? midnight(from, site.timezone) : from)}`);

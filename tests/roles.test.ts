@@ -125,7 +125,7 @@ describe("a key", () => {
 });
 
 describe("an update from a version without editors and owners", () => {
-  const update = async () => { for (const line of migrations.find(({ id }) => id === "015_roles")!.sql.match(/^update [^;]+;/gm)!) await sql(line); };
+  const update = async () => { for (const line of migrations.find(({ id }) => id === "016_roles")!.sql.match(/^update [^;]+;/gm)!) await sql(line); };
   it("lets every key go on, and gives each workspace an owner who is an admin there", async () => {
     const { workspace, other, ann, bob } = await acme(), vic = await makeMember("vic@example.com", "viewer", workspace), gone = await makeMember("gone@example.com", "admin", other), kim = await makeMember("kim@example.com", "admin", workspace), keys: Record<string, string> = {};
     for (const [name, who] of Object.entries({ ann, vic, gone })) for (const kind of ["read", "write"] as const) keys[`${name} ${kind}`] = await createKey("one", `${name} ${kind}`, kind, who.id);

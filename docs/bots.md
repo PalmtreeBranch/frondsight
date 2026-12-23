@@ -461,6 +461,8 @@ Requests with `GET` and `HEAD` for pages, and for texts such as `robots.txt`, `l
 
 The domain has to be on the list of the site under **Settings → Site**. Visits that are more than a week old are too late. For one bot, up to 200 different pages count in an hour. More than that stand together under "other pages".
 
+On a hosted service a month holds as many visits of bots as your plan holds events, beside the events themselves. When that room is full, the admins get a mail, and visits of bots are counted again when the next month begins or a larger plan is chosen.
+
 The visits stay by the hour for 90 days. After that what stays is one number a month for each bot and each result, and for the 100 pages that it fetched most. They are deleted with the visits of people, after the time under **Settings → Site → Keep visits and events**.
 
 Bots are never counted as visitors, and the numbers of your visitors do not change with any of this.
