@@ -22,6 +22,13 @@ const STATES = { sent: ["success", "Sent"], waiting: [undefined, "Waiting"], fai
 /** How it went as a whole. One place that got it does not hide another that did not. */
 const whole = ({ places, held }: SentRow) => { const failed = places.filter(one => one.state === "failed"), waiting = places.some(one => one.state === "waiting"); return held && !failed.length ? ["warning", "Held back"] as const : failed.length && failed.length < places.length ? ["warning", "Not sent to all"] as const : STATES[failed.length ? "failed" : waiting ? "waiting" : "sent"]; };
 
+/** Three places by name, and how many more. Whoever may not see who gets the mails reads how many there were. */
+function namesOf(places: SentPlace[]): string {
+  const counts = new Map<string, number>(); for (const { name } of places) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} (${n})` : name));
+  return names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+}
+
 function Place({ siteId, place, editable }: { siteId: string; place: SentPlace; editable: boolean }) {
   const { busy, error, act } = useAct(), toast = useToast(), [result, setResult] = useState<string>();
   return <li><span className={styles.place}><b>{place.name}</b> <time>{place.state === "sent" ? place.when : place.state === "waiting" ? `Is tried ${place.when}` : "Not sent"}</time>
@@ -36,7 +43,7 @@ export function SentList({ siteId, rows, editable }: { siteId: string; rows: Sen
     const on = open === row.key, [tone, label] = whole(row), id = `sent-${row.key.replace(/[^\w-]/g, "_")}`;
     return <li key={row.key} className={styles.row}>
       <button type="button" className={styles.head} aria-expanded={on} aria-controls={id} onClick={() => setOpen(on ? undefined : row.key)}>
-        <time>{row.when}</time><span className={styles.what}><span className={styles.subject}>{row.subject}</span><span className={ui.hint}>{[row.from && row.from.name !== row.subject ? row.from.name : "", row.places.map(place => place.name).join(", ")].filter(Boolean).join(" · ")}</span></span>
+        <time>{row.when}</time><span className={styles.what}><span className={styles.subject}>{row.subject}</span><span className={ui.hint}>{[row.from && row.from.name !== row.subject ? row.from.name : "", namesOf(row.places)].filter(Boolean).join(" · ")}</span></span>
         <Badge tone={tone}>{label}</Badge><Icon icon={ArrowDown01Icon} size={16} className={styles.arrow} />
       </button>
       {on && <div id={id} className={styles.open}>
