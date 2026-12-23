@@ -2,10 +2,11 @@ import { country as nameOf } from "../format.ts";
 import { LARGE } from "./large.ts";
 import { fold, regionCalled } from "./place.ts";
 import { REGIONS } from "./regions.ts";
+import { CITIES } from "./spellings.ts";
 import { ZONES } from "./zones.ts";
 
-/** Names of countries and regions for lists and filters, and the country of a time zone. */
-let zones: Map<string, string> | undefined, all: { code: string; name: string }[] | undefined;
+/** Names of countries, regions and cities for lists and filters, and the country of a time zone. */
+let zones: Map<string, string> | undefined, all: { code: string; name: string }[] | undefined, written: Map<string, string> | undefined;
 
 /** The country of a time zone as browsers name it, also by an old name such as Asia/Calcutta. Null for UTC and the like. */
 export function countryOfZone(zone: string | null | undefined): string | null {
@@ -35,4 +36,10 @@ export const regionsOf = (country: string): string[] => [...new Set([...Object.v
 export function regionName(country: string, text: string): string | null {
   const code = text.trim().toUpperCase().replace(`${country}-`, ""), wanted = fold(text);
   return own(own(REGIONS.names, country) ?? {}, code) ?? regionCalled(REGIONS, country, text) ?? regionsOf(country).find(name => fold(name) === wanted) ?? null;
+}
+
+/** A city as visits hold it. DB-IP writes some in several ways, "Malmo" and "Malmö", and each would be a row of its own in a list. */
+export function cityName(country: string, name: string): string {
+  written ??= new Map(Object.entries(CITIES).flatMap(([code, names]) => names.split("|").map(city => [`${code}|${fold(city)}`, city] as const)));
+  return written.get(`${country}|${fold(name)}`) ?? name;
 }

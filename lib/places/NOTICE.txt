@@ -12,6 +12,10 @@ large.ts
   public domain) and Wikidata (https://www.wikidata.org, CC0). Which names they have there, and which regions a city is found
   in: DB-IP City Lite, December 2026, as above. Changed: names are in small letters without accents.
 
+spellings.ts
+  Names of cities from DB-IP City Lite, December 2026, as above. Changed: only those that it writes in several ways, and of
+  these ways only one. Names that Wikidata has in English helped to choose.
+
 zones.ts
   The tz database (https://www.iana.org/time-zones), public domain.
 

@@ -8,10 +8,11 @@ import { fileProblem, lookupFailed, openPlaces, placeHeaders, placesSetting, set
 import { COUNTRIES, LARGE } from "../lib/places/large.ts";
 import { placeFor } from "../lib/places/lookup.ts";
 import { addressBytes, openMmdb, type Mmdb } from "../lib/places/mmdb.ts";
-import { countries, countryCode, countryOfZone, regionName, regionsOf } from "../lib/places/names.ts";
+import { cityName, countries, countryCode, countryOfZone, regionName, regionsOf } from "../lib/places/names.ts";
 import { fold, placeFromHeaders, placeFromRecord, type Place, type PlaceHost } from "../lib/places/place.ts";
 import { REGIONS } from "../lib/places/regions.ts";
 import { mayName, middleOf, placeName, placeOf } from "../lib/places/show.ts";
+import { CITIES } from "../lib/places/spellings.ts";
 import { at, NETWORKS, writeMmdb } from "./write-mmdb.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "places-")), opened: Mmdb[] = [];
@@ -160,6 +161,13 @@ describe("names of places", () => {
     expect(regionsOf("HK")).toEqual(expect.arrayContaining(["Eastern District", "Kowloon", "Kwun Tong District"]));
     expect([regionsOf("GI"), regionsOf("constructor")]).toEqual([[], []]);
   });
+  it("are written in one way for each city, however the file or a network writes them", () => {
+    expect(["Malmo", "MALMÖ", "Malmö", "Kiruna", "constructor", ""].map(name => cityName("SE", name))).toEqual(["Malmö", "Malmö", "Malmö", "Kiruna", "constructor", ""]);
+    // Others in other countries are not meant.
+    expect([cityName("US", "St Louis"), cityName("PL", "Lodz"), cityName("CA", "Montréal"), cityName("IR", "Tehrān"), cityName("NO", "Malmo"), cityName("constructor", "Malmo")]).toEqual(["St. Louis", "Łódź", "Montreal", "Tehran", "Malmo", "Malmo"]);
+    for (const [country, names] of Object.entries(CITIES)) { const all = names.split("|"); expect([new Set(all.map(fold)).size, all.filter(name => !fold(name) || cityName(country, name) !== name)], country).toEqual([all.length, []]); }
+    expect(statSync(new URL("../lib/places/spellings.ts", import.meta.url)).size).toBeLessThan(10_000);
+  });
   it("have a country for every time zone that a browser can name", () => {
     expect(Intl.supportedValuesOf("timeZone").filter(zone => !countryOfZone(zone) && !/^(Etc\/|UTC|GMT|EST5EDT|CST6CDT|MST7MDT|PST8PDT|[A-Z]{3}$)/.test(zone))).toEqual([]);
     expect(["Europe/Moscow", "Asia/Riyadh", "Europe/Belgrade", "Asia/Ho_Chi_Minh", "Asia/Saigon", "America/Panama", "Europe/Stockholm", "Asia/Calcutta", "Europe/Kiev", "America/New_York"].map(countryOfZone)).toEqual(["RU", "SA", "RS", "VN", "VN", "PA", "SE", "IN", "UA", "US"]);
@@ -187,6 +195,12 @@ describe("what may be named of a single visit", () => {
     expect(shown("FR", "Île-de-France", "Paris")).toContain("Paris");
     // Without a region nobody knows which one it is.
     expect(shown("US", null, "Paris")).toEqual(["US", COUNTRIES.US[0] / 10, COUNTRIES.US[1] / 10]);
+  });
+  it("is never a small town that has grown together with a large one, and never the dot of its neighbour", () => {
+    // Tirumala has a few thousand people, eight kilometres from Tirupati. Some lists give both one name.
+    expect([shown("IN", "Andhra Pradesh", "Tirupati")[2], shown("IN", "Andhra Pradesh", "Tirumala").slice(0, 2)]).toEqual(["Tirupati", ["IN", "Andhra Pradesh"]]);
+    expect([shown("ID", "Bali", "Denpasar")[2], shown("ID", "Bali", "Kuta")]).toEqual(["Denpasar", shown("ID", "Bali")]);
+    expect([shown("CN", "Guangdong", "Guangzhou"), shown("CN", "Guangdong", "Dongguan")]).toEqual([["CN", "Guangdong", "Guangzhou", 23.1, 113.3], ["CN", "Guangdong", "Dongguan", 23, 113.7]]);
   });
   it("is nothing that this list does not know", () => {
     for (const odd of ["constructor", "__proto__", "Atlantis"]) { expect(shown("SE", odd, odd)).toEqual(shown("SE")); expect(shown("SE", "Stockholm", odd)).toEqual(shown("SE", "Stockholm")); expect(shown(odd, odd, odd)).toEqual([odd]); }
@@ -248,6 +262,12 @@ describe("the place of a visit", () => {
     expect(where("203.0.113.7", { "x-geo-country": "SE" })).toEqual(["SE", null, null, null, null]);
     // Such headers are free text as long as nobody said who stands in front.
     expect(where("192.0.2.1", { "x-vercel-ip-country": "SE", "x-vercel-ip-city": "Lund", "x-vercel-ip-country-region": "M" })).toEqual(["SE", "Stockholm", "Stockholm", 59.3, 18.1]);
+  });
+  it("is one place for one city, although the file writes it in two ways", () => {
+    set({ PLACES: put(writeMmdb([["192.0.2.0/25", at("SE", "Skåne", "Malmo", 55.59, 13.02)], ["192.0.2.128/25", at("SE", "Skane County", "Malmö (Centrum)", 55.61, 13)]])) });
+    expect([where("192.0.2.1"), where("192.0.2.200")]).toEqual([["SE", "Skåne", "Malmö", 55.6, 13], ["SE", "Skåne", "Malmö", 55.6, 13]]);
+    set({ PLACES: "", PLACE_HEADERS: "cloudflare" });
+    expect(where("192.0.2.1", { "cf-ipcountry": "SE", "cf-region-code": "M", "cf-ipcity": "Malmo" })).toEqual(["SE", "Skåne", "Malmö", 55.6, 13]);
   });
   it("comes from the network in front that the settings name, and the file fills in what it leaves out", () => {
     set({ PLACES: put(writeMmdb(NETWORKS)), PLACE_HEADERS: " Vercel " });
