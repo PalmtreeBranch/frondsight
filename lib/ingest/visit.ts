@@ -9,13 +9,14 @@ export const visitKey = (value: unknown): string | null => (typeof value === "st
 
 /**
  * What the same person did before signing in belongs to them. A daily id can be shared by two people on one network, so
- * only this visit is linked. An id that the person agreed to keep links every visit, and so does that of an app.
+ * only this visit is linked. An id that the person agreed to keep links every visit, and so does that of an app. What somebody
+ * else did who was signed in stays theirs, also when nobody has said yet which account they are in.
  */
 export async function claimVisits(db: Queryable, siteId: string, visit: { sessionId: string; visitorId: string }, userId: string | null, accountId: string | null) {
   // The id that an app gives without a yes ends with the app, but it is that of one phone.
   const lasting = /^[pa]/.test(visit.visitorId), values = [siteId, userId, accountId, lasting ? visit.visitorId : visit.sessionId];
   const claim = (table: string, visitColumn: string) => `update frondsight.${table} set user_id = coalesce(user_id, $2), account_id = coalesce(account_id, $3)
-     where site_id = $1 and ${lasting ? "visitor_id" : visitColumn} = $4 and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`;
+     where site_id = $1 and ${lasting ? "visitor_id" : visitColumn} = $4 and (user_id is null or $2::text is null or user_id = $2) and ((account_id is null and $3::text is not null) or (user_id is null and $2::text is not null and (account_id is null or account_id = $3)))`;
   for (const table of ["events", "leads"]) await db.query(claim(table, "session_id"), values);
   if (lasting) { await db.query(claim("sessions", "id"), values); return; }
   // An account may have the credit for the day under this id. It loses that to somebody else who signs in under it, and gets the visit of the day itself once that turns out to be its own.
@@ -28,6 +29,9 @@ export async function claimVisits(db: Queryable, siteId: string, visit: { sessio
 
 export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** The page that was open. */ path?: string | null; country?: string | null; device?: string | null; hostname?: string | null }
 const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", s.country, s.device, s.hostname`;
+
+/** Whether a visit belongs to another account, or to somebody else of whom nobody has said yet which account they are in. */
+export const isTaken = (visit: Pick<Visit, "accountId" | "userId">, accountId: string | null, userId: string | null | undefined) => (visit.accountId ? visit.accountId !== accountId : !!(userId && visit.userId && visit.userId !== userId));
 
 /** The visits with these keys, as far as they are here. */
 export async function visitsOf(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
@@ -61,7 +65,7 @@ export async function goOn(db: Queryable, siteId: string, id: string, into: stri
 /** Credits an account with the visit that led to it. The visit keeps its owner when it already has one. `named` is for a payment, which says so itself. */
 export async function linkVisit(db: Queryable, siteId: string, key: string, accountId: string, userId: string | null = null, named = false) {
   const visit = await visitOf(db, siteId, key);
-  if (!visit || (visit.accountId && visit.accountId !== accountId)) return;
+  if (!visit || isTaken(visit, accountId, userId)) return;
   await claimVisits(db, siteId, visit, userId, accountId);
   await attributeAccounts(db, siteId, accountId, { named });
 }

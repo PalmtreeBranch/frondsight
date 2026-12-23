@@ -10,7 +10,7 @@ import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin
 import { accountFrom, madeOf, nowShares, sortOut, type People } from "./person.ts";
 import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { skip } from "./skipped.ts";
-import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
+import { claimVisits, isTaken, visitKey, visitNow, visitOf } from "./visit.ts";
 
 /**
  * A lead is somebody who raised a hand: they sent a form, booked a demo or tapped a phone number.
@@ -92,7 +92,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   if (!known && onlyKnown) return { added: false, accountId: null, missing: true };
 
   const visit = known?.session_id ? await visitNow(db, site.id, known.session_id) : given;
-  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId)), own = !!visit && (!visit.accountId || visit.accountId === accountId);
+  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId)), own = !!visit && !isTaken(visit, accountId, told.userId);
   const userId: string | null = told.userId ?? known?.user_id ?? (own ? visit!.userId : null);
   // The visit says where it came from. When that visit is somebody else's, such as a partner who sends you a customer, the lead takes the answer along.
   const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [site.id, visit.sessionId])).rows[0])

@@ -17,7 +17,7 @@ import type { Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { goneAmong, type Gone } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
-import { claimVisits, type Visit } from "../ingest/visit.ts";
+import { claimVisits, isTaken, type Visit } from "../ingest/visit.ts";
 import { moveAccount } from "../stripe/owner.ts";
 import { whoIs } from "./common.ts";
 import type { Whose } from "./types.ts";
@@ -55,7 +55,7 @@ export async function tieCustomer(db: Queryable, siteId: string, customer: strin
 
 /** Gives a visit to the account it led to, unless it belongs to somebody else already. */
 async function give(db: Queryable, siteId: string, visit: Visit, account: string, user: string | null) {
-  if ((visit.accountId && visit.accountId !== account) || (visit.accountId === account && (visit.userId || !user))) return;
+  if (isTaken(visit, account, user) || (visit.accountId === account && (visit.userId || !user))) return;
   await claimVisits(db, siteId, visit, user, account);
   await attributeAccounts(db, siteId, account, { named: true });
   visit.accountId = account; visit.userId ??= user;

@@ -5,7 +5,7 @@ import { grown, tallyRoom } from "../usage/meter.ts";
 import { goneAmong, type Gone } from "./erase.ts";
 import { attributeAccounts, isUnique, itself, KNOWN, looking, settle, type Known } from "./identity.ts";
 import { NO_SOURCE } from "./origin.ts";
-import { claimVisits, visitOf, type Visit } from "./visit.ts";
+import { claimVisits, isTaken, visitOf, type Visit } from "./visit.ts";
 
 /** For `touchAccount`: whether an account is made of a user. One that your server or your database named itself is not. */
 export const madeOf = (named: string | null | undefined, accountId: string | null, userId: string | null | undefined) => (named ? false : (accountId && accountId === userId) || undefined);
@@ -87,7 +87,7 @@ export type Credited = "joined" | "unknown" | "taken";
 export async function creditVisit(db: Queryable, siteId: string, key: string, accountId: string | null, userId: string | null, named = false): Promise<Credited> {
   const visit = await visitOf(db, siteId, key);
   if (!visit) return "unknown";
-  if (visit.accountId ? visit.accountId !== accountId : !accountId && visit.userId && visit.userId !== userId) {
+  if (isTaken(visit, accountId, userId)) {
     // The page knew only the user, and your server knows the account.
     const same = accountId && visit.userId && visit.accountId === visit.userId && (userId ?? visit.userId) === visit.userId;
     if (!same || !(await join(db, siteId, visit.userId!, accountId, true))) return "taken";
