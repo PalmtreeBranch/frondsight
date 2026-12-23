@@ -179,6 +179,21 @@ describe("subscriptions from your own table", () => {
     }
   });
 
+  it("knows the row of one whose id is kept as a hash, because it is long or names a person", async () => {
+    const mail = "anna@acme.se", long = "x".repeat(700); for (const id of ["a", mail, long]) await put({ id, org_id: "o_1" });
+    const id = await connect(), states = async () => (await subs()).map(row => [row.id.length, row.status]).sort(); await read(id); await read(id);
+    expect(await states()).toEqual([[1, "active"], [64, "active"], [64, "active"]]);
+    await sql("delete from own.subs where id = $1", [long]); expect((await read(id)).subscriptions).toBe(1); expect(await states()).toEqual([[1, "active"], [64, "active"], [64, "ended"]]);
+  });
+
+  it("looks for thousands of them every six hours, because the whole table has to be gone through for that", async () => {
+    await put({ id: "a" }); const id = await connect(); await read(id);
+    await sql("insert into frondsight.subscriptions (site_id, id, line, source, status, started_at, monthly, currency) select 's1', $1 || i, $1, 'sync', 'active', now() - interval '1 day', 10, 'SEK' from generate_series(1, 2000) i", [`y:${id}:subs:`]);
+    await sql("delete from own.subs"); expect((await read(id)).warnings).toEqual([]);
+    await sql("update frondsight.source_cursors set checked_at = now() - interval '7 hours'"); expect((await read(id)).warnings).toEqual([expect.stringMatching(/none of its 2001 subscriptions is there any more/)]);
+    expect((await read(id)).warnings).toEqual([]);
+  });
+
   it("does not believe that everybody left at once", async () => {
     for (let i = 0; i < 6; i++) await put({ id: `s${i}` });
     const id = await connect();

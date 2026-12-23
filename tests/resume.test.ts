@@ -9,12 +9,14 @@ import type { Site } from "../lib/core/sites.ts";
 import { writeAddress, readAddress } from "../lib/sync/address.ts";
 import { changeSource, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
-import { awaited, inTurn } from "../lib/sync/connection.ts";
+import { awaited, inTurn, type Reader } from "../lib/sync/connection.ts";
 import { readDueSources } from "../lib/sync/due.ts";
+import { Fault } from "../lib/sync/faults.ts";
 import { Guard } from "../lib/sync/guard.ts";
 import { leaveOut, type Left } from "../lib/sync/left.ts";
 import { parseMapping, startFrom, startOf, type Mapping } from "../lib/sync/mapping.ts";
 import { Enough, fullDays } from "../lib/sync/reading.ts";
+import { pages } from "../lib/sync/rows.ts";
 import { readSource, syncSource } from "../lib/sync/run.ts";
 import { askForRead, listSources, sourceStatus } from "../lib/sync/status.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
@@ -101,6 +103,11 @@ describe("a read that stops at the end of a page", () => {
     expect(await known("s2")).toEqual(found);
   }, 90_000);
 
+  it("takes no more rows than it asked for, whatever the other side sends", async () => {
+    const reader = { read: async () => Array.from({ length: 1_001 }, (_, i) => ({ __id: String(i), __cursor: null })) } as unknown as Reader;
+    await expect(pages(reader, only("logs").events![0], new Map(), [], [], null).next()).rejects.toThrow(Fault);
+  });
+
   it("knows the end of a table also when its last page was full", async () => {
     await makeSite(); await fill({ notes: 2_000, logs: 1_000 });
     const id = await connect(only("notes", "logs"));
@@ -132,6 +139,25 @@ describe("a read that stops at the end of a page", () => {
     expect((await sql("select count(*) as n from frondsight.events"))[0].n).toBe(1_501);
   });
 
+  it.each([["one time", "at"], ["two times", ["changed", "at"]], ["a day and a time", ["day", "at"]]])("loses nothing on the two nights when the clock of the database is set, by %s without a zone", async (_, cursor) => {
+    await admin("create table turns.marks (id int primary key, org_id text, at timestamp, changed timestamp, day date)"); const url = new URL(process.env.TEST_DATABASE_URL!); url.searchParams.set("options", "-c TimeZone=Europe/Stockholm"); process.env.SOURCE_LOCAL_URL = url.href;
+    try {
+      const mapping = { events: [{ name: "marks", table: "turns.marks", id: "id", cursor, time: "at", event: "marked", account: "org_id" }] }, stored = async () => (await sql("select count(*) as n from frondsight.events"))[0].n, from = (at: string) => sql("update frondsight.source_cursors set cursor_ts = $1", [at]);
+      const marks = (first: number, ...times: string[]) => admin(`insert into turns.marks select ${first} + n, 'o1', at::timestamp from unnest(array['${times.join("', '")}']) with ordinality t(at, n)`);
+      await makeSite(); const { id } = await insert("sources", { site_id: "s1", name: "Shop", url_env: "SOURCE_LOCAL_URL", mapping: JSON.stringify(parseMapping(mapping)) });
+      // In autumn the hour from two to three comes twice, so what is written down later looks older.
+      await marks(10, "2026-10-25 01:30", "2026-10-25 02:55"); await readSource(id); expect(await stored()).toBe(2);
+      await marks(20, "2026-10-25 02:05"); await readSource(id); expect(await stored()).toBe(3);
+      // In spring there is no such hour, and an app that writes down UTC has rows from it all the same.
+      await admin("truncate turns.marks"); await marks(30, "2026-03-29 02:40"); await from("2026-03-29T00:30:00Z"); await readSource(id); expect(await stored()).toBe(4);
+      await marks(40, "2026-03-29 02:45", "2026-03-29 03:05"); await readSource(id); expect(await stored()).toBe(6);
+      // The same with many rows in those hours, in one go and page by page.
+      await admin(`truncate turns.marks; insert into turns.marks select i, 'o1', at, case when i % 3 = 0 then at + interval '7 minutes' end, case when i % 3 = 0 then at::date end
+        from (select i, case when i > 9500 then timestamp '2026-10-25 01:30' else '2026-03-29 01:30' end + i % 9500 * interval '1 second' as at from generate_series(1, 19000) i) t`);
+      for (const read of [() => readSource(id), () => inTurns(id)]) { await sql("truncate frondsight.events"); await sql("update frondsight.source_cursors set cursor_ts = null"); await read(); expect(await stored()).toBe(19_000); }
+    } finally { delete process.env.SOURCE_LOCAL_URL; await admin("drop table turns.marks"); }
+  }, 120_000);
+
   it("does not begin again and again where the clock of the database is ahead of ours", async () => {
     await makeSite(); await admin("insert into turns.notes select i, 'o1', 'new', now() - interval '3 minutes', null from generate_series(1, 2500) i");
     const id = await connect(only("notes")); await page(id);
@@ -147,6 +173,8 @@ describe("a read that stops at the end of a page", () => {
     const counts = []; for (let i = 0; i < 3; i++) { await page(id); counts.push(await rows()); } expect(counts).toEqual([1_000, 2_000, 2_500]);
     // After the first round the number stays while the last rows come again.
     await inTurns(id); await page(id); expect(await rows()).toBe(2_500);
+    // At the end of a round it is what the table has, also when rows went away.
+    await admin("delete from turns.orgs where id <= 100"); await inTurns(id); expect(await rows()).toBe(2_400);
   });
 
   it("ends in a table where not every row has an id", async () => {
@@ -164,6 +192,18 @@ describe("a read that stops at the end of a page", () => {
     const first = (await page(id)).subscriptions; expect(await running()).toBe(75);
     // One more, for the one that is gone.
     expect(first + (await readSource(id)).subscriptions).toBe(71); expect(await running()).toBe(74);
+  });
+
+  it("does not trouble whoever changed the mapping in the meantime with what it came upon", async () => {
+    await makeSite(); await fill({ orgs: 10, notes: 10 });
+    const id = await connect(only("orgs", "notes")), client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    try {
+      // The read waits for the notes. When it gets to them they are gone, and nobody wants to have them read any more.
+      await client.query("begin; lock table turns.notes in access exclusive mode"); const reading = readSource(id);
+      await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 50 });
+      await changeSource("s1", id, { name: "Shop", url_env: "SOURCE_TURNS_URL", mapping: only("orgs") });
+      await client.query("alter table turns.notes rename to away; commit"); expect((await reading).error).toBeDefined(); expect(await sourceOf(id)).toMatchObject({ last_error: null, last_ok_at: null });
+    } finally { await client.end(); await admin("alter table turns.away rename to notes"); }
   });
 
   it("keeps what it had to say until the round is complete, and starts at the top after an error", async () => {
@@ -195,7 +235,10 @@ describe("the database of a customer", () => {
   it("is read in turns as well, and every turn counts what it stored", async () => {
     const workspace = await begin(); await fill({ orgs: 1_100, subs: 1_100, notes: 1_100, logs: 1_100, asks: 1_100 });
     const id = await give();
-    expect(await inTurns(id, async () => { await expectCounted(workspace); })).toBe(10);
+    expect(await inTurns(id, async () => {
+      // Written down together with the rows, and not a moment later. Whatever stops this process then, both are there or neither is.
+      expect((await sql("select coalesce(sum(events), 0) as n from frondsight.usage"))[0].n).toBe(await events()); await expectCounted(workspace);
+    })).toBe(10);
     expect(await events()).toBeGreaterThan(2_200);
     expect(seen.opened).toHaveLength(10); expect(await refused()).toEqual({});
   });
@@ -207,8 +250,8 @@ describe("the database of a customer", () => {
   const day = (date: Date) => date.toISOString().slice(0, 10), LAST_YEAR = [-400, -390, -380, -370, -360].map(inDays);
 
   it("leaves out what has no more room, says how much, and counts it once however often it is read", async () => {
-    await begin(100); await notesOn(LAST_YEAR, 1_000);
-    const id = await give(only("notes")), days = { [day(LAST_YEAR[3])]: 1_000, [day(LAST_YEAR[4])]: 1_000 };
+    await begin(100); await notesOn(LAST_YEAR, 1_000); await fill({ orgs: 10 });
+    const id = await give(only("orgs", "notes")), days = { [day(LAST_YEAR[3])]: 1_000, [day(LAST_YEAR[4])]: 1_000 };
     // There is room for 2,400 from before the workspace was made, and that is looked at before every page.
     expect(await read(id)).toMatchObject({ events: 3_000 });
     expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at]).toEqual([3_000, days, { days }, 2_400]);
@@ -220,10 +263,13 @@ describe("the database of a customer", () => {
     // One that is written down only now, with a date from back then, is left out too. Nobody can tell whether it is new, so the number stays.
     await notesOn([LAST_YEAR[0]], 1); await admin("update turns.notes set updated_at = now() where id = 5001"); await read(id);
     expect(await refused()).toEqual({ ...days, [day(LAST_YEAR[0])]: 1 });
+    // For the same room nothing is read from the start, so this one is not come upon.
+    await notesOn([LAST_YEAR[1]], 1); await read(id); expect(await refused()).toEqual({ ...days, [day(LAST_YEAR[0])]: 1 });
 
-    // A larger plan has room for all of them, so everything is read again from the start.
-    await larger(1_000); expect(await read(id)).toMatchObject({ events: 2_001 });
-    expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at, (await listed()).warnings]).toEqual([5_001, {}, { days: {} }, null, []]);
+    // A larger plan has room for all of them, so everything is read again from the start. Only where something was left out, though.
+    await admin(`insert into turns.orgs values (9000, 'o_late', 'pro', ${OLD} - interval '1 day')`); await larger(1_000); expect(await read(id)).toMatchObject({ events: 2_002 });
+    expect([await events(), await refused(), (await placesOf(id)).notes.left_out, (await sourceOf(id)).full_at, (await listed()).warnings]).toEqual([5_002, {}, { days: {} }, null, []]);
+    expect(await sql("select 1 from frondsight.accounts where id = 'o_late'")).toEqual([]);
     expect(await read(id)).toMatchObject({ events: 0 });
   });
 
@@ -250,9 +296,10 @@ describe("the database of a customer", () => {
   it("counts only what would be stored when it says whether all of it fits", async () => {
     await begin(100, { retention_months: 12 }); vi.spyOn(limits.connect, "allow").mockReturnValue(true);
     const test = async (mapping: Mapping) => (await checkSource({ address: ADDRESS }, mapping, site)).past;
-    // There is room for 2,400. The site keeps its events for a year, apart from money, and a date that stands for none is never stored.
-    await notesOn([inDays(-500)], 2_500); await admin("insert into turns.notes select 10000 + i, 'o1', 'new', case when i % 2 = 0 then '-infinity' else '1970-01-01' end::timestamptz, null from generate_series(1, 2500) i");
-    expect(await test(only("notes"))).toBeUndefined(); expect(await test(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] }))).toMatchObject({ room: 2_400 });
+    const money = parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] });
+    // There is room for 2,400. A date that stands for none is never stored, and the site keeps its events for a year, apart from money.
+    await admin("insert into turns.notes select 10000 + i, 'o1', 'new', case when i % 2 = 0 then '-infinity' else '1970-01-01' end::timestamptz, null from generate_series(1, 5000) i"); expect(await test(money)).toBeUndefined();
+    await notesOn([inDays(-500)], 2_500); expect(await test(only("notes"))).toBeUndefined(); expect(await test(money)).toMatchObject({ room: 2_400 });
     await admin("insert into turns.asks select i, 'size', 'o1', now() - interval '500 days', now() from generate_series(1, 2500) i"); expect(await test(only("asks"))).toMatchObject({ room: 2_400 });
     // An install of your own has room for everything.
     back(); expect(await checkSource({ env: "SOURCE_TURNS_URL" }, only("asks"), site)).toMatchObject({ ok: true, past: undefined });
@@ -267,6 +314,20 @@ describe("the database of a customer", () => {
     await larger(1_000); await read(id); expect([await events(), await refused()]).toEqual([5_000, {}]);
     await larger(100); await admin("update turns.notes set state = 'done', updated_at = now() where id < 10"); await read(id); expect(await events()).toBe(5_000);
     expect(await sourceOf(id)).toMatchObject({ full_at: null });
+  });
+
+  it("starts over for a plan that came in the middle of a read, also when that one has to leave something out as well", async () => {
+    const workspace_id = await begin(100), then = inDays(-300), month = inDays(-35), state = async () => [(await placesOf(id)).notes.left_out.days, await events(), (await sourceOf(id)).full_at];
+    // No room is left for the time before the workspace was made, and in the month after that not even with the larger plan.
+    await insert("usage", { workspace_id, day: inDays(-500), events: 2_400 }); await insert("usage", { workspace_id, day: month, events: 10_000_000 });
+    await notesOn([then], 1_000); await notesOn([month], 500); const id = await give(only("notes"));
+    // The first page has to wait where its place is put down, and in the meantime the plan changes.
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    await client.query("begin"); await client.query("insert into frondsight.source_cursors (source_id, stream) values ($1, 'notes')", [id]); const reading = readSource(id);
+    await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 50 });
+    await larger(1_000); await client.query("rollback"); await client.end(); expect((await reading).error).toBeUndefined();
+    expect(await state()).toEqual([{ [day(then)]: 1_000, [day(month)]: 500 }, 0, 2_400]);
+    for (let i = 0; i < 2; i++) { expect((await readSource(id)).error).toBeUndefined(); expect(await state()).toEqual([{ [day(month)]: 500 }, 1_000, 24_000]); }
   });
 
   it("counts all rows of one moment, also when a read stops among them", async () => {
@@ -370,8 +431,16 @@ describe("the database of a customer", () => {
     const id = await give(parseMapping({ events: [{ ...LINES.events[0], revenue: { amount: "id", currency: "SEK" } }] })); await read(id); expect(await events()).toBe(6);
     const plain = await give(only("notes")); expect((await read(plain)).warnings).toEqual([expect.stringMatching(/^notes: rows from before 20\d\d-\d\d-\d\d are left out, because this site keeps its events for 12 months\.$/)]);
     expect([await events(), await refused()]).toEqual([9, {}]);
+    // What reports about money need stays as well, so it comes in whatever its age.
+    expect(await read(await give(parseMapping({ events: [{ ...LINES.events[0], event: "subscription_started" }] })))).toMatchObject({ events: 6, warnings: [] });
     // An install of your own reads all of them, as it always did.
     back(); expect(await readSource(await connect(only("notes")))).toMatchObject({ events: 6, warnings: [] });
+  });
+
+  it("is broken off three minutes after its turn is over, wherever it is then", async () => {
+    await begin(); await fill({ orgs: 10 }); const id = await give(only("orgs"));
+    expect((await readSource(id, -180_000)).error).toMatch(/^The database took too long to answer/); expect(await listed()).toMatchObject({ doing: "failed", last_ok_at: null });
+    expect(await read(id)).toMatchObject({ warnings: [] }); expect(await listed()).toMatchObject({ doing: "read" });
   });
 
   it("makes room for somebody who waits in front of a screen", async () => {

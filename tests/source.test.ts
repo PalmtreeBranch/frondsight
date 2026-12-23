@@ -13,6 +13,7 @@ import type { Place } from "../lib/sync/address.ts";
 import { addSource, changeSource, formerMapping, removeSource } from "../lib/sync/change.ts";
 import { checkSource, exploreSource } from "../lib/sync/check.ts";
 import { openSource, placeOf } from "../lib/sync/connection.ts";
+import { samePlace } from "../lib/sync/known.ts";
 import { grantSql, parseMapping, type Mapping } from "../lib/sync/mapping.ts";
 import { readSource, syncSoon, syncSource } from "../lib/sync/run.ts";
 import { listSources } from "../lib/sync/status.ts";
@@ -64,9 +65,10 @@ it("finds the customer through other tables, and keeps a row that at least names
 });
 
 it("carries an edit over to rows that were read before", async () => {
-  const id = await connect();
+  const id = await connect(); await admin("insert into crm.orgs values ('o3', 'Cia AB', 'pro', 2, 'live', null, now())");
   await change(id, but(next => { next.events[0].event = "job_added"; delete next.events[0].props; }));
-  expect((await events()).filter(event => event.name === "job_added")).toHaveLength(3);
+  // The read after a change goes through all lines, and not only through the one that says something else.
+  expect((await events()).filter(event => event.name === "job_added")).toHaveLength(3); expect(await account("o3")).toMatchObject({ props: { plan: "pro", size: 2 } });
   expect((await events()).some(event => event.status || event.name === "task_created")).toBe(false);
   // Other rows than before: the ones that do not count any more are gone.
   await change(id, but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; }));
@@ -120,9 +122,10 @@ it("ends with the new mapping, also when the old one was still being read", asyn
 it("takes back what a database brought, and leaves what is known from elsewhere", async () => {
   const id = await connect(), site = (await siteById("s1", true))!;
   expect(await recordServerEvents(site, [{ event: "report_exported", accountId: "o1", userId: "u1", timestamp: "2026-12-01T10:00:00Z" }])).toMatchObject({ accepted: 1 });
+  await sql("insert into frondsight.accounts (site_id, id) values ('s1', 'by-hand')");
   expect(await removeSource("s1", id, true)).toEqual({ events: 6, accounts: 1, subscriptions: 0, leads: 0 });
   expect((await events()).map(event => event.name)).toEqual(["report_exported"]);
-  expect(await sql("select id, props, excluded, utm_source from frondsight.accounts order by id")).toEqual([{ id: "o1", props: {}, excluded: false, utm_source: null }]);
+  expect(await sql("select id, props, excluded, utm_source from frondsight.accounts order by id")).toEqual(["by-hand", "o1"].map(id => ({ id, props: {}, excluded: false, utm_source: null })));
   expect(await sql("select id from frondsight.users order by id")).toEqual([{ id: "u1" }]);
   // Without that, only the connection goes.
   const again = await connect();
@@ -229,7 +232,12 @@ describe("a database that a customer gave the address of", () => {
     expect(await readSource(id)).toMatchObject({ events: 0 }); expect(await events()).toHaveLength(7);
     // Back on an install of your own, it says what to do.
     back(); expect((await syncSource(id)).error).toMatch(/^This database was connected by its address, and only a hosted install keeps those/);
-    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect((await row(id)).last_ok_at).toEqual(expect.any(Date)); expect((await syncSource(id)).error).toBeUndefined();
+    const { last_ok_at } = await row(id); expect(last_ok_at).toEqual(expect.any(Date));
+    await changeSource("own", id, { name: "CRM", mapping, url_env: "SOURCE_CRM_URL" }); expect(await row(id)).toMatchObject({ last_ok_at, wanted_at: null }); expect((await syncSource(id)).error).toBeUndefined();
+    // Whoever runs it can connect the same one twice, as ever.
+    await addSource("own", { name: "Twice", mapping, url_env: "SOURCE_CRM_URL" }); expect((await listSources("own")).map(source => source.name)).toEqual(["CRM", "Twice"]);
+    // And several changes at once come one after the other there.
+    expect(await Promise.all(["One", "Two", "Three", "Four"].map(name => refusedBy(changeSource("own", id, { name, mapping, url_env: "SOURCE_CRM_URL" }))))).toEqual(Array(4).fill("nobody"));
   });
 
   it("is connected to a site once, however it is written, and to another site as well", async () => {
@@ -245,10 +253,24 @@ describe("a database that a customer gave the address of", () => {
     expect(await sql("select 1 from frondsight.sources where site_id = 's1'")).toHaveLength(3);
   });
 
+  it("is the same one for whoever signs in, and another one with a port, a name, a project or an endpoint of its own", () => {
+    const same = (one: string, others: string[]) => others.map(other => samePlace({ address: `postgres://${one}` }, { address: `postgres://${other}` }));
+    expect(same("ann:one@db.example.com:5432/app", ["bob:two@DB.example.com/app?sslmode=verify-full&channel_binding=require", "ann:one@db.example.com:5432/app?application_name=x"])).toEqual([true, true]);
+    expect(same("ann:one@db.example.com:5432/app", ["ann:one@db.example.com:5433/app", "ann:one@db.example.com:5432/other", "ann:one@db2.example.com:5432/app", "ann:one@db.example.com:5432/app?options=endpoint%3Dep-one"])).toEqual([false, false, false, false]);
+    // Everybody shares the host of such a pooler. Which database is meant stands behind the name of the user, or in the options.
+    expect(same("ann.one:x@pooler.example.com:6543/app", ["bob.one:y@pooler.example.com:6543/app", "ann.two:x@pooler.example.com:6543/app", "ann:x@pooler.example.com:6543/app"])).toEqual([true, false, false]);
+    expect(same("ann:x@db.example.com/app?options=project%3Done", ["bob:y@db.example.com/app?options=project%3Done", "ann:x@db.example.com/app?options=project%3Dtwo"])).toEqual([true, false]);
+    // A setting of this server and an address can lead to the same one, and two that nobody can read say nothing.
+    process.env.SOURCE_SAME_URL = "postgres://ann:one@db.example.com:5432/app"; expect(samePlace({ env: "SOURCE_SAME_URL" }, { address: "postgres://bob:two@db.example.com:5432/app" })).toBe(true); delete process.env.SOURCE_SAME_URL;
+    expect(samePlace({ address: "nonsense" }, { address: "nonsense" })).toBe(false);
+  });
+
   it("has only so many places", async () => {
     freely(); await makeSite("s2", { workspace_id: await workspaceIn("trial") });
     const hosts = ["db.example.com", "two.example.com", "three.example.com"], tries = await Promise.all(hosts.map(host => refusedBy(add({ place: place(host) }, false, "s2"))));
-    expect(tries.sort()).toEqual(["During the trial a workspace has room for 2 databases. Choose a plan to add more.", "nobody", "nobody"]);
+    const full = "During the trial a workspace has room for 2 databases. Choose a plan to add more."; expect(tries.sort()).toEqual([full, "nobody", "nobody"]);
+    // Nobody knocks at one more, whatever was typed in.
+    const { opened } = seen, times = opened.length; for (const where of [place("three.example.com"), { address: "nonsense" }, { env: "SOURCE_CRM_URL" }]) expect(await refusedBy(add({ place: where }, false, "s2"))).toBe(full); expect(opened).toHaveLength(times);
   });
 
   it("stays where it is when only what is read changes, and nobody knocks there for that", async () => {
@@ -265,8 +287,9 @@ describe("a database that a customer gave the address of", () => {
     // Another name, another password, or a line less. All that is still read was there already.
     const less = but(next => { next.events.pop(); });
     await changeSource("s1", id, { name: "Our CRM", mapping }); expect(await waits()).toBe(false); await save(mapping, place()); expect(await waits()).toBe(false); await save(less); expect(await waits()).toBe(false);
-    // One more, other rows of the same table, another name for what happened, and another database. What was connected stays connected.
-    for (const change of [() => save(mapping), () => save(but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; })), () => save(but(next => { next.events[0].event = "job_added"; })), () => save(mapping, place("two.example.com"))]) {
+    // One more, other rows of the same table, another name for what happened, and another database, one after the other. What was connected stays connected.
+    const some = but(next => { next.events[0].where = [{ column: "status", op: "eq", value: "done" }]; }), renamed = but(next => { Object.assign(next.events[0], some.events![0], { event: "job_added" }); });
+    for (const change of [() => save(mapping), () => save(some), () => save(renamed), () => save(renamed, place("two.example.com"))]) {
       await change(); expect(await waits()).toBe(true); expect((await setupState((await siteById("s1"))!)).server).toBe(true); await read(id); expect(await waits()).toBe(false);
     }
     // One that was never read to its end stays one.
@@ -277,7 +300,9 @@ describe("a database that a customer gave the address of", () => {
     freely(); const id = await add(), places = async () => (await sql("select stream, cursor_ts from frondsight.source_cursors where cursor_ts is not null order by stream")).map(place => place.stream); await read(id);
     expect(await places()).toEqual(["tasks"]);
     await admin(`alter role ${ROLE} password 'another'`); expect((await readSource(id)).error).toMatch(/^The user name or the password is wrong/);
-    await changeSource("s1", id, { name: "CRM", mapping, place: place("db.example.com", "another") }); expect(await places()).toEqual(["tasks"]); expect(await read(id)).toMatchObject({ events: 0 });
+    expect((await listSources("s1"))[0]).toMatchObject({ doing: "failed", last_error: expect.stringMatching(/^The user name/) });
+    await changeSource("s1", id, { name: "CRM", mapping, place: place("db.example.com", "another") }); expect((await listSources("s1"))[0]).toMatchObject({ doing: "waiting", last_error: null });
+    expect(await places()).toEqual(["tasks"]); expect(await read(id)).toMatchObject({ events: 0 });
     await changeSource("s1", id, { name: "CRM", mapping, place: place("two.example.com", "another") }); expect(await places()).toEqual([]);
     // It is a copy, so nothing stands there twice.
     expect(await read(id)).toMatchObject({ events: 0 }); expect(await events()).toHaveLength(6);
@@ -324,6 +349,11 @@ describe("a database that a customer gave the address of", () => {
     const id = await add(); await makeSite("s2"); expect(await placeOf("s1", id)).toEqual({ address: expect.stringContaining(address()) });
     for (const work of [() => changeSource("s2", id, { name: "Mine", mapping }), () => changeSource("s2", id, { name: "Mine", mapping, place: place() }), () => changeSource("s1", "nonsense", { name: "Mine", mapping }), () => placeOf("s2", id), () => placeOf("s1", "nonsense")]) expect(await refusedBy(work())).toBe("This database was disconnected in the meantime.");
     expect(await row(id)).toMatchObject({ name: "CRM", site_id: "s1" });
+    // Nor does anybody hear that there is one, or how it is connected.
+    const { id: older } = await insert("sources", { site_id: "s1", name: "Older", url_env: "SOURCE_CRM_URL", mapping: JSON.stringify(mapping) }); expect(await refusedBy(changeSource("s2", older, { name: "Mine", mapping }))).toBe("This database was disconnected in the meantime.");
+    // And nothing is changed in a workspace that was closed a moment ago.
+    await sql("update frondsight.workspaces set closed_at = now() where id = $1", [workspace]);
+    for (const work of [() => changeSource("s1", id, { name: "Late", mapping }), () => add({ place: place("two.example.com") }), () => removeSource("s1", id)]) expect(await refusedBy(work())).toBe("This site no longer exists.");
   });
 
   it("counts right after every change of what is read", async () => {
