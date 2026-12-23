@@ -16,7 +16,7 @@ import { cx, Page, Section, ui } from "@/components/app/ui";
 import { Devices } from "@/components/settings/devices";
 import { PasswordForm } from "@/components/settings/password";
 import { accountPage, type MyApp } from "@/lib/accounts/account.ts";
-import { receiver } from "@/lib/auth/oauth.ts";
+import { calledApp, receiver } from "@/lib/auth/oauth.ts";
 import { ROLES } from "@/lib/auth/roles.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { ALONE_DAYS } from "@/lib/billing/plans.ts";
@@ -35,16 +35,16 @@ export default async function Account() {
       {invitations.length > 0 && <Section title="Open invitations"><Invitations invitations={invitations.map(invited)} /></Section>}
       <Section title="Email address" hint="You sign in with it, and our mails go there."><AddressForm email={email} /></Section>
       <Section title="Password" hint={<>You do not know the one you have now? <Link className={ui.link} href="/forgot">Get a link by email</Link></>}><PasswordForm email={email} /></Section>
-      <Section title="Workspaces" action={!alone && <LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, all, sites, only_admin }) => <div key={id} className={ui.item}>
+      <Section title="Workspaces" action={!alone && <LinkButton href="/workspace/new" variant="secondary">New workspace</LinkButton>}>{workspaces.length ? <div className={ui.group}>{workspaces.map(({ id, name, role, all, sites, only_admin, parting }) => <div key={id} className={ui.item}>
         <div className={ui.itemText}><Link className={ui.rowLink} href={`/workspace/${id}`}>{name}</Link><span className={ui.hint}>{only_admin ? "You are the only admin. To leave, make somebody else an admin first, or delete the workspace." : all ? ROLES[role].label : `${ROLES[role].label}, ${sites ? `for ${several(sites, "site")}` : "no site left"}`}</span></div>
-        {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} />}
+        {only_admin ? <LinkButton href={`/workspace/${id}?tab=people`} variant="secondary">People</LinkButton> : <LeaveButton id={id} name={name} parting={parting} />}
       </div>)}</div> : <p className={ui.muted}>You are in no workspace.</p>}</Section>
       <Section title="Alerts and summaries" hint="The sites that send you alerts, or a summary of the week.">{messages.length ? <Messages sites={messages.map(({ site_id, site, workspace }) => ({ id: site_id, site, workspace }))} /> : <p className={ui.muted}>No site writes to you.</p>}</Section>
       <Devices member={member} runs={false} />
       <Section title="Connected apps" hint="They read reports in your name.">{apps.length ? <ConnectedApps apps={apps.map(app => appRow(app, now))} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
       <Section title="Delete your account"><div className={cx(ui.card, ui.form)}>
-        <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made go on working until an admin revokes them. If you accepted the terms for a workspace, that agreement keeps your address.</p>
-        {stuck.length ? <p>You are the only admin of {stuck.map(({ id, name }, i) => <Fragment key={id}>{i > 0 && (i === stuck.length - 1 ? " and " : ", ")}<Link className={ui.link} href={`/workspace/${id}?tab=people`}>{name}</Link></Fragment>)}. Make somebody else an admin there first, or delete the workspace.</p> : <div><DeleteAccount email={email} /></div>}
+        <p>Your account goes at once, together with your address and your place in every workspace. Keys that you made end with it. Links and addresses for messages that you added go over to the owner of each workspace. If you accepted the terms for a workspace, that agreement keeps your address.</p>
+        {stuck.length ? <p>You are the only admin of {stuck.map(({ id, name }, i) => <Fragment key={id}>{i > 0 && (i === stuck.length - 1 ? " and " : ", ")}<Link className={ui.link} href={`/workspace/${id}?tab=people`}>{name}</Link></Fragment>)}. Make somebody else an admin there first, or delete the workspace.</p> : <div><DeleteAccount email={email} from={workspaces.map(({ name, parting }) => ({ name, parting }))} /></div>}
       </div></Section>
     </Page>
   </Frame>;
@@ -53,5 +53,5 @@ export default async function Account() {
 /** Whoever gets the answers is named by the address they go to. What an app calls itself proves nothing. */
 function appRow({ id, name, redirect_uri, site, all, workspace, last_used_at }: MyApp, now: number) {
   const { host, local } = receiver(redirect_uri), reads = site === "" ? `Reads nothing, because you are no longer in for its site in ${workspace}` : `Reads ${site === null ? `${all ? "every site" : "your sites"} of ${workspace}` : `${site} in ${workspace}`}`;
-  return { id, title: local ? name || "An app on a computer" : host, detail: `${reads}. Last used: ${ago(last_used_at, now).toLowerCase()}.${!local && name && name !== host ? ` Calls itself “${name}”.` : ""}` };
+  return { id, title: calledApp(name, redirect_uri), detail: `${reads}. Last used: ${ago(last_used_at, now).toLowerCase()}.${!local && name && name !== host ? ` Calls itself “${name}”.` : ""}` };
 }

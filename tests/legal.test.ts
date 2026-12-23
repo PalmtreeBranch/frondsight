@@ -267,7 +267,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at"],
   members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
   workspace_members: ["privacy", "your workspaces with your role and your sites in each and since when", "workspace_id member_id role only_sites created_at"],
-  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
+  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash expires_at made_with created_at last_used_at created_by"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
   payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
   outside_answers: ["dpa", "how often Google showed your site and how often it was clicked", "site_id service question answer at"],

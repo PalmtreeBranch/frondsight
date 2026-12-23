@@ -32,13 +32,13 @@ it("goes from signing up to deleting the account", async () => {
   expect(await phone.run(() => auth.reset(null, form({ token: token("jo@example.com"), password: "another long password" })))).toBe("/");
   expect([await who(phone), await who(jo)]).toEqual(["jo@example.com", undefined]);
   // Somebody is invited, comes in, is made an admin.
-  expect(await phone.run(() => people.invite(workspace, form({ email: "sam@example.com", role: "viewer" })))).toEqual({ ok: true, email: "sam@example.com", role: "viewer" });
+  expect(await phone.run(() => people.invite(workspace, { email: "sam@example.com", role: "viewer", sites: null }))).toEqual({ ok: true, email: "sam@example.com", role: "viewer" });
   const sam = await signedIn();
   expect(await sam.run(() => auth.joinWorkspace(null, form({ token: token("sam@example.com"), password: PASSWORD })))).toBe(`/workspace/${workspace}`);
   expect(await who(sam)).toBe("sam@example.com");
-  expect(await sam.run(() => people.invite(workspace, form({ email: "x@example.com" })))).toEqual(refused("Only an admin can do this. Ask jo@example.com."));
+  expect(await sam.run(() => people.invite(workspace, { email: "x@example.com", role: "viewer", sites: null }))).toEqual(refused("Only an admin can do this. Ask jo@example.com."));
   const [, second] = await peopleOf(workspace);
-  expect(await phone.run(() => people.setRole(workspace, second.id, "admin"))).toEqual({ ok: true });
+  expect(await phone.run(() => people.changeMember(workspace, second.id, { role: "admin", sites: null }, []))).toEqual({ ok: true, role: "admin", withdrawn: [], ended: [] });
   // The site writes to those who are ticked.
   await makeSite("s1", { workspace_id: workspace });
   const [first] = await peopleOf(workspace), ticked = form({ weekly_summary: "on" }); ticked.append("reader", first.id); ticked.append("reader", second.id);
@@ -63,7 +63,7 @@ it("goes from signing up to deleting the account", async () => {
 });
 it("lets somebody with an account in with the link, from the list, or says no", async () => {
   const workspace = await workspaceIn("active", { name: "Acme" }), other = await workspaceIn("active", { name: "Other" }), boss = await signedIn(await makeMember("boss@example.com", "admin", workspace)), sam = await signedIn(await makeMember("sam@example.com", "admin", other)), nobody = await signedIn();
-  await boss.run(() => people.invite(workspace, form({ email: "sam@example.com", role: "admin" })));
+  await boss.run(() => people.invite(workspace, { email: "sam@example.com", role: "admin", sites: null }));
   const link = token("sam@example.com");
   expect(await nobody.run(() => auth.joinWorkspace(null, form({ token: link, password: PASSWORD })))).toEqual(refused("There is an account for sam@example.com already. Sign in with its password."));
   expect(await nobody.run(() => account.acceptInvitation({ token: link }))).toBe("/login");
@@ -73,7 +73,7 @@ it("lets somebody with an account in with the link, from the list, or says no", 
   expect([await who(guest), await guest.run(() => auth.signOutTo(`/join?token=${link}`)), await who(guest)]).toEqual(["ann@example.com", `/join?token=${link}`, undefined]);
   for (const away of ["https://example.com/", "//example.com", "/\\example.com", "javascript:alert(1)", "", undefined]) expect(await guest.run(() => auth.signOutTo(away as string))).toBe("/login");
   expect(await sam.run(() => account.acceptInvitation({ token: link }))).toEqual({ ok: true, to: `/new?workspace=${workspace}` });
-  await boss.run(() => people.invite(workspace, form({ email: "lena@example.com" })));
+  await boss.run(() => people.invite(workspace, { email: "lena@example.com", role: "viewer", sites: null }));
   const [{ id }] = await openInvitations(workspace);
   expect(await sam.run(() => account.declineInvitation({ id }))).toEqual({ ok: true }); expect(await openInvitations(workspace)).toHaveLength(1);
   expect(await nobody.run(() => auth.declineWithLink({ token: token("lena@example.com") }))).toEqual({ ok: true }); expect(await openInvitations(workspace)).toEqual([]);
@@ -82,5 +82,5 @@ it("is not there on an install for one team, whatever is posted", async () => {
   const workspace = await workspaceIn("active"), boss = await signedIn(await makeMember("boss@example.com", "admin", workspace)); off(); off = () => {};
   const f = form({ email: "x@example.com", token: "x".repeat(43), password: PASSWORD, current: PASSWORD, company: "A", country: "B", accepts: "on" }), NO = refused("This install does not offer that.");
   for (const act of [() => auth.askForSignup(null, f), () => auth.askForReset(null, f), () => auth.welcome(null, f), () => auth.reset(null, f), () => auth.joinWorkspace(null, f), () => auth.declineWithLink({ token: "x".repeat(43) }), () => auth.signOutTo("/join"), () => account.changeAddress(f), () => account.confirmNewAddress("x"), () => account.acceptInvitation({ id: "x" }), () => account.declineInvitation({ id: "x" }),
-    () => account.stopMessages("s1"), () => account.makeWorkspace(null, f), () => account.deleteAccount(null, f), () => people.invite(workspace, f), () => people.resendInvitation(workspace, "x"), () => people.withdrawInvitation(workspace, "x"), () => people.renameWorkspace(workspace, "x"), () => people.leaveWorkspace(workspace)]) expect(await boss.run(act)).toEqual(NO);
+    () => account.stopMessages("s1"), () => account.makeWorkspace(null, f), () => account.deleteAccount(null, f), () => people.invite(workspace, { email: "x@example.com", role: "viewer", sites: null }), () => people.resendInvitation(workspace, "x"), () => people.withdrawInvitation(workspace, "x"), () => people.renameWorkspace(workspace, "x"), () => people.leaveWorkspace(workspace)]) expect(await boss.run(act)).toEqual(NO);
 });

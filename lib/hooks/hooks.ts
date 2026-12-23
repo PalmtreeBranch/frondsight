@@ -38,10 +38,8 @@ function shape(row: Row): Hook {
 /** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they are in the workspace. */
 export const listHooks = async (siteId: string): Promise<(Hook & { maker: string | null })[]> => (await sql<Row & { maker: string | null }>(`select h.*, m.email as maker from frondsight.hooks h join frondsight.sites s on s.id = h.site_id
   left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
-export interface MadeHook { id: string; name: string; kind: Kind; host: string; site_id: string; site: string; made_by: string | null }
-/** The addresses of all sites of a workspace. They go on getting messages when whoever put them there goes, so the question before that names them beside the keys. */
-export const hooksOf = async (workspaceId: string): Promise<MadeHook[]> => (await sql<Row & { site: string }>("select h.*, s.name as site from frondsight.hooks h join frondsight.sites s on s.id = h.site_id where s.workspace_id = $1 and s.closed_at is null order by s.created_at, s.id, h.created_at, h.id", [workspaceId]))
-  .map(row => { const { id, name, kind, host, madeBy } = shape(row); return { id, name, kind, host, site_id: row.site_id, site: row.site, made_by: madeBy }; });
+/** All that is shown of a stored address, for the list of what somebody leaves behind. Empty when it cannot be read any more. */
+export const hostOf = (stored: string): string => { try { return readHook(open({ url_enc: stored }).url).host; } catch { return ""; } };
 
 /** The address, once it is known that this person may have it called. */
 async function allowed(address: unknown, by: By): Promise<Address & { stored: string }> {

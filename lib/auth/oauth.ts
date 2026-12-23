@@ -63,6 +63,8 @@ export function receiver(redirect: string): { host: string; /** Whether it is a 
   const url = new URL(redirect);
   return url.protocol === "https:" ? { host: url.host, local: false } : { host: url.protocol === "http:" ? url.hostname : url.protocol.slice(0, -1), local: true };
 }
+/** What an app is called on our pages: by the address that gets the answers, because what it calls itself proves nothing. Only a program on somebody's own computer has no more than that. */
+export const calledApp = (name: string, redirect: string): string => { const { host, local } = receiver(redirect); return local ? name || "An app on a computer" : host; };
 
 /** No line breaks, and nothing invisible that could turn the text on the page around. */
 const clean = (value: unknown) => (typeof value === "string" ? [...value.slice(0, 1_000).normalize("NFKC").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 80).join("") : "");

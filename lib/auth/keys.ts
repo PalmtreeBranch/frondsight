@@ -2,7 +2,7 @@ import { one, sql, type Queryable } from "../core/db.ts";
 import { randomToken, sha256 } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { REACHES } from "./rights.ts";
-import { can, type Right, type Role } from "./roles.ts";
+import { can, OLD_KEYS, type Right, type Role } from "./roles.ts";
 
 export type KeyKind = "write" | "read";
 /** What a key for sending may do when that is not everything. One for "bots" tells about visits of bots and does nothing else: at Cloudflare it stands in an address that others in that account can read. One for "spend" sends what ads cost, from a script that everybody in the ad account can open. */
@@ -30,7 +30,7 @@ export async function siteForKey(headers: Headers, kind: KeyKind, right: Right =
   if (!token?.startsWith(`fs_${kind}_`)) return undefined;
   const row = await one<{ id: string; site_id: string; rights: string[] | null; stale: boolean; created_by: string | null; role: Role | null }>(`select k.id, k.site_id, k.rights, (k.last_used_at is null or k.last_used_at < now() - interval '1 minute') as stale, k.created_by, p.role
     from frondsight.api_keys k join frondsight.sites s on s.id = k.site_id left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = k.created_by and ${REACHES} where k.hash = $1 and k.kind = $2`, [sha256(token), kind]);
-  if (!row || (row.rights && !row.rights.includes(right)) || (row.created_by && !(row.role && can(row.role, right)))) return undefined;
+  if (!row || !(row.rights ?? OLD_KEYS[kind]).includes(right) || (row.created_by && !(row.role && can(row.role, right)))) return undefined;
   if (row.stale) await sql("update frondsight.api_keys set last_used_at = now() where id = $1", [row.id]);
   return siteById(row.site_id);
 }

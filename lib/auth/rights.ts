@@ -71,10 +71,10 @@ export const readersOf = async (siteId: string, db: Queryable = pool()): Promise
 
 /**
  * Whoever a workspace belongs to: the one who is written down, as long as they are an admin there, or else whoever has been an
- * admin the longest. Undefined for one without any admin.
+ * admin the longest. Undefined for one without any admin. `without` is somebody who does not count, because they go.
  */
-export const ownerOf = async (workspaceId: string, db: Queryable = pool()): Promise<{ id: string; email: string } | undefined> => (await db.query(`select m.id, m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id join frondsight.workspaces w on w.id = p.workspace_id
-  where p.workspace_id = $1 and p.role = 'admin' order by p.member_id is not distinct from w.owner_id desc, p.created_at, m.email limit 1`, [workspaceId])).rows[0];
+export const ownerOf = async (workspaceId: string, db: Queryable = pool(), without: string | null = null): Promise<{ id: string; email: string } | undefined> => (await db.query(`select m.id, m.email from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id join frondsight.workspaces w on w.id = p.workspace_id
+  where p.workspace_id = $1 and p.role = 'admin' and p.member_id is distinct from $2::uuid order by p.member_id is not distinct from w.owner_id desc, p.created_at, m.email limit 1`, [workspaceId, without])).rows[0];
 /** Whom to ask who may not do something: the owner alone, because somebody who is in for one site need not learn who else works there. */
 export const whomToAsk = async (workspaceId: string, db?: Queryable): Promise<string> => { const owner = await ownerOf(workspaceId, db); return owner ? ` Ask ${owner.email}.` : ""; };
 /** What an action, a route and a page say to somebody whose role does not reach this far. */

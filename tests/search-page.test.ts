@@ -102,11 +102,11 @@ describe("the permission at Google", () => {
   it("ends when whoever gave it leaves, and stays while another of their sites uses it", async () => {
     await makeSite("s2", { hostnames: ["example.com"] }); await signIn(); await signIn(ann, "s2"); const jo = await makeMember("jo@example.com"), [{ workspace_id }] = await sql<{ workspace_id: string }>("select workspace_id from frondsight.sites where id = 's1'");
     expect(await ann.run(() => endSearchConsole("s2"))).toMatchObject({ ok: true, told: expect.stringContaining("another site uses it") }); expect(await revoked()).toBe(0); expect(await connections()).toHaveLength(1);
-    await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await revoked()).toBe(1);
+    await sql("update frondsight.workspaces set owner_id = $1", [jo.id]); await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await revoked()).toBe(1);
   });
   it("ends with a place in a workspace, and with an account, of a service", async () => {
     off = hostedOn(); const [{ workspace_id }] = await sql<{ workspace_id: string }>("select workspace_id from frondsight.sites where id = 's1'"), jo = await makeMember("jo@example.com"); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [workspace_id, jo.id]);
     await sql("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, created_by) values ('s1', 'google_search', 'person', 'x', '{}', $1)", [annId]);
-    await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await sql("select 1 from frondsight.chores where id like 'revoke:%'")).toHaveLength(1); expect(typeof deleteAccount).toBe("function");
+    await sql("update frondsight.workspaces set owner_id = $1 where id = $2", [jo.id, workspace_id]); await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await sql("select 1 from frondsight.chores where id like 'revoke:%'")).toHaveLength(1); expect(typeof deleteAccount).toBe("function");
   });
 });

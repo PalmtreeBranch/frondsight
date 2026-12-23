@@ -56,5 +56,5 @@ export const KEY_SETS = {
   bots: { label: "Bots only", hint: "For the server or the network in front of your site.", rights: ["bots"] },
   everything: { label: "Everything", hint: "All that can be done with a key. Keep it as you keep a password.", rights: (Object.keys(RIGHTS) as Right[]).filter(right => right !== "plan") },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
-/** Keys from before they named their rights go on doing what they could do. */
-export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "spend", "erase"] };
+/** What a key of a site may do that names no rights: all that its kind can. */
+export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] };

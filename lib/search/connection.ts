@@ -259,15 +259,18 @@ export async function mayShow(siteId: string, where: "app" | "api" | "shared" | 
 
 /** Chores of the install whose name begins like this hold the yes of a person that Google still has to be told about. */
 export const REVOKE = "revoke:";
+/** The sites of a workspace whose terms come with the Google account of a person, and who that is. */
+export const connectedBy = (workspaceId: string) => sql<{ site: string; by: string }>("select o.site_id as site, o.created_by as by from frondsight.outside o join frondsight.sites s on s.id = o.site_id where s.workspace_id = $1 and s.closed_at is null and o.service = $2 and o.kind = 'person' and o.created_by is not null order by s.created_at, s.id", [workspaceId, SERVICE]);
 /**
  * Ends connections in the transaction that ends what they belong to: when a site, a workspace or an account is deleted, or
  * somebody leaves a workspace. It comes before that, because everything goes with a site. When it was the last connection of a
  * person, what Google has to be told goes into a chore, encrypted as it is, because Google cannot be called from in here.
- * A key belongs to nobody who leaves, so it stays until its site goes. Gives back how many people get their yes back.
+ * A key belongs to nobody who leaves, so it stays until its site goes. `of` are the sites that a member loses, without it all of
+ * theirs. Gives back how many connections ended.
  */
-export async function endSearch(db: Queryable, which: { sites: readonly string[] } | { member: string; workspace?: string }): Promise<number> {
+export async function endSearch(db: Queryable, which: { sites: readonly string[] } | { member: string; of?: readonly string[] }): Promise<number> {
   const params = new Params(), service = params.add(SERVICE), mine = "sites" in which ? `o.site_id = any(${params.add([...which.sites])}::text[])`
-    : `o.kind = 'person' and o.created_by = ${params.add(which.member)}::uuid${which.workspace === undefined ? "" : ` and o.site_id in (select s.id from frondsight.sites s where s.workspace_id = ${params.add(which.workspace)}::uuid)`}`;
+    : `o.kind = 'person' and o.created_by = ${params.add(which.member)}::uuid${which.of === undefined ? "" : ` and o.site_id = any(${params.add([...which.of])}::text[])`}`;
   // Two who end the last two connections of one person at the same moment would each see the other's still there.
   const people = (await db.query(`select distinct o.created_by::text as member from frondsight.outside o where o.service = ${service} and o.kind = 'person' and o.created_by is not null and ${mine} order by 1`, params.values)).rows;
   for (const { member } of people) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [person(member)]);

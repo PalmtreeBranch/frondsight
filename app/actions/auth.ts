@@ -77,7 +77,7 @@ export async function welcome(_: Result | null, form: FormData): Promise<Result>
   const result = await run(async () => {
     onlyHosted();
     const made = await signUp({ token: form.get("token"), password: form.get("password"), invitation: form.get("invitation"), company: form.get("company"), country: form.get("country"), accepts: form.get("accepts") === "on", headers: await headers() });
-    await startSession(made.member); to = await wayIn(made.member.id, made.workspace);
+    await startSession(made.member); to = await wayIn(made.member.id, made.workspace, made.opens);
   });
   if (result.ok) redirect(to);
   return result;
@@ -89,7 +89,7 @@ export async function reset(_: Result | null, form: FormData): Promise<Result> {
 }
 export async function joinWorkspace(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";
-  const result = await run(async () => { onlyHosted(); const joined = await join({ token: form.get("token"), password: form.get("password"), headers: await headers() }); await startSession(joined.member); to = await wayIn(joined.member.id, joined.workspace); });
+  const result = await run(async () => { onlyHosted(); const joined = await join({ token: form.get("token"), password: form.get("password"), headers: await headers() }); await startSession(joined.member); to = await wayIn(joined.member.id, joined.workspace, joined.opens); });
   if (result.ok) redirect(to);
   return result;
 }

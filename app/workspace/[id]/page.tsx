@@ -15,6 +15,7 @@ import { PlanSection } from "@/components/workspace/plan";
 import { RenameWorkspace } from "@/components/workspace/rename";
 import { SomeSites } from "@/components/workspace/some-sites";
 import type { TabProps } from "@/components/workspace/tab.ts";
+import { partingFrom } from "@/lib/accounts/people.ts";
 import { mayAddSite, sitesFor, workspaceFor } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { requireMember } from "@/lib/auth/session.ts";
@@ -36,7 +37,7 @@ export default async function WorkspacePage({ params, searchParams }: { params: 
   const { workspace, role, all } = (await workspaceFor(person.id, id)) ?? notFound(), member = { ...person, role, all }, adds = mayAddSite(member), runs = can(role, "plan"), support = supportEmail();
   await refreshForPage(workspace.id, query.from);
   const [now, sites] = await Promise.all([standing(workspace.id, true), sitesFor(person.id)]), theirs = sites.filter(site => site.workspace_id === workspace.id), empty = now.reports && !theirs.length;
-  if (!all) return <Frame member={person} workspace={workspace.id}><SomeSites workspace={{ id: workspace.id, name: workspace.name }} role={role} sites={theirs.map(({ id, name, hostnames }) => ({ id, name, hostnames }))} open={now.reports} /></Frame>;
+  if (!all) return <Frame member={person} workspace={workspace.id}><SomeSites workspace={{ id: workspace.id, name: workspace.name }} role={role} sites={theirs.map(({ id, name, hostnames }) => ({ id, name, hostnames }))} open={now.reports} parting={await partingFrom(person.id, workspace.id)} /></Frame>;
   // Taking data along and deleting it is for those who run the workspace.
   const tabs = TABS.filter(item => runs || item.value !== "data"), tab = tabs.find(item => item.value === text(query.tab)) ?? tabs[0], props: TabProps = { workspace, member, standing: now, query };
   return <Frame member={person} workspace={workspace.id}>

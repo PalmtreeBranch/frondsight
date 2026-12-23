@@ -1,0 +1,20 @@
+/* Choosing a role, and the sites it is for. */
+
+.choice { min-width: 0; margin: 0; border: 0; padding: 0; }
+.choice > legend { padding: 0 0 6px; font-size: var(--text-sm); font-weight: 500; }
+.way { display: flex; min-height: 44px; align-items: flex-start; gap: 12px; padding: 10px 14px; cursor: pointer; }
+.way + .way { border-top: 1px solid var(--border-subtle); }
+.way input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--control-on); }
+.way > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.way strong { font-weight: 500; }
+/* The sites belong to "Only these", so they stand below it, and scroll by themselves when there are many. */
+.sites { display: grid; gap: 8px; border-top: 1px solid var(--border-subtle); padding: 8px 8px 8px 4px; }
+.list { display: grid; max-height: 264px; overflow-y: auto; overscroll-behavior: contain; }
+.sites > .find, .sites > p { padding-left: 10px; }
+.sites > .find { padding-block: 4px; }
+
+/* What somebody made, each with a tick. */
+.left { display: grid; max-height: 300px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -8px 0 -13px; }
+/* The words that a pointer or the keyboard can ask more of. */
+.more { border-radius: 4px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.badges { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: 1px; }

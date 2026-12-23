@@ -6,11 +6,12 @@ import { one, sql, tx } from "../core/db.ts";
 import { forgetSite } from "../core/sites.ts";
 import { invitationsFor, type Asked } from "./invitations.ts";
 import { mustBeHosted } from "./links.ts";
-import { holdMe, holdMine, ONLY_ADMIN, onlyAdmin, swapAddress } from "./people.ts";
+import type { Later } from "./mails.ts";
+import { afterGoing, goAway, holdMe, holdMine, ONLY_ADMIN, onlyAdmin, partingFrom, type Gone, type Parting } from "./people.ts";
 
 /** One's own account on a hosted install: what it is in, what comes to it, and its end. */
 
-export interface MyWorkspace { id: string; name: string; role: Role; /** In for every site. Otherwise for as many as `sites` says, which can be none. */ all: boolean; sites: number; /** They cannot leave, and not delete the account, before somebody else is an admin or the workspace is deleted. */ only_admin: boolean }
+export interface MyWorkspace { id: string; name: string; role: Role; /** In for every site. Otherwise for as many as `sites` says, which can be none. */ all: boolean; sites: number; /** They cannot leave, and not delete the account, before somebody else is an admin or the workspace is deleted. */ only_admin: boolean; /** What goes with them when they leave. */ parting: Parting }
 export interface MyMessages { site_id: string; site: string; workspace: string }
 export interface MyApp { id: string; name: string; redirect_uri: string; /** Null for one that reads every site they are in for, and `all` when that is every one there is. Empty for one whose site was taken from them. */ site: string | null; all: boolean; workspace: string; created_at: Date; last_used_at: Date | null }
 export interface AccountPage {
@@ -26,7 +27,7 @@ export async function accountPage(memberId: string): Promise<AccountPage> {
   const me = await one<{ email: string; until: Date | null }>("select email, alone_since + $2::int * interval '1 day' as until from frondsight.members where id = $1", [memberId, ALONE_DAYS]);
   if (!me) throw new Error("Sign in again.");
   const [workspaces, invitations, messages, apps] = await Promise.all([
-    sql<MyWorkspace>(`select w.id, w.name, p.role, p.only_sites is null as "all", (select count(*) from frondsight.sites s where s.workspace_id = w.id and ${REACHES} and s.closed_at is null) as sites, ${ONLY_ADMIN} as only_admin from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null order by w.created_at, w.id`, [memberId]),
+    sql<Omit<MyWorkspace, "parting">>(`select w.id, w.name, p.role, p.only_sites is null as "all", (select count(*) from frondsight.sites s where s.workspace_id = w.id and ${REACHES} and s.closed_at is null) as sites, ${ONLY_ADMIN} as only_admin from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null order by w.created_at, w.id`, [memberId]).then(all => Promise.all(all.map(async one => ({ ...one, parting: await partingFrom(memberId, one.id) })))),
     invitationsFor(me.email),
     sql<MyMessages>(`select s.id as site_id, s.name as site, w.name as workspace from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id where p.member_id = $1 and ${REACHES} and $2 = any(s.alert_emails) and w.closed_at is null and s.closed_at is null order by w.created_at, s.created_at, s.id`, [memberId, me.email]),
     sql<MyApp>(`select g.id, c.name, g.redirect_uri, case when g.site_id is null then null when ${REACHES} then s.name else '' end as site, p.only_sites is null as "all", w.name as workspace, g.created_at, g.last_used_at from frondsight.oauth_grants g join frondsight.oauth_clients c on c.id = g.client_id
@@ -46,22 +47,23 @@ export async function stopMessages(memberId: string, siteId: unknown): Promise<v
 
 /**
  * Deletes the account and everything that holds its address, apart from what the terms name: who accepted an agreement, and
- * the hash that remembers a trial. Refused while a workspace would be left without an admin. The keys they made go on working.
+ * the hash that remembers a trial. Refused while a workspace would be left without an admin. Each workspace is left as `leave`
+ * does it: the keys they made end, and the rest goes over to its owner.
  */
-export async function deleteAccount(memberId: string, password: unknown): Promise<void> {
+export async function deleteAccount(memberId: string, password: unknown, later: Later): Promise<void> {
   mustBeHosted();
   await confirmPassword(memberId, password);
-  const sites = await tx(async db => {
+  const gone = await tx(async db => {
     const { email, workspaces } = await holdMine(db, memberId), left = (await db.query(`select w.name from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null and ${ONLY_ADMIN} order by w.created_at, w.id`, [memberId])).rows;
     if (left.length) throw onlyAdmin(left.map(row => row.name));
-    const changed = await swapAddress(db, workspaces, email);
+    const gone: Gone[] = []; for (const id of workspaces) gone.push(await goAway(db, id, { id: memberId, email }));
     await db.query("delete from frondsight.mail_links where email = $1", [email]);
     await db.query("delete from frondsight.invitations where email = $1", [email]);
     // A backup that is put back later would bring the account back too.
     await db.query("insert into frondsight.removed (kind, id) values ('member', $1) on conflict (kind, id) do update set at = now()", [memberId]);
     await endSearch(db, { member: memberId });
     await db.query("delete from frondsight.members where id = $1", [memberId]);
-    return changed;
+    return gone;
   });
-  sites.forEach(forgetSite);
+  afterGoing(gone, later);
 }

@@ -31,7 +31,7 @@ describe("what a role may do", () => {
   it("has nothing that deletes in a ready set, but in the one that says so, and the bill in none", () => {
     for (const [name, set] of Object.entries(KEY_SETS)) { expect(set.rights.every(isRight), name).toBe(true); expect(set.rights, name).not.toContain("plan"); if (name !== "everything") for (const right of ["delete", "people", "keys", "export"] as Right[]) expect(set.rights, name).not.toContain(right); }
     expect(KEY_SETS.plugin.rights).not.toContain("erase");
-    expect(OLD_KEYS).toEqual({ read: ["read", "visits", "money"], write: ["send", "spend", "erase"] });
+    expect(OLD_KEYS).toEqual({ read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] });
   });
   it("is told in words that a page can show", () => { for (const { label, hint } of [...Object.values(RIGHTS), ...Object.values(ROLES), ...Object.values(KEY_SETS)]) { expect(label).toMatch(/^[A-Z][a-z ]+$/); expect(hint).toMatch(/^[A-Z].*\.$/); } });
 });

@@ -6,12 +6,12 @@ import { changePassword } from "../app/actions/account.ts";
 import { setUp } from "../app/actions/auth.ts";
 import { nameCampaign, importSpend, saveChannelRules, saveLink } from "../app/actions/growth.ts";
 import { askStripe, linkStripe } from "../app/actions/payments.ts";
-import { addMember, removeMember, resetPassword, setRole } from "../app/actions/people.ts";
+import { addMember, changeMember, removeMember as removeNow, resetPassword } from "../app/actions/people.ts";
 import { createKey as makeKey, createSite, deleteSite, saveFunnel, saveRule, saveSite } from "../app/actions/site.ts";
 import { lookAtSource, saveSource, syncNow, testSource } from "../app/actions/sources.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
-import type { Right } from "../lib/auth/roles.ts";
+import type { Right, Role } from "../lib/auth/roles.ts";
 import { currentMember } from "../lib/auth/session.ts";
 import { tx } from "../lib/core/db.ts";
 import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
@@ -38,6 +38,8 @@ const service = (over: Record<string, string | undefined> = {}) => { off = hoste
 const refused = (error: string) => ({ ok: false, error });
 const count = async (table: string) => (await sql(`select count(*) as n from frondsight.${table}`))[0].n as number;
 const NOBODY = "00000000-0000-4000-8000-000000000000";
+/** For every site and with nothing that goes on, because sites and keys have their tests in roles.test.ts. */
+const setRole = (workspace: string, id: string, role: Role) => changeMember(workspace, id, { role, sites: null }, []), removeMember = (workspace: string, id: string) => removeNow(workspace, id, []);
 
 describe("an install of one's own", () => {
   let ann: Browser;
@@ -63,19 +65,19 @@ describe("an install of one's own", () => {
   it("keeps its people and sites together", async () => {
     await start();
     expect(await ann.run(() => createSite(null, form({ name: "Shop", currency: "SEK" })))).toMatch(/^\/shop-/);
-    const added = await ann.run(() => addMember(form({ email: "Vic@Example.com", role: "viewer" })));
+    const added = await ann.run(() => addMember({ email: "Vic@Example.com", role: "viewer", sites: null }));
     expect(added).toMatchObject({ ok: true, email: "vic@example.com" }); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }, { email: "vic@example.com", role: "viewer" }]);
     const [{ session_epoch, password_hash }] = await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'");
-    expect(await ann.run(() => addMember(form({ email: "vic@example.com", role: "admin" })))).toEqual(refused("This person already has access."));
+    expect(await ann.run(() => addMember({ email: "vic@example.com", role: "admin", sites: null }))).toEqual(refused("This person already has access."));
     expect(await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'")).toEqual([{ session_epoch, password_hash }]);
     const [{ id }] = await sql("select id from frondsight.members where email = 'vic@example.com'");
-    const home = await homeWorkspace(); expect(await ann.run(() => setRole(home, id, "admin"))).toEqual({ ok: true }); expect((await people())[1].role).toBe("admin");
+    const home = await homeWorkspace(); expect(await ann.run(() => setRole(home, id, "admin"))).toMatchObject({ ok: true, role: "admin" }); expect((await people())[1].role).toBe("admin");
     expect((await sitesFor(id)).map(site => site.role)).toEqual(["admin"]);
-    expect(await ann.run(() => removeMember(home, id))).toEqual({ ok: true }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
+    expect(await ann.run(() => removeMember(home, id))).toEqual({ ok: true, withdrawn: [], ended: [] }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
   });
   it("gives a place to somebody whom version 0.2 added without one", async () => {
     await start(); await sql("insert into frondsight.members (email, password_hash, role) values ('old@example.com', 'x', 'admin')");
-    expect(await ann.run(() => addMember(form({ email: "old@example.com", role: "viewer" })))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
+    expect(await ann.run(() => addMember({ email: "old@example.com", role: "viewer", sites: null }))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
   });
   it("asks for the password before it changes it", async () => {
     await start(); const change = (current: string) => ann.run(() => changePassword(form({ current, next: "another long password" }))), phone = await signedIn(); for (const [name, value] of ann.cookies) phone.cookies.set(name, value);
@@ -224,37 +226,39 @@ describe("the people of a workspace", () => {
     const [one, other] = [await workspaceIn("active"), await workspaceIn("active")], { ann, bo, as } = await two(one); await makeMember("bo@example.com", "admin", other); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] });
     for (const [id, workspace_id] of [["s1", one], ["s2", one], ["s3", other]]) { await makeSite(id, { workspace_id, alert_emails: ["bo@example.com", "ann@example.com"] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id, site_id: id === "s1" ? null : id }); }
     const key = new Headers({ authorization: `Bearer ${((await as.bo.run(() => makeKey("s1", "Server", "read"))) as { key: string }).key}` }); await invite(one, bo.id, "x@example.com"); await invite(one, ann.id, "y@example.com"); await invite(other, bo.id, "z@example.com");
-    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"] });
+    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"], ended: [{ id: expect.any(String), name: "Key “Server”" }] });
     expect([await people(one), await people(other)]).toEqual([["ann@example.com admin"], ["bo@example.com admin"]]); expect(await as.bo.run(() => openSite("s1")).catch(error => error.message)).toBe("This site no longer exists."); expect((await as.bo.run(() => openSite("s3"))).site.id).toBe("s3");
     expect((await Promise.all(["s1", "s2", "s3"].map(id => siteById(id)))).map(site => site!.alert_emails)).toEqual([["ann@example.com"], ["ann@example.com"], ["bo@example.com", "ann@example.com"]]);
     expect(await sql("select workspace_id from frondsight.oauth_grants")).toEqual([{ workspace_id: other }]); expect((await sql("select email from frondsight.invitations order by email")).map(row => row.email)).toEqual(["y@example.com", "z@example.com"]);
-    // A key belongs to the site. It goes on in the name of whoever removed them, because a key does no more than its maker may.
-    expect((await siteForKey(key, "read"))?.id).toBe("s1"); expect(await sql("select created_by from frondsight.api_keys")).toEqual([{ created_by: ann.id }]);
+    // Whoever goes still knows the key, so it ends unless somebody says that it goes on.
+    expect(await siteForKey(key, "read")).toBeUndefined(); expect(await count("api_keys")).toBe(0);
   });
   it("lose the invitations they sent when they are no longer an admin, and keep their apps", async () => {
     const id = await workspaceIn("active"), { ann, bo, as } = await two(id); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: id }); await invite(id, bo.id, "x@example.com"); await invite(id, ann.id, "y@example.com");
-    expect(await as.ann.run(() => setRole(id, bo.id, "admin"))).toEqual({ ok: true }); expect(await count("invitations")).toBe(2);
-    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true, withdrawn: ["x@example.com"] }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
-    expect(await as.bo.run(() => setRole(id, ann.id, "viewer"))).toEqual(refused("Only an admin can do this. Ask ann@example.com.")); expect(await as.ann.run(() => setRole(id, bo.id, "owner" as never))).toEqual({ ok: true }); expect((await people(id))[1]).toBe("bo@example.com viewer");
+    expect(await as.ann.run(() => setRole(id, bo.id, "admin"))).toMatchObject({ ok: true, withdrawn: [] }); expect(await count("invitations")).toBe(2);
+    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true, role: "viewer", withdrawn: ["x@example.com"], ended: [] }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
+    expect(await as.bo.run(() => setRole(id, ann.id, "viewer"))).toEqual(refused("Only an admin can do this. Ask ann@example.com.")); expect(await as.ann.run(() => setRole(id, bo.id, "owner" as never))).toMatchObject({ ok: true, role: "viewer" }); expect((await people(id))[1]).toBe("bo@example.com viewer");
   });
   it("cannot change their own place, however they write their id", async () => {
-    const id = await workspaceIn("active"), { ann, as } = await two(id);
-    for (const own of [ann.id, ann.id.toUpperCase()]) { expect(await as.ann.run(() => removeMember(id, own))).toEqual(refused("You cannot remove yourself.")); expect(await as.ann.run(() => setRole(id, own, "viewer"))).toEqual(refused("Another admin has to change your role.")); }
+    const id = await workspaceIn("active"), { ann, bo, as } = await two(id), [{ name }] = await sql("select name from frondsight.workspaces where id = $1", [id]);
+    for (const own of [ann.id, ann.id.toUpperCase()]) { expect(await as.ann.run(() => removeMember(id, own))).toEqual(refused("You cannot remove yourself.")); expect(await as.bo.run(() => setRole(id, own === ann.id ? bo.id : bo.id.toUpperCase(), "viewer"))).toEqual(refused("Another admin has to change your role.")); expect(await as.ann.run(() => setRole(id, own, "viewer"))).toEqual(refused(`You own ${name}, and nobody can change the role of its owner. Make another admin the owner first.`)); }
     off(); off = () => {}; await reset(); const home = await homeWorkspace(), at = await two(home), mine = at.ann.id.toUpperCase();
-    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("Another admin has to change your role."), refused("Change your own password below.")]);
+    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("You own this install, and nobody can change the role of its owner. Make another admin the owner first."), refused("Change your own password below.")]);
   });
   it("always keep an admin, also when two act against each other at the same moment", async () => {
     for (let round = 0; round < 6; round++) {
       const id = await workspaceIn("active"), { ann, bo, as } = await two(id), act = round % 2 ? (workspace: string, member: string) => removeMember(workspace, member) : (workspace: string, member: string) => setRole(workspace, member, "viewer");
       const said = await Promise.all([as.ann.run(() => act(id, bo.id)), as.bo.run(() => act(id, ann.id))]);
-      expect(said.filter(result => result.ok)).toHaveLength(1); expect(said.find(result => !result.ok).error).toMatch(/^(Only an admin can do this\. Ask (ann|bo)@example\.com|This workspace no longer exists)\.$/); expect((await people(id)).filter(person => person.endsWith(" admin"))).toHaveLength(1);
+      expect(said.filter(result => result.ok)).toHaveLength(1); expect(said.find(result => !result.ok).error).toMatch(/^(Only an admin can do this\. Ask ann@example\.com|This workspace no longer exists|ann@example\.com owns .+ and is the only one who can hand it over\. If they are gone, write to support@example\.com)\.$/); expect((await people(id)).filter(person => person.endsWith(" admin"))).toHaveLength(1);
     }
   });
   it("can still be changed while the workspace is locked", async () => {
-    const id = await workspaceIn("suspended"), { bo, as } = await two(id); expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true }); expect(await as.ann.run(() => removeMember(id, bo.id))).toEqual({ ok: true }); expect(await people(id)).toEqual(["ann@example.com admin"]);
+    const id = await workspaceIn("suspended"), { bo, as } = await two(id); expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toMatchObject({ ok: true, role: "viewer" }); expect(await as.ann.run(() => removeMember(id, bo.id))).toMatchObject({ ok: true }); expect(await people(id)).toEqual(["ann@example.com admin"]);
   });
   it("get a new password from an admin on an install of one's own, which ends what they had open", async () => {
     off(); off = () => {}; const { ann, bo, as } = await two(await homeWorkspace()); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: ann.workspace });
+    // With a new password for the owner any admin could sign in as them, and hand everything over to themselves.
+    expect(await as.bo.run(() => resetPassword(ann.id))).toEqual(refused("ann@example.com owns this install, so only they can change their password. If they are locked out, set a new one on the server: node scripts/frondsight.ts password ann@example.com"));
     const told = await as.ann.run(() => resetPassword(bo.id)); expect(told).toMatchObject({ ok: true, email: "bo@example.com", password: expect.stringMatching(/^\S{16}$/) }); expect(await as.bo.run(currentMember)).toBeUndefined(); expect(await count("oauth_grants")).toBe(0);
     for (const gone of [NOBODY, "x", ""]) expect(await as.ann.run(() => resetPassword(gone))).toEqual(refused("This person no longer has access."));
   });

@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
 import { everything, together, whileItWaits, wherever } from "./races.ts";
-import { accountPage, deleteAccount, stopMessages } from "../lib/accounts/account.ts";
+import { accountPage, deleteAccount as deleteNow, stopMessages } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
 import { COUNTRIES } from "../lib/accounts/countries.ts";
 import { accept, invite } from "../lib/accounts/invitations.ts";
@@ -26,6 +26,7 @@ let box: Mailbox, off = () => {};
 const waiting: (() => Promise<void>)[] = [];
 /** What Next does with the work of `after`: it runs once the answer is out. */
 const later = (work: () => Promise<void>) => { waiting.push(work); }, answered = async () => { for (const work of waiting.splice(0)) await work(); };
+const deleteAccount = (id: string, password: string) => deleteNow(id, password, later);
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn({ SMTP_URL: box.url, ...over }); };
 let hashed = "";
 beforeAll(async () => { box = await openMailbox(); hashed = await hashPassword(PASSWORD); });
@@ -420,8 +421,8 @@ describe("deleting an account", () => {
     expect(await sql("select kind, id from frondsight.removed")).toEqual([{ kind: "member", id }]);
     expect([left.mail_links, left.invitations, left.oauth_grants]).toEqual([[], [], []]);
     expect((await siteById("s1"))!.alert_emails).toEqual(["sam@example.com"]);
-    // Servers go on sending with the key.
-    expect(await sql("select id, created_by from frondsight.api_keys")).toEqual([{ id: key.id, created_by: null }]);
+    // Whoever goes knows the key, so it ends. The admins read which one it was.
+    expect([await sql("select id from frondsight.api_keys"), key.id]).toEqual([[], expect.any(String)]);
     expect((await workspacesFor(sam.id)).map(place => place.id)).toEqual([workspace]);
     await expect(accountPage(id)).rejects.toThrow("Sign in again.");
   });
@@ -509,7 +510,7 @@ describe("what can go wrong around it", () => {
     const workspace = await workspaceIn("active"), boss = await member("boss@example.com", "admin", workspace), jo = await member();
     // The database leaves the zero byte out and finds Jo. The mail server might not read on after it, and the link for Jo's account would be with somebody else.
     for (const email of ["jo@example.co\0m", "\u202aJo\u200b@exam\u00adple.com\u202c "]) {
-      expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer" })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
+      expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer", sites: null })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
       await expect(askForAddress(jo.id, { email, password: PASSWORD }, later)).rejects.toThrow("This is your address already.");
     }
     expect(await askForAddress(jo.id, { email: "next@example.co\0m", password: PASSWORD }, later)).toBe("next@example.com");
