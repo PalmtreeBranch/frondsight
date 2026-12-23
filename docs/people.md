@@ -42,7 +42,7 @@ What you connect to a site can often read more than that site. Whoever looks aft
 
 ## The owner
 
-One of the admins is the owner: whoever made the workspace, or the first account of an install. They may do what every admin may. The difference is that nobody can remove them or change their role.
+One of the admins is the owner: whoever made the workspace, or the first account of an install. They may do what every admin may. The difference is that nobody can remove them or change their role. On an install of your own, no other admin can set a new password for them either.
 
 Only the owner can hand this over, to another admin and with their own password: **Make owner**, in the menu beside a name. On a service all admins get a mail about it. The one before stays an admin, and can be removed from then on.
 
