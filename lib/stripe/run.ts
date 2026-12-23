@@ -7,10 +7,12 @@ import { hosted, numberEnv } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
 import { decrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
+import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
 import { factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { supportEmail } from "../operator.ts";
+import { settleSources } from "../payments/owner.ts";
 import { toldAll } from "../payments/twice.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
@@ -169,7 +171,7 @@ class Reader {
       const { changed, ...counts } = this.link.counts;
       await this.save(stage, [], { stage: STAGES[STAGES.indexOf(stage) + 1] ?? null, after_id: null, counts });
     }
-    if (before) await toldAll(this.site.id);
+    if (before) { await settleSources(this.site.id); await toldAll(this.site.id); }
     // On a hosted install the tables hold the rows of everybody, and a few more change nothing.
     if (!hosted() || (before && STAGES.reduce((sum, stage) => sum + (this.link.counts[stage] ?? 0), 0) >= 5_000)) await gatherStatistics(["events", "accounts", "subscriptions", "subscription_changes", "stripe_customers"]);
     return true;
@@ -214,12 +216,14 @@ class Reader {
   /** Only what your own system wrote on a customer is looked at, to find the account. Names and addresses go no further than this line. */
   private customer(item: any): Ready | null {
     const id = idOf(item);
-    return id ? { write: db => ownerOf(db, this.site, item, id, timeOf(item.created) ?? new Date()) } : null;
+    return id ? { write: db => ownerOf(db, this.site, item, { customer: id, at: timeOf(item.created) ?? new Date(), pays: false }) } : null;
   }
-  private checkout(item: any, when = timeOf(item.created) ?? new Date()): Ready { return { paid: [when], write: (db, room) => saveCheckout(db, this.site, item, when, room) }; }
-  private charge(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], write: (db, room) => saveCharge(db, this.site, item, room) }; }
-  private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, room) }; }
-  private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, room) }; }
+  /** Whether the past is being read, from the newest to the oldest. */
+  private get back() { return this.link.stage !== null; }
+  private checkout(item: any, when = timeOf(item.created) ?? new Date()): Ready { return { paid: [when], write: (db, room) => saveCheckout(db, this.site, item, when, { room, past: this.back }) }; }
+  private charge(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], write: (db, room) => saveCharge(db, this.site, item, { room, past: this.back }) }; }
+  private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, { room, past: this.back }) }; }
+  private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, { room, past: this.back }) }; }
 
   private plans(): Params { return { "expand[]": ["data.discounts.source.coupon", "data.latest_invoice", ...(this.link.without.includes("customer_read") ? [] : ["data.customer"])] }; }
   /** What a list leaves out: all items of a long subscription, tiers, a price in another currency, and what a discount takes off. */
@@ -266,8 +270,10 @@ class Reader {
       props: { ...(worth.interval ? { interval: worth.interval } : {}), ...(worth.quantity && worth.quantity > 1 ? { quantity: worth.quantity } : {}) }, lasting: lastingDiscounts(discountsOf(object)).flatMap(discount => idOf(discount) ?? []),
     };
     return { write: async db => {
-      const owner = await ownerOf(db, this.site, object, customerId, startedAt);
-      if (owner) await saveSubscription(db, this.site.id, { ...sub, accountId: owner.accountId }, at);
+      const owner = await ownerOf(db, this.site, object, { customer: customerId, at: startedAt, pays: true, keys: [sub.id], past: this.back });
+      if (!owner) return;
+      await saveSubscription(db, this.site.id, { ...sub, accountId: owner.accountId }, at);
+      if (owner.accountId) await touchAccount(db, this.site.id, { id: owner.accountId, trusted: true });
     } };
   }
 

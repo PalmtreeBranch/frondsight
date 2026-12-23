@@ -199,7 +199,7 @@ class Keeper {
     // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
     // The older ones first, so that the newest word about a customer is the last.
-    for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) this.found.set(item, await this.owners.find(entry, (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, maybe.has(item)));
+    for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) this.found.set(item, await this.owners.find(entry, (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? null : null, { only: maybe.has(item), past: this.options.past }));
     await this.owners.save();
     for (const item of whose.keys()) this.use(this.accountOf(item));
   }

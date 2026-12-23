@@ -64,8 +64,8 @@ export function timeOf(value: unknown): Date | null {
 const ACCOUNT = ["account_id", "accountId", "org_id", "orgId", "organization_id", "organizationId"], USER = ["user_id", "userId"];
 /** Ours, and the one that a checkout of Stripe or Polar has room for in its address. */
 const VISIT = ["frondsight_visit", "reference_id"], DATAFAST = "datafast_visitor_id";
-/** An id of the shop's own, under a name that says so. */
-const own = (value: unknown): string | null => (visitKey(value) ? null : cleanId(value).id);
+/** An id of the shop's own, under a name that says so. `guard` is the setting of a site that keeps out what looks like a person. */
+const own = (value: unknown, guard = true): string | null => (visitKey(value) ? null : cleanId(value, guard).id);
 const first = (all: any[], names: string[], read: (value: unknown) => string | null) => { for (const data of all) for (const name of names) { const found = read(data[name]); if (found) return found; } return null; };
 
 /** Our key of the visit, and the visitor of DataFast, out of what the shop wrote to a checkout. */
@@ -79,14 +79,15 @@ export function visitFrom(...metadata: unknown[]): { visit: string | null; dataf
  * customer. A name, a mail address and a text are never looked at: only names under which an account or a user stands are
  * read, and from everything else no more than what can be an id.
  */
-export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown): Whose {
+export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown, guard = true): Whose {
   const all = metadata.map(thing), hints = new Set<string>(), named = new Set([...ACCOUNT, ...USER, ...VISIT, DATAFAST]);
   // Whatever else stands there can be a number of anything, so a short one is left alone. A text with a space is no id.
   const hint = (value: unknown) => { const id = typeof value === "string" && value.length >= 8 && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
-  const beside = all.map(data => data.reference_id).find(value => value && !visitKey(value));
-  if (beside) hint(beside);
+  // Our script writes the account there when somebody is signed in, and that can be as short as "1523". It counts when it is known here.
+  const beside = own(all.map(data => data.reference_id).find(value => value && !visitKey(value)));
+  if (beside) hints.add(beside);
   for (const data of all) for (const [name, value] of Object.entries(data).slice(0, 60)) if (!named.has(name) && !namesPerson(name)) hint(value);
-  return { customer: idOf(customer), account: first(all, ACCOUNT, own), user: first(all, USER, own), external: /[\s@]/.test(String(external)) ? null : own(external), hints: [...hints], ...visitFrom(...all) };
+  return { customer: idOf(customer), account: first(all, ACCOUNT, value => own(value, guard)), user: first(all, USER, value => own(value, guard)), external: /[\s@]/.test(String(external)) ? null : own(external), hints: [...hints], ...visitFrom(...all) };
 }
 
 const LENGTH = new Map([["day", 1 / 30.4375], ["week", 7 / 30.4375], ["month", 1], ["year", 12]]);

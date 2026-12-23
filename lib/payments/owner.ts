@@ -5,20 +5,22 @@
  *   2. the account that this customer of the provider was tied to before
  *   3. the account of the visit that led to the checkout
  *   4. the shop's own id of the customer, kept beside the customer over there
- *   5. the number that the customer has at the provider: "polar:…", "paddle:ctm_…", "dodo:cus_…", "creem:cust_…", "wc_26",
- *      "shopify_7001", and "wc_order_727" for a guest of a shop, who is one order and not a person
+ *   5. the number that the customer has at the provider: "cus_…" at Stripe, "polar:…", "paddle:ctm_…", "dodo:cus_…",
+ *      "creem:cust_…", "wc_26", "shopify_7001", and "wc_order_727" for a guest of a shop, who is one order and not a person
  *   6. "buyer_" and the beginning of the visit, when there is nothing but a visit
  *
  * So whoever pays is a customer from the first read on. An account under 5 or 6 only stands in for the real one: it has no
  * date on which it was created, so nobody counts it as a signup, and everything goes over once somebody names the real one.
  * Which customer is which account stands in `stripe_customers`, for all providers.
  */
-import type { Queryable } from "../core/db.ts";
+import { sql, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { goneAmong, type Gone } from "../ingest/erase.ts";
 import { attributeAccounts, touchAccount } from "../ingest/identity.ts";
+import { ORIGIN } from "../ingest/origin.ts";
 import { claimVisits, type Visit } from "../ingest/visit.ts";
 import { moveAccount } from "../stripe/owner.ts";
+import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { whoIs } from "./common.ts";
 import type { Whose } from "./types.ts";
 
@@ -31,7 +33,7 @@ export interface Paid {
   checkout?: string | null;
   at: Date;
 }
-export interface Owner { account: string | null; user: string | null; visit: Visit | null }
+export interface Owner { account: string | null; user: string | null; visit: Visit | null; /** It says itself whose it is, by an id of the shop's own or by its visit. */ said: boolean }
 
 /** An account that only stands in for the real one, as long as nobody knows that: the number of the customer at the provider, or the beginning of a visit. */
 export const standsIn = (account: string | null, customer: string | null): boolean => account === null || account === customer || /^buyer_[0-9a-f]{12}$/.test(account);
@@ -44,24 +46,56 @@ export async function visitsBy(db: Queryable, siteId: string, keys: string[]): P
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
 
-/** From here on, everything that this customer pays belongs to the account, and so does what came before anybody knew that. */
-export async function tieCustomer(db: Queryable, siteId: string, customer: string, account: string) {
+/**
+ * From here on, everything that this customer pays belongs to the account, and so does what came before anybody knew that.
+ * `corrected` is for when the customer itself names another account than before: then what went to the former one goes along.
+ */
+export async function tieCustomer(db: Queryable, siteId: string, customer: string, account: string, corrected = false) {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id as string | undefined;
   if (before === account && !link.made_by) return;
-  await db.query("insert into frondsight.stripe_customers (site_id, customer_id, account_id) values ($1, $2, $3) on conflict (site_id, customer_id) do update set account_id = excluded.account_id, made_by = null", [siteId, customer, account]);
-  // Written out, so that the index for payments is used. The names of the providers stand in our code.
-  await db.query(`update frondsight.events set account_id = $3 where site_id = $1 and source = '${whoIs(customer)?.provider ?? "stripe"}' and props ->> 'customer' = $2 and account_id is null`, [siteId, customer, account]);
-  await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and account_id is null", [siteId, customer, account]);
+  if (link) tallyRoom(db, (await db.query(`update frondsight.stripe_customers c set account_id = $3, made_by = null where c.site_id = $1 and c.customer_id = $2 returning ${grown("stripe_customers", "c", "before.customer_id = c.customer_id")}`, [siteId, customer, account])).rows[0].grown);
+  // Somebody else can have written the same customer down since then. Its room counts once, so it is looked at again.
+  else if (!(await writeDown(db, siteId, [[customer, account]])).size) return tieCustomer(db, siteId, customer, account, corrected);
+  await claimPayments(db, siteId, [[customer, account]], corrected && before && before !== account ? before : null);
   // Until now their own number stood in for the account.
   if (before === customer) await moveAccount(db, siteId, customer, account);
 }
+/** Writes down customers that are new, and gives back those that were. */
+async function writeDown(db: Queryable, siteId: string, ties: [customer: string, account: string][]): Promise<Set<string>> {
+  const { rows } = await db.query(`insert into frondsight.stripe_customers as c (site_id, customer_id, account_id) select $1, t.customer, t.account from unnest($2::text[], $3::text[]) as t (customer, account)
+    on conflict (site_id, customer_id) do nothing returning c.customer_id, ${sizeOf("stripe_customers", "c")} as bytes`, [siteId, ties.map(([customer]) => customer), ties.map(([, account]) => account)]);
+  tallyRoom(db, rows.reduce((sum, row) => sum + row.bytes, 0));
+  return new Set(rows.map(row => row.customer_id as string));
+}
 
-/** Gives a visit to the account it led to, unless it belongs to somebody else already. */
+/** What these customers of one provider paid and subscribed to before anybody knew whose it was, or while it was taken for that of `former`. */
+async function claimPayments(db: Queryable, siteId: string, ties: [customer: string, account: string][], former: string | null = null) {
+  const values = [siteId, ties.map(([customer]) => customer), ties.map(([, account]) => account), former];
+  // One look for each customer, through the index for payments. With all of them in one condition Postgres reads the whole table. The names of the providers stand in our code.
+  await db.query(`update frondsight.events e set account_id = f.account from (select x.id, t.account from unnest($2::text[], $3::text[]) as t (customer, account) cross join lateral (
+      select p.id from frondsight.events p where p.site_id = $1 and p.source = '${whoIs(ties[0][0])?.provider ?? "stripe"}' and p.props ->> 'customer' = t.customer and (p.account_id is null or p.account_id = $4)) x) f where e.site_id = $1 and e.id = f.id`, values);
+  await db.query("update frondsight.subscriptions s set account_id = t.account from unnest($2::text[], $3::text[]) as t (customer, account) where s.site_id = $1 and s.customer_id = t.customer and (s.account_id is null or s.account_id = $4)", values);
+}
+
+/** Nobody knows when this account began, and it had paid for a day or longer when it came to the site for the first time that we know of. So no visit brought it. */
+const PAID_BEFORE = `a.created_at is null and exists (select 1 from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.revenue > 0
+  and e.ts < (select min(s.started_at) from frondsight.sessions s where s.site_id = a.site_id and s.account_id = a.id) - interval '1 day')`;
+
+/** Gives a visit to the account it led to, unless it belongs to somebody else already. The payment names it, so it counts as well where nobody has said when the account began. */
 async function give(db: Queryable, siteId: string, visit: Visit, account: string, user: string | null) {
-  if ((visit.accountId && visit.accountId !== account) || (visit.accountId === account && (visit.userId || !user))) return;
-  await claimVisits(db, siteId, visit, user, account);
-  await attributeAccounts(db, siteId, account);
+  if (visit.accountId && visit.accountId !== account) return;
+  if (!visit.accountId || (user && !visit.userId)) await claimVisits(db, siteId, visit, user, account);
+  const { rowCount: before } = await db.query(`select 1 from frondsight.accounts a where a.site_id = $1 and a.id = $2 and ${PAID_BEFORE}`, [siteId, account]);
+  await attributeAccounts(db, siteId, account, { named: !before });
   visit.accountId = account; visit.userId ??= user;
+}
+
+/**
+ * The past is read from the newest to the oldest, so an account can have got its source from a visit before anybody knew that it
+ * had paid long before that. Once all of it is here, such a source goes again.
+ */
+export async function settleSources(siteId: string): Promise<void> {
+  await sql(`update frondsight.accounts a set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where a.site_id = $1 and a.channel is not null and a.attributed_by in ('visit', 'day') and ${PAID_BEFORE}`, [siteId]);
 }
 
 /**
@@ -118,40 +152,50 @@ export class Owners {
 
   /**
    * Whose this is, and ties the customer and the visit to the account when that is news. Null when it belongs to somebody
-   * who was erased. `stored` is the account it has here already. With `only` nobody gets an account who has none yet.
+   * who was erased. `stored` is the account it has here already. With `only` nobody gets an account who has none yet. `past` is
+   * for a list that is read from the newest to the oldest: what was said about a customer on the pages before is newer.
    */
-  async find(paid: Paid, stored: string | null = null, only = false): Promise<Owner | null> {
+  async find(paid: Paid, stored: string | null = null, { only = false, past = false, corrected = false }: { only?: boolean; past?: boolean; /** It is the customer itself that says so. */ corrected?: boolean } = {}): Promise<Owner | null> {
     const { who, customer } = paid, named = this.named(who), tied = customer ? this.links.get(customer) ?? null : null, visit = this.visit(paid);
     // A number that stands in for an account says nothing.
-    const real = (account: string | null | undefined) => (account && account !== customer ? account : null);
+    const real = (account: string | null | undefined) => (account && !standsIn(account, customer) ? account : null);
     if ([named, tied, who.external, customer].some(id => this.gone("account", id)) || this.gone("customer", customer) || (!this.own && [who.user, who.external].some(id => this.gone("user", id)))) return null;
-    const user = this.gone("user", who.user) ? null : who.user, sure = named ?? real(stored) ?? real(tied) ?? visit?.accountId ?? null;
-    if (only && !sure && !visit) return { account: null, user, visit };
-    const account = sure ?? who.external ?? customer ?? (who.visit ? `buyer_${who.visit.replace(/-/g, "").slice(0, 12)}` : null);
-    if (!account) return { account, user, visit };
+    const user = this.gone("user", who.user) ? null : who.user, sure = named ?? real(stored) ?? real(tied) ?? visit?.accountId ?? null, said = !!(named ?? visit);
+    if (only && !sure && !visit) return { account: null, user, visit, said };
+    const account = sure ?? who.external ?? customer ?? stored ?? (who.visit ? `buyer_${who.visit.replace(/-/g, "").slice(0, 12)}` : null);
+    if (!account) return { account, user, visit, said };
     // What was here already ties nobody anew: reading the past again must not undo what a newer payment said.
-    if (customer && account !== tied && (!tied || tied === customer || account !== stored)) await this.tie(customer, account);
-    if (visit) await give(this.db, this.siteId, visit, account, user);
-    return { account, user, visit };
+    if (customer && account !== tied && (!tied || tied === customer || (account !== stored && !(past && !this.fresh.has(customer))))) await this.tie(customer, account, corrected);
+    if (visit) {
+      // The account has to be there to take its source from the visit.
+      await touchAccount(this.db, this.siteId, { id: account, trusted: true });
+      await give(this.db, this.siteId, visit, account, user);
+    }
+    return { account, user, visit, said };
   }
   /** The account that a customer is tied to by now. */
   tied(customer: string | null | undefined): string | null { return customer ? this.links.get(customer) ?? null : null; }
   /** Two customers turned out to be one, or somebody knows whose this one is. */
-  async tie(customer: string, account: string) {
+  async tie(customer: string, account: string, corrected = false) {
     const before = this.links.get(customer);
     if (before === account) return;
     if (!before) this.fresh.add(customer);
     this.links.set(customer, account);
-    if (!this.fresh.has(customer)) await tieCustomer(this.db, this.siteId, customer, account);
+    if (!this.fresh.has(customer)) await tieCustomer(this.db, this.siteId, customer, account, corrected);
   }
   /**
    * Writes down the customers that are new, before their payments are. From here on the rows are locked, so a database of the
    * shop that names an account for one of them waits. When it was faster, its word counts more than a number that stands in.
    */
   async save() {
-    const news = [...this.fresh].sort();
-    if (news.length) for (const { customer_id, account_id } of (await this.db.query(`insert into frondsight.stripe_customers as c (site_id, customer_id, account_id) select $1, t.customer, t.account from unnest($2::text[], $3::text[]) as t (customer, account)
-      on conflict (site_id, customer_id) do update set account_id = case when excluded.account_id = excluded.customer_id then c.account_id else excluded.account_id end, made_by = case when excluded.account_id = excluded.customer_id then c.made_by end returning customer_id, account_id`, [this.siteId, news, news.map(customer => this.links.get(customer)!)])).rows) this.links.set(customer_id, account_id);
+    const { db, siteId, links } = this, news = [...this.fresh].sort().map((customer): [string, string] => [customer, links.get(customer)!]);
     this.fresh.clear();
+    if (!news.length) return;
+    const made = await writeDown(db, siteId, news), first = news.filter(([customer]) => made.has(customer));
+    if (first.length) await claimPayments(db, siteId, first);
+    for (const [customer, account] of news) if (!made.has(customer)) {
+      if (account !== customer) await tieCustomer(db, siteId, customer, account);
+      else links.set(customer, (await db.query("select account_id from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0]?.account_id ?? customer);
+    }
   }
 }
