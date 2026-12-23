@@ -49,5 +49,14 @@ it("sends one happening to five places, and goes on where one of them was busy",
   browser.shown.length = 0; await sendDue(async () => {});
   expect(browser.shown.map(message => message.title)).toEqual(["A payment came in"]);
   expect(await sql("select site_id, try_at from frondsight.sent where delivered_at is null")).toEqual([{ site_id: "s2", try_at: null }]);
-  console.log(box.letters[0].text); console.log(JSON.stringify(program.seen ?? null).slice(0, 600)); console.log(JSON.stringify(browser.shown[0]));
+});
+
+it("lets an alert go before the summaries of fifty sites", async () => {
+  const slack = chats.slack(), { workspace_id } = await makeSite("s00", { name: "Site 0", slack_webhook_enc: encrypt(slack.url) }), id = (n: number) => `s${String(n).padStart(2, "0")}`;
+  for (let n = 1; n < 50; n++) await makeSite(id(n), { workspace_id, name: `Site ${n}`, slack_webhook_enc: encrypt(slack.url) });
+  for (let n = 0; n < 50; n++) await insert("sent", { site_id: id(n), kind: "weekly", key: "week:2026-12-21", place: "slack", at: new Date(Date.now() - 60_000), try_at: new Date(Date.now() - 60_000), about: JSON.stringify({ path: `/${id(n)}`, words: { subject: `Week of ${n}`, body: "" } }) });
+  for (const n of [49, 30]) await insert("sent", { site_id: id(n), kind: "event", key: "e:1", place: "slack", about: JSON.stringify({ path: `/${id(n)}`, words: { subject: `Signup at ${n}`, body: "" } }) });
+  await Promise.all([sendDue(async () => {}), sendDue(async () => {})]); const heads = slack.seen.map(message => message.text.split("\n")[0]); expect(heads).toHaveLength(52); expect(new Set(heads).size).toBe(52);
+  // Six sites have their turn at the same moment, in each of two processes.
+  for (const n of [49, 30]) expect(heads.indexOf(`Signup at ${n}`), `${n}`).toBeLessThan(12);
 });

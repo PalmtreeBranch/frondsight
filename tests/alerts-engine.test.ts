@@ -8,6 +8,7 @@ import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { addHook, testHook } from "../lib/hooks/hooks.ts";
+import { insertEvent } from "../lib/ingest/event.ts";
 import { recordLeads, tieLead } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
@@ -71,6 +72,8 @@ describe("what a connection brings along", () => {
   it("is only news from the moment it was made", async () => {
     const { slack } = await shop(); await alert({ kind: "payment", config: { which: "all" } }); await insert("stripe_connections", { site_id: "s1", key_enc: "x", key_end: "1234", connected_at: ago(30), heard_at: ago(30) });
     const paid = (minutes: number, key: string) => insert("events", { site_id: "s1", ts: ago(minutes), name: "invoice", source: "stripe", account_id: key, revenue: 10, currency: "EUR", dedupe_key: key }).then(row => insert("alert_queue", { site_id: "s1", event_id: row.id, key })); await paid(40, "old"); await paid(20, "new"); await go(); expect(heads(slack)).toEqual(["New customer: EUR 10 from new"]);
+    // Five minutes are what a payment company is asked in, so this one was read later than it came.
+    expect(texts(slack)[0]).toMatch(/\nIt happened on \d+ \w+( \d{4})?, \d\d:\d\d\.\nOpen it in FrondSight$/); await later(); await paid(4, "soon"); await go(); expect(heads(slack)[1]).toBe("New customer: EUR 10 from soon"); expect(texts(slack)[1]).not.toContain("It happened");
   });
 });
 
@@ -111,6 +114,18 @@ describe("two processes at once", () => {
     await Promise.all(Array.from({ length: 8 }, (_, i) => happen(...Array.from({ length: 5 }, (_, n) => ({ event: "signup", accountId: `a${i}_${n}`, props: { plan: n ? "Free" : "Pro" } }))).then(() => tellWhatHappened()))); await tellWhatHappened();
     const counts = await sql("select r.config -> 'only' = '[]'::jsonb as every, sum(s.events)::int as events, count(*)::int as messages from frondsight.sent s join frondsight.alert_rules r on r.id = s.rule_id group by 1 order by 1"); expect(counts).toEqual([{ every: false, events: 8, messages: 2 }, { every: true, events: 40, messages: 2 }]);
     await sql("update frondsight.sent set try_at = now() where try_at is not null"); await Promise.all([1, 2, 3].map(() => sendDue(quiet))); expect(slack.seen).toHaveLength(4); expect(await sql("select 1 from frondsight.alert_queue where done_at is null")).toEqual([]);
+  });
+  it("hear of what was stored in a transaction that ended after a later one", async () => {
+    const { slack } = await shop(); await alert({ kind: "event", config: EVERY }); const signup = (accountId: string) => ({ siteId: "s1", ts: new Date(), name: "signup", source: "server", accountId }) as never;
+    let end = () => {}, stored = () => {}; const waits = new Promise<void>(done => { end = done; }), there = new Promise<void>(done => { stored = done; }), slow = tx(async db => { await insertEvent(db, signup("slow")); stored(); await waits; });
+    await there; await tx(db => insertEvent(db, signup("quick"))); await go(); expect(heads(slack)).toEqual(["Signup: quick"]); end(); await slow; await later(); await go(); expect(heads(slack)).toEqual(["Signup: quick", "Signup: slow"]);
+  });
+  it("say of a thousand in a minute how many there were, in two messages", async () => {
+    const { slack } = await shop(); await alert({ kind: "event", config: EVERY }); await alert({ name: "The big ones", kind: "event", config: { ...EVERY, only: [{ field: "property:seats", op: "at_least", value: "900" }] } });
+    for (let n = 0; n < 1_000; n += 100) { await happen(...Array.from({ length: 100 }, (_, i) => ({ event: "signup", accountId: `a${n + i}`, props: { seats: n + i } }))); await Promise.all([tellWhatHappened(), tellWhatHappened()]); }
+    await tellWhatHappened(); for (let n = 0; n < 2; n++) { await sql("update frondsight.sent set try_at = now() where try_at is not null"); await Promise.all([sendDue(quiet), sendDue(quiet)]); }
+    expect(await sql("select rule, count(*)::int as messages, sum(events)::int as events from frondsight.sent group by rule order by rule")).toEqual([{ rule: "Signup", messages: 2, events: 1_000 }, { rule: "The big ones", messages: 2, events: 100 }]);
+    expect(heads(slack).sort()).toEqual(["Signup: a0", "Signup: a1, and 998 more", "Signup: a900", "Signup: a901, and 98 more"]);
   });
 });
 

@@ -108,8 +108,8 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   /** A line for each message and place. Whose address it went to, and what went wrong there, is for those who can change it. */
   async sent(site, _, query, _filters, role) {
-    const all = can(role, "manage"), { rows } = await listSent(site, { ...askedOf(query), limit: 20_000 });
-    return toCsv(["When", "Alert or summary", "Subject", "Text", "Id", "Where to", "Result", "Arrived", "Why not"], rows.flatMap(({ at, kind, rule, account, words, places }) => places.map(place =>
+    const all = can(role, "manage"), asked = askedOf(query), { rows } = await listSent(site, { ...asked, limit: 20_000 });
+    return toCsv(["When", "Alert or summary", "Subject", "Text", "Id", "Where to", "Result", "Arrived", "Why not"], rows.flatMap(({ at, kind, rule, account, words, places }) => places.filter(place => !asked.result || place.state === asked.result).map(place =>
       [at, rule?.name ?? OTHERS[kind] ?? kind, words?.subject, words && [words.body.map(part => part.text).join(""), ...words.lines].filter(Boolean).join("\n"), account, all ? place.name : place.sort, RESULTS[place.state], place.state === "sent" ? place.at : null, all ? place.why : null])));
   },
 };
