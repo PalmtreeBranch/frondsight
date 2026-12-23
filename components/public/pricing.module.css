@@ -37,3 +37,5 @@
   .line li::after { top: calc(.65 * var(--text-xl) - var(--dot) / 2); }
 }
 @media (max-width: 40rem) { .list > div { grid-template-columns: minmax(0, 1fr); } }
+/* The answers are longer than a page. They begin on a new one, and break between two of them. */
+@media print { .answers { break-before: page; break-inside: auto; padding-bottom: 0; } }

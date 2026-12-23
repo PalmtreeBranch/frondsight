@@ -24,8 +24,9 @@
 .figures tbody :is(th, td) { border-top: 1px solid var(--border); }
 @media (max-width: 22.5rem) { .figures { font-size: var(--text-base); } }
 
-/* On paper a heading stays with what follows it, and a picture, a table or an answer on one page. */
+/* On paper a section stays on one page, except the first, which follows the mark. A picture, a table and a text with a heading of its own are whole everywhere. */
 @media print {
-  .page :is(h1, h2, h3) { break-after: avoid; }
-  .page :is(figure, li, dl > div, :has(> table), :has(> h3)) { break-inside: avoid; }
+  :where(.page) section { break-inside: avoid; }
+  .page > section:first-child { break-inside: auto; }
+  .page :is(figure, div:has(> :is(table, h2, h3))) { break-inside: avoid; }
 }

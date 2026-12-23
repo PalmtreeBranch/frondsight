@@ -29,4 +29,7 @@
   /* The printer has margins of its own. */
   .page { --gutter: 0px; }
   .skip, .nav, .links { display: none; }
+  .foot { margin-top: 32px; }
+  .bottom { padding-block: 24px 0; }
+  .imprint { break-inside: avoid; }
 }
