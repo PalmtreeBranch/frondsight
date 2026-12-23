@@ -54,7 +54,7 @@ copy() {
   tell "" "That is the right one. When a setting changes it has to be done again, and \"start\" says so."
 }
 is_sign() {
-  [[ "${ANSWER,,}" =~ ([0-9a-f]{4})-?([0-9a-f]{4}) ]] || { tell "The sign has eight letters and digits, with a line in the middle."; return 1; }
+  [[ "${ANSWER,,}" =~ ([0-9a-f]{4})[-\ ]?([0-9a-f]{4}) ]] || { tell "The sign has eight letters and digits, with a line in the middle."; return 1; }
   [ "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}" = "$right" ] || { tell "This is the sign of another copy. Fetch it once more with the line above."; return 1; }
 }
 

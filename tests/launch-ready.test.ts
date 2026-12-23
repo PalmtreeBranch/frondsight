@@ -35,7 +35,7 @@ describe("ready", () => {
     // What a program can find out comes to pass, one after the other, and the rest is said once.
     pad.rig.front = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; pad.rig.database = true;
     await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
-    expect((await pad.run(["rehearse"])).said).toContain("The copy was ready after"); await pad.run(["copy"], [[/^Which sign stands in the last line of your copy\?/, sign() ?? "none"]]);
+    expect((await pad.run(["rehearse"])).said).toContain("The copy was ready after"); await pad.run(["copy"], [[/^Which sign stands in the last line of your copy\?/, (sign() ?? "none").replace("-", " ")]]);
     // Confirming that a mail arrived, and an update while page views come in, are tested where they happen.
     const noted = join(pad.folder, "confirmed"), sums = readFileSync(noted, "utf8"); writeFileSync(noted, `${sums}views ${day} -\n`);
     const second = await pad.run(["ready"], points);
@@ -102,9 +102,11 @@ describe("start", () => {
     pad.rig.broken = "build"; mkdirSync(join(pad.folder, "../../docs")); writeFileSync(join(pad.folder, "../../docs/new.md"), "");
     for (const words of [["start"], ["signup", "off"], ["prepare"], ["start"]]) { pad.rig.front = true; const { code, said } = await pad.run(words); expect(code, said).toBe(0); }
     expect(built()).toEqual([]); expect(pad.value("SIGNUP")).toBe("off");
+    pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; const copy = await pad.run(["rehearse"]); expect(copy.said, copy.said).toContain("The copy was ready after"); expect(built()).toEqual([]);
     // What is new cannot be put in without it, and then everything stays as it was.
-    const before = JSON.stringify(pad.rig.containers); more(app); const { code, said } = await pad.run(["start"]);
-    expect(code).toBe(1); expect(said).toMatch(/failed to solve[\s\S]*\n\nThis could not be built, so nothing was changed\. The lines above say why\./); expect(built()).toEqual(["web"]); expect(JSON.stringify(pad.rig.containers)).toBe(before);
+    const ran = JSON.stringify(pad.rig.containers); more(app); const { code, said } = await pad.run(["start"]);
+    expect(code).toBe(1); expect(said).toMatch(/failed to solve[\s\S]*\n\nThis could not be built, so nothing was changed\. The lines above say why\./); expect(built()).toEqual(["web"]); expect(JSON.stringify(pad.rig.containers)).toBe(ran);
+    expect((await pad.run(["rehearse"])).said).toMatch(/\n\nThis could not be built, so nothing was changed\./); expect(built()).toEqual(["web db"]);
     delete pad.rig.broken; expect((await pad.run(["start"])).code).toBe(0); expect(built()).toEqual(["web"]); more(database); await pad.run(["start"]); expect(built()).toEqual(["db"]);
     // An image that somebody has deleted or changed is built again, and an update looks for new versions of what it is built on.
     delete pad.rig.images["frondsight-service-app"]; await pad.run(["start"]); expect(built()).toEqual(["web"]);

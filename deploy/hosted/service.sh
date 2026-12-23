@@ -119,9 +119,10 @@ made_of() {
     docker image inspect -f '{{.Id}}' "$COMPOSE_PROJECT_NAME-$([ "$1" = web ] && echo app || echo db)" 2>/dev/null || true; } | sum
 }
 fresh() { [ -n "$(noted "built-$1" "$(made_of "$1")")" ]; }
+NOT_BUILT='This could not be built, so nothing was changed. The lines above say why. When they speak of a name that does not answer, or of too many requests, try it again in an hour.'
 # Builds the part that comes last.
 build() {
-  docker compose build "$@" || fail "" "This could not be built, so nothing was changed. The lines above say why. When they speak of a name that does not answer, or of too many requests, try it again in an hour."
+  docker compose build "$@" || fail "" "$NOT_BUILT"
   mark "built-${!#}" "$(made_of "${!#}")"
 }
 # Builds only what has changed since it was built. Docker asks its registry each time. So a change in .env would wait until all is built
@@ -355,15 +356,17 @@ closed() {
 }
 
 rehearse() {
-  local at= began=$SECONDS needs free port=${REHEARSAL_PORT:-3100}
+  local at= began=$SECONDS needs free there= part port=${REHEARSAL_PORT:-3100}
   begin; alone restore
+  # Mostly what lies here was built already, and then the copy takes it as it is.
+  if [ "${1:-}" != stop ] && fresh db && fresh web; then there=1; for part in app db; do docker tag "$COMPOSE_PROJECT_NAME-$part" "$COMPOSE_PROJECT_NAME-rehearsal-$part"; done; fi
   export COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME-rehearsal COMPOSE_FILE="${COMPOSE_FILE:-compose.yml$([ ! -f compose.override.yml ] || echo :compose.override.yml)}:rehearsal.yml"
   export DB_ARCHIVE=off DB_MEMORY=1g DB_BUFFERS=256MB DB_CACHE=512MB WEB_MEMORY=1g
   if [ "${1:-}" = stop ]; then
     docker compose down -v; docker image rm -f "$COMPOSE_PROJECT_NAME-app" "$COMPOSE_PROJECT_NAME-db" >/dev/null 2>&1 || true; return
   fi
   [ -z "${1:-}" ] || at=$(moment "$1")
-  docker compose build web db
+  [ -n "$there" ] || docker compose build web db || fail "" "$NOT_BUILT"
   reach "$at"
   needs=$(backups info --output=json | grep -oE '"size":[0-9]+' | cut -d: -f2 | sort -n | tail -1); free=$(df --output=avail -B1 "$(docker info -f '{{.DockerRootDir}}')" | tail -1)
   ((needs * 5 / 4 < free)) || fail "The copy needs $((needs / 1000000)) MB, and this disk has $((free / 1000000)) MB left. A full disk stops the service." "So do it on another server: put FrondSight and your copy of .env there, and run the same command."
