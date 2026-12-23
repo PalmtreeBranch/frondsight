@@ -13,7 +13,7 @@ import { supportEmail } from "../operator.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { billedBy, discountsOf, lastingDiscounts, listOf, monthsIn, soldIn, STATUS, timeOf, worthOf } from "./amounts.ts";
-import { hide, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
+import { hide, lastId, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
 import { idOf, ownerOf } from "./owner.ts";
 import { currencyOf, dayOf, fullDays, invoiceMoney, saveCharge, saveCheckout, saveInvoice, saveRefunds, type Room } from "./record.ts";
 
@@ -53,7 +53,7 @@ class Replaced extends Error {}
 class Stopped extends Error {}
 const seconds = (date: Date) => String(Math.floor(date.getTime() / 1000));
 /** An id that somebody chose in Stripe, such as that of an old plan, can hold anything. */
-const at = (path: string, id: string) => `${path}/${encodeURIComponent(id)}`;
+const at = (path: string, id: string) => `${path}/${encodeURIComponent(id.toWellFormed())}`;
 /** Something that cannot be found any more is no reason to stop reading the rest. A detail that Stripe refuses to give is none either. */
 const maybe = async <T>(work: Promise<T>, detail = false): Promise<T | null> => { try { return await work; } catch (error) { if (error instanceof StripeProblem && (error.status === 404 || (detail && error.status === 400))) return null; throw error; } };
 const partsOf = (value: any): Record<string, any> => (value && typeof value === "object" ? value : {});
@@ -103,8 +103,7 @@ class Reader {
   async read(): Promise<boolean> {
     await this.open();
     await this.startOver();
-    const done = !this.link.stage || (await this.past() && !(await this.startOver()));
-    return done && this.news();
+    return (await this.past()) && !(await this.startOver()) && this.news();
   }
   /** Keeps what this turn has learned for the next one, if there is one soon. */
   leave(more: boolean) {
@@ -159,13 +158,14 @@ class Reader {
 
   /** The past, one list after the other. False when the time for this turn is over and there is more to read. */
   private async past(): Promise<boolean> {
+    const before = this.link.stage;
     for (let stage = this.link.stage; stage; stage = this.link.stage) {
       if (!(stage === "history" ? await this.history() : await this.list(stage))) return false;
       const { changed, ...counts } = this.link.counts;
       await this.save(stage, [], { stage: STAGES[STAGES.indexOf(stage) + 1] ?? null, after_id: null, counts });
     }
     // On a hosted install the tables hold the rows of everybody, and a few more change nothing.
-    if (!hosted() || STAGES.reduce((sum, stage) => sum + (this.link.counts[stage] ?? 0), 0) >= 5_000) await gatherStatistics(["events", "accounts", "subscriptions", "subscription_changes", "stripe_customers"]);
+    if (!hosted() || (before && STAGES.reduce((sum, stage) => sum + (this.link.counts[stage] ?? 0), 0) >= 5_000)) await gatherStatistics(["events", "accounts", "subscriptions", "subscription_changes", "stripe_customers"]);
     return true;
   }
 
@@ -193,12 +193,12 @@ class Reader {
         if (!(error instanceof StripeProblem) || error.reason !== "resource_missing" || !this.link.after_id || this.again.has(stage)) throw error;
         this.again.add(stage);
         const { changed, left: { [stage]: _, ...left } = {}, ...counts } = this.link.counts;
-        await this.save(stage, [], { after_id: null, counts: { ...counts, left, [stage]: 0 } }, stage);
+        await this.save(stage, [], { after_id: null, counts: { ...counts, ...(Object.keys(left).length ? { left } : {}), [stage]: 0 } }, stage);
         return this.list(stage);
       }
       if (page.done) return true;
       await this.store(stage, page.value, await prepare(page.value), done => ({
-        after_id: done.findLast(item => typeof item.id === "string")?.id ?? this.link.after_id,
+        after_id: lastId(done) ?? this.link.after_id,
         counts: { ...this.link.counts, ...(stage === "history" ? { changed: changesIn(done, this.link.counts.changed) } : { [stage]: (this.link.counts[stage] ?? 0) + done.length }) },
       }));
       if (this.over()) return false;

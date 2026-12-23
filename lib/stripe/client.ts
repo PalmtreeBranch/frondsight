@@ -37,6 +37,9 @@ export interface StripeClient {
   now(): number;
 }
 
+/** Where a list goes on: after the last thing in it that can be named. */
+export const lastId = (items: any[]): string | undefined => items.findLast(item => typeof item.id === "string" && item.id)?.id;
+
 const address = () => (process.env.STRIPE_API_URL || "https://api.stripe.com").replace(/\/$/, "");
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -87,11 +90,11 @@ export function stripeClient(key: string, wait = pause, until = Infinity): Strip
   }
   async function* pages(path: string, params: Params = {}, after?: string | null): AsyncGenerator<any[]> {
     for (let last = after; ;) {
-      const page = await get(path, { limit: PAGE, ...params, starting_after: last || undefined }), data = listOf(page?.data), next = data.findLast(item => item.id)?.id;
+      const page = await get(path, { limit: PAGE, ...params, starting_after: last || undefined }), data = listOf(page?.data), next = lastId(data);
       if (data.length) yield data;
       if (!page?.has_more || !data.length) return;
       // Otherwise the same page would come again and again.
-      if (typeof next !== "string" || next === last) throw new StripeProblem("Stripe sent a list that does not go on.", 0);
+      if (!next || next === last) throw new StripeProblem("Stripe sent a list that does not go on.", 0);
       last = next;
     }
   }

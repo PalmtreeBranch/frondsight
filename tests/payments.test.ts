@@ -1,9 +1,12 @@
+import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { charge, customer, event, FakeStripe, invoice, price, refund, seconds, session, subscription } from "./fake-stripe.ts";
+import { brokenIn, charge, customer, event, FakeStripe, invoice, price, refund, seconds, session, subscription } from "./fake-stripe.ts";
 import { hostedOn, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { recount } from "./recount.ts";
+import { POST } from "../app/api/stripe/[site]/route.ts";
 import { pool, tx } from "../lib/core/db.ts";
 import { withLease } from "../lib/core/lease.ts";
+import { encrypt } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { hide, RIGHTS, stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, disconnectStripe, stripeState } from "../lib/stripe/connect.ts";
@@ -14,6 +17,10 @@ import { refusal, written } from "../lib/usage/meter.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 
 /* The Stripe accounts of customers on a hosted install. What a payment means is told in stripe.test.ts, and all of it goes for both. */
+
+/** What a route leaves for after its answer, which only a test that is done with the answer runs. */
+const afterwards: (() => Promise<unknown>)[] = [];
+vi.mock("next/server", async original => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => { afterwards.push(work); } }));
 
 const KEY = "rk_live_working1234567890", OTHER = "rk_live_another1234567890", NOW = new Date("2026-12-22T12:00:00Z"), MINUTE = 60_000, DAY = 86_400_000;
 const quick = (key: string, until?: number) => stripeClient(key, async () => {}, until);
@@ -334,5 +341,159 @@ describe("a webhook on a hosted install", () => {
     await connect(); let go = () => {}; const hold = tx(async db => { await db.query("select 1 from frondsight.stripe_connections where site_id = 's1' for update"); await new Promise<void>(resolve => { go = resolve; }); });
     await vi.waitFor(() => expect(go).not.toBe(undefined)); const waiting = recordStripe(await site(), sale(5_000, "2026-12-20")); await new Promise(resolve => setTimeout(resolve, 150)); expect((await stored()).events).toEqual([]);
     go(); await hold; expect(await waiting).toBe("recorded"); expect(await counted()).toBe(1);
+  });
+});
+
+describe("the address for webhooks on a hosted install", () => {
+  const SECRET = "whsec_shop1234567890", sale = (id: string) => ({ id: `evt_${id}`, object: "event", type: "invoice.paid", created: seconds("2026-12-20"), livemode: true, data: { object: { id, object: "invoice", amount_paid: 5_000, currency: "sek", customer: "cus_1", created: seconds("2026-12-20"), metadata: { account_id: "acme" } } } });
+  const send = (body: string, { site = "s1", secret = SECRET, ip = "192.0.2.1" } = {}) => {
+    const time = Math.floor(Date.now() / 1000), sign = createHmac("sha256", secret).update(`${time}.${body}`).digest("hex");
+    return POST(new Request(`http://localhost/api/stripe/${site}`, { method: "POST", body, headers: { "stripe-signature": `t=${time},v1=${sign}`, "x-forwarded-for": ip } }), { params: Promise.resolve({ site }) });
+  };
+  const said = async (response: Response) => [response.status, response.headers.get("retry-after"), await response.json()];
+  beforeEach(async () => { afterwards.length = 0; await sql("update frondsight.sites set stripe_secret_enc = $1 where id = 's1'", [encrypt(SECRET)]); await siteById("s1", true); });
+
+  it("takes what Stripe has signed, and counts it after the answer", async () => {
+    expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "recorded" }]); expect(afterwards).toHaveLength(1); await afterwards[0]();
+    expect(await sql("select events from frondsight.usage where day = '2026-12-20'")).toEqual([{ events: 1 }]); expect(await counted()).toBe(1);
+    expect(await said(await send("{", {}))).toEqual([200, null, { result: "ignored" }]); expect(await said(await send(JSON.stringify({ id: "evt_1", object: "v2.core.event" })))).toEqual([400, null, { error: expect.stringContaining("Snapshot") }]);
+    expect((await send(JSON.stringify(sale("in_1")), { site: "s9" })).status).toBe(404); expect((await send("x".repeat(1_000_001))).status).toBe(400); expect(await counted()).toBe(1);
+  });
+  it("answers 200 and stores nothing for a workspace that has stopped", async () => {
+    await sql("update frondsight.workspaces set suspended_at = now()"); forget(); expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "refused" }]); await afterwards[0](); expect(await refused()).toEqual({ "2026-12-20": 1 }); expect(await counted()).toBe(0);
+  });
+  it("lets a stranger with a wrong signature use up their own tries, and never those of the shop", async () => {
+    const wrong = (ip: string) => send("{}", { secret: "whsec_guess", ip }); for (let i = 0; i < 120; i++) expect((await wrong("198.51.100.7")).status).toBe(400);
+    expect(await said(await wrong("198.51.100.7"))).toEqual([429, "60", { error: "Too many tries with a wrong signature." }]); expect((await wrong("198.51.100.200")).status).toBe(400); expect(afterwards).toEqual([]);
+    // The few addresses of Stripe send for every shop, also for one that has pasted a wrong secret. What is signed goes through all the same.
+    expect((await send(JSON.stringify(sale("in_1")), { ip: "198.51.100.7" })).status).toBe(200);
+    for (let i = 0; i < 1_199; i++) expect((await send("{}")).status).toBe(200); expect(await said(await send("{}"))).toEqual([429, "30", { error: "Too many requests." }]);
+  });
+  it("tells Stripe to come again when a workspace sends more than its line holds, and serves the others", async () => {
+    await makeSite("s2", { stripe_secret_enc: encrypt(SECRET) }); await connect(); let go = () => {}; const open = new Promise<void>(resolve => { go = resolve; });
+    let held = false; const hold = tx(async db => { await db.query("select 1 from frondsight.stripe_connections where site_id = 's1' for update"); held = true; await open; }); await vi.waitFor(() => expect(held).toBe(true));
+    const all = Array.from({ length: 110 }, (_, index) => send(JSON.stringify(sale(`in_${index}`)))), first = await Promise.race(all); expect(await said(first)).toEqual([503, "5", { error: expect.any(String) }]);
+    expect((await send(JSON.stringify(sale("in_1")), { site: "s2" })).status).toBe(200); go(); await hold; const states = (await Promise.all(all)).map(response => response.status); expect(states.filter(status => status === 200).length).toBe(103); expect(states.filter(status => status === 503).length).toBe(7); expect(await counted()).toBe(103);
+  });
+});
+
+describe("whose turn it is", () => {
+  const now = NOW, before = (minutes: number) => new Date(now.getTime() - minutes * MINUTE);
+  /** A site with a connection in a workspace of its own. */
+  const waiting = async (id: string, more: Record<string, unknown> = {}, given?: string) => { const own = given ?? await workspaceIn("active", { created_at: before(60 * 24 * 40), trial_ends_at: before(60 * 24 * 26) }); await makeSite(id, { workspace_id: own }); await insert("stripe_connections", { site_id: id, key_enc: encrypt(KEY), key_end: "7890", connected_at: before(600), heard_at: before(20), asked_at: before(1), ok_at: before(1), ...more }); return own; };
+  /** Who is read, in the order in which they are. */
+  const turns = async (at = now) => { const order: string[] = []; await readDueStripe(at, async id => { order.push(id); }); return order; };
+
+  it("comes when nobody has asked yet, while the past is read, and after half an hour. After failures it takes longer each time", async () => {
+    await waiting("never", { asked_at: null, ok_at: null }); await waiting("past", { stage: "charges" }); await waiting("more", { counts: { more: true } }); await waiting("fresh", { asked_at: before(29) }); await waiting("due", { asked_at: before(30) });
+    await waiting("failed", { asked_at: before(29), stage: "charges", error: "No", counts: { failed: 1 } }); await waiting("stopped", { asked_at: before(31), stage: "charges", error: "Full" });
+    for (const [failed, minutes] of [[1, 30], [2, 60], [3, 120], [4, 240], [5, 480], [6, 960], [7, 1440], [50, 1440]]) { await waiting(`f${failed}`, { asked_at: before(minutes), error: "No", counts: { failed } }); await waiting(`not${failed}`, { asked_at: before(minutes - 1), error: "No", counts: { failed } }); }
+    expect((await turns()).sort()).toEqual(["due", "f1", "f2", "f3", "f4", "f5", "f50", "f6", "f7", "more", "never", "past", "stopped"].sort());
+  });
+  it("never comes for a workspace that takes nothing in, or for a site that is closed", async () => {
+    const never = { asked_at: null, ok_at: null }; await waiting("open", never); await waiting("closed", never); await closeSite("closed");
+    for (const [id, change] of Object.entries({ gone: "closed_at = now(), delete_after = now()", held: "suspended_at = now()", over: `ended_at = '${before(15 * 24 * 60).toISOString()}'`, last: `ended_at = '${before(13 * 24 * 60).toISOString()}'` })) {
+      const own = await waiting(id, never); await sql(`update frondsight.workspaces set ${change} where id = $1`, [own]); if (id === "over" || id === "last") await sql("update frondsight.billing set status = 'canceled' where workspace_id = $1", [own]);
+    }
+    forget(); expect((await turns()).sort()).toEqual(["last", "open"]);
+  });
+  it("goes to whoever has waited longest, and nobody gets ahead by asking often", async () => {
+    await waiting("b", { asked_at: before(40) }); await waiting("a", { asked_at: before(90) }); await waiting("new", { asked_at: null, ok_at: null }); await waiting("eager", { asked_at: before(35), ok_at: before(35) }); await askStripeSoon("eager");
+    expect(await turns()).toEqual(["new", "a", "b", "eager"]);
+  });
+  it("reads four at once, two of them the past, and one of each workspace", async () => {
+    const own = await waiting("a1", { asked_at: before(100) }); await waiting("a2", { asked_at: before(99) }, own); for (const [index, id] of ["p1", "p2", "p3"].entries()) await waiting(id, { stage: "charges", asked_at: before(90 - index) }); for (const [index, id] of ["n1", "n2", "n3"].entries()) await waiting(id, { asked_at: before(80 - index) });
+    const open = new Map<string, () => void>(), order: string[] = [], round = readDueStripe(now, id => { order.push(id); return new Promise<void>(resolve => { open.set(id, resolve); }); });
+    await vi.waitFor(() => expect(order).toEqual(["a1", "p1", "p2", "n1"])); open.get("n1")!(); await vi.waitFor(() => expect(order.at(-1)).toBe("n2")); open.get("a1")!(); await vi.waitFor(() => expect(order.at(-1)).toBe("a2")); open.get("p2")!(); await vi.waitFor(() => expect(order.at(-1)).toBe("p3"));
+    // It comes back while some are still being read. They go on, and nobody begins the same one twice.
+    await round; order.length = 0; open.get("a2")!(); const second = readDueStripe(now, async id => { order.push(id); }); await vi.waitFor(() => expect(order).toContain("n3")); expect(order.filter(id => ["p1", "p3", "n2"].includes(id))).toEqual([]);
+    for (const finish of open.values()) finish(); await second;
+  }, 15_000);
+  it("goes on with the others when our own database fails for one, and writes no key to the log", async () => {
+    await waiting("a", { asked_at: before(100) }); await waiting("b", { asked_at: before(90) }); const order: string[] = [];
+    await readDueStripe(now, async id => { order.push(id); if (id === "a") throw new Error(`no connection for ${KEY}`); }); expect(order).toEqual(["a", "b"]); expect(said.join()).toContain("Stripe could not be read: no connection for the key");
+  });
+  it("is nobody's on an install of one's own", async () => { await waiting("a", { asked_at: null }); off(); try { expect(await turns()).toEqual([]); } finally { off = hostedOn(); } });
+  it("brings a whole account in, turn after turn, and remembers how often it failed", async () => {
+    shopWith(); await connect(); const one = (site: string) => read({ forMs: -1 }, site); let rounds = 0;
+    while ((await link()).stage && rounds++ < 40) { await readDueStripe(new Date(), one); await counted(); } expect(rounds).toBeLessThan(40); await readDueStripe(new Date(), one); expect((await stripeState("s1"))!).toMatchObject({ stage: null, error: null, waiting: false });
+    const again = async () => { await sql("update frondsight.stripe_connections set asked_at = null"); await readDueStripe(new Date(), one); const { error, counts, ok_at } = await link(); return [error, counts.failed, ok_at.getTime()]; };
+    const worked = (await link()).ok_at.getTime(); shop.keys.delete(KEY); const gone = "Stripe does not know this key any more. It was deleted or replaced over there. Make a new one and paste it here.";
+    expect(await again()).toEqual([gone, 1, worked]); expect(await again()).toEqual([gone, 2, worked]); expect(await stripeState("s1")).toMatchObject({ error: gone, stopped: false });
+    // A workspace without room has not failed, and once it has room again, neither has the key.
+    await fill("2026-12-20"); expect((await again()).slice(1)).toEqual([undefined, worked]); await makeRoom(); expect(await stripeState("s1")).toMatchObject({ error: null }); shop.keys.add(KEY); expect((await again()).slice(0, 2)).toEqual([null, undefined]);
+  });
+  it("leaves the reading to the scheduler", async () => { await connect(); await readStripeSoon("s1"); expect(shop.asked).toEqual([]); await read(); await askStripeSoon("s1"); expect((await link()).asked_at).toBeNull(); expect((await stripeState("s1"))!.waiting).toBe(true); });
+});
+
+describe("a Stripe that is not at its best", () => {
+  /** What stands in the tables has a sensible shape, whatever was sent. */
+  const sane = async () => {
+    const { events, subscriptions, changes } = await stored(), long = JSON.stringify([events, subscriptions, changes]); expect(long).not.toMatch(/\\u0000|x{2000}/);
+    for (const row of events) if (row.revenue !== null) { expect(row.currency).toMatch(/^[A-Z]{3}$/); expect(Math.abs(row.revenue)).toBeLessThan(1e12); expect(row.revenue).not.toBe(0); }
+    for (const row of [...subscriptions, ...changes]) if (row.monthly !== null) { expect(row.monthly).toBeGreaterThanOrEqual(0); expect(row.monthly).toBeLessThanOrEqual(1e11); }
+    return counted();
+  };
+  /** One of everything, each with all it can hold. */
+  const samples = () => {
+    const tiers = [{ up_to: 10, unit_amount: 100, unit_amount_decimal: "100", flat_amount: 5, flat_amount_decimal: "5" }, { up_to: null, unit_amount: 50, unit_amount_decimal: "50", flat_amount: null, flat_amount_decimal: null }];
+    const coupon = { id: "half", object: "coupon", duration: "forever", percent_off: 10, amount_off: null, currency: null }, discount = { id: "di_1", object: "discount", end: null, source: { type: "coupon", coupon } };
+    const buyer = customer("2026-01-02", { account_id: "acme" }, { discount }), plan = price(10_000, { product: product("prod_pro", "Pro").id }), other = price(null, { billing_scheme: "tiered", tiers_mode: "graduated", tiers, transform_quantity: { divide_by: 2, round: "up" } });
+    const sub = subscription(buyer, [[plan, 2, { discounts: [discount] }], [other, 12, { current_trial: { end_date: 1 } }]], "2026-01-05", { discounts: [discount], cancel_at: seconds("2027-01-01"), trial_end: seconds("2026-01-20"), canceled_at: seconds("2026-11-01") });
+    const bill = invoice(sub, [{ amount: 20_000, from: "2026-02-05", to: "2026-03-05", price: plan, taxes: [{ amount: 4_000, tax_behavior: "inclusive" }], discounts: [{ amount: 2_000, discount: "di_1" }] }, { amount: 500, from: "2026-02-10", to: "2026-03-05", price: plan, proration: true }]);
+    bill.payments.data.push({ ...bill.payments.data[0], id: "inpay_2", amount_paid: 300, payment: { type: "charge", charge: "ch_part2" } });
+    const paid = charge(5_000, "2026-03-01", { customer: buyer.id, metadata: { account_id: "acme" } }), back = refund(paid, 1_000, "2026-03-05"), form = session("2026-04-01", { amount_total: 7_000, customer: buyer.id, client_reference_id: "acme", payment_intent: "pi_form" });
+    return { buyer, plan, other, sub, bill, paid, back, form };
+  };
+
+  it("reads an account whose objects are broken in every place, and counts what is left of it", async () => {
+    const { buyer, plan, other, sub, bill, paid, back, form } = samples(); shop.add("/v1/prices", plan, other);
+    for (const [path, whole] of [["/v1/customers", buyer], ["/v1/subscriptions", sub], ["/v1/checkout/sessions", form], ["/v1/invoices", bill], ["/v1/charges", paid], ["/v1/refunds", back]] as const) shop.add(path, ...brokenIn(whole), whole);
+    await connect(); const { round } = await through(); expect(said).toEqual([]); expect(round).toEqual({ more: false }); expect(await sane()).toBeGreaterThan(200); expect(await refused()).toEqual({});
+  }, 60_000);
+  it("hears broken news, and reads on", async () => {
+    const { buyer, sub, bill, paid, back, form } = samples(), at = ago(-5 * MINUTE); await connect(); await through();
+    for (const [path, type, whole, before] of [["/v1/customers", "customer.updated", buyer, { discount: null }], ["/v1/subscriptions", "customer.subscription.updated", sub, { items: { data: [{ price: { id: "price_x" }, quantity: 1 }] } }], ["/v1/checkout/sessions", "checkout.session.completed", form], ["/v1/invoices", "invoice.paid", bill], ["/v1/charges", "charge.succeeded", paid], ["/v1/refunds", "refund.created", back]] as const) {
+      shop.add(path, whole); shop.add("/v1/events", ...brokenIn(event(type, { id: whole.id, object: whole.object, metadata: { account_id: "acme" }, created: whole.created }, at, before)), event(type, whole, at, before));
+    }
+    vi.setSystemTime(NOW.getTime() + 30 * MINUTE); forget(); const { round } = await through(); expect(said).toEqual([]); expect(round).toEqual({ more: false }); expect(await sane()).toBeGreaterThan(5);
+  }, 60_000);
+  it("takes a broken webhook without falling over", async () => {
+    const { buyer, bill, paid, form } = samples(), site = (await siteById("s1", true))!;
+    for (const broken of [undefined, null, 7, "text", [], {}, { type: "invoice.paid" }]) expect(["ignored", "thin"]).toContain(await recordStripe(site, broken));
+    const all = [["customer.updated", buyer], ["invoice.paid", bill], ["charge.refunded", { ...paid, amount_refunded: 1_000 }], ["checkout.session.completed", form]].flatMap(([type, whole]) => brokenIn(event(type as string, whole, "2026-12-20", { amount_refunded: 0 })));
+    expect(all.length).toBeGreaterThan(300); for (const broken of all) await recordStripe(site, broken); expect(said).toEqual([]); await sane();
+  }, 60_000);
+  it("tries a page again after a pause, an error and an answer that is no JSON", async () => {
+    shopWith({ sales: 210 }); const waits: number[] = [], patient = (key: string, until: number) => stripeClient(key, async ms => { waits.push(ms); }, until), met = new Set<string>(); await connect();
+    shop.before = path => { const page = shop.asked.at(-1)!; if (path !== "/v1/charges" || met.has(page)) return; met.add(page); shop.trouble.push({ status: 429, after: 3, message: "Too many requests" }, 500, { status: 502, text: "<html>Bad gateway</html>" }, { status: 409, code: "lock_timeout" }); };
+    expect((await through({ client: patient })).round).toEqual({ more: false }); expect(met.size).toBe(3); expect(waits).toHaveLength(12); expect(waits.filter(ms => ms === 3_000)).toHaveLength(3); expect(Math.max(...waits)).toBeLessThanOrEqual(20_000); shop.before = undefined; const calm = await stored();
+    await startAnew(); await connect(); await through(); expect(await stored()).toEqual(calm);
+  });
+  it("keeps its place when Stripe fails in the middle of a list, and says what it said", async () => {
+    shopWith({ sales: 210 }); await connect(); let pages = 0; shop.before = path => { if (path === "/v1/charges" && ++pages > 1) shop.trouble.push({ status: 500, message: `It broke for ${KEY}` }); };
+    expect(await read()).toEqual({ error: "It broke for the key" }); await counted(); expect(await link()).toMatchObject({ stage: "charges", error: "It broke for the key", counts: { charges: 100, failed: 1 } }); expect(pages).toBe(6);
+    shop.before = undefined; expect((await through()).round).toEqual({ more: false }); expect((await link()).counts.charges).toBe(shop.lists.get("/v1/charges")!.length);
+  });
+  it("says so when the key is taken back halfway, or may read less than before", async () => {
+    shopWith({ sales: 210 }); await connect(); let pages = 0; shop.before = path => { if (path === "/v1/charges" && ++pages > 1) shop.keys.delete(KEY); };
+    expect(await read()).toEqual({ error: "Stripe does not know this key any more. It was deleted or replaced over there. Make a new one and paste it here." }); await counted(); shop.before = undefined; shop.keys.add(KEY);
+    shop.denied.add("charge_read"); expect(await read()).toEqual({ error: "The key may not read Charges and refunds. Set that to Read in Stripe, on the page of the key." }); expect((await link()).counts).toMatchObject({ charges: 100 }); shop.denied.clear(); expect((await through()).round).toEqual({ more: false });
+  });
+  it("never follows Stripe to another place, where the key would go along", async () => {
+    const other = new FakeStripe(), elsewhere = await other.start(); try { await connect(); shop.trouble.push(...Array.from({ length: 5 }, () => ({ status: 302, to: `${elsewhere}/v1/customers`, text: "" }))); expect(await read()).toEqual({ error: "Stripe could not be reached." }); expect(other.asked).toEqual([]); } finally { await other.stop(); }
+  });
+  it("ends after half a minute at most, and before that when the time is over", async () => {
+    await connect(); shop.before = () => new Promise(resolve => setTimeout(resolve, 400)); let given = 0;
+    const began = performance.now(), round = await read({ client: (key, until) => { given = until - performance.now(); return stripeClient(key, undefined, performance.now() + 250); } }); expect(round).toEqual({ error: "Stripe took too long to answer." }); expect(given).toBeGreaterThan(27_000); expect(given).toBeLessThanOrEqual(28_000); expect(performance.now() - began).toBeLessThan(1_500);
+  });
+  it("does not go round in circles with a list that does not go on", async () => {
+    await connect(); const one = customer("2026-01-02"); shop.trouble.push(...Array.from({ length: 2 }, () => ({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one] }) }))); expect(await read()).toEqual({ error: "Stripe sent a list that does not go on." });
+    for (const text of ["null", "7", "[]", "{}", '{"data":{"id":"x"}}', '{"data":[null],"has_more":true}']) { shop.trouble.push({ status: 200, text }); expect((await through()).round).toEqual({ more: false }); }
+  });
+  it("only answers for what the shop calls things, wherever that leads", async () => {
+    const strange = ["gold/../../v1/customers?limit=1#x", "100 % 'Bäst' \ud83d\ude80", "../account", "a&expand[]=x"], buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" }));
+    for (const id of strange) { product(`p ${id}`, `Plan ${strange.indexOf(id)}`); shop.add("/v1/subscriptions", subscription(buyer, [[shop.add("/v1/prices", price(null, { id, product: `p ${id}`, billing_scheme: "tiered", tiers_mode: "volume", tiers: [{ up_to: null, unit_amount: 700, flat_amount: null }] }))]], "2026-06-01")); }
+    await connect(); expect((await through()).round).toEqual({ more: false }); expect((await stored()).subscriptions.map(row => [row.plan, row.monthly])).toEqual(strange.map((_, index) => [`Plan ${index}`, 7]));
   });
 });

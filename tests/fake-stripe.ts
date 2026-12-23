@@ -76,7 +76,7 @@ export class FakeStripe {
 
     const expand = url.searchParams.getAll("expand[]"), deep = expand.find(item => item.split(".").length > 4);
     if (deep) return error(400, `You cannot expand more than 4 levels of a property. The property you expanded is ${deep}.`);
-    const id = path && url.pathname.length > path.length ? url.pathname.slice(path.length + 1) : null;
+    const id = path && url.pathname.length > path.length ? decodeURIComponent(url.pathname.slice(path.length + 1)) : null;
     for (const name of new Set(url.searchParams.keys())) if (![...(id ? [] : ["limit", "starting_after", "ending_before", ...filters]), "expand"].includes(name.replace(/\[.*$/, ""))) return error(400, `Received unknown parameter: ${name}`, "parameter_unknown");
     if (id) { const found = this.lists.get(path!)!.find(item => item.id === id); return found ? { status: 200, body: this.show(found, expand) } : error(404, `No such object: '${id}'`, "resource_missing"); }
 
@@ -113,6 +113,25 @@ export class FakeStripe {
     // What an opened reference holds itself stays an id, unless that was asked for too.
     return shown;
   }
+}
+
+/** What nobody expects in a field: a hole, another kind of thing, a number without end, and text that Postgres or a page could choke on. */
+const UNKIND = [undefined, null, "", `\u0000\ud800'"\\$1%\u202e</script>${"x".repeat(9_000)}`, 0, -1, 1.5, 1e300, true, [], {}, [null, 7, "x", {}], { id: 7, data: 7 }, { data: [null, 7, "x", {}, [[]]] }];
+function* places(value: any, path: string[] = []): Generator<string[]> { if (value && typeof value === "object") for (const name of Object.keys(value)) { yield [...path, name]; yield* places(value[name], [...path, name]); } }
+/**
+ * The same thing over and over, each time with one place in it broken. Each has an id of its own, apart from those whose id is
+ * what is broken, and those come first. `share` leaves only every so many of them, and still each place and each way.
+ */
+export function brokenIn(object: any, share = 7): any[] {
+  const all = [...places(object)].flatMap((path, place) => UNKIND.flatMap((value, index) => {
+    if ((place + index) % share) return [];
+    const one = copy(object); let at = one;
+    for (const name of path.slice(0, -1)) at = at[name];
+    if (path.join() !== "id" && one.id) one.id += `_${path.join("_")}_${index}`.replaceAll("[]", "");
+    if (value === undefined) delete at[path.at(-1)!]; else at[path.at(-1)!] = value;
+    return one;
+  }));
+  return all.sort((a, b) => Number(typeof a.id === "string" && a.id.length > 1) - Number(typeof b.id === "string" && b.id.length > 1));
 }
 
 /* The things in it, in the shape of version 2026-12-16. */
