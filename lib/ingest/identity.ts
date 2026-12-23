@@ -102,10 +102,11 @@ export const markCreated = (db: Queryable, siteId: string, accountId: string, at
 /**
  * First-touch attribution. An account takes its channel from the first visit linked to it, or from a lead before that visit
  * which says itself where it came from, such as a phone call. Only what came before the account was created counts, or within
- * a day after. Without that rule, an old customer who signs in would look like a new "Direct" one.
+ * a day after. Without that rule, an old customer who signs in would look like a new "Direct" one. `named` is for a payment
+ * that says itself which visit it came from. Then the visits count too where nobody has said when the account began.
  */
-export async function attributeAccounts(db: Queryable, siteId: string, accountId?: string) {
-  const open = "x.channel is null and x.created_at is not null and ($2::text is null or x.id = $2)", soon = "x.created_at + interval '1 day'";
+export async function attributeAccounts(db: Queryable, siteId: string, accounts?: string | string[], { named = false }: { named?: boolean } = {}) {
+  const open = "x.channel is null and (x.created_at is not null or $3) and ($2::text[] is null or x.id = any($2))", soon = "coalesce(x.created_at + interval '1 day', 'infinity')";
   await db.query(
     `update frondsight.accounts a set ${ORIGIN.map(name => `${name} = t.${name}`).join(", ")}, attributed_by = t.told_by
      from (
@@ -117,5 +118,21 @@ export async function attributeAccounts(db: Queryable, siteId: string, accountId
          where l.site_id = $1 and l.channel is not null and ${open} and l.at <= ${soon}) seen
        order by account_id, at, told_by desc
      ) t
-     where a.site_id = $1 and a.id = t.account_id and a.channel is null`, [siteId, accountId ?? null]);
+     where a.site_id = $1 and a.id = t.account_id and a.channel is null`, [siteId, accounts === undefined ? null : [accounts].flat(), named]);
+}
+
+const SOURCE = [...ORIGIN, "attributed_by"] as const;
+export type Source = Record<(typeof SOURCE)[number], string | null> & { began: Date | null };
+/** Where an account came from, for when all that is its own goes to another one. */
+export const sourceOf = async (db: Queryable, siteId: string, accountId: string): Promise<Source | null> =>
+  (await db.query(`select ${SOURCE.join(", ")}, coalesce(created_at, first_seen_at) as began from frondsight.accounts where site_id = $1 and id = $2 and channel is not null`, [siteId, accountId])).rows[0] ?? null;
+/**
+ * The account that has everything of the other one by now looks for its source among the visits of both. When they tell nothing,
+ * such as after they were deleted, it takes over what the other one knew. An account that is older than that began without it.
+ */
+export async function inherit(db: Queryable, siteId: string, accountId: string, source: Source | null) {
+  await attributeAccounts(db, siteId, accountId, { named: !!source });
+  if (source) await db.query(
+    `update frondsight.accounts set (${SOURCE.join(", ")}) = (${SOURCE.map((_, i) => `$${i + 4}`).join(", ")})
+     where site_id = $1 and id = $2 and channel is null and (created_at is null or $3::timestamptz is null or created_at > $3::timestamptz - interval '1 day')`, [siteId, accountId, source.began, ...SOURCE.map(name => source[name])]);
 }
