@@ -31,23 +31,26 @@ export function fold<T extends Line>({ kind, day, lines }: { kind: Line["kind"];
   return [...sorted.slice(0, most), ...rests.values()];
 }
 
+/** One piece, and how far the reading is in bytes. Without a text it has arrived before. The number of the last one and one more is how many there are. */
+export interface Piece { n: number; text: string | null; done: number; all: number }
 /**
  * Cuts the chosen days into pieces for the server, always in the same way, so that an upload that broke off can go on: whatever
- * number is in `have` is there already and is not given again. `place` is needed for the channels of what is added up.
+ * number is in `have` is there already and comes without its text. `place` is `placeOf(site)`, for the channels of what is added
+ * up. When something changes about how a file is cut, the number at the beginning of `mark` in look.ts has to change with it.
  */
-export async function* piecesOf(opened: Opened, look: Pick<Look, "days" | "crowded">, days: Days, { have = [], place = { own: () => false } }: { have?: number[]; place?: Place } = {}): AsyncGenerator<{ n: number; text: string; done: number; all: number }> {
+export async function* piecesOf(opened: Opened, look: Pick<Look, "days" | "crowded">, days: Days, { have = [], place }: { have?: number[]; place: Place }): AsyncGenerator<Piece> {
   const chosen = each(days), totals = new Set(look.days.map(([day]) => day).filter(day => chosen.has(day))), there = new Set(have);
   let n = 0, size = 0, texts: string[] = [];
-  const cut = () => { const piece = { n: n++, text: FIRST + texts.join("") }; size = 0; texts = []; return piece; };
+  const cut = (done: number, all: number): Piece => { const piece = { n, text: there.has(n) ? null : FIRST + texts.join(""), done, all }; n++; size = 0; texts = []; return piece; };
   const kept = (group: Group) => { const most = look.crowded[group.day]?.[KINDS.indexOf(group.kind)] ?? Infinity; return group.lines.length > most ? fold(group, most, line => rowFor(line, place).channel) : group.lines; };
   for await (const { groups, done, all } of gather(linesOf(opened))) {
     for (const group of groups) if (totals.has(group.day)) for (const line of kept(group)) {
       const text = lineText(line), more = sizeOf(text);
-      if (texts.length >= MOST_ROWS || (texts.length && size + more > LONGEST)) { const piece = cut(); if (!there.has(piece.n)) yield { ...piece, done, all }; }
+      if (texts.length >= MOST_ROWS || (texts.length && size + more > LONGEST)) yield cut(done, all);
       texts.push(text); size += more;
     }
   }
-  if (texts.length) { const piece = cut(); if (!there.has(piece.n)) yield { ...piece, done: opened.size, all: opened.size }; }
+  if (texts.length) yield cut(opened.size, opened.size);
 }
 
 const BROKEN = "This piece of the file cannot be read. Load the page again, and the upload goes on where it was.", isCount = (text: string) => /^\d{1,13}$/.test(text);

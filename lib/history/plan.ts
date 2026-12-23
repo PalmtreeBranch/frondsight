@@ -1,8 +1,8 @@
 import { each, howMany, joined, moveDay, shared, SOURCES, without, type Days, type Source } from "./rows.ts";
 import type { Look } from "./look.ts";
 
-/** An import that a site has already, and the days that count from it. */
-export interface Held { id: number; source: Source; days: Days; ready: boolean; rows: number }
+/** An import that a site has already, and the days that count from it. One that is not ready yet knows its file by a mark, and how many pieces of it have arrived. */
+export interface Held { id: number; source: Source; days: Days; ready: boolean; rows: number; mark?: string; pieces?: number }
 /** What a site has before something is brought in. `room` is null where there is no limit. */
 export interface There {
   today: string;
@@ -31,14 +31,19 @@ export function allowed(wanted: Days, there: Pick<There, "today" | "own" | "impo
   return { days: without(past, held.flatMap(({ days }) => days)), late: without(wanted, past), held, taken };
 }
 
+/** An upload of the same file that broke off. When somebody goes on with it, its days are the ones to begin with, and no plan is needed. */
+export const brokenOff = (look: Pick<Look, "mark">, there: Pick<There, "imports">): Held | undefined => there.imports.find(({ ready, mark, pieces }) => !ready && mark === look.mark && !!pieces);
+
 /** What would come in, without storing anything. The newest days come first, so it is the oldest ones that find no room. */
-export function planOf(look: Pick<Look, "days" | "stretches">, there: There, { from, to, take = [] }: Choice = {}): Plan {
+export function planOf(look: Pick<Look, "days" | "stretches" | "mark">, there: There, { from, to, take = [] }: Choice = {}): Plan {
   const wanted = shared(look.stretches, [[from || "1900-01-01", to || "9999-12-31"]]), { days, late, held, taken } = allowed(wanted, there, take), open = each(days);
   const plan: Plan = { days, visitors: 0, visits: 0, pageviews: 0, rows: 0, own: howMany(late), full: 0, held, taken };
+  // What arrived of the same file before makes room, because it either counts here or goes.
+  const left = there.room ? there.room.left + (brokenOff(look, there)?.rows ?? 0) : Infinity;
   let first = "";
   for (const [day, visitors, visits, pageviews, rows] of [...look.days].reverse()) {
     if (!open.has(day)) continue;
-    if (there.room && plan.rows + rows > there.room.left) { first = moveDay(day, 1); break; }
+    if (plan.rows + rows > left) { first = moveDay(day, 1); break; }
     plan.visitors += visitors; plan.visits += visits; plan.pageviews += pageviews; plan.rows += rows;
   }
   if (!first) return plan;

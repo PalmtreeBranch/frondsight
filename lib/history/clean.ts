@@ -94,6 +94,9 @@ export function addTo(sum: Line, line: Line) { for (const name of COUNTS) sum[na
 export interface Row extends Counts, Record<Tag, string | null> { day: string; kind: Kind; value: string | null; channel: string | null; auto_channel: string | null; referrer_host: string | null; rest: boolean }
 /** What has to be known of a site: which hosts are its own, because nobody comes from there, and its own rules for channels. */
 export interface Place { own: (host: string) => boolean; rules?: ChannelRule[] }
+/** The same hosts as `hostAllowed` in lib/ingest/origin.ts, which cannot run on a page. */
+const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]+\.(local|localhost|test))$/;
+export const placeOf = ({ hostnames, channel_rules }: { hostnames: string[]; channel_rules?: ChannelRule[] }): Place => ({ own: host => hostnames.length > 0 && (LOCAL.test(host) || hostnames.some(entry => host === entry || host.endsWith(`.${entry}`))), rules: channel_rules });
 const NO_ORIGIN = { channel: null, auto_channel: null, referrer_host: null, utm_source: null, utm_medium: null, utm_campaign: null, utm_content: null, utm_term: null };
 
 /** A tidy line as a row. A source gets its channel here, in the same way as a visit. */

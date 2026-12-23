@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rowFor, tidy } from "../lib/history/clean.ts";
+import { placeOf, rowFor, tidy } from "../lib/history/clean.ts";
 import { rowsIn, rowsOf, rowText } from "../lib/history/csv.ts";
 import { linesOf, openFiles, type Chosen, type Opened } from "../lib/history/files.ts";
 import { gather, lookThrough } from "../lib/history/look.ts";
@@ -17,7 +17,7 @@ const again = zipOf({ "example/": "", ...Object.fromEntries(Object.entries(FILES
 const open = (blob: Blob, name = "export.zip") => openFiles([{ name, blob }]);
 const text = (content: string, name = "history.csv"): Chosen => ({ name, blob: new Blob([content]) });
 const all = async (opened: Opened) => { const lines: Line[] = []; let bad = 0, problems: string[] = []; for await (const step of linesOf(opened)) { lines.push(...step.lines); ({ bad, problems } = step); } return { lines, bad, problems }; };
-const own = (host: string) => hostAllowed({ hostnames: ["example.com"] } as Site, host);
+const { own } = placeOf({ hostnames: ["example.com"] });
 const rowsFrom = async (opened: Opened) => { const rows = []; for await (const { groups } of gather(linesOf(opened))) for (const { lines } of groups) rows.push(...lines.map(line => rowFor(line, { own }))); return rows; };
 const counts = (row: Counts) => COUNTS.map(name => row[name]), sorted = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).sort();
 const refuses = (work: Promise<unknown>, words: string) => expect(work).rejects.toThrow(words);
@@ -129,6 +129,10 @@ describe("a line", () => {
     expect(tidy({ day: "2026-11-01", kind: "event", value: "$pageview", events: 1 })).toBeNull();
     expect(tidy({ day: "2026-11-01", kind: "page", value: "/" })).toBeNull();
   });
+  it("knows the hosts of the site as a visit does", () => {
+    for (const hostnames of [[], ["example.com"], ["example.com", "shop.example.net"]]) for (const host of ["example.com", "www.example.com", "a.b.example.com", "notexample.com", "example.net", "shop.example.net", "localhost", "127.0.0.1", "mac.local", "google.com"])
+      expect(placeOf({ hostnames }).own(host), `${host} on ${hostnames}`).toBe(hostnames.length > 0 && hostAllowed({ hostnames } as Site, host));
+  });
   it("gets the channel that a visit would have", () => {
     expect(row({ value: "Direct / None" })).toMatchObject({ channel: "Direct", referrer_host: null, utm_source: null });
     expect(row({ value: "example.com" }).channel).toBe("Direct");
@@ -146,7 +150,7 @@ describe("a line", () => {
     const lines: Line[] = [{ value: "/a%2520b/50%25/what%3F%23" }, { value: "/" }, { value: null }, { value: '/"quoted",x' }, { kind: "entry", value: "/%E0%A4%A" }, { kind: "source", value: "Newsletter", utm_medium: "(gclid)" }, { kind: "source", value: "google.com", utm_campaign: "Spring  Sale" }, { kind: "event", value: " Sign  up " }, { kind: "all", seconds: 12 }].map(line => ({ day: "2026-11-01", kind: "page", visitors: 1, ...line }) as Line);
     const opened: Opened = { form: "csv", size: 1, left: [], parts: [{ name: "x.csv", list: null, size: 1, bytes: async function* () { yield new TextEncoder().encode(rowText(["date", "list", "value", "utm_medium", "utm_campaign", "visitors", "seconds"]) + lines.map(line => rowText([line.day, ({ all: "total", entry: "entry_page" } as Record<string, string>)[line.kind] ?? line.kind, line.value, line.utm_medium, line.utm_campaign, line.visitors, line.seconds])).join("")); } }] };
     const pieces: Line[] = [];
-    for await (const piece of piecesOf(opened, await lookThrough(opened), [["2026-11-01", "2026-11-01"]])) pieces.push(...linesIn(piece.text).map(line => tidy(line)!));
+    for await (const { text } of piecesOf(opened, await lookThrough(opened), [["2026-11-01", "2026-11-01"]], { place: { own } })) pieces.push(...linesIn(text!).map(line => tidy(line)!));
     expect(pieces.map(line => [line.kind, line.value, line.utm_source, line.utm_medium, line.utm_campaign])).toEqual(lines.map(line => tidy(line)!).map(line => [line.kind, line.value, line.utm_source, line.utm_medium, line.utm_campaign]));
     expect(pieces.map(line => line.value).slice(0, 5)).toEqual(["/a%20b/50%/what?#", "/", null, '/"quoted",x', "/%E0%A4%A"]);
   });
@@ -194,7 +198,7 @@ const crowded = () => {
 const sum = (lines: Line[], name: (typeof COUNTS)[number]) => lines.reduce((all, line) => all + (line[name] ?? 0), 0);
 
 describe("the pieces of a file", () => {
-  const cut = async (opened: Opened, days: Days, have: number[] = []) => { const look = await lookThrough(opened), pieces = []; for await (const piece of piecesOf(opened, look, days, { have, place: { own } })) pieces.push(piece); return pieces; };
+  const cut = async (opened: Opened, days: Days, have: number[] = []) => { const look = await lookThrough(opened), pieces = []; for await (const piece of piecesOf(opened, look, days, { have, place: { own } })) pieces.push({ ...piece, text: piece.text! }); return pieces; };
   it("hold the chosen days and nothing else", async () => {
     const [piece, ...more] = await cut(await open(export_), [["2026-11-02", "2026-11-02"]]), lines = linesIn(piece.text);
     expect(more).toEqual([]);
@@ -211,7 +215,7 @@ describe("the pieces of a file", () => {
     for (const { text } of pieces) expect(new TextEncoder().encode(text).length).toBeLessThan(1_000_000);
     expect(pieces.flatMap(({ text }) => linesIn(text))).toHaveLength(28 * 321);
     expect(await cut(opened, whole)).toEqual(pieces);
-    expect((await cut(opened, whole, [0, 2])).map(({ n, text }) => [n, text])).toEqual(pieces.filter(({ n }) => n !== 0 && n !== 2).map(({ n, text }) => [n, text]));
+    expect((await cut(opened, whole, [0, 2])).map(({ n, text }) => [n, text])).toEqual(pieces.map(({ n, text }) => [n, n === 0 || n === 2 ? null : text]));
   });
   it("keep the largest of a crowded day, and say what is added up", async () => {
     const opened = await openFiles([text(crowded())]), look = await lookThrough(opened), [piece] = await cut(opened, [["2026-11-01", "2026-11-01"]]), lines = linesIn(piece.text), of = (kind: Line["kind"]) => lines.filter(line => line.kind === kind);
