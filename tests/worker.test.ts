@@ -64,7 +64,7 @@ describe("without a network", () => {
   it("the last overview is there, with its time, and says that it is not up to date", async () => {
     await keep(); offline();
     const answer = (await open("/s1"))!, text = await answer.text();
-    for (const part of ["Shop", "the last 30 days", "23 December", "Not up to date", "Visitors", "1,204", "+4%", "EUR 940", 'href=""']) expect(text).toContain(part);
+    for (const part of ["Shop", "the last 30 days", "23 December", "not up to date", "Visitors", "1,204", "+4%", "EUR 940", 'href=""']) expect(text).toContain(part);
     expect([answer.status, answer.headers.get("cache-control")]).toEqual([503, "no-store"]);
     expect(answer.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(text).not.toContain("<script");
