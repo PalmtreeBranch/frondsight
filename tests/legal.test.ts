@@ -239,8 +239,10 @@ test("facts are whole sentences, and empty where there is nothing to say", () =>
     for (const [name, text] of Object.entries(facts())) if (text) { expect(text, `${name}, ${install}`).toMatch(/^[A-Z][^—!]*\.$/); expect(text, `${name}, ${install}`).not.toMatch(/undefined|null|NaN|\s\s/); }
   }
   service(FREE);
-  const { trial, renews, ceiling, price, over } = facts();
-  expect({ trial, renews, ceiling, price, over }).toEqual({ trial: "", renews: "", ceiling: "", price: "There are no plans here, and nothing to pay.", over: "There is no monthly limit on events." });
+  const { price, over, ...rest } = facts();
+  expect({ price, over }).toEqual({ price: "There are no plans here, and nothing to pay.", over: "There is no monthly limit on events." });
+  // Where nothing is sold, no other fact speaks of plans, of trials or of paying us.
+  for (const [name, text] of Object.entries(rest)) expect(text, name).not.toMatch(/\b(plans?|trials?|renews?|cancel|VAT|checkout|charged|euros)\b|LINK\.COM/i);
 });
 
 test("while nobody has said who runs the service there is no text, and never one with a gap", async () => {
@@ -277,6 +279,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("6a12a3a39a5863ae67e063aac1fac5142b0add3b4b91e9d1b4b0669eb2b258d0");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("12d1c82eb99a1f1b665a231552e3519c18ec336f2e5038fd12b123d652a7925a");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

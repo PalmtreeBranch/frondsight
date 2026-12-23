@@ -54,7 +54,7 @@
 
 /* On paper: black on white whichever theme is on, without what only a screen can use. */
 @media print {
-  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; color-scheme: light; }
+  :root[data-accent][data-theme]:has(.page) { --background: white; --surface: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; --brand-field-ink: black; --brand-field-branch: black; color-scheme: light; }
   .page { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
   .page h1 { font-size: 22pt; }
   .text h2 { font-size: 14pt; }

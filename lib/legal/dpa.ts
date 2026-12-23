@@ -112,7 +112,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           `Visits and events are deleted after the time that you choose, and after ${many(HISTORY_MONTHS, "month")} at the latest.`,
           "The server keeps no list of the requests it answers. Its error logs hold no IP addresses, and new lines push out the old ones."),
         about("checked", "How this is checked",
-          "The code is public, and so are its tests. One of them calls every page, every action and every address of the service as a stranger, and fails when a stranger gets anything."),
+          "The code is public, and so are its tests. One of them calls every page, every action and every address of the API as a stranger, and fails when a stranger gets anything."),
         about("help", "Helping you with your duties",
           "An admin can see what is stored about an account, download the data of a site, and erase an account or a person by their id. Your server can erase them too, with a key. Alerts and summaries that were sent before stay where they were sent.",
           "A visitor who has no id from you, and none that stays, is somebody new every day. The app cannot find their visits, and after two days nobody can say any more which ones were theirs.",
