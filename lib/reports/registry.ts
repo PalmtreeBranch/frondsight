@@ -3,7 +3,7 @@ import { isUuid, sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
-import { countMatches, describeRule, listRules, matches } from "../alerts/rules.ts";
+import { countMatches, describeRule, listRules, matches, waitingRules } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
@@ -18,10 +18,12 @@ import { eventNames, known, knownProps } from "../query/known.ts";
 import { RANGE_OPTIONS, resolveRange } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
-import { retention } from "../query/retention.ts";
+import { retention, type Period } from "../query/retention.ts";
 import { suggestFunnels } from "../query/suggest.ts";
 import { breakdown, live, webOverview, type BreakdownKey } from "../query/web.ts";
 import { parseCondition } from "../query/conditions.ts";
+import { gapText } from "../usage/gaps.ts";
+import { refusedDays } from "../usage/meter.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -46,6 +48,9 @@ function rangeOf(site: Site, args: Record<string, any>) {
   return found;
 }
 const said = (range: ReturnType<typeof rangeOf>) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
+/** Says when something is missing from a period. A self-hosted install turns nothing away, so its answers stay as they are. */
+const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range); return gap ? { gap } : {}; };
+const back = (days: number) => ({ from: new Date(Date.now() - days * 86_400_000), to: new Date() });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
@@ -91,7 +96,7 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
   return { name: "Not saved", ...shape, open: linkTo(site, `/funnels/new?draft=${encodeURIComponent(JSON.stringify({ name: "New funnel", ...shape }))}`) };
 }
 
-export const reports: Report[] = [
+const every: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...RANGE, ...FILTERS }),
     description: "Totals for a period and the one before it: visitors, visits, page views, bounce rate, active and new accounts, leads, revenue. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again.",
@@ -110,7 +115,7 @@ export const reports: Report[] = [
       return { period: said(range), rows: await breakdown(site, range, args.by as BreakdownKey, readFilters(args.filters ?? {}), limitOf(args.limit, 25, 200)) };
     },
   },
-  { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: site => live(site) },
+  { name: "get_live", title: "Right now", description: "Visitors in the last five minutes, where they are, and the latest events.", input: object({}), run: async site => ({ ...await gapOf(site, back(1)), ...await live(site) }) },
   {
     name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}),
     run: site => eventNames(site.id),
@@ -176,7 +181,13 @@ export const reports: Report[] = [
   },
   {
     name: "get_alerts", title: "Alerts", description: "Alert rules, how many accounts match each of them right now, and the latest 50 of those.", input: object({}),
-    async run(site) { return Promise.all((await listRules(site.id)).map(async rule => ({ id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })) }))); },
+    async run(site) {
+      const rules = await listRules(site.id), waiting = await waitingRules(site, rules);
+      return Promise.all(rules.map(async rule => ({
+        id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), ...(waiting.has(rule.id) ? { waits: waiting.get(rule.id) } : {}),
+        matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })),
+      })));
+    },
   },
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue"] }, page: { type: "integer", minimum: 1 } }),
@@ -185,7 +196,7 @@ export const reports: Report[] = [
       const allowed = { status: ["all", "active", "quiet", "inactive", "excluded"], sort: ["last_seen", "created", "events", "revenue"] };
       const pick = (key: "status" | "sort") => (allowed[key].includes(args[key]) ? args[key] : undefined);
       const [list, counts] = await Promise.all([listAccounts(site, { search: args.search && String(args.search), status: pick("status"), sort: pick("sort"), page: limitOf(args.page, 1, 10_000) }), accountCounts(site)]);
-      return { counts, total: list.total, accounts: list.rows.map(({ total: _, ...row }: any) => row) };
+      return { ...await gapOf(site, back(30)), counts, total: list.total, accounts: list.rows.map(({ total: _, ...row }: any) => row) };
     },
   },
   {
@@ -256,8 +267,8 @@ export const reports: Report[] = [
     name: "get_retention", title: "Retention", input: object({ entity: { type: "string", enum: ["account", "user"] }, period: { type: "string", enum: ["day", "week", "month"] }, cohorts: { type: "integer", minimum: 2, maximum: 24 }, start_event: { type: "string", description: "Cohorts start at the first time this happened. Left out: account creation, or a user's first event." }, return_event: { type: "string", description: "What counts as coming back. Left out: any event." }, mode: { type: "string", enum: ["on", "after"] } }),
     description: "Cohorts by period, and how many came back in each later period. partial marks the period that is still running.",
     async run(site, args) {
-      const entity = args.entity === "user" ? "user" : "account";
-      return retention(site, { entity, period: ["day", "week", "month"].includes(args.period) ? args.period : "week", cohorts: limitOf(args.cohorts, 8, 24), start: args.start_event ? parseCondition({ event: args.start_event }) : "created", back: args.return_event ? parseCondition({ event: args.return_event }) : "any", mode: args.mode === "after" ? "after" : "on" });
+      const entity = args.entity === "user" ? "user" : "account", period: Period = ["day", "week", "month"].includes(args.period) ? args.period : "week", cohorts = limitOf(args.cohorts, 8, 24);
+      return { ...await gapOf(site, back(cohorts * { day: 1, week: 7, month: 31 }[period])), ...await retention(site, { entity, period, cohorts, start: args.start_event ? parseCondition({ event: args.start_event }) : "created", back: args.return_event ? parseCondition({ event: args.return_event }) : "any", mode: args.mode === "after" ? "after" : "on" }) };
     },
   },
   {
@@ -271,10 +282,14 @@ export const reports: Report[] = [
   {
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}),
     async run(site) {
-      return sql(`select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1
-        union all select 'Stripe', true, ok_at, error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb from frondsight.stripe_connections where site_id = $1`, [site.id]);
+      const [found, { gap }] = await Promise.all([sql(`select name, enabled, last_ok_at, last_error, warnings from frondsight.sources where site_id = $1
+        union all select 'Stripe', true, ok_at, error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
+      return gap ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings: [gap] }, ...found] : found;
     },
   },
 ];
+
+/** Every report of a period says from which of its days something is missing. */
+export const reports = every.map((report): Report => (report.input.properties.range ? { ...report, run: async (site, args) => { const answer = await report.run(site, args) as object; return { ...await gapOf(site, rangeOf(site, args)), ...answer }; } } : report));
 
 export const reportByName = (name: string) => reports.find(report => report.name === name);

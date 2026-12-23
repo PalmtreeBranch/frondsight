@@ -7,10 +7,16 @@ import { POST as openErase } from "../app/api/v1/erase/route.ts";
 import { POST as openEvents } from "../app/api/v1/events/route.ts";
 import { POST as openIdentify } from "../app/api/v1/identify/route.ts";
 import { POST as openLeads } from "../app/api/v1/leads/route.ts";
+import { GET as openReport } from "../app/api/v1/reports/[name]/route.ts";
 import { POST as openSpend } from "../app/api/v1/spend/route.ts";
+import { evaluateAlerts, listRules, waitingRules } from "../lib/alerts/rules.ts";
+import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { gapsIn, gapText, whatIsMissing } from "../lib/usage/gaps.ts";
 import { EVENT_BYTES, countUsage, overPlan, refusal, storing, tally, usageOf, written } from "../lib/usage/meter.ts";
 import { pool, tx, type Queryable } from "../lib/core/db.ts";
+import { Busy } from "../lib/core/gate.ts";
+import { encrypt } from "../lib/core/secret.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { dropEvents, insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
 import { Touches, touchAccount, touchUser } from "../lib/ingest/identity.ts";
@@ -19,6 +25,8 @@ import { dropLeads, recordLeads, saveLead } from "../lib/ingest/leads.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { dropSubscriptions, saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
+import { resolveRange } from "../lib/query/range.ts";
+import { reportByName, reports } from "../lib/reports/registry.ts";
 import { parseSpend, saveSpend } from "../lib/spend.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
@@ -42,6 +50,9 @@ const forgetRooms = () => (globalThis as any).__frondsightMeter.seen.clear();
 const until = (check: () => unknown) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
 /** How many questions stand before a lock. */
 const blocked = async () => (await sql("select count(*) as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'"))[0].n;
+const at = (iso: string) => new Date(iso), gapOn = (days: number, refused: number) => ({ day: inDays(days).toISOString().slice(0, 10), refused, slowed: 0 });
+/** The next Monday at ten in the morning in Stockholm, or at nine in winter. */
+const at8 = () => { const day = new Date(); day.setUTCHours(8, 0, 0, 0); while (day.getUTCDay() !== 1) day.setUTCDate(day.getUTCDate() + 1); return day; };
 const event = (over: Partial<StoredEvent> = {}): StoredEvent => ({ siteId: "s1", ts: now, name: "order", source: "server", accountId: "acme", ...over });
 
 describe("counting", () => {
@@ -434,5 +445,102 @@ describe("the doors that want a key, on a hosted install", () => {
       expect(await send("events", order(now))).toEqual({ status: 503, retry: "5", error: "There is a lot going on right now. Try again in a few seconds." }); all.push(other.send("events", order(now)));
     });
     expect(new Set((await Promise.all(all)).map(answer => answer.status))).toEqual(new Set([200])); expect(await sql("select count(*) as n from frondsight.events")).toEqual([{ n: 104 }]);
+  });
+});
+
+describe("what was turned away", () => {
+  const gap = (day: string, refused = 1, slowed = 0) => ({ day, refused, slowed });
+  /** A site whose workspace stands like this, and what reads its reports. */
+  const open = async (...args: Parameters<typeof workspaceIn>) => {
+    const workspace = await workspaceIn(...args), site = await makeSite("s1", { workspace_id: workspace }), key = await createKey("s1", "reader", "read");
+    const read = async (name: string, query = "", bearer = key) => { const answer = await openReport(new Request(`http://localhost/api/v1/reports/${name}?${query}`, { headers: { authorization: `Bearer ${bearer}` } }), { params: Promise.resolve({ name }) }); return { status: answer.status, retry: answer.headers.get("retry-after"), body: await answer.json() }; };
+    return { workspace, site, read };
+  };
+
+  it("lies in a report as soon as it shares an hour with it", () => {
+    const days = [gap("2026-12-02"), gap("2026-12-03"), gap("2026-12-05")], within = (from: string, to: string) => gapsIn(days, [at(from), at(to)]).map(({ day }) => day.slice(8)).join();
+    expect(within("2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z")).toBe("03"); expect(within("2026-12-04T00:00:00Z", "2026-12-05T00:00:00Z")).toBe(""); expect(within("2026-12-04T00:00:00Z", "2026-12-05T00:00:00.001Z")).toBe("05"); expect(within("2026-12-02T23:59:59.999Z", "2026-12-03T00:00:00Z")).toBe("02");
+    // The third of December in Stockholm begins an hour earlier, and in New York five hours later.
+    const third = (timeZone: string) => { const { from, to } = resolveRange({ from: "2026-12-03", to: "2026-12-03" }, timeZone, at("2026-12-20T00:00:00Z")); return gapsIn(days, [from, to]).map(({ day }) => day.slice(8)).join(); };
+    expect([third("Europe/Stockholm"), third("America/New_York"), third("UTC")]).toEqual(["02,03", "03", "03"]); expect(gapsIn(days, [at("2026-12-02T10:00:00Z"), at("2026-12-02T11:00:00Z")], [at("2026-12-05T10:00:00Z"), at("2026-12-06T00:00:00Z")])).toEqual([days[0], days[2]]);
+  });
+  it("is said by its days, and not by every one of a long stretch", () => {
+    const now = at("2026-12-20T10:00:00Z"), said = (...days: ReturnType<typeof gap>[]) => whatIsMissing(days, now), one = { from: at("2026-12-01T00:00:00Z"), to: at("2026-12-04T00:00:00Z") };
+    expect(said(gap("2026-12-03"))).toBe("1 event from 3 December (UTC) was not taken in"); expect(said(gap("2026-12-03", 1_200, 4))).toBe("1,204 events from 3 December (UTC) were not taken in"); expect(said(gap("2025-12-31"), gap("2026-01-01"))).toBe("2 events from 31 December 2025 to 1 January (UTC) were not taken in");
+    expect(said(gap("2026-10-03"), gap("2026-12-12"), gap("2026-12-13"), gap("2026-12-14"), gap("2026-12-16"))).toBe("5 events from 3 October, 12 to 14 December and 16 December (UTC) were not taken in"); expect(said(gap("2026-10-30"), gap("2026-10-31"), gap("2026-11-01"))).toBe("3 events from 30 October to 1 November (UTC) were not taken in");
+    expect(said(...[1, 3, 5, 7, 9].map(day => gap(`2026-12-0${day}`)))).toBe("5 events from 5 days between 1 December and 9 December (UTC) were not taken in");
+    expect(gapText([gap("2026-12-03")], one)).toMatch(/not taken in, so that day shows too little\.$/); expect(gapText([gap("2026-12-02"), gap("2026-12-03")], one)).toMatch(/not taken in, so these days show too little\.$/); expect(gapText([gap("2026-12-04")], one)).toBeUndefined();
+    // A period is compared with the one before, and the time between the two is in neither.
+    const before = { previousFrom: at("2026-11-01T00:00:00Z"), previousTo: at("2026-11-04T00:00:00Z") }; expect(gapText([gap("2026-11-03")], { ...one, ...before })).toContain("3 November"); expect(gapText([gap("2026-11-04"), gap("2026-11-30")], { ...one, ...before })).toBeUndefined();
+  });
+  it("is named by every report of a period, and by those of the last days", async () => {
+    const { workspace, site, read } = await open("active"), [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"signup\"},{\"event\":\"live\"}]') returning id"), few = whatIsMissing([{ day: inDays(-40).toISOString().slice(0, 10), refused: 5, slowed: 2 }, { day: inDays(-10).toISOString().slice(0, 10), refused: 3, slowed: 0 }]);
+    await insert("events", { site_id: "s1", ts: now, name: "signup", source: "server" });
+    const query: Record<string, string> = { get_breakdown: "by=channel", get_event: "event=signup", run_funnel: `funnel_id=${funnel.id}`, explain_funnel: `funnel_id=${funnel.id}`, get_stuck_accounts: `funnel_id=${funnel.id}&step=1` }, ranged = reports.filter(report => report.input.properties.range).map(({ name }) => name);
+    const whole = new Map<string, any>(); for (const name of ranged) { const { status, body } = await read(name, query[name]); expect(status, name).toBe(200); expect(body, name).not.toHaveProperty("gap"); whole.set(name, body); }
+    await used(workspace, inDays(-10), { refused: 3 }); await used(workspace, inDays(-40), { refused: 5, slowed: 2 }); await used(workspace, inDays(-200), { refused: 9 }); await used(await workspaceIn("active"), inDays(-3), { refused: 100 });
+    expect(ranged).toHaveLength(11); for (const name of ranged) { const { body } = await read(name, query[name]); expect(body, name).toMatchObject({ gap: `${few}, so these days show too little.` }); expect(Object.keys(body), name).toEqual(["gap", ...Object.keys(whole.get(name))]); expect((await read(name, `${query[name] ?? ""}&range=today`)).body, name).not.toHaveProperty("gap"); }
+    const last = whatIsMissing([{ day: inDays(-10).toISOString().slice(0, 10), refused: 3, slowed: 0 }]); expect((await read("get_retention")).body.gap).toContain(few); expect((await read("get_retention", "period=day")).body).not.toHaveProperty("gap"); expect((await read("list_accounts")).body.gap).toBe(`${last}, so that day shows too little.`);
+    expect((await read("get_live")).body).not.toHaveProperty("gap"); expect((await read("get_data_status")).body).toEqual([expect.objectContaining({ name: "Events", warnings: [`${few}, so these days show too little.`] })]);
+    await used(workspace, now, { slowed: 1 }); expect((await read("get_live")).body.gap).toContain("1 event from");
+    // Nothing is turned away on an install of one's own, so nothing is asked and every answer has what it had.
+    off(); off = () => {}; const asked = vi.spyOn(pool(), "query"); expect(await reportByName("get_overview")!.run(site, {})).not.toHaveProperty("gap"); expect(asked.mock.calls.map(([text]) => String((text as any).text ?? text)).join()).not.toContain("frondsight.usage"); asked.mockRestore(); expect((await read("get_data_status")).body).toEqual([]);
+  });
+  it("keeps the reports open, unlike a plan that has ended", async () => {
+    for (const [state, text] of [["ended", "The trial of this workspace has ended. Its reports open as soon as an admin chooses a plan."], ["suspended", "This workspace is suspended. Write to support@example.com to sort it out."]] as const) { await reset(); expect(await (await open(state)).read("get_overview")).toEqual({ status: 402, retry: null, body: { error: text } }); }
+    await reset(); const { workspace, read } = await open("active"); await used(workspace, now, { events: 9 * M, refused: 5 }); expect((await read("get_overview")).status).toBe(200); expect((await read("nothing")).status).toBe(404); expect((await read("get_overview", "range=week")).status).toBe(400);
+  });
+  it("is something else than a report that has to wait", async () => {
+    const { workspace, read } = await open("active"); vi.spyOn(reportByName("get_live")!, "run").mockRejectedValueOnce(new Busy()); expect(await read("get_live")).toEqual({ status: 503, retry: "5", body: { error: "There is a lot going on right now. Try again in a few seconds." } });
+    // All sites of a customer share what they may ask.
+    await makeSite("second", { workspace_id: workspace }); const second = await createKey("second", "reader", "read"); (limits.reports as any).buckets.set(workspace, { tokens: -1_000, at: Date.now() }); expect([(await read("get_live")).status, (await read("get_live", "", second)).status]).toEqual([429, 429]);
+  });
+});
+
+describe("alerts on a hosted install", () => {
+  const sent: string[] = [], answer = (status = 200) => vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => { sent.push(JSON.parse(String(init!.body)).text); return new Response("ok", { status }); });
+  const open = async (...args: Parameters<typeof workspaceIn>) => { sent.length = 0; answer(); const workspace = await workspaceIn(...args); return { workspace, site: await makeSite("s1", { workspace_id: workspace, slack_webhook_enc: encrypt("https://hooks.slack.com/services/T/B/secret") }) }; };
+  const quiet = (name: string, days = 3, event = "call") => insert("alert_rules", { site_id: "s1", name, kind: "quiet", config: { event: { event }, days }, created_at: inDays(-30) });
+  const stuck = (name: string, hours = 24) => insert("alert_rules", { site_id: "s1", name, kind: "stuck", config: { after: { event: "signup" }, until: { event: "live" }, hours }, created_at: inDays(-30) });
+  const did = async (accountId: string, name: string, days: number) => { await insert("events", { site_id: "s1", ts: inDays(-days), name, source: "server", account_id: accountId }); await sql("insert into frondsight.accounts (site_id, id, created_at) values ('s1', $1, $2) on conflict do nothing", [accountId, inDays(-days)]); };
+  const told = async () => (await sql("select account_id from frondsight.alert_firings order by 1")).map(row => row.account_id).join();
+
+  it("wait while something is missing from the time they look at, and say until when", async () => {
+    const { workspace, site } = await open("active"), week = await quiet("Quiet", 7), days = await quiet("Silent", 3); await did("a", "call", 10); await did("b", "call", 4);
+    await used(workspace, inDays(-5), { refused: 2 }); const waiting = await waitingRules(site, await listRules("s1")), day = inDays(-5).toISOString().slice(0, 10), until = new Date(Date.parse(day) + 8 * 86_400_000);
+    expect([...waiting]).toEqual([[week.id, `${whatIsMissing([gapOn(-5, 2)])}, so any account could look quiet. This alert waits until ${until.toLocaleString("en-GB", { timeZone: "Europe/Stockholm", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, or longer if more is turned away.`]]); expect(waiting.has(days.id)).toBe(false);
+    expect(await evaluateAlerts(site)).toEqual({ fired: 2, delivered: 2, skipped: "1 of 2 alerts wait, because events were turned away" }); expect(sent).toHaveLength(1); expect(sent[0]).toMatch(/^\*Silent: 2 accounts\*\nNo "Call" for 3 days\./); expect(await told()).toBe("a,b");
+    expect((await reportByName("get_alerts")!.run(site, {}) as any[]).map(rule => rule.waits)).toEqual([waiting.get(week.id), undefined]);
+    await sql("update frondsight.usage set day = day - 5"); expect((await waitingRules(site, await listRules("s1"))).size).toBe(0); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(sent[1]).toMatch(/^\*Quiet: 1 account\*/);
+  });
+  it("do not wait for what was only slowed down, nor for anybody else", async () => {
+    const { workspace, site } = await open("active"); await quiet("Quiet"); await did("a", "call", 4); await used(workspace, now, { slowed: 500 }); await used(await workspaceIn("active"), now, { refused: 500 });
+    expect((await waitingRules(site, await listRules("s1"))).size).toBe(0); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 });
+  });
+  it("never name an account that may have got on while events were turned away", async () => {
+    const { workspace, site } = await open("active"); await stuck("Not live"); await used(workspace, inDays(-5), { refused: 1 }); for (const [id, days] of [["before", 8], ["within", 5.5], ["then", 5], ["after", 3]] as const) await did(id, "signup", days);
+    expect(await evaluateAlerts(site)).toEqual({ fired: 2, delivered: 2 }); expect(await told()).toBe("after,before"); expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
+  });
+  it("come in one message, whatever it is about", async () => {
+    const { site } = await open("active"), silent = await quiet("Quiet"), slow = await stuck("Not live"); for (let i = 0; i < 25; i++) await did(`q${String(i).padStart(2, "0")}`, "call", 4); await did("new", "signup", 2);
+    answer(500); expect(await evaluateAlerts(site)).toEqual({ fired: 26, delivered: 0 }); expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 }); expect(sent).toHaveLength(1); expect(await sql("select distinct attempts, last_error from frondsight.alert_firings")).toEqual([{ attempts: 1, last_error: expect.stringContaining("500") }]);
+    await sql("update frondsight.alert_firings set tried_at = now() - interval '10 minutes'"); answer(); expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 26 }); expect(sent).toHaveLength(2); const lines = sent[1].split("\n");
+    expect(lines.slice(0, 2)).toEqual(["*Test: 2 alerts*", "Quiet: 25 accounts. Not live: 1 account."]); expect(lines.filter(line => line.includes("|Quiet: q"))).toHaveLength(19); expect(lines.filter(line => line.includes("|Not live: new, since"))).toHaveLength(1); expect(lines.slice(-2)).toEqual(["And 6 more.", "<https://stats.example.com/s1/alerts|See all alerts>"]);
+    // On an install of one's own every alert has a message of its own, as before.
+    await sql("delete from frondsight.alert_firings"); sent.length = 0; off(); off = () => {}; expect(await evaluateAlerts(site)).toEqual({ fired: 26, delivered: 26 }); expect(sent.map(text => text.split("\n")[0])).toEqual(["*Quiet: 25 accounts*", "*Not live: 1 account*"]); expect(silent.id).not.toBe(slow.id);
+  });
+  it("send what was found although another one cannot be worked out", async () => {
+    const { site } = await open("active"); await quiet("Quiet"); await did("a", "call", 4); await insert("alert_rules", { site_id: "s1", name: "Broken", kind: "quiet", config: { event: { event: "call" }, days: 1.5 }, created_at: inDays(-1) });
+    await expect(evaluateAlerts(site)).rejects.toThrow(); expect(sent).toHaveLength(1); expect(await told()).toBe("a");
+  });
+  it("say nothing about reports that nobody can open, and go on when a plan was chosen", async () => {
+    const { workspace } = await open("ended"), monday = at8(); await quiet("Quiet"); await did("a", "call", 4); await sql("update frondsight.sites set weekly_summary = true"); const site = (await import("../lib/core/sites.ts").then(({ siteById }) => siteById("s1", true)))!;
+    expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 }); expect(await sendWeeklyIfDue(site, monday)).toBe(false); expect(sent).toEqual([]); expect(await sql("select last_weekly_on from frondsight.sites")).toEqual([{ last_weekly_on: null }]);
+    await insert("billing", { workspace_id: workspace, plan: "growth", events: 500_000, status: "active", period_end: inDays(20) }); forgetStanding(workspace); expect(await evaluateAlerts(site)).toEqual({ fired: 1, delivered: 1 }); expect(await sendWeeklyIfDue(site, monday)).toBe(true); expect(sent).toHaveLength(2);
+  });
+  it("leave a week with a gap as it is, and say so below", async () => {
+    const { workspace, site } = await open("active"), monday = at("2026-12-21T08:00:00Z"); await quiet("Quiet", 3); await quiet("Long quiet", 90); await did("a", "call", 100); expect((await weeklyMessage(site, monday)).lines.map(line => line.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^Quiet: 1 account right now/), expect.stringMatching(/^Long quiet: 1 account right now/)]));
+    expect((await weeklyMessage(site, monday)).footer).toBeUndefined(); for (const day of ["2026-12-09", "2026-12-16"]) await insert("usage", { workspace_id: workspace, day, refused: 4 }); await used(workspace, inDays(-20), { refused: 1 });
+    const { lines, footer } = await weeklyMessage(site, monday); expect(footer).toBe("8 events from 9 December and 16 December (UTC) were not taken in, so these days show too little."); expect(lines.some(line => line.text.startsWith("Long quiet"))).toBe(false);
   });
 });
