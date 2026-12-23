@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendDue } from "../lib/alerts/due.ts";
 import { testRule } from "../lib/alerts/preview.ts";
-import { raise } from "../lib/alerts/raise.ts";
+import { raise, raiseOff } from "../lib/alerts/raise.ts";
 import { evaluateAlerts } from "../lib/alerts/rules.ts";
 import { sendAgain } from "../lib/alerts/sent.ts";
+import { setStop, stopOf } from "../lib/alerts/stops.ts";
 import { tellSite } from "../lib/alerts/tell.ts";
 import { summaryNow } from "../lib/alerts/weekly.ts";
 import { placesFor, waysOf } from "../lib/alerts/where.ts";
@@ -92,6 +93,17 @@ describe("where messages go besides Slack and mail", () => {
     const { program } = await shop(); await wentQuiet("acme"); program.answer = response => response.writeHead(410).end();
     await evaluateAlerts((await siteById("s1", true))!); box.letters.length = 0; vi.spyOn(console, "warn").mockImplementation(() => {}); await runChores("outside", { fresh: true });
     expect((await listHooks("s1")).map(hook => [hook.name, hook.enabled])).toEqual([["Team", true], ["Robot", false]]); expect(box.letters.map(letter => letter.headers.subject)).toEqual(["Went quiet: 1 account", 'Messages to "Robot" are switched off']); expect(box.letters[1].text).toContain("https://stats.example.com/s1/settings?tab=notifications"); vi.restoreAllMocks();
+  });
+  it("tells the admins when there is no other place, or nobody would hear that nothing comes any more", async () => {
+    const { site, discord, program } = await shop([]); await makeMember("vic@example.com", "viewer", site.workspace_id); await makeMember("sam@example.com", "admin", site.workspace_id); await setStop(stopOf("s1", "alerts", "sam@example.com"), true);
+    const quiet = vi.spyOn(console, "warn").mockImplementation(() => {}); await sql("update frondsight.hooks set enabled = false where name = 'Robot'"); await insert("alert_rules", { site_id: "s1", name: "Broken", kind: "broken", config: "{}", to_whom: JSON.stringify({ hooks: [(await listHooks("s1")).find(hook => hook.name === "Team")!.id] }), enabled: false });
+    for (const enabled of [false, true]) {
+      // Also when an alert says where that goes, and it is this very place.
+      await sql("delete from frondsight.sent"); await sql("update frondsight.alert_rules set enabled = $1", [enabled]); await sql("update frondsight.hooks set enabled = true where name = 'Team'"); box.letters.length = 0; discord.answer = response => response.writeHead(410).end();
+      await tellSite(pool(), site, await waysOf(site), { kind: "weekly", key: `w${enabled}`, about: { type: "summary.week", path: "/s1", message: { subject: "Shop: last week", intro: "", lines: [] } } }); await sendDue(raiseOff); await sendDue(raiseOff);
+      expect(box.letters.map(letter => [letter.to, letter.headers.subject])).toEqual([[["jo@example.com"], 'Messages to "Team" are switched off']]); expect(box.letters[0].text).toContain("Shop has no other place for its messages, so this went to the admins.");
+    }
+    expect(program.seen).toEqual([]); quiet.mockRestore();
   });
   it("tells them also when somebody found it out with a test, a summary or another try", async () => {
     const quiet = vi.spyOn(console, "warn").mockImplementation(() => {}), off = 'Messages to "Robot" are switched off', heads = async () => { box.letters.length = 0; await sql("update frondsight.sent set try_at = now() where try_at is not null"); await sendDue(async () => {}); return box.letters.map(letter => letter.headers.subject); };
