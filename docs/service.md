@@ -209,7 +209,7 @@ Every few weeks, run `./service.sh update all`. It also fetches new versions of 
 
 ## Watching it
 
-The service looks after itself once an hour and writes to `SUPPORT_EMAIL`, at most once a day, when a disk is more than 70% or 85% full, when the last backup is older than 26 hours, when the storage no longer takes what the database writes, and when something about a customer needs a person, such as a plan that was paid twice.
+The service looks after itself once an hour and writes to `SUPPORT_EMAIL`, at most once a day, when a disk is more than 70% or 85% full, when the last backup is older than 26 hours, when the storage no longer takes what the database writes, when some [small work](#small-work-in-the-background) fails again and again, and when something about a customer needs a person, such as a plan that was paid twice.
 
 It cannot tell you that it is gone. Let another service ask for these two addresses every few minutes, and write to you when one does not answer with 200:
 
@@ -217,6 +217,14 @@ It cannot tell you that it is gone. Let another service ask for these two addres
 - `https://stats.example.com/api/health?work`: the background work goes round, which reads databases and Stripe, sends alerts and looks after the workspaces. It answers 503 when a part of it is more than 30 minutes late.
 
 `./service.sh status` shows what runs, how much memory it takes, the backups, the disk, and what the service has told you lately.
+
+### Small work in the background
+
+Besides the reading, the alerts and the care for workspaces there is small work that each has a name and is done every few minutes, hours or days. What fails is tried again by itself, after twice as long each time. When it fails for one site, the page that it is for says so to the customer. When it is for the whole install and fails three times in a row, you get a message with its name:
+
+| Name | What it does | What happens without it |
+| --- | --- | --- |
+| `tidy` | Deletes what is only kept for some hours or days, such as the ids by which a repeated message is known. | Those tables grow. No report changes. |
 
 ### Something does not run
 

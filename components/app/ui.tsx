@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { count, percent } from "@/lib/format.ts";
+import { VERSUS, type Range } from "@/lib/query/range.ts";
 import styles from "./ui.module.css";
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
@@ -26,12 +27,13 @@ export function Section({ id, title, hint, action, children }: { id?: string; ti
   </section>;
 }
 
-/** Change on the period before. With few cases it is written as a count, because one more or less would swing a percentage. So is anything beyond ten times as much. */
-export function Delta({ value, previous, lowerIsBetter, format = count, share }: { value: number; previous: number; lowerIsBetter?: boolean; format?: (value: number) => string; share?: boolean }) {
+/** Change on the earlier period. With few cases it is written as a count, because one more or less would swing a percentage. So is anything beyond ten times as much. */
+export function Delta({ range, value, previous, before = VERSUS[range.versus], lowerIsBetter, format = count, share }: { range: Pick<Range, "versus">; value: number; previous: number; /** What the earlier number is called. */ before?: string; lowerIsBetter?: boolean; format?: (value: number) => string; share?: boolean }) {
+  if (range.versus === "none") return null;
   const difference = value - previous;
   if (Math.abs(difference) < (share ? .0005 : 1e-9)) return <span className={styles.delta}>No change</span>;
   const written = share ? `${Math.abs(difference * 100).toFixed(1)} points` : previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : format(Math.abs(difference));
-  return <span className={styles.delta} data-tone={difference > 0 !== !!lowerIsBetter ? "good" : "bad"}>{difference > 0 ? "+" : "−"}{written}</span>;
+  return <span className={styles.delta} data-tone={difference > 0 !== !!lowerIsBetter ? "good" : "bad"} title={`${before}: ${share ? percent(previous, 1) : format(previous)}`}>{difference > 0 ? "+" : "−"}{written}</span>;
 }
 
 export function Stats({ children }: { children: ReactNode }) { return <dl className={styles.stats}>{children}</dl>; }

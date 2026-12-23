@@ -20,8 +20,9 @@ import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
-import { one } from "@/lib/core/db.ts";
+import { askOne } from "@/lib/query/ask.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { plural } from "@/lib/core/sites.ts";
 import { ago, count } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
@@ -42,7 +43,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
   const maker = (key: ApiKey) => (!hosted() || !key.created_by ? undefined : key.created_by === member.id ? "you" : key.maker ?? "somebody who has left");
   const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
   return <Page narrow title="Settings" lead={hosted() && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
-    {tab === "site" && <><SiteForm key={site.id} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days }} />
+    {tab === "site" && <><SiteForm key={site.id} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
@@ -77,7 +78,7 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
 }
 
 async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([one("select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
+  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
   return <>
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 3 KB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}

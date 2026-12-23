@@ -14,6 +14,7 @@ import { tooOld } from "../lib/ingest/event.ts";
 import { dropOldSalts } from "../lib/ingest/identity.ts";
 import { settlePlanned } from "../lib/ingest/subscriptions.ts";
 import { ask } from "../lib/query/ask.ts";
+import { runChores } from "../lib/chores/run.ts";
 import { readDueStripe } from "../lib/stripe/due.ts";
 import { readDueSources } from "../lib/sync/due.ts";
 import { syncSource } from "../lib/sync/run.ts";
@@ -24,6 +25,7 @@ import { careForWorkspaces } from "../lib/workspace/care.ts";
 vi.mock("../lib/sync/due.ts", () => ({ readDueSources: vi.fn(async () => {}) }));
 vi.mock("../lib/stripe/due.ts", () => ({ readDueStripe: vi.fn(async () => {}) }));
 vi.mock("../lib/workspace/care.ts", () => ({ careForWorkspaces: vi.fn(async () => {}) }));
+vi.mock("../lib/chores/run.ts", () => ({ runChores: vi.fn(async () => 0) }));
 vi.mock("../lib/sync/run.ts", () => ({ syncSource: vi.fn(async () => ({ events: 2, subscriptions: 1, leads: 0 })) }));
 // These are the real ones, and a test can put something else in their place for a moment.
 vi.mock("../lib/alerts/rules.ts", async original => { const real = await original<typeof import("../lib/alerts/rules.ts")>(); return { ...real, evaluateAlerts: vi.fn(real.evaluateAlerts) }; });
@@ -43,7 +45,7 @@ async function until(what: () => Promise<unknown> | unknown) { for (const end = 
  */
 const clock = { now: 0, once: new Set<{ at: number; run: () => void }>(), every: new Set<{ at: number; ms: number; run: () => void }>() };
 /** Lets time pass, and waits after each timer until so many loops lie still again. One that hangs does not. */
-async function pass(ms: number, still = 4) {
+async function pass(ms: number, still = 6) {
   for (const end = clock.now + ms; ;) {
     await until(() => clock.once.size >= still);
     const next = Math.min(...[...clock.once, ...clock.every].map(timer => timer.at));
@@ -75,7 +77,7 @@ const came = () => ({ sources: vi.mocked(readDueSources).mock.calls.length, stri
 function endless() { let end!: () => void; const promise = new Promise<void>(resolve => { end = resolve; }); return { work: () => promise, end }; }
 const noted = async () => Object.fromEntries((await sql("select substr(name, 7) as loop, until from frondsight.leases where name like 'round:%' order by name")).map(row => [row.loop, row.until as Date]));
 
-describe("the four loops of a hosted install", () => {
+describe("the loops of a hosted install", () => {
   beforeAll(() => hostedOn());
 
   it("begin after five seconds, and each comes round in its own time", async () => {
@@ -84,7 +86,7 @@ describe("the four loops of a hosted install", () => {
     const before = Date.now();
     await pass(1 * SECOND); expect(came()).toEqual({ sources: 1, stripe: 1, sites: 1, care: 1 });
     expect(vi.mocked(readDueSources).mock.calls[0][0].getTime()).toBeGreaterThanOrEqual(before);
-    const rounds = await noted(); expect(Object.keys(rounds)).toEqual(["care", "sites", "sources", "stripe"]);
+    const rounds = await noted(); expect(Object.keys(rounds)).toEqual(["calls", "care", "chores", "sites", "sources", "stripe"]);
     for (const time of Object.values<Date>(rounds)) expect(Math.abs(time.getTime() - Date.now())).toBeLessThan(10 * SECOND);
     await pass(59 * SECOND); expect(came()).toEqual({ sources: 12, stripe: 12, sites: 1, care: 1 });
     await pass(1 * SECOND); expect(came()).toEqual({ sources: 13, stripe: 13, sites: 2, care: 1 });
@@ -92,11 +94,18 @@ describe("the four loops of a hosted install", () => {
     expect(said).toEqual([]); expect(await sql("select name from frondsight.leases where name not like 'round:%'")).toEqual([]);
   });
 
+  it("look for small work every ten seconds, and what calls somebody goes round by itself", async () => {
+    const slow = endless(), asked = (lane: string) => vi.mocked(runChores).mock.calls.filter(call => call[0] === lane).length;
+    vi.mocked(runChores).mockImplementation(async lane => { if (lane === "outside") await slow.work(); return 0; });
+    startScheduler(); await pass(65 * SECOND, 5); expect([asked("quick"), asked("outside")]).toEqual([7, 1]); expect(Object.keys(await noted())).toEqual(["care", "chores", "sites", "sources", "stripe"]);
+    slow.end(); await pass(0); expect(Object.keys(await noted())).toContain("calls");
+  });
+
   it("do not wait for each other, and a slow one begins again soon, but never twice at once", async () => {
     const slow = endless();
     vi.mocked(readDueSources).mockImplementationOnce(slow.work);
     startScheduler();
-    await pass(65 * SECOND, 3); expect(came()).toEqual({ sources: 1, stripe: 13, sites: 2, care: 1 }); expect(Object.keys(await noted())).toEqual(["care", "sites", "stripe"]);
+    await pass(65 * SECOND, 5); expect(came()).toEqual({ sources: 1, stripe: 13, sites: 2, care: 1 }); expect(Object.keys(await noted())).toEqual(["calls", "care", "chores", "sites", "stripe"]);
     slow.end(); await pass(0); expect(Object.keys(await noted())).toContain("sources");
     // Its time was long over, so it takes a breath and goes on.
     await pass(999); expect(came().sources).toBe(1); await pass(1); expect(came().sources).toBe(2);
@@ -119,7 +128,7 @@ describe("the four loops of a hosted install", () => {
   it("go on after a round that failed, which nobody takes for one that came round", async () => {
     vi.mocked(careForWorkspaces).mockRejectedValueOnce(new Error("the \u001b[2Jdatabase\nis gone"));
     startScheduler();
-    await pass(5 * SECOND); expect(said).toEqual(['[frondsight] the round of "care" failed: the  [2Jdatabase is gone']); expect(Object.keys(await noted())).toEqual(["sites", "sources", "stripe"]);
+    await pass(5 * SECOND); expect(said).toEqual(['[frondsight] the round of "care" failed: the  [2Jdatabase is gone']); expect(Object.keys(await noted())).toEqual(["calls", "chores", "sites", "sources", "stripe"]);
     await pass(29 * SECOND); expect(came().care).toBe(1); await pass(1 * SECOND); expect(came().care).toBe(2); expect(Object.keys(await noted())).toContain("care");
   });
 
@@ -127,7 +136,7 @@ describe("the four loops of a hosted install", () => {
     // Whoever does not get in at once is turned away here, and somebody is in already.
     const slow = endless(), site = await makeSite("s1"), gate = new Gate({ each: 1, all: 1, line: 0 }), first = gate.run("somebody", slow.work); world.__frondsightAsk = gate;
     vi.mocked(readDueSources).mockImplementationOnce(async () => { await ask(site.id, "select 1"); });
-    startScheduler(); await pass(5 * SECOND, 3); await expect(ask(site.id, "select 1")).rejects.toThrow("The reports are busy right now."); expect(Object.keys(await noted())).toEqual(["care", "sites", "stripe"]);
+    startScheduler(); await pass(5 * SECOND, 5); await expect(ask(site.id, "select 1")).rejects.toThrow("The reports are busy right now."); expect(Object.keys(await noted())).toEqual(["calls", "care", "chores", "sites", "stripe"]);
     slow.end(); await first; await pass(0); expect(Object.keys(await noted())).toContain("sources"); expect(said).toEqual([]);
   });
 
@@ -135,8 +144,8 @@ describe("the four loops of a hosted install", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never), stuck = endless();
     vi.mocked(readDueStripe).mockImplementation(stuck.work);
     startScheduler();
-    await pass(30 * MINUTE, 3); expect(exit).not.toHaveBeenCalled(); expect(said).toEqual([]);
-    await pass(1 * MINUTE, 3); expect(exit).toHaveBeenCalledExactlyOnceWith(1); expect(said).toEqual(["[frondsight] background work has not come round for 30 minutes (stripe), so this process ends and has to be started again"]);
+    await pass(30 * MINUTE, 5); expect(exit).not.toHaveBeenCalled(); expect(said).toEqual([]);
+    await pass(1 * MINUTE, 5); expect(exit).toHaveBeenCalledExactlyOnceWith(1); expect(said).toEqual(["[frondsight] background work has not come round for 30 minutes (stripe), so this process ends and has to be started again"]);
     vi.mocked(readDueStripe).mockReset(); stuck.end(); await pass(0);
   });
 
@@ -392,7 +401,7 @@ describe("what is asked from outside", () => {
     expect((await cron(ask("/api/cron"))).status).toBe(401); expect(came()).toEqual({ sources: 0, stripe: 0, sites: 0, care: 0 });
     const answer = await cron(ask("/api/cron", signed)); expect(answer.status).toBe(200); expect(await answer.json()).toEqual({ sites: [{ id: "s1", synced: 0, errors: [], fired: 2, delivered: 1, weekly: false }] });
     expect(came()).toEqual({ sources: 1, stripe: 1, sites: 1, care: 1 }); expect(vi.mocked(syncSource)).not.toHaveBeenCalled();
-    for (const loop of ["sources", "stripe", "sites", "care"]) await sql("insert into frondsight.leases values ($1, 'x', now() + interval '1 minute')", [`loop:${loop}`]);
+    for (const loop of ["sources", "stripe", "sites", "care", "chores", "calls"]) await sql("insert into frondsight.leases values ($1, 'x', now() + interval '1 minute')", [`loop:${loop}`]);
     expect(await (await cron(ask("/api/cron", signed))).json()).toEqual({ busy: true, sites: [] });
     await sql("delete from frondsight.leases where name = 'loop:care'"); vi.mocked(careForWorkspaces).mockRejectedValueOnce(new Error("no")); await expect(cron(ask("/api/cron", signed))).rejects.toThrow("no");
   });
@@ -402,9 +411,9 @@ describe("what is asked from outside", () => {
     // An install of your own answers as it always did.
     expect(await work()).toEqual([200, { ok: true }]);
     undo.push(hostedOn());
-    expect(await work()).toEqual([503, { ok: false, work: { sources: null, stripe: null, sites: null, care: null } }]); expect(await work("/api/health")).toEqual([200, { ok: true }]);
+    expect(await work()).toEqual([503, { ok: false, work: { sources: null, stripe: null, sites: null, care: null, chores: null, calls: null } }]); expect(await work("/api/health")).toEqual([200, { ok: true }]);
     await makeSite("s1"); await tick();
-    const [status, body] = await work(); expect([status, body.ok, Object.keys(body.work)]).toEqual([200, true, ["sources", "stripe", "sites", "care"]]);
+    const [status, body] = await work(); expect([status, body.ok, Object.keys(body.work)]).toEqual([200, true, ["sources", "stripe", "sites", "care", "chores", "calls"]]);
     for (const time of Object.values(body.work as Record<string, string>)) expect(Math.abs(Date.parse(time) - Date.now())).toBeLessThan(10 * SECOND);
     await sql("update frondsight.leases set until = now() - interval '29 minutes' where name = 'round:care'"); expect((await work())[0]).toBe(200);
     await sql("update frondsight.leases set until = now() - interval '31 minutes' where name = 'round:care'"); expect(await work("/api/health?work&host")).toEqual([503, expect.objectContaining({ ok: false, host: null })]);
@@ -412,13 +421,15 @@ describe("what is asked from outside", () => {
     expect(await work("/api/health")).toEqual([200, { ok: true }]);
   });
 
-  it("an install of your own still does everything in one round, and none of the four loops", async () => {
+  it("an install of your own still does everything in one round, and none of the loops", async () => {
     await makeSite("s1", { retention_months: 12 }); await makeSite("s2"); await insert("sources", { site_id: "s1", name: "DB", url_env: "ELSEWHERE", mapping: {} });
     await insert("events", { site_id: "s1", ts: inDays(-800), name: "old", source: "server" }); vi.mocked(evaluateAlerts).mockRejectedValueOnce(new Error("a rule that fails"));
-    startScheduler(); expect([...clock.once].map(timer => timer.at - clock.now)).toEqual([5 * SECOND]); expect([...clock.every].map(timer => timer.ms)).toEqual([5 * MINUTE]); expect(lastRound()).toBeUndefined();
+    startScheduler(); expect([...clock.once].map(timer => timer.at - clock.now)).toEqual([5 * SECOND]); expect([...clock.every].map(timer => timer.ms)).toEqual([5 * MINUTE, 10 * SECOND]); expect(lastRound()).toBeUndefined();
     await pass(5 * SECOND, 0); await until(() => said.length); expect(lastRound()).toBeInstanceOf(Date);
     expect(said).toEqual(["[frondsight] s1: a rule that fails"]); expect(vi.mocked(syncSource)).toHaveBeenCalledTimes(1); expect(await sql("select 1 from frondsight.events")).toEqual([]);
     expect(came()).toEqual({ sources: 0, stripe: 0, sites: 1, care: 0 }); expect(await sql("select name from frondsight.leases")).toEqual([]);
+    // Small work does not wait for the next round, and /api/cron does it for those who have no process that keeps running.
+    vi.mocked(runChores).mockClear(); await pass(5 * SECOND, 0); await until(() => vi.mocked(runChores).mock.calls.length === 2); expect(vi.mocked(runChores).mock.calls).toEqual([["quick"], ["outside"]]);
     expect(await tick()).toEqual({ sites: [{ id: "s1", synced: 3, errors: [], fired: 0, delivered: 0, weekly: false }, { id: "s2", synced: 0, errors: [], fired: 0, delivered: 0, weekly: false }] });
     // Sorting that was broken off goes on in the round, and is done when the round is.
     await insert("sessions", { site_id: "s2", id: "00000000-0000-4000-8000-000000000001", visitor_id: "v", started_at: inDays(-3), last_at: inDays(-3), channel: "Referral", auto_channel: "Referral", referrer_host: "news.example.com" });

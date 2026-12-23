@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { failingChores } from "./chores/soon.ts";
 import { databaseIsOpen, one } from "./core/db.ts";
 import { numberEnv, publicUrl } from "./core/env.ts";
 import { ago, bytes } from "./format.ts";
@@ -45,6 +46,7 @@ export async function serverChecks(headers: Headers, now = new Date()): Promise<
   const round = lastRound();
   checks.push(process.env.SCHEDULER === "off" ? { name: "Background work", state: process.env.CRON_SECRET ? (round ? "good" : "look") : "look", text: !process.env.CRON_SECRET ? "The timer is off and CRON_SECRET is not set, so nothing syncs and no alert is sent." : round ? `The timer is off. /api/cron last ran ${ago(round, now.getTime()).toLowerCase()}.` : "The timer is off, and /api/cron has not been called since the start." }
     : { name: "Background work", state: "good", text: round ? `Databases and alerts were last looked at ${ago(round, now.getTime()).toLowerCase()}.` : "Starts a few seconds after the server." });
+  for (const { id, error } of await failingChores()) checks.push({ name: "Background work", state: "look", text: `"${id}" goes wrong again and again, and is tried again by itself. It says: ${error}` });
   checks.push(mailReady() ? { name: "Email", state: "good", text: "Set up through SMTP_URL. Send yourself the weekly summary under Notifications to try it." } : { name: "Email", state: "off", text: "Set SMTP_URL and MAIL_FROM to send alerts by email. Slack works without it." });
 
   const room = await one<{ version: string; mine: number }>("select current_setting('server_version') as version, (select coalesce(sum(pg_total_relation_size(c.oid)), 0) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'frondsight' and c.relkind = 'r') as mine");

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { operate } from "../scripts/operator.ts";
-import { moment } from "../scripts/removals.ts";
+import { HOLDS, moment, PARTS } from "../scripts/removals.ts";
 import { setPassword } from "../lib/auth/password.ts";
 import { endSubscription } from "../lib/billing/billing.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
@@ -43,6 +43,16 @@ async function makeMoment() {
   for (const [key, name] of [[71, "Orders"], [72, "People"], [73, "Stock"]] as [number, string][]) await insert("sources", { id: id(key), site_id: "shop", name, url_env: `DATABASE_${key}`, mapping: JSON.stringify({ accounts: [] }), created_at: before });
   await insert("sources", { id: id(74), site_id: "blog", name: "Posts", url_env: "DATABASE_74", mapping: JSON.stringify({ accounts: [] }), created_at: before });
   for (const site_id of ["shop", "gamma", "blog"]) await insert("stripe_connections", { site_id, key_enc: "x", key_end: "1234", heard_at: before, connected_at: before });
+  // What leads into a site and out of it, and what somebody has to sign in with or to be reached.
+  for (const [key, shows] of [["page-1", ["web"]], ["page-2", ["web", "money"]]] as [string, string[]][]) await insert("shares", { id: key, site_id: "shop", name: "Board", shows, created_by: JO, created_at: before });
+  for (const key of [81, 82]) await insert("hooks", { id: id(key), site_id: "shop", name: "Robot", url_enc: `url ${key}`, secret_enc: `secret ${key}`, created_at: before });
+  for (const key of [83, 84]) await insert("push_devices", { id: id(key), member_id: LEE, endpoint_hash: `phone ${key}`, address_enc: "x", name: "Phone", created_at: before });
+  for (const subject of ["jo", "jo's old one"]) await insert("member_logins", { provider: "google", subject, member_id: JO, created_at: before });
+  for (const key of [85, 86]) await insert("note_sources", { id: id(key), site_id: "shop", kind: "github", secret_enc: `secret ${key}`, created_at: before });
+  for (const [key, provider] of [[87, "polar"], [88, "paddle"]] as [number, string][]) await insert("payment_connections", { id: id(key), site_id: "shop", provider, key_enc: `key ${key}`, key_end: "1234", connected_at: before, heard_at: before });
+  for (const service of ["google_search", "meta_ads"]) await insert("outside", { site_id: "shop", service, kind: "person", secret_enc: `secret of ${service}`, created_at: before });
+  for (const name of ["a.example.com", "b.example.com"]) await insert("site_names", { site_id: "shop", name, state: "good", try_at: later, created_at: before });
+  for (const key of [44, 45]) await insert("api_keys", { id: id(key), workspace_id: ACME, name: "Token", kind: "token", prefix: "fs", hash: `key ${key}`, rights: ["read"], created_by: JO, created_at: before });
   await insert("removed", { kind: "site", id: "long-gone", at: before }); await insert("leases", { name: "round:care", holder: "worker", until: M });
 
   for (const site_id of ["shop", "gamma"]) {
@@ -82,6 +92,11 @@ async function liveOn() {
   await removeSource("shop", id(71)); await removeSource("shop", id(72), true); await sql("update frondsight.sources set enabled = false where id = $1", [id(73)]); await disconnectStripe("shop");
   await sql("insert into frondsight.billing (workspace_id, customer_id, subscription_id, plan, interval, events, status, period_end) values ($1, 'cus_acme', 'sub_acme', 'growth', 'month', 500000, 'active', $2)", [ACME, inDays(28)]);
   await sql("update frondsight.workspaces set gift_plan = 'scale', gift_until = $2 where id = $1", [GAMMA, inDays(30)]); await insert("notices", { workspace_id: ACME, kind: "usage-80", period: "2026-12/500000" });
+  await sql("delete from frondsight.shares where id = 'page-1'"); await sql("update frondsight.shares set shows = '{web}', password_hash = 'x' where id = 'page-2'"); await sql("delete from frondsight.hooks where id = $1", [id(81)]); await sql("update frondsight.hooks set secret_enc = 'a new one' where id = $1", [id(82)]);
+  await sql("delete from frondsight.push_devices where id = $1", [id(83)]); await sql("delete from frondsight.member_logins where subject = 'jo''s old one'"); await sql("delete from frondsight.note_sources where id = $1", [id(85)]); await sql("update frondsight.note_sources set enabled = false where id = $1", [id(86)]);
+  await sql("delete from frondsight.payment_connections where id = $1", [id(87)]); await sql("update frondsight.payment_connections set key_enc = 'a new one', key_end = '9876' where id = $1", [id(88)]); await sql("delete from frondsight.outside where service = 'google_search'"); await sql("update frondsight.outside set secret_enc = 'a new one'");
+  await sql("delete from frondsight.site_names where name = 'a.example.com'"); await sql("update frondsight.site_names set gone_at = $1", [inDays(-1)]); await insert("mail_stops", { site_id: "shop", kind: "weekly", address_hash: "who has had enough", at: inDays(-1) });
+  await sql("delete from frondsight.api_keys where id = $1", [id(44)]); await sql("update frondsight.api_keys set old_hash = hash, old_until = $2, hash = 'renewed', sites = '{shop}' where id = $1", [id(45), soon]);
   // These two are new, and the restored moment cannot know them.
   await insert("members", { id: SAM, email: "sam@example.com", password_hash: "x" }); await insert("workspace_members", { workspace_id: ACME, member_id: SAM, role: "viewer" });
   await insert("members", { id: DAN, email: "dan@example.com", password_hash: "x" }); await insert("workspaces", { id: DELTA, name: "Delta" }); await insert("workspace_members", { workspace_id: DELTA, member_id: DAN, role: "admin" }); await insert("billing", { workspace_id: DELTA, customer_id: "cus_delta", subscription_id: "sub_delta", status: "active" });
@@ -109,9 +124,9 @@ describe("a restore to an earlier moment", () => {
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
       "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  9 events of theirs erased",
-      "  1 site closed", "  1 workspace suspended", "  1 API key deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace",
-      "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off",
-      "From the newest moment:", "  1 plan as it was bought", "  1 role", "  1 password", "  3 addresses", "",
+      "  1 site closed", "  1 workspace suspended", "  2 API keys deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace", "  1 way to sign in taken away", "  1 device for messages removed",
+      "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 payment provider disconnected", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
+      "From the newest moment:", "  1 plan as it was bought", "  1 API key as it is now", "  1 role", "  1 password", "  3 addresses", "  1 link to a page", "  1 address for messages", "  1 source of notes", "  1 key of a payment provider", "  1 sign-in at a service outside", "  1 mail that somebody does not want any more", "",
       `The workspace Delta (${DELTA}) was made since then. Its admins: dan@example.com. It pays, as cus_delta at Stripe.`, "sam@example.com came to Acme since then, and has to be invited again.", "",
       "Nothing was changed yet. The newest moment may be the damaged one, so compare these numbers with what you know.", "To do it: the same command with --yes",
     ]);
@@ -196,9 +211,19 @@ describe("the file", () => {
     expect(moment("2026-12-20").toISOString()).toBe("2026-12-20T00:00:00.000Z");
     for (const text of ["", "yesterday", "20.12.2026", "2026-13-01", "2026-02-31", "14:00", "2026-12-20 25:00", "2026-12-20 14:00 CET"]) expect(() => moment(text), text).toThrow("Write the moment like this, in UTC: \"2026-12-20 14:00\"");
   });
+  it("knows of every table whether something in it can be taken away", async () => {
+    // What a restore brings back here may stay, because nobody loses or gets anything by it. Whoever adds a table adds it to PARTS or HOLDS in scripts/removals.ts, or here.
+    const STAYS = {
+      "as it was at the restored moment, like the rest of the site": "alert_rules campaigns channel_rules crawls event_names funnels imported imports links notes seen_hosts segments skipped spend subscription_changes",
+      "how far some work got, or what it does next": "alert_queue chores crawl_ids leases migrations operator_notes outside_answers signals source_cursors usage usage_sites",
+      "is over after minutes or days, and goes by itself": "daily_salts oauth_devices", "says only what happened": "agreements changes trials", "belongs to nobody": "oauth_clients rates",
+    }, known = [...Object.values(PARTS), ...HOLDS].map(({ table }) => table);
+    expect([...new Set([...known, "migrations", ...Object.values(STAYS).flatMap(names => names.split(" "))])].sort()).toEqual([...await tables(), "migrations"].sort());
+    expect(Object.values(STAYS).flatMap(names => names.split(" ")).filter(name => known.includes(name))).toEqual([]);
+  });
   it("covers every table that holds ids of a customer's customers", async () => {
     const known = (await sql("select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'frondsight' and column_name in ('account_id', 'user_id', 'customer_id') and table_name <> 'billing' order by 1")).map(row => row.place);
     // A new one belongs into HOLDS in scripts/removals.ts, and into this list.
-    expect(known).toEqual(["alert_firings.account_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
+    expect(known).toEqual(["alert_firings.account_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
   });
 });

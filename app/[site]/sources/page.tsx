@@ -11,7 +11,8 @@ import { LinkButton } from "@/components/app/link-button";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
-import { one, sql } from "@/lib/core/db.ts";
+import { sql } from "@/lib/core/db.ts";
+import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, money, part, percent } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -46,11 +47,11 @@ export default async function Sources({ params, searchParams }: { params: Promis
 async function Report({ site, range, query }: { site: Site; range: Range; query: Record<string, string | string[] | undefined> }) {
   const by = isSourceBy(query.by) ? query.by : "channel", model = isModel(query.credit) ? query.credit : "first", filters = readFilters(query), goal = text(query.goal)?.slice(0, 80) || null, path = `/${site.id}/sources`;
   const [has, names, links] = await Promise.all([
-    one("select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
+    askOne(site.id, "select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
     known(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
   ]);
   if (!has!.visits && !has!.accounts) return <EmptyState icon={<Icon icon={SignpostIcon} size={20} />} title="No visits recorded yet" description="Put the script on your site, and every visit shows up here with the place it came from." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Add the script</LinkButton>} />;
-  const ask = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, ask), sourceReport(site, before(range), ask)]);
+  const wanted = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, wanted), sourceReport(site, before(range), wanted)]);
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const paying = has!.money || has!.recurring;
@@ -72,13 +73,13 @@ async function Report({ site, range, query }: { site: Site; range: Range; query:
   return <>
     <FilterChips />
     <Stats>
-      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta value={totals.visitors} previous={past.visitors} />} />
-      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta value={totals.leads} previous={past.leads} format={part} />} />}
-      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta value={totals.goals} previous={past.goals} format={part} />} />}
-      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta value={totals.signups} previous={past.signups} format={part} />} />}
-      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta value={totals.customers} previous={past.customers} format={part} />} />}
-      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
-      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
+      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
+      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
+      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
+      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta range={range} value={totals.signups} previous={past.signups} format={part} />} />}
+      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
+      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
+      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>
@@ -127,7 +128,7 @@ async function Spend({ site, editable }: { site: Site; editable: boolean }) {
 
 async function Rules({ site, editable }: { site: Site; editable: boolean }) {
   const since = new Date(Date.now() - 90 * 86_400_000);
-  const unsorted = await sql<Unsorted>(
+  const unsorted = await ask<Unsorted>(site.id,
     `select * from (select 'utm_source' as field, utm_source as value, count(distinct visitor_id)::int as visitors, min(channel) as channel from frondsight.sessions where site_id = $1 and started_at > $2 and channel = 'Other campaign' and utm_source is not null group by 2
      union all select 'referrer_host', referrer_host, count(distinct visitor_id)::int, min(channel) from frondsight.sessions where site_id = $1 and started_at > $2 and channel = 'Referral' and referrer_host is not null and utm_source is null group by 2) x order by visitors desc, value limit 8`, [site.id, since]);
   return <Section title="Channel rules" hint={`Visits are sorted into channels such as ${CHANNELS.slice(1, 3).map(name => name.toLowerCase()).join(", ")} and ${CHANNELS[3].toLowerCase()} on their own. Add a rule for what only you know, such as a podcast you sponsor. Rules are tried from the top, and also change visits from before.`}>

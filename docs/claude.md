@@ -43,7 +43,8 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 
 | Report | |
 | --- | --- |
-| `get_overview`, `get_breakdown`, `get_live` | Visitors, accounts and revenue, split by page, country, device and so on, and who is there now. |
+| `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, device and so on. |
+| `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
 | `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
@@ -54,4 +55,4 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
 
-`range` is `today`, `yesterday`, `7d`, `30d`, `90d` or `12m`, or give `from` and `to` as days. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Ask for a name that does not exist, and the answer lists all reports with their settings.
+`range` is `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `12m`, `week`, `month`, `year` or `all`, or give `from` and `to` as days. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `hour`, `day` and `month` work the same way. `filter.<name>` narrows a report, for example `filter.channel` or `filter.utm_campaign`. Written twice, it takes either value. `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. Ask for a name that does not exist, and the answer lists all reports with their settings.

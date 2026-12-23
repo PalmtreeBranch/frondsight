@@ -581,11 +581,20 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   oauth_grants: ({ site, member, workspace }) => ({ client_id: "c1", member_id: member, site_id: site, workspace_id: workspace }), funnels: ({ site }) => ({ site_id: site, name: "x", steps: "[]" }), alert_rules: ({ site, uuid }) => ({ id: uuid, site_id: site, name: "x", kind: "quiet", config: "{}" }),
   alert_firings: ({ site, uuid }) => ({ rule_id: uuid, site_id: site, account_id: "a1", dedupe: "x", since: NOW }), channel_rules: ({ site }) => ({ site_id: site, field: "utm_source", op: "is", value: "x", channel: "x" }), links: ({ site }) => ({ site_id: site, name: "x", url: "https://example.com", utm_source: "x" }),
   campaigns: ({ site }) => ({ site_id: site, id: "1", name: "x" }), spend: ({ site }) => ({ site_id: site, first_day: "2027-03-01", last_day: "2027-03-02", channel: "x", auto_channel: "x", amount: 5 }), signals: ({ site }) => ({ site_id: site, kind: "x" }), erased: ({ site }) => ({ site_id: site, kind: "account", hash: site }),
+  skipped: ({ site }) => ({ site_id: site, day: "2027-03-01", why: "page" }), seen_hosts: ({ site }) => ({ site_id: site, host: "x", first_day: "2027-03-01" }), note_sources: ({ site, member, uuid }) => ({ id: uuid, site_id: site, kind: "github", created_by: member }),
+  notes: ({ site, member, uuid }) => ({ site_id: site, day: "2027-03-01", body: "x", source_id: uuid, made_by: "person", member_id: member }), crawls: ({ site }) => ({ site_id: site, hour: NOW, bot: "x", proof: "name", path: "/" }), crawl_ids: ({ site }) => ({ site_id: site, id: "x" }),
+  site_names: ({ site, member }) => ({ site_id: site, name: "stats.example.com", created_by: member }), imports: ({ site, member }) => ({ site_id: site, source: "csv", first_day: "2027-03-01", last_day: "2027-03-02", created_by: member }), imported: () => undefined,
+  payment_connections: ({ site, member, uuid }) => ({ id: uuid, site_id: site, provider: "polar", created_by: member }), outside: ({ site, member }) => ({ site_id: site, service: "meta_ads", kind: "key", secret_enc: "x", created_by: member }), outside_answers: ({ site }) => ({ site_id: site, service: "meta_ads", question: "x", answer: "{}" }),
+  event_names: ({ site }) => ({ site_id: site, name: "x" }), segments: ({ site, member }) => ({ site_id: site, name: "x", filters: "{}", created_by: member }), shares: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", shows: ["web"], created_by: member }),
+  sent: ({ site, uuid }) => ({ site_id: site, rule_id: uuid, kind: "event", key: "x", place: "slack", account_id: "a1" }), alert_queue: ({ site }) => ({ site_id: site, event_id: 1 }), hooks: ({ site, member, uuid }) => ({ id: uuid, site_id: site, name: "x", url_enc: "x", secret_enc: "x", created_by: member }),
+  mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
+  changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
 };
-/** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. */
-const OTHERS = ["migrations", "leases", "daily_salts", "oauth_clients", "trials"];
+/** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */
+const OTHERS = ["migrations", "leases", "daily_salts", "oauth_clients", "trials", "rates", "oauth_devices"];
 /** A table of a site that stays small, because there is a limit to how many somebody can make. It goes in one piece. */
-const SMALL = ["sources", "former_sources", "api_keys", "funnels", "alert_rules", "channel_rules", "links", "stripe_connections", "oauth_grants", "signals"];
+const SMALL = ["sources", "former_sources", "api_keys", "funnels", "alert_rules", "channel_rules", "links", "stripe_connections", "oauth_grants", "signals",
+  "skipped", "note_sources", "site_names", "imports", "payment_connections", "outside", "event_names", "segments", "shares", "hooks", "mail_stops", "changes", "chores", "usage_sites"];
 
 describe("deleting", () => {
   /** A workspace with two sites and a row in every table, whose end came sixty days ago and whose admin was told in time. `n` makes ids that nothing else has. */
@@ -596,6 +605,7 @@ describe("deleting", () => {
     for (const [i, site] of sites.entries()) {
       await makeSite(site, { workspace_id: workspace }); const ids = { workspace, member, site, n, uuid: `${n}000${i}-0000-4000-8000-000000000000` };
       for (const [table, fill] of Object.entries(FILLED)) { const values = fill(ids); if (values && !(i && ["billing", "notices", "usage", "agreements", "invitations"].includes(table))) await insert(table, values); }
+      await sql("insert into frondsight.imported (import_id, site_id, day, kind) select id, site_id, first_day, 'all' from frondsight.imports where site_id = $1", [site]);
     }
     await insert("notices", { workspace_id: workspace, kind: "deleting", period: day(before(60)), sent_at: before(14) }); box.letters.length = 0;
     return { workspace, member, sites, ids: [workspace, member, ...sites, `person-${n}`, `Name-${n}`, `guest-${n}`] };
@@ -610,7 +620,7 @@ describe("deleting", () => {
     expect([...Object.keys(FILLED), ...OTHERS].sort()).toEqual(await tables());
     // Every table that hangs on a site goes in steps, or is known to stay small.
     const under = (await sql("select distinct c.conrelid::regclass::text as name from pg_constraint c where c.contype = 'f' and c.confrelid = 'frondsight.sites'::regclass")).map(row => row.name.replace("frondsight.", "").replaceAll('"', ""));
-    expect([...LONG.map(([table]) => table), ...SMALL].sort()).toEqual([...under, "subscription_changes"].filter((name, i, names) => names.indexOf(name) === i).sort());
+    expect([...LONG.map(([table]) => table), ...SMALL].sort()).toEqual([...under, "subscription_changes", "imported"].filter((name, i, names) => names.indexOf(name) === i).sort());
     // Each step has to find its rows without reading the whole table.
     for (const [table, key] of LONG) expect(await sql("select 1 from pg_index i where i.indrelid = $1::regclass and i.indpred is null and (select array_agg(a.attname::text order by k.n) from unnest(i.indkey::int[]) with ordinality k (attnum, n) join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum where k.n <= 2) = array['site_id', $2]", [`frondsight.${table}`, key]), `${table} by ${key}`).not.toHaveLength(0);
   });

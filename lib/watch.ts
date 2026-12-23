@@ -1,4 +1,5 @@
 import { stat, statfs } from "node:fs/promises";
+import { failingChores } from "./chores/soon.ts";
 import { one, sql } from "./core/db.ts";
 import { bytes, clock, date, several } from "./format.ts";
 import { tellOperator } from "./operator-notes.ts";
@@ -20,7 +21,7 @@ const since = (at: Date, hours: number) => `${date(at, "UTC")}, ${clock(at, "UTC
 async function disks() {
   const seen = new Set<number>();
   for (const place of places()) {
-    const [folder, disk] = await Promise.all([stat(place), statfs(place)]).catch(() => []);
+    const [folder, disk] = await Promise.all([stat(/*turbopackIgnore: true*/ place), statfs(/*turbopackIgnore: true*/ place)]).catch(() => []);
     if (!folder || !disk || seen.has(folder.dev)) continue;
     seen.add(folder.dev);
     // As df counts: what is kept for root is no room for the database.
@@ -48,7 +49,14 @@ async function archive() {
   await tellOperator("archive", `What the database writes down no longer reaches the storage for the backups${log.at ? `. The last part arrived on ${since(log.at, log.hours)}` : ", and has never done so"}. A restore cannot go further than that, and what waits fills the disk. docs/service.md says how to find out why.`);
 }
 
-/** Tells the operator before the disk is full, and when a restore would no longer bring back what it should. Care asks once an hour. */
+/** Small work for the whole install that goes wrong again and again. What goes wrong for one site stands on a page of that site. */
+async function chores() {
+  const failing = await failingChores();
+  await sql("delete from frondsight.operator_notes where key like 'chore %' and key <> all($1) and sent_at is not null", [failing.map(({ id }) => `chore ${id}`)]);
+  for (const { id, error, okAt } of failing) await tellOperator(`chore ${id}`, `Work in the background goes wrong again and again. Its name is "${id}", and it says: ${error} ${okAt ? `It last went well on ${date(okAt, "UTC")}, ${clock(okAt, "UTC")} UTC` : "It never went well"}. It is tried again by itself, and docs/service.md says what it does.`);
+}
+
+/** Tells the operator before the disk is full, when a restore would no longer bring back what it should, and when some work never succeeds. Care asks once an hour. */
 export async function watchServer(): Promise<void> {
-  for (const look of [disks, backups, archive]) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
+  for (const look of [disks, backups, archive, chores]) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
 }

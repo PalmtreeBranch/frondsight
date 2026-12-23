@@ -30,7 +30,7 @@ const PAGES: Record<string, string[]> = {
 };
 const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts"];
 /** What the routes below /api/app/<site> can be asked for. */
-const ROUTES = ["live", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`)];
+const ROUTES = ["live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`)];
 
 type Things = { account: string; funnel: string; rule: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
@@ -68,15 +68,19 @@ beforeAll(async () => {
   await visit("twin", now, ["$pageview", "a_only_there", "only_there", "z_only_there"]);
   await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: "{https://claude.ai/cb}" }); const [twins] = await sql("select id from frondsight.sources where site_id = 'twin'"); for (const id of [source.id, twins.id]) await insert("source_cursors", { source_id: id, stream: "accounts", rows_synced: 7 });
   for (const [site, member, workspace_id] of [["demo", admin, ours], ["twin", other, workspace]] as const) for (const kind of ["read", "write"]) { await of("api_keys", { name: `Key of ${site}`, kind, prefix: "fs_x", hash: `${site} ${kind}`, created_by: member.id, last_used_at: old }, site); await of("oauth_grants", { client_id: "app", member_id: member.id, workspace_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) }, site); }
+  // Whoever is there now stays there for as long as this takes.
+  await sql("update frondsight.sessions set last_at = now() where last_at > now() - interval '10 minutes'");
   await sql("analyze"); vi.useFakeTimers({ toFake: ["Date"], now });
 }, 120_000);
 afterAll(async () => { vi.useRealTimers(); off(); await stop(); });
 
+/** The page Live goes by the clock of the database, which no test holds, so what only says when it was asked is left out. */
+const still = (route: string, text: string) => (route.startsWith("live") ? JSON.stringify(JSON.parse(text), (key, value) => (["at", "minutes"].includes(key) ? undefined : value)) : text);
 /** Every answer about a site, by what was asked. The demo site is asked for its own things, and the others for those of the twin. */
 async function everything(site: string) {
   const { account, funnel, rule, last } = site === "demo" ? mine : theirs, found: Record<string, string> = {}; found.layout = String(await ann.show((await at("[site]/layout.tsx")).default, { site }));
   for (const [path, queries] of Object.entries(PAGES)) { const page = (await at(`[site]/${path && `${path}/`}page.tsx`)).default, id = path.startsWith("funnels") ? funnel : path.startsWith("alerts") ? rule : account; for (const query of queries) found[`/${path}?${query}`] = String(await ann.show(page, { site, name: EVENT, id }, Object.fromEntries(new URLSearchParams(query)))); }
-  for (const route of ROUTES) { const { GET } = await at(`api/app/[site]/${route.split("?")[0]}/route.ts`), answer = await ann.ask(GET, `/api/app/${site}/${route.replace("ACCOUNT", account).replace("FUNNEL", funnel).replace("RULE", rule).replace("OWN", last).replace("FOREIGN", theirs.last)}`, { site }); found[`/api/${route}`] = `${answer.status} ${await answer.text()}`; }
+  for (const route of ROUTES) { const { GET } = await at(`api/app/[site]/${route.split("?")[0]}/route.ts`), answer = await ann.ask(GET, `/api/app/${site}/${route.replace("ACCOUNT", account).replace("FUNNEL", funnel).replace("RULE", rule).replace("OWN", last).replace("FOREIGN", theirs.last)}`, { site }); found[`/api/${route}`] = `${answer.status} ${still(route, await answer.text())}`; }
   const steps = [{ event: "$pageview" }, { event: "signup_completed" }], asked: Record<string, object[]> = {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
     get_account: [{ account_id: account }], get_sources: BY.map(by => ({ by })), get_leads: [{}, { by: "kind" }], get_revenue: [{}, { by: "prop:plan" }], get_recurring: [{}, { by: "channel" }],

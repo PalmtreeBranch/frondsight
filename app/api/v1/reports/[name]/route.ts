@@ -14,8 +14,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
   if (!now.reports) return json({ error: lockedText(now) }, 402);
   const report = reportByName((await params).name);
   if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description, input }) => ({ name, description, settings: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
-  const args: Record<string, any> = {}, filters: Record<string, string> = {};
-  for (const [key, value] of new URL(request.url).searchParams) if (key.startsWith("filter.")) filters[key.slice(7)] = value; else args[key] = value;
+  const { searchParams } = new URL(request.url), args: Record<string, any> = {}, filters: Record<string, string[]> = {};
+  for (const [key, value] of searchParams) if (!key.startsWith("filter.")) args[key] = value; else filters[key.slice(7)] = searchParams.getAll(key);
   if (Object.keys(filters).length) args.filters = filters;
   try { return json(await report.run(site, args)); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }
 }

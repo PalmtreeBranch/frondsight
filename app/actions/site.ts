@@ -2,6 +2,7 @@
 import { domainToASCII } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
+import { readAim } from "@/lib/aim.ts";
 import { countMatches, parseRule, type Rule } from "@/lib/alerts/rules.ts";
 import { openSite, openWorkspace, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
@@ -72,8 +73,8 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const months = Math.trunc(Number(form.get("retention_months"))), kept = months >= 1 && months <= 120 ? months : null;
   // A site from before the install had many customers keeps what it has.
   if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
-  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12 where id = $1",
-    [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || form.get("privacy_guard") === "on", kept, shortDays(form.get("short_days"))]);
+  await sql("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13 where id = $1",
+    [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || form.get("privacy_guard") === "on", kept, shortDays(form.get("short_days")), readAim(form.get("aim"))]);
   forgetSite(site.id); refresh();
 });
 

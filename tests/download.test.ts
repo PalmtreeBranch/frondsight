@@ -40,8 +40,12 @@ const FILLED: Record<string, [string, Record<string, unknown>]> = {
   links: ["links", { name: "x", url: "https://example.com", utm_source: "x" }], campaigns: ["campaigns", { id: "1", name: "x" }], channel_rules: ["channel_rules", { field: "utm_source", op: "is", value: "x", channel: "x" }],
   funnels: ["funnels", { name: "x", steps: "[]" }], alerts: ["alert_rules", { id: "00000000-0000-4000-8000-000000000002", name: "x", kind: "quiet", config: "{}" }],
   sent_alerts: ["alert_firings", { rule_id: "00000000-0000-4000-8000-000000000002", account_id: "a1", dedupe: "x", since: "2027-03-01T10:00:00Z" }], databases: ["sources", { name: "x", address_enc: "SECRET", mapping: "{}" }],
+  segments: ["segments", { name: "x", filters: "{}" }], event_names: ["event_names", { name: "x" }], notes: ["notes", { day: "2027-03-01", body: "x", made_by: "person" }], note_sources: ["note_sources", { kind: "github", secret_enc: "SECRET" }],
+  crawls: ["crawls", { hour: "2027-03-01T10:00:00Z", bot: "x", proof: "name", path: "/" }], skipped: ["skipped", { day: "2027-03-01", why: "page" }], imports: ["imports", { source: "csv", first_day: "2027-03-01", last_day: "2027-03-02" }],
+  // Its import has to be there first.
+  imported: ["imported", { day: "2027-03-01", kind: "all" }],
 };
-const fill = async (site: Site) => { for (const [table, row] of Object.values(FILLED)) await insert(table, { site_id: site.id, ...row }); };
+const fill = async (site: Site, without: string[] = [], change = (row: Record<string, unknown>) => row) => { const made: Record<string, any> = {}; for (const [table, row] of Object.values(FILLED)) if (!without.includes(table)) made[table] = await insert(table, { site_id: site.id, ...change(row), ...(table === "imported" && { import_id: made.imports.id }) }); };
 
 describe("a file", () => {
   it("holds every value as it is stored", async () => {
@@ -83,16 +87,21 @@ describe("what is in the files", () => {
   const OUT: Record<string, string> = {
     api_keys: "only the key is of use, and nobody has that but its owner", stripe_connections: "only the key is of use, and it is a secret", oauth_grants: "belongs to a person", erased: "about people who asked to be forgotten", signals: "when something was last heard, for the page about the setup",
     former_sources: "how far a database that is gone had been read", source_cursors: "how far a database has been read",
+    payment_connections: "only the keys are of use, and they are secrets", outside: "the sign-in of a person", outside_answers: "what somebody outside answered in the last hours", hooks: "the address is a secret", shares: "the address is the secret, and it shows nothing that is not in the other files",
+    seen_hosts: "which sites had sent somebody before, which the visits say too", crawl_ids: "what was reported in the last two days, so nothing counts twice", site_names: "an address that leads here, for as long as it does", sent: "messages of the last weeks, and which alert was set off stands in sent_alerts",
+    alert_queue: "what the alerts look at next", mail_stops: "about people who want no more mails", changes: "what keys changed belongs to the workspace", chores: "how far the work in the background got", usage_sites: "what counts towards the plan",
   };
   const LEFT: Record<string, string[]> = {
     // Secrets, where the site belongs, and how far its own work got.
-    settings: ["slack_webhook_enc", "stripe_secret_enc", "workspace_id", "closed_at", "delete_after", "unsorted_at", "setup_hidden", "last_weekly_on"],
+    settings: ["slack_webhook_enc", "stripe_secret_enc", "workspace_id", "closed_at", "delete_after", "unsorted_at", "setup_hidden", "last_weekly_on", "last_monthly_on", "summaries_ended_at", "shield_since", "shield_until"],
     databases: ["address_enc", "url_env", "last_started_at", "last_ok_at", "last_error", "warnings", "version", "full_at", "wanted_at"], sent_alerts: ["dedupe", "attempts", "last_error", "tried_at"],
+    // People, and places with a secret.
+    alerts: ["to_whom"], notes: ["member_id"], note_sources: ["secret_enc", "created_by"], imports: ["created_by"], segments: ["created_by"],
   };
   const tableOf = (file: string) => (file === "settings" ? "sites" : FILLED[file][0]);
   it("is every table that belongs to a site, and every column of it", async () => {
     const { site, me } = await shop(); await fill(site); expect(FILES.map(file => file.table).sort()).toEqual([...Object.keys(FILLED), "settings"].sort());
-    const under = (await sql("select distinct c.conrelid::regclass::text as name from pg_constraint c where c.contype = 'f' and c.confrelid in ('frondsight.sites'::regclass, 'frondsight.subscriptions'::regclass, 'frondsight.sources'::regclass)")).map(row => row.name.replace("frondsight.", ""));
+    const under = (await sql("select distinct c.conrelid::regclass::text as name from pg_constraint c where c.contype = 'f' and c.confrelid in ('frondsight.sites'::regclass, 'frondsight.subscriptions'::regclass, 'frondsight.sources'::regclass, 'frondsight.imports'::regclass, 'frondsight.outside'::regclass)")).map(row => row.name.replace("frondsight.", ""));
     expect([...FILES.map(file => tableOf(file.table)).filter(table => table !== "sites"), ...Object.keys(OUT)].sort()).toEqual(under.sort());
     for (const { table } of FILES) {
       const columns = await sql("select a.attname::text as name, format_type(a.atttypid, null) as type from pg_attribute a where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped", [`frondsight.${tableOf(table)}`]), [row] = await get(me, site, table);
@@ -114,7 +123,7 @@ describe("what is in the files", () => {
     const { site, me } = await shop(), other = await shop({ name: "Other" }); await fill(site);
     for (const each of [site, other.site]) await sql("update frondsight.sites set slack_webhook_enc = 'SECRET', stripe_secret_enc = 'SECRET' where id = $1", [each.id]);
     await insert("api_keys", { site_id: site.id, name: "x", kind: "read", prefix: "SECRET", hash: "SECRET" }); await insert("stripe_connections", { site_id: site.id, key_enc: "SECRET", key_end: "SECRET", heard_at: new Date() });
-    for (const [table, row] of Object.values(FILLED)) if (!["alert_firings"].includes(table)) await insert(table, { site_id: other.site.id, ...row, ...(typeof row.id === "string" && row.id.startsWith("0000") ? { id: row.id.replace(/^0/, "9") } : {}) });
+    await fill(other.site, ["alert_firings"], row => ({ ...row, ...(typeof row.id === "string" && row.id.startsWith("0000") ? { id: row.id.replace(/^0/, "9") } : {}) }));
     for (const { table } of FILES) { const file = await text((await download(me, site, table)).stream); expect(rows(file), table).toHaveLength(1); expect(file, table).not.toMatch(/SECRET|Other/); }
     expect((await get(me, site, "settings"))[0]).toMatchObject({ id: site.id, name: "Acme", timezone: "UTC" });
   });
@@ -134,6 +143,9 @@ describe("a long file", () => {
     await fills("subscriptions", "id, source, status, currency, monthly, started_at", "'s' || n, 'server', 'active', 'EUR', n, now()"); await sql("insert into frondsight.subscription_changes (site_id, subscription_id, at, how) select $1, 's' || (n % 7 + 1), timestamptz '2027-03-01' + n * interval '1 microsecond', 'seen' from generate_series(1, 5001) n", [site.id]);
     await fills("stripe_customers", "customer_id, account_id", "'cus_' || n, 'a'"); await fills("spend", "first_day, last_day, channel, auto_channel, amount", "date '2027-01-01' + n % 9, date '2027-02-01', 'x', 'x', n"); await fills("links", "name, url, utm_source, created_at", `'x', 'x', 'x', ${day}`); await fills("campaigns", "id, name", "n, 'x'");
     await fills("channel_rules", "field, op, value, channel, position", "'utm_source', 'is', 'x', 'x', n % 50"); await fills("funnels", "name, steps, position", "'x', '[]', 0"); await fills("alert_rules", "name, kind, config, created_at", `'x', 'quiet', '{}', ${day}`); await fills("sources", "name, url_env, mapping, created_at", `'x', 'X', '{}', ${day}`);
+    await fills("segments", "name, filters", "'x', '{}'"); await fills("event_names", "name", "'E' || n"); await fills("notes", "day, body, made_by", "date '2027-01-01' + n % 9, 'x', 'person'"); await fills("note_sources", "kind", "'feed'"); await fills("skipped", "day, why", "date '2027-01-01' + n / 2, case when n % 2 = 0 then 'page' else 'rush' end");
+    await fills("crawls", "span, hour, bot, proof, path, status", "case when n % 3 = 0 then 'month' else 'hour' end, timestamptz '2027-03-01' + n % 9 * interval '1 hour', 'b' || n % 7, case when n % 2 = 0 then 'none' else 'name' end, '/' || n / 5, n % 2 * 200");
+    await fills("imports", "source, first_day, last_day", "'csv', date '2027-01-01', date '2027-01-02'"); await sql("insert into frondsight.imported (import_id, site_id, day, kind) select min(i.id) over (), i.site_id, date '2027-01-01' + (i.id % 9)::int, case when i.id % 2 = 0 then 'page' else 'all' end from frondsight.imports i where i.site_id = $1", [site.id]);
     await sql("insert into frondsight.alert_firings (rule_id, site_id, account_id, dedupe, since, fired_at) select r.id, r.site_id, 'a', 'x', now(), r.created_at from frondsight.alert_rules r");
     for (const { table } of FILES) if (table !== "events" && table !== "settings") { const lines = (await text((await download(me, site, table)).stream)).split("\n").slice(0, -1); expect(lines, table).toHaveLength(many); expect(new Set(lines).size, table).toBe(many); }
   }, 60_000);
@@ -167,7 +179,7 @@ describe("days", () => {
     const which = async (table: string, from?: string, to?: string) => (await get(me, site, table, { from, to })).map(row => String(row.name ?? row.subscription_id ?? row.id).at(-1)).join("");
     // Summer time begins on the 28th, so that day has 23 hours.
     for (const table of ["events", "sessions", "leads", "subscription_changes"]) expect([await which(table, "2027-03-27", "2027-03-28"), await which(table, "2027-03-28", "2027-03-28"), await which(table, "2027-03-29"), await which(table, undefined, "2027-03-26"), await which(table)], table).toEqual(["12", "2", "345", "0", "012345"]);
-    expect(FILES.filter(file => file.days).map(file => file.table)).toEqual(["events", "sessions", "leads", "subscription_changes", "spend", "sent_alerts"]); expect(await which("subscriptions", "2027-03-29", "2027-03-29")).toBe("012345");
+    expect(FILES.filter(file => file.days).map(file => file.table)).toEqual(["events", "sessions", "leads", "subscription_changes", "spend", "sent_alerts", "crawls"]); expect(await which("subscriptions", "2027-03-29", "2027-03-29")).toBe("012345");
   });
   it("find a cost that reaches into them", async () => {
     const { site, me } = await shop({ timezone: "America/New_York" }); for (const [title, first_day, last_day] of [["before", "2027-02-01", "2027-02-28"], ["into", "2027-02-15", "2027-03-01"], ["around", "2027-01-01", "2027-12-31"], ["out of", "2027-03-31", "2027-04-30"], ["after", "2027-04-01", "2027-04-01"]]) await insert("spend", { site_id: site.id, title, first_day, last_day, channel: "x", auto_channel: "x", amount: 1 });

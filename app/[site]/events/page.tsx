@@ -25,7 +25,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   const found = (Object.keys(ORIGINS) as Origin[]).filter(origin => rows.some(row => row.origins.includes(origin))), origin = found.find(item => item === text(query.origin)), q = text(query.q)?.trim() ?? "";
   const listed = pickEvents(rows, { origin, q, sort: text(query.sort) }), sort = (["accounts", "visitors", "last"] as const).find(key => key === text(query.sort)) ?? "count", has = { accounts: rows.some(row => row.accounts), visitors: rows.some(row => row.visitors) };
   const by = (key: typeof sort) => ({ href: withQuery(path, query, { sort: key === "count" ? null : key }), sorted: key === sort });
-  const head: Head[] = [{ label: "Event" }, { label: "Sent from" }, { label: "Times", num: true, ...by("count") }, { label: "Change", num: true }, ...(has.accounts ? [{ label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true, ...by("accounts") }] : []), ...(has.visitors ? [{ label: "Visitors", num: true, ...by("visitors") }] : []), { label: "Trend" }, { label: "Last seen", ...by("last") }];
+  const head: Head[] = [{ label: "Event" }, { label: "Sent from" }, { label: "Times", num: true, ...by("count") }, ...(range.versus === "none" ? [] : [{ label: "Change", num: true }]), ...(has.accounts ? [{ label: nouns.charAt(0).toUpperCase() + nouns.slice(1), num: true, ...by("accounts") }] : []), ...(has.visitors ? [{ label: "Visitors", num: true, ...by("visitors") }] : []), { label: "Trend" }, { label: "Last seen", ...by("last") }];
   const to = (name: string) => withQuery(`${path}/${encodeURIComponent(name)}`, query, { origin: null, q: null, sort: null });
   return <Page {...page}>
     <div className={cx(ui.row, ui.between)} style={{ alignItems: "end" }}>
@@ -36,12 +36,12 @@ export default async function Events({ params, searchParams }: { params: Promise
       const most = Math.max(...row.trend, 1);
       return <tr key={row.name}>
         <td><Link className={ui.rowLink} href={to(row.name)}>{humanEvent(row.name)}</Link><span className={cx(ui.cellSub, ui.code, ui.truncate)}>{row.name}</span></td>
-        <td>{row.origins.map(item => ORIGINS[item]).join(", ")}</td><td className={ui.num}>{count(row.count)}</td><td className={ui.num}><Delta value={row.count} previous={row.previous} /></td>
+        <td>{row.origins.map(item => ORIGINS[item]).join(", ")}</td><td className={ui.num}>{count(row.count)}</td>{range.versus !== "none" && <td className={ui.num}><Delta range={range} value={row.count} previous={row.previous} /></td>}
         {has.accounts && <td className={ui.num}>{row.accounts ? count(row.accounts) : ""}</td>}{has.visitors && <td className={ui.num}>{row.visitors ? count(row.visitors) : ""}</td>}
         <td><span className={cx(ui.bars, ui.spark)} aria-hidden="true">{row.trend.map((value, i) => <i key={i} style={{ height: `${(value / most) * 100}%` }} />)}</span></td><td className={ui.nowrap}>{ago(row.last, now)}</td>
       </tr>;
     })}</Table> : rows.length > 0 ? <EmptyState title="No events match" description="Try a shorter search, or another place." /> : <EmptyState title="No events in this period" description="Choose a longer period." />}
-    {missing.length > 0 && !origin && !q && <Section title="Not in this period" hint="These came in during the period before, and not once since. If that is a surprise, look at the code that sends them.">
+    {missing.length > 0 && !origin && !q && <Section title="Not in this period" hint={`These came in during ${range.versus === "year" ? "the same days a year before, and not in this period" : "the period before, and not once since"}. If that is a surprise, look at the code that sends them.`}>
       <Table label="Events that stopped" head={[{ label: "Event" }, { label: "Times before", num: true }, { label: "Last seen" }]}>{missing.slice(0, 50).map(row => <tr key={row.name}>
         <td><Link className={ui.rowLink} href={to(row.name)}>{humanEvent(row.name)}</Link><span className={cx(ui.cellSub, ui.code, ui.truncate)}>{row.name}</span></td><td className={ui.num}>{count(row.previous)}</td><td className={ui.nowrap}>{ago(row.last, now)}</td>
       </tr>)}</Table>

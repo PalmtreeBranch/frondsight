@@ -130,19 +130,38 @@
 .delta[data-bad] { color: var(--danger); }
 
 .chartBody { padding: 14px 18px 12px; }
-.chartHead { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.chartHead { display: flex; min-height: 36px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .swatch, .swatchPrevious { display: inline-block; width: 12px; height: 2px; flex: none; border-radius: 2px; background: var(--series-1); }
 .swatchPrevious { background: repeating-linear-gradient(to right, var(--text-muted) 0 3px, transparent 3px 5px); }
+.swatchPrevious[data-mark] { background: var(--text-secondary); }
+.barSwatch { display: inline-block; width: 8px; height: 8px; flex: none; margin-inline: 2px; border-radius: 2px; background: var(--bar-first); }
+.barSwatch[data-part="1"] { background: var(--bar-later); }
+.barSwatch[data-part="2"] { background: var(--bar-below); }
+.barSwatch[data-part="none"] { background: none; }
 .chartHint { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartTools { display: flex; flex: none; align-items: center; gap: 16px; }
 .compare { min-height: 32px; gap: 10px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); }
 .compare[data-state="checked"] { color: var(--foreground); }
 
-.plot { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 232px 24px; }
-.yAxis { display: flex; flex-direction: column; justify-content: space-between; padding-right: 10px; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); text-align: right; transform: translateY(-.5em); }
-.yAxis span { line-height: 1; }
+/* The line has the upper part of the plot. Bars, when there are any, have a band of their own beneath it, on a scale of its own. */
+.plot { --plot-line: 232px; --plot-bars: 0px; --plot-gap: 0px; display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: calc(var(--plot-line) + var(--plot-gap) + var(--plot-bars)) 24px; }
+.plot[data-bars] { --plot-line: 188px; --plot-bars: 72px; --plot-gap: 18px; }
+.yAxes { position: relative; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); }
+.yAxis { position: absolute; inset: 0 0 auto; display: flex; height: var(--plot-line); flex-direction: column; justify-content: space-between; padding-right: 10px; text-align: right; transform: translateY(-.5em); }
+.yBars { position: absolute; inset: auto 0 0; height: var(--plot-bars); }
+.yBars span { position: absolute; right: 10px; transform: translateY(-50%); }
+.yAxis span, .yBars span { line-height: 1; white-space: nowrap; }
+.linePlot { position: absolute; inset: 0 0 auto; height: var(--plot-line); }
+.barPlot { position: absolute; inset: auto 0 0; height: var(--plot-bars); pointer-events: none; }
+.barTop, .barZero { position: absolute; right: 0; left: 0; height: 1px; background: var(--border-subtle); }
+.barZero { background: var(--border); }
+.barPart[data-part="0"] { fill: var(--bar-first); }
+.barPart[data-part="1"] { fill: var(--bar-later); }
+.barPart[data-part="2"] { fill: var(--bar-below); }
+.barMark { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.barEmpty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartArea { --focus-outline-offset: 4px; position: relative; min-width: 0; border-radius: 4px; cursor: crosshair; touch-action: pan-y; user-select: none; }
 .grid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 .grid span { height: 1px; background: var(--border-subtle); }
@@ -316,7 +335,8 @@
   .kpiValue { font-size: var(--v2-text-title, 21px); }
   .chartBody { padding: 12px 12px 10px; }
   .chartHint { display: none; }
-  .plot { grid-template-columns: 38px minmax(0, 1fr); grid-template-rows: 180px 24px; }
+  .plot { --plot-line: 180px; }
+  .plot[data-bars] { --plot-line: 160px; --plot-bars: 60px; }
   .goalCols { grid-template-columns: 64px 64px; }
   .goalRow > .rowValue { width: 64px; }
   .goalRate { width: 64px; }
@@ -427,7 +447,8 @@
 }
 
 @container screen-shell (min-width: 1056px) or ((min-width: 812px) and (max-width: 899px)) {
-  :root .screen .plot { grid-template-rows: min(31dvh, 280px) 24px; }
+  :root .screen .plot { --plot-line: min(31dvh, 280px); }
+  :root .screen .plot[data-bars] { --plot-line: min(26dvh, 232px); }
 }
 
 :root .screen {
@@ -470,18 +491,21 @@
   & .prevNote b { color: var(--foreground); font-weight: 500; }
 
   & .insights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  & .insight { --card-radius: var(--radius-panel); --card-inset: 6px; gap: 0; border: 1px solid var(--border); border-radius: var(--card-radius); padding: var(--card-inset); background: var(--surface); }
+  & .insight { --card-radius: var(--radius-panel); --card-inset: 6px; --visitors: 64px; --beside: 64px; gap: 0; border: 1px solid var(--border); border-radius: var(--card-radius); padding: var(--card-inset); background: var(--surface); }
   & .insight .cardHead { min-height: 40px; padding: 0 0 4px 6px; }
   & .insight .cardTitle { padding: 0; font-size: var(--v2-text-label, 14px); }
-  & .insightCols { display: flex; gap: 12px; padding: 2px 10px 4px; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
-  & .insightCols span:first-child { flex: 1; }
-  & .insightCols span:not(:first-child) { width: 64px; text-align: right; }
+  & .insightCols { display: flex; gap: 10px; padding: 2px 10px 4px; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
+  & .insightCols > :first-child { flex: 1; }
+  & .insightCols > :nth-child(2) { width: var(--visitors); text-align: right; }
+  & .insightCols > :nth-child(3) { width: var(--beside); text-align: right; }
   & .insight .list { min-height: calc(5 * 36px + 4 * 2px); align-content: start; }
   & .insight .listRow { --row-radius: calc(var(--card-radius) - var(--card-inset)); isolation: isolate; height: 36px; gap: 10px; padding-inline: 10px; border-radius: var(--row-radius); }
   & .insight .bar { inset: 3px; border-radius: calc(var(--row-radius) - 3px); background: color-mix(in oklab, var(--link-accent) 9%, transparent); }
-  & .insight .rowValue { width: 64px; min-width: 0; font-variant-numeric: tabular-nums; }
-  & .insight .listRow .delta { width: 64px; justify-content: flex-end; font-variant-numeric: tabular-nums; }
+  & .insight .rowValue { width: var(--visitors); min-width: 0; font-variant-numeric: tabular-nums; }
+  & .insight .rowValue[data-result] { width: var(--beside); }
+  & .insight .listRow .delta { width: var(--beside); justify-content: flex-end; font-variant-numeric: tabular-nums; }
   & .insight .cardFoot { margin-top: 2px; }
+  & .insight .world { min-height: calc(5 * 36px + 4 * 2px); padding: 4px 6px 6px; }
 
   & .quality { display: grid; gap: 10px; }
   & .quality .cardTitle { padding: 0 2px; font-size: var(--v2-text-label, 14px); }
@@ -495,7 +519,48 @@
 @container screen-main (max-width: 440px) {
   :root .screen {
     & .insight .cardHead { flex-wrap: wrap; padding-block: 2px 6px; }
-    & .insightCols span:last-child, & .insight .listRow .delta { width: 52px; }
-    & .insightCols span:nth-child(2), & .insight .rowValue { width: 56px; }
+    & .insight { --visitors: 56px; }
   }
+}
+
+/* ------------------------------------------------------------------ What came of the visits
+ * A second row of figures picks the bars under the line and the second column of every list. The chosen figure wears the
+ * colour of its marks, as the line's does. */
+:root .screen {
+  --bar-first: var(--money-first);
+  --bar-later: var(--money-later);
+  --bar-below: var(--border-strong);
+  & .strips { display: grid; min-width: 0; gap: 8px; }
+  & .kpis[data-tone="bars"] .kpi[aria-selected="true"], & .kpis[data-tone="bars"] .kpi[aria-selected="true"]:hover { border-color: color-mix(in oklab, var(--bar-first) 55%, var(--border)); background: color-mix(in oklab, var(--bar-first) 9%, transparent); }
+  & .kpis[data-tone="bars"] .kpi[aria-selected="true"] .kpiLabel { color: var(--foreground); }
+  & .key { color: var(--text-secondary); }
+
+  & .colSort { flex: none; overflow: hidden; border: 0; padding: 0; background: transparent; color: inherit; font-size: inherit; text-align: right; cursor: pointer; }
+  & .colSort > span { display: block; width: auto; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+  & .colSort:hover { color: var(--foreground); }
+  & .colSort[aria-pressed="true"] { color: var(--foreground); font-weight: 500; }
+  & .insight .rowValue[data-result] i { color: var(--text-muted); font-style: normal; }
+  & .insight .bar[data-tone="bars"] { background: color-mix(in oklab, var(--bar-first) 16%, transparent); }
+  & .listRow[data-still], & .cellButton[data-still] { cursor: default; color: var(--text-secondary); }
+  & .listRow[data-still]:hover { background: transparent; }
+
+  & .fullList { display: grid; min-width: 0; gap: 12px; }
+  & .fullList .tableTools { margin: 0; }
+  & .fullList .tableTools > :first-child { width: min(260px, 100%); }
+  & .tableGet { margin-left: auto; color: var(--link-accent); font-size: var(--v2-text-body, 13px); text-underline-offset: 3px; }
+  & .tableScroll { max-height: min(60dvh, 560px); overflow: auto; overscroll-behavior: contain; }
+  & .fullList .table { min-width: max-content; table-layout: auto; }
+  & .fullList .table thead th { position: sticky; z-index: 2; top: 0; background: var(--surface-raised); }
+  & .fullList .table :is(th, td):first-child { position: sticky; z-index: 1; left: 0; min-width: 180px; max-width: 320px; background: var(--surface-raised); }
+  & .fullList .table thead th:first-child { z-index: 3; }
+  & .fullList .colName { width: auto; }
+  & .fullList .tr[aria-current] td:first-child { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-raised); }
+  & .fullList .sortButton { flex-direction: row-reverse; }
+  & .fullList .colName .sortButton { flex-direction: row; }
+}
+@media (hover: hover) and (pointer: fine) { :root .fullList .tr:not([aria-current]):hover td:first-child { background: linear-gradient(var(--md-hover), var(--md-hover)), var(--surface-raised); } }
+:root .wideDialog.wideDialog { width: min(calc(100vw - var(--space-8)), 960px); }
+@media (max-width: 899px) {
+  :root .screen .fullList .cellButton { min-height: 44px; }
+  :root .screen .fullList .table :is(th, td):first-child { min-width: 132px; max-width: 180px; }
 }

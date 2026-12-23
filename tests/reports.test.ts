@@ -6,7 +6,7 @@ import { retention } from "../lib/query/retention.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { moneyReport } from "../lib/query/attribution.ts";
-import { breakdown, live, webOverview } from "../lib/query/web.ts";
+import { breakdown, webOverview } from "../lib/query/web.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
@@ -151,7 +151,42 @@ it("answers every report on an empty site and on one with data", async () => {
   await recordServerEvents(site, [ev("a", "signup", new Date().toISOString(), { props: { plan: "pro" } })]);
   await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from());
   for (const report of reports) await expect(report.run(site, args[report.name] ?? {}), report.name).resolves.toBeDefined();
-  expect((await live(site)).visitors).toBe(1);
   expect((await accountDetail(site, "a"))?.funnels).toMatchObject([{ reached: 1, steps: ["Signup", "Live"] }]);
   expect(admin).toBeTruthy();
+});
+
+it("lets the API choose the period, what it is compared with, and how long a point is", async () => {
+  const site = await makeSite(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, args) as Promise<any>;
+  const today = Date.now(), ago = (days: number) => new Date(today - days * 86_400_000);
+  await recordServerEvents(site, [ev("a", "signup", ago(0).toISOString()), ev("b", "signup", ago(40).toISOString()), ev("c", "signup", ago(400).toISOString())], new Date());
+  // One of these is in the last 30 days, one in the 30 days before, and one lies beyond a year.
+  const usual = await run("get_overview");
+  expect([usual.product.active, usual.per, usual.series.length]).toEqual([1, "day", 30]);
+  expect(Object.keys(usual)).toEqual(expect.arrayContaining(["webBefore", "productBefore"]));
+  const event = { event: "signup" }, before = (await run("get_event", event)), alone = await run("get_event", { ...event, versus: "none" }), year = await run("get_event", { ...event, versus: "year" });
+  expect([before.totals.count, before.before.count]).toEqual([1, 1]);
+  expect([Object.hasOwn(alone, "before"), alone.period.comparedWith]).toEqual([false, null]);
+  expect(new Date(year.period.comparedWith.from).getTime()).toBeLessThan(ago(390).getTime());
+  // All time begins with the first event, and knows no time before.
+  const all = await run("get_event", { ...event, range: "all" });
+  expect([all.totals.count, Object.hasOwn(all, "before"), all.per]).toEqual([3, false, "month"]);
+  expect(Math.abs(new Date(all.period.from).getTime() - ago(400).getTime())).toBeLessThan(2 * 86_400_000);
+  // A longer point holds as much as the shorter ones in it.
+  const days = await run("get_event", { ...event, range: "90d" }), weeks = await run("get_event", { ...event, range: "90d", per: "week" }), sum = (series: any[]) => series.reduce((total, point) => total + point.count, 0);
+  expect([days.per, weeks.per, sum(weeks.series)]).toEqual(["day", "week", sum(days.series)]);
+  expect(weeks.series.length).toBeLessThan(16);
+  for (const [name, args] of [["get_leads", {}], ["get_revenue", {}], ["get_recurring", {}], ["run_funnel", { steps: [{ event: "signup" }, { event: "pay" }] }], ["get_overview", {}]] as const) {
+    const without = await run(name, { ...args, versus: "none" }), text = JSON.stringify(without);
+    expect(without.period.comparedWith, name).toBeNull();
+    expect(text, name).not.toMatch(/"(before|webBefore|productBefore|previous)":/);
+    expect(JSON.stringify(await run(name, args)), name).toMatch(/"(before|webBefore|productBefore|previous)":/);
+  }
+  await expect(run("get_overview", { per: "hour" })).rejects.toThrow("only per day or per week");
+  await expect(run("get_overview", { per: "minute" })).rejects.toThrow("per must be one of hour, day, week, month.");
+  await expect(run("get_overview", { versus: "last" })).rejects.toThrow("versus must be one of before, year, none.");
+  await expect(run("get_overview", { range: "decade" })).rejects.toThrow("range must be one of");
+  // One that shows no chart and compares nothing does not know these words, so nobody thinks they did something.
+  const asked = (name: string) => Object.keys((reports.find(report => report.name === name)!.input as { properties: object }).properties);
+  expect([asked("get_overview"), asked("get_event")].map(names => ["per", "versus"].every(name => names.includes(name)))).toEqual([true, true]);
+  expect(["get_breakdown", "find_accounts"].flatMap(name => reports.some(report => report.name === name) ? asked(name) : []).filter(name => name === "per" || name === "versus")).toEqual([]);
 });

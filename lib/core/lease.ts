@@ -26,7 +26,7 @@ export async function withLease<T>(name: string, work: () => Promise<T>): Promis
 }
 
 /** The background work of a hosted install goes round in these (scheduler.ts). */
-export const LOOPS = ["sources", "stripe", "sites", "care"] as const;
+export const LOOPS = ["sources", "stripe", "sites", "care", "chores", "calls"] as const;
 export type Loop = (typeof LOOPS)[number];
 /** Longer than any round takes. Whoever stays away for so many minutes has stopped, and nobody else would notice. */
 export const LATE = 30;

@@ -15,22 +15,33 @@ type Say = (line: string) => void;
  * What goes along. `since` names the column of tables where only the latest rows matter. Of the others all rows go along,
  * because a place or a key that was taken away leaves nothing behind but that it is missing.
  */
-const PARTS = {
+export const PARTS = {
   removed: { table: "removed", columns: "kind, id, at", since: "at" },
   erased: { table: "erased", columns: "site_id, kind, hash, erased_at", since: "erased_at" },
   notices: { table: "notices", columns: "workspace_id, kind, period, sent_at", since: "sent_at" },
-  workspaces: { table: "workspaces", columns: "id, name, trial_ends_at, gift_plan, gift_until, lifted_until, suspended_at, suspended_for, ended_at, closed_at, delete_after" },
+  workspaces: { table: "workspaces", columns: "id, name, trial_ends_at, gift_plan, gift_until, lifted_until, suspended_at, suspended_for, ended_at, closed_at, delete_after, owner_id, self_lifted_at" },
   billing: { table: "billing", columns: "workspace_id, customer_id, subscription_id, checkout_id, plan, interval, events, status, period_end, cancel_at, past_due_since" },
   sites: { table: "sites", columns: "id, workspace_id, name, closed_at, delete_after" },
   members: { table: "members", columns: "id, email, password_hash, session_epoch" },
-  places: { table: "workspace_members", columns: "workspace_id, member_id, role" },
-  keys: { table: "api_keys", columns: "id" },
-  apps: { table: "oauth_grants", columns: "id, code_hash, code_expires_at, access_hash, access_expires_at, refresh_hash, refresh_expires_at, old_refresh_hash, turn, turned_at, used" },
-  invitations: { table: "invitations", columns: "id" },
+  places: { table: "workspace_members", columns: "workspace_id, member_id, role, only_sites" },
+  keys: { table: "api_keys", columns: "id, hash, old_hash, old_until, expires_at, sites, rights" },
+  apps: { table: "oauth_grants", columns: "id, code_hash, code_expires_at, access_hash, access_expires_at, refresh_hash, refresh_expires_at, old_refresh_hash, turn, turned_at, used, sites, rights" },
+  invitations: { table: "invitations", columns: "id, role, only_sites" },
   links: { table: "mail_links", columns: "id" },
   sources: { table: "sources", columns: "id, enabled" },
   former: { table: "former_sources", columns: "id, site_id, url_env, place_hash, mapping" },
   stripe: { table: "stripe_connections", columns: "site_id" },
+  // Whatever else somebody can end, narrow or renew. An old address or secret must not work again either.
+  shares: { table: "shares", columns: "id, shows, settings, password_hash, expires_at" },
+  hooks: { table: "hooks", columns: "id, url_enc, secret_enc, enabled" },
+  devices: { table: "push_devices", columns: "id" },
+  logins: { table: "member_logins", columns: "provider, subject, member_id" },
+  streams: { table: "note_sources", columns: "id, secret_enc, enabled" },
+  payments: { table: "payment_connections", columns: "id, key_enc, key_end, key_until, secret_enc" },
+  outside: { table: "outside", columns: "site_id, service, kind, secret_enc, key_until" },
+  addresses: { table: "site_names", columns: "site_id, name, gone_at" },
+  // Whoever wants no more mails has to be left alone. These come back in, and none goes.
+  stops: { table: "mail_stops", columns: "site_id, kind, address_hash, at" },
 } satisfies Record<string, { table: string; columns: string; since?: string }>;
 const names = Object.keys(PARTS) as (keyof typeof PARTS)[], partOf = (name: keyof typeof PARTS): { table: string; columns: string; since?: string } => PARTS[name];
 
@@ -60,10 +71,10 @@ export async function exportRemovals(since: string, out: Say, note: Say): Promis
 }
 
 /** Where ids of a customer's customers stand. What is found by its mark in `erased` goes from every one of them. */
-const HOLDS: { kind: "account" | "user" | "customer" | "lead"; table: string; id: string; only?: string }[] = [
-  ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
+export const HOLDS: { kind: "account" | "user" | "customer" | "lead"; table: string; id: string; only?: string }[] = [
+  ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings", "sent"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
   ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
-  { kind: "customer", table: "events", id: "props->>'customer'", only: "source = 'stripe'" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" },
+  { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
 ];
 
@@ -109,7 +120,12 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   gone.push([await number("from frondsight.sites s join newest_sites n on n.id = s.id where n.closed_at is not null and s.closed_at is null"), "site closed", "sites closed"]);
   gone.push([await number("from frondsight.workspaces w join newest_workspaces n on n.id = w.id where n.suspended_at is not null and w.suspended_at is null"), "workspace suspended", "workspaces suspended"]);
   const from = (columns: string[]) => columns.map(column => `${column} = n.${column}`).join(", ");
-  await db.query(`update frondsight.workspaces w set ${from(["trial_ends_at", "gift_plan", "gift_until", "lifted_until", "suspended_at", "suspended_for", "ended_at", "closed_at", "delete_after"])} from newest_workspaces n where n.id = w.id`);
+  /** Everything after the first `keys` columns of a part, taken from the newest moment. Returns how many rows were different. */
+  const renew = (name: keyof typeof PARTS, keys = 1) => {
+    const { table, columns } = partOf(name), all = columns.split(", "), own = all.slice(keys);
+    return run(`update frondsight.${table} t set ${from(own)} from newest_${name} n where ${all.slice(0, keys).map(key => `n.${key} = t.${key}`).join(" and ")} and (${own.map(column => `t.${column}`).join(", ")}) is distinct from (${own.map(column => `n.${column}`).join(", ")})`);
+  };
+  await db.query(`update frondsight.workspaces w set ${from(["trial_ends_at", "gift_plan", "gift_until", "lifted_until", "suspended_at", "suspended_for", "ended_at", "closed_at", "delete_after", "self_lifted_at"])}, owner_id = (select m.id from frondsight.members m where m.id = n.owner_id) from newest_workspaces n where n.id = w.id`);
   await db.query(`update frondsight.sites s set ${from(["closed_at", "delete_after"])} from newest_sites n where n.id = s.id`);
   const bought = PARTS.billing.columns.split(", ").slice(1);
   taken.push([await number(`from newest_billing n join frondsight.workspaces w on w.id = n.workspace_id left join frondsight.billing b on b.workspace_id = w.id where (${bought.map(column => `b.${column}`)}) is distinct from (${bought.map(column => `n.${column}`)})`), "plan as it was bought", "plans as they were bought"]);
@@ -120,13 +136,19 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   // Whoever or whatever is missing with its whole workspace, site or person was not taken away by anybody. That is the damage.
   const inSite = "exists (select 1 from newest_sites s where s.id = t.site_id)", inPlace = "exists (select 1 from newest_workspaces w where w.id = t.workspace_id) and exists (select 1 from newest_members m where m.id = t.member_id)";
   const missing = (table: string, name: string, where: string) => run(`delete from frondsight.${table} t where not exists (select 1 from newest_${name} n where n.id = t.id) and ${where}`);
-  gone.push([await missing("api_keys", "keys", inSite), "API key deleted", "API keys deleted"]);
+  gone.push([await missing("api_keys", "keys", `(${inSite} or exists (select 1 from newest_workspaces w where w.id = t.workspace_id))`), "API key deleted", "API keys deleted"]);
+  taken.push([await renew("keys"), "API key as it is now", "API keys as they are now"]);
   gone.push([await missing("oauth_grants", "apps", `${inPlace} and (t.site_id is null or ${inSite})`), "connected app disconnected", "connected apps disconnected"]);
   gone.push([await missing("invitations", "invitations", "exists (select 1 from newest_workspaces w where w.id = t.workspace_id) and exists (select 1 from newest_members m where m.id = t.invited_by)"), "invitation withdrawn or used", "invitations withdrawn or used"]);
+  await renew("invitations");
   gone.push([await missing("mail_links", "links", "(t.member_id is null or exists (select 1 from newest_members m where m.id = t.member_id))"), "link in a mail used", "links in mails used"]);
   gone.push([await run(`delete from frondsight.workspace_members t where not exists (select 1 from newest_places n where n.workspace_id = t.workspace_id and n.member_id = t.member_id) and ${inPlace}`), "person removed from a workspace", "people removed from a workspace"]);
-  taken.push([await run("update frondsight.workspace_members p set role = n.role from newest_places n where n.workspace_id = p.workspace_id and n.member_id = p.member_id and n.role <> p.role"), "role"]);
-  taken.push([await number("from frondsight.members m join newest_members n on n.id = m.id where n.password_hash <> m.password_hash"), "password"]);
+  taken.push([await renew("places", 2), "role"]);
+  // Which sites somebody sees stands in the same place, and a sign-in or a phone is known to belong to somebody.
+  const theirs = "exists (select 1 from newest_members m where m.id = t.member_id)";
+  gone.push([await run(`delete from frondsight.member_logins t where not exists (select 1 from newest_logins n where n.provider = t.provider and n.subject = t.subject and n.member_id = t.member_id) and ${theirs}`), "way to sign in taken away", "ways to sign in taken away"]);
+  gone.push([await missing("push_devices", "devices", theirs), "device for messages removed", "devices for messages removed"]);
+  taken.push([await number("from frondsight.members m join newest_members n on n.id = m.id where n.password_hash is distinct from m.password_hash"), "password"]);
   await db.query("update frondsight.members m set password_hash = n.password_hash, session_epoch = n.session_epoch from newest_members n where n.id = m.id");
   // Two may have swapped their addresses, so all of them let go of the old one first.
   const free = "not exists (select 1 from frondsight.members c where c.email = n.email and not exists (select 1 from newest_members x where x.id = c.id))", differ = "from frondsight.members m join newest_members n on n.id = m.id where n.email <> m.email";
@@ -146,6 +168,16 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   const stripe = (await rows<{ site_id: string }>(`select t.site_id from frondsight.stripe_connections t where not exists (select 1 from newest_stripe n where n.site_id = t.site_id) and ${inSite}`)).map(row => row.site_id);
   gone.push([closedSources + sources.length, "database disconnected", "databases disconnected"], [closedStripe + stripe.length, "Stripe account disconnected", "Stripe accounts disconnected"]);
   gone.push([await run("update frondsight.sources s set enabled = false from newest_sources n where n.id = s.id and s.enabled and not n.enabled"), "database switched off", "databases switched off"]);
+
+  // What else leads out of a site or into it.
+  for (const [name, one, many, change] of [["shares", "link to a page ended", "links to pages ended", "link to a page"], ["hooks", "address for messages removed", "addresses for messages removed", "address for messages"], ["streams", "source of notes removed", "sources of notes removed", "source of notes"], ["payments", "payment provider disconnected", "payment providers disconnected", "key of a payment provider"]] as const) {
+    gone.push([await missing(partOf(name).table, name, inSite), one, many]);
+    taken.push([await renew(name), change, change.replace(/^(\S+)/, word => (word === "address" ? "addresses" : `${word}s`))]);
+  }
+  gone.push([await run(`delete from frondsight.outside t where not exists (select 1 from newest_outside n where n.site_id = t.site_id and n.service = t.service) and ${inSite}`), "service outside disconnected", "services outside disconnected"]);
+  taken.push([await renew("outside", 2), "sign-in at a service outside", "sign-ins at services outside"]);
+  gone.push([await run(`delete from frondsight.site_names t where not exists (select 1 from newest_addresses n where n.site_id = t.site_id and n.name = t.name) and ${inSite}`) + await run("update frondsight.site_names t set gone_at = n.gone_at from newest_addresses n where n.site_id = t.site_id and n.name = t.name and n.gone_at is not null and t.gone_at is null"), "address of somebody's own taken away", "addresses of somebody's own taken away"]);
+  taken.push([await run(`insert into frondsight.mail_stops (${PARTS.stops.columns}) select ${PARTS.stops.columns.split(", ").map(column => `n.${column}`).join(", ")} from newest_stops n join frondsight.sites s on s.id = n.site_id on conflict do nothing`), "mail that somebody does not want any more", "mails that somebody does not want any more"]);
 
   for (const row of await rows<{ name: string; id: string; customer: string | null; admins: string | null }>(`select n.id, n.name, b.customer_id as customer, (select string_agg(m.email, ', ' order by m.email) from newest_places p join newest_members m on m.id = p.member_id where p.workspace_id = n.id and p.role = 'admin') as admins
     from newest_workspaces n left join newest_billing b on b.workspace_id = n.id where not exists (select 1 from frondsight.workspaces w where w.id = n.id) order by n.name`)) lost.push(`The workspace ${row.name} (${row.id}) was made since then. Its admins: ${row.admins ?? "nobody"}.${row.customer ? ` It pays, as ${row.customer} at Stripe.` : ""}`);

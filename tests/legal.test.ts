@@ -273,14 +273,15 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_rules campaigns channel_rules former_sources funnels leases links migrations notices source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_rules campaigns channel_rules chores former_sources funnels leases links migrations notices source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.score alert_firings.about alert_firings.sent api_keys.sites events.was oauth_grants.sites sessions.hostname spend.was workspaces.owner_id".split(" ");
+const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region accounts.score alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.city sessions.hostname sessions.lat sessions.lon sessions.region sites.keep_totals sites.own_accounts sites.single_visits spend.was workspaces.owner_id".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
   // A table can be there long before the feature that fills it, and the texts say only what we do. So a table counts from the day on which something writes into it, and a column from the day on which a file with its table names it.
-  const code = ["lib", "app", "scripts"].flatMap(dir => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file) && !file.endsWith("migrations.ts")).map(file => readFileSync(new URL(`../${dir}/${file}`, import.meta.url), "utf8")));
+  const code = ["lib", "app", "scripts"].flatMap(dir => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file) && !["migrations.ts", "chores/tidy.ts", "removals.ts"].some(end => file.endsWith(end))).map(file => readFileSync(new URL(`../${dir}/${file}`, import.meta.url), "utf8")));
+  // What tidies up, and what takes away again after a restore, touches every table and fills none.
   code.push(...migrations.flatMap(({ sql }) => sql.match(/(?:insert into|update) frondsight\.[^;]*/g) ?? []));
   const written = (table: string) => code.some(text => new RegExp(`(?:insert into|update) frondsight\\.${table}\\b`).test(text));
   const named = (table: string, column: string) => code.some(text => new RegExp(`frondsight\\.${table}\\b`).test(text) && new RegExp(`\\b${column}\\b`).test(text));
@@ -361,6 +362,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("b1148929db8dad17327860f0fc6c6dc5c1347b59d4e4e6a5b2cafe2a878cceb3");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c29eac5d63b2169efc233dc502891b6984f9632b86ab0c00fe63f9c32f48b91f");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

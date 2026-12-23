@@ -23,7 +23,7 @@ export default async function Funnels({ params, searchParams }: { params: Promis
     <div className={ui.columns}>{funnels.map((funnel, i) => {
       const [{ steps, entered, completed, small }, past] = results[i];
       return <Link key={funnel.id} href={withQuery(`/${site.id}/funnels/${funnel.id}`, query, {})} className={ui.funnelCard}>
-        <div><h2 className={ui.cardTitle}>{funnel.name}</h2><p className={ui.hint}>{entered ? `${count(completed)} of ${count(entered)} ${counted[funnel.entity]} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${counted[funnel.entity]} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.</p></div>
+        <div><h2 className={ui.cardTitle}>{funnel.name}</h2><p className={ui.hint}>{entered ? `${count(completed)} of ${count(entered)} ${counted[funnel.entity]} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${counted[funnel.entity]} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta range={range} share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.</p></div>
         <ol className={ui.miniSteps}>{steps.map((step, index) => <li key={index}><span title={step.label}>{step.label}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${step.fromStart * 100}%` }} /></span><b>{count(step.count)}</b></li>)}</ol>
       </Link>;
     })}</div>

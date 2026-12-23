@@ -1,6 +1,7 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
 import { dropOldApps } from "../auth/oauth.ts";
+import { runChores } from "../chores/run.ts";
 import { keptSince } from "../ingest/event.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
 import { LEAD } from "../ingest/leads.ts";
@@ -60,6 +61,10 @@ const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] 
         and (f.dedupe = 'once' or exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = f.account_id and e.ts >= f.since and e.ts < f.since + interval '1 millisecond'))) limit $3), gone as (delete from frondsight.alert_firings t where t.site_id = $1 and t.id = any(array(select id from old)) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
 ];
+
+/** Which pages bots fetched, and how many visits were left out. */
+for (const [table, old] of [["crawls", "hour < $2"], ["skipped", "day < $2::date"]]) OLD.push({ size: 5_000, text: `with old as (select ctid from frondsight.${table} where site_id = $1 and ${old} limit $3), gone as (delete from frondsight.${table} where ctid = any(array(select ctid from old)) returning 1)
+  select (select count(*) from old) as found, (select count(*) from gone) as gone` });
 
 /**
  * Deletes visits and events that are older than the site keeps them. Payments, subscriptions, leads and accounts stay. A hosted
@@ -177,6 +182,9 @@ const WORK: Record<Loop, { every: number; work: (now: Date) => Promise<unknown> 
   stripe: { every: 5 * SECOND, work: readDueStripe },
   sites: { every: MINUTE, work: careForSites },
   care: { every: 5 * MINUTE, work: careForWorkspaces },
+  // Small work, and small work that calls somebody outside. Neither waits for the other.
+  chores: { every: 10 * SECOND, work: () => runChores("quick") },
+  calls: { every: 10 * SECOND, work: () => runChores("outside") },
 };
 /** When somebody else is at it, or something went wrong. */
 const AGAIN = 30 * SECOND;
@@ -216,6 +224,16 @@ function startLoops(): NodeJS.Timeout {
   }, MINUTE);
 }
 
+/** On an install of one's own the small work has a timer beside the one of the rounds, because most of it is due sooner than those. */
+const chores = () => Promise.all([runChores("quick"), runChores("outside")]);
+
+/** For /api/cron: everything once. Without a process that keeps running nobody else does the small work either. */
+export async function goOnce(): Promise<TickReport> {
+  const report = await tick();
+  if (!hosted()) await chores();
+  return report;
+}
+
 const holder = globalThis as unknown as { __frondsightTimer?: NodeJS.Timeout; __frondsightRound?: Date };
 /** When this process last finished a round. Kept outside the module, because pages and the timer are loaded separately. */
 export const lastRound = () => holder.__frondsightRound;
@@ -228,4 +246,10 @@ export function startScheduler() {
   holder.__frondsightTimer = setInterval(run, minutes * MINUTE);
   holder.__frondsightTimer.unref();
   setTimeout(run, 5 * SECOND).unref();
+  let going = false;
+  setInterval(() => {
+    if (going) return;
+    going = true;
+    chores().catch(error => console.error("[frondsight] small background work failed:", error instanceof Error ? error.message : error)).finally(() => { going = false; });
+  }, 10 * SECOND).unref();
 }

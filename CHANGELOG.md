@@ -7,6 +7,13 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 ## Next
 
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
+- Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
+- More periods: the last 24 hours, this week, month and year, everything there is, and the same time a year before. Arrows go to the period before and after, and a click on the chart opens one part of it.
+- Each site has one main figure, such as revenue or an event of your own. Every list of the overview says what its rows brought: leads, signups, customers and revenue.
+- The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
+- Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
+- Reports of a site with a long history are faster when they are filtered by page or event.
+- An alert no longer comes twice for the same account when old events were deleted in between.
 
 ## 0.2.0
 
