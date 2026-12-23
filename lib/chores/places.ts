@@ -96,10 +96,10 @@ async function tidy(folder: string) {
   }
 }
 
-interface State {
+type State = {
   /** The types of all files that places were ever read from. Their credit stays for as long as the visits do. */ used?: string[];
   /** Months that DB-IP had no file for, and when it was asked. */ absent?: Record<string, string>;
-}
+};
 
 async function fetchPlaces(state: Partial<State>, now: Date, signal: AbortSignal): Promise<{ absent: Record<string, string>; again?: number }> {
   const folder = placesFolder();

@@ -8,6 +8,9 @@ import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { insert, sql, stop } from "./helpers.ts";
 import { places } from "../lib/chores/places.ts";
+import { runChores } from "../lib/chores/run.ts";
+import { choreRow, runSoon } from "../lib/chores/soon.ts";
+import type { Chore } from "../lib/chores/types.ts";
 import { forgetKept } from "../lib/core/kept.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { creditOf, placesCredit, placesStatus } from "../lib/places/credit.ts";
@@ -209,6 +212,27 @@ describe("fetching the file of places", () => {
     set({ DATA_DIR: join(data, "file"), NODE_ENV: "test" });
     expect(await failed(run())).toBe(`The file of places could not be fetched. The folder ${join(data, "file", "places")} cannot be written.`);
     expect(asked).toEqual([]);
+  });
+  it("has its turn in the background like every other chore", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {}), chores: Chore[] = [places], broke = "The file of places could not be fetched. DB-IP: The answer broke off, or could not be read.";
+    const asked = await dbip({ "2026-12": december }, (asked, response) => { if (asked.length === 2) { response.destroy(); return true; } });
+    const round = () => runChores("outside", { chores, fresh: true }), wait = async () => Number((await sql("select extract(epoch from next_at - now()) / 60 as n from frondsight.chores"))[0].n);
+    try {
+      expect(await round()).toBe(1);
+      expect(await choreRow("places", null)).toMatchObject({ failed: 1, error: broke, okAt: null });
+      expect(await placesStatus()).toEqual({ text: "fetching, 2 of 5 MB", problem: broke });
+      expect(await wait()).toBeGreaterThan(15);
+      expect([await round(), asked.length]).toEqual([0, 2]);
+      await runSoon("places", null); forgetKept("");
+      expect([await round(), asked.length]).toEqual([1, 4]);
+      expect(await choreRow("places", null)).toMatchObject({ failed: 0, error: null, state: { used: ["DBIP-City-Lite"], absent: {} } });
+      expect(await wait()).toBeLessThan(11);
+      expect(await placesStatus()).toEqual({ text: "DB-IP City Lite, December 2026", problem: null });
+      set({ PLACES: "" });
+      expect(await placesCredit()).toEqual([{ text: "IP Geolocation by DB-IP", href: "https://db-ip.com" }]);
+      expect(errors.mock.calls).toEqual([[`[frondsight] places: ${broke}`]]);
+    } finally { errors.mockRestore(); }
   });
   // This folder is memory on every Linux, and in the hosted service DATA_DIR is.
   it.runIf(existsSync("/dev/shm"))("does not fill the memory of a server for many", async () => {
