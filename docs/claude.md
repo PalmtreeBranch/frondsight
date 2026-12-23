@@ -114,7 +114,7 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 
 ## What they can read
 
-| Report | |
+| Report | What is in it |
 | --- | --- |
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |

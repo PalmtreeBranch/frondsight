@@ -8,7 +8,7 @@ In FrondSight, [each report and each address](#reports-and-addresses) has a page
 
 A key opens one site. There are two kinds:
 
-| Begins with | |
+| Begins with | What it does |
 | --- | --- |
 | `fs_read_` | Asks for reports and changes nothing. An admin makes one under **Settings → Claude**. |
 | `fs_write_` | Sends data and reads nothing. An admin makes one under **Settings → Tracking**. |
@@ -58,7 +58,7 @@ A setting that a report does not know is passed over, so look at the spelling wh
 
 Some fields say that a number is not what it seems. They are only there when they have something to say, or they are `true` then:
 
-| Field | |
+| Field | What it says |
 | --- | --- |
 | `gap` | From which days [a service](server.md#on-a-service) turned something away, because the month was full, for example. |
 | `sorting` | Older visits are still being sorted by new channel rules. Ask again later. |
@@ -87,7 +87,7 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right.
 
-| Status | |
+| Status | What it means |
 | --- | --- |
 | 400 | A setting or a field is wrong, or there is nothing under the id you asked for. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
 | 401 | The key is missing, revoked, or of the other kind. |

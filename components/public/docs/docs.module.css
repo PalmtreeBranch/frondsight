@@ -74,6 +74,8 @@
 .text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
 .text thead :is(th, td) { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
 .text tbody tr:last-child :is(th, td) { border-bottom: 0; }
+/* A name stays in one piece where there is room for it. */
+@media (min-width: 40rem) { .text tbody th > code { display: inline-block; width: max-content; max-width: 15rem; } }
 
 /* The fields of an answer, with what is inside of one below it. */
 .text .fields { gap: 0; padding: 0; list-style: none; }

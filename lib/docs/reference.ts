@@ -65,7 +65,7 @@ function settingOf(name: string, schema: Schema, names: string[], ours = ""): [s
 function settings(report: Report): string {
   const needed = new Set(report.input.required ?? []), names = [...namesIn(ANSWERS[report.name].answer), ...Object.keys(report.input.properties)], rows = Object.entries(report.input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, ANSWERS[report.name].settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
   if (!rows.length) return "This report has no settings.";
-  return ["| Setting | |", "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
+  return ["| Setting | What it does |", "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
 }
 
 const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
