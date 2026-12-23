@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostedProblems } from "../lib/operator.ts";
+import { config } from "../proxy.ts";
 import { HELP } from "../scripts/operator.ts";
 
 /** deploy/hosted and its runbook are read by somebody in a hurry, so they are held against each other and against the code. */
@@ -70,4 +71,10 @@ it("asks about the names of customers where the app answers, and lets nobody els
   expect(caddy.match(/on_demand\b/g)?.length).toBe(1); expect(caddy.match(/^\s*on_demand_tls \{$/gm)?.length).toBe(1);
   // A browser that has the script already asks whether it has changed. "No" is 304, and whoever turns that into 404 loses every visitor who comes back.
   expect(/@nothing \{\n\s*status ([\dx ]+)\n\s*header !X-Frondsight\n/.exec(caddy)?.[1]).toBe("301 302 303 307 308 404");
+});
+
+it("tells browsers nothing about a customer's domain that they remember", () => {
+  // What runs through proxy.ts gets the rules for our own pages, and "only with https" is one of them.
+  const pages = new RegExp(`^${config.matcher[0]}$`), passes = ["/f.js", "/api/e", "/p/shop.key/f.js", "/internal/ask"]; expect(passes.filter(path => pages.test(path))).toEqual([]); expect(pages.test("/login")).toBe(true);
+  expect(read("deploy/hosted/caddy/Caddyfile").split("\n(names) {")[1].split("\n}")[0]).toMatch(/^\s*header_down -Strict-Transport-Security$/m);
 });

@@ -71,6 +71,8 @@
 		request_header -Cookie
 		request_header -Authorization
 		import app {
+			# With this the app says that it is there with https only, and browsers remember it for half a year. It is for our own name.
+			header_down -Strict-Transport-Security
 			# What the app does not know, it sends to its page for signing in, with rules that are for our own name only. Its other
 			# answers go through: that the script has not changed (304), and why a visit is not taken.
 			@nothing {
