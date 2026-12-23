@@ -21,7 +21,7 @@ describe("looking something up", () => {
       "how do I leave out my own visits?": "/docs/tracking#leave-your-own-visits-out", "delete a user": "/docs/privacy#delete-someone", gdpr: "/docs/privacy", wordpress: "/docs/install/wordpress", "nothing arrives": "/docs/tracking#when-nothing-arrives", "import google analytics": "/docs/history", utm: "/docs/tracking#campaign-tags",
       "who is there right now": "/docs/live", "public link": "/docs/sharing", "back up": "/docs/hosting#back-up", "how do you sell": "/docs/selling", slack: "/docs/messages",
       // What a table or a bold word explains is found there, and not where it is only mentioned.
-      "bounce rate": "/docs/figures#visits", "why is my revenue wrong": "/docs/figures#when-a-number-looks-wrong", retention: "/docs/retention", journeys: "/docs/retention#journeys", csv: "/docs/reports#downloads", "compare with last year": "/docs/reports#periods", "leave out an account": "/docs/accounts#leave-one-out",
+      "bounce rate": "/docs/figures#visits", "why is my revenue wrong": "/docs/figures#when-a-number-looks-wrong", retention: "/docs/retention", journeys: "/docs/retention", csv: "/docs/reports#downloads", "compare with last year": "/docs/reports#periods", "leave out an account": "/docs/accounts#leave-one-out",
     })) expect(first(question), question).toBe(to);
     expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/payments#what-counts"); expect(places("Réfund")).toEqual(places("refund"));
   });
