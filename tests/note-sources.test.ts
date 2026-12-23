@@ -17,7 +17,7 @@ const { searchBluesky, withNumber } = await import("../lib/notes/sources/bluesky
 const { isRefused } = await import("../lib/notes/sources/shape.ts");
 const { addSource, changeSource, connectionOf, domainsOf, findFeed, listSources, previewWords, readWords, removeSource, renewSecret } = await import("../lib/notes/sources.ts");
 const { answerHook } = await import("../lib/notes/hook.ts");
-const { deleteNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
+const { changeNote, deleteNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
 const { sign, standardHeaders, standardKey } = await import("../lib/core/signature.ts");
 const { limits } = await import("../lib/ingest/ratelimit.ts");
 
@@ -78,6 +78,7 @@ describe("what GitLab says", () => {
     expect(said(read(push([commit("1", "One"), commit("2", "Two\n\nSigned-off-by: Jo")])))).toEqual([["commit", "One", "https://gitlab.com/acme/app/-/commit/1"], ["commit", "Two", "https://gitlab.com/acme/app/-/commit/2"]]);
     expect(said(read(push([commit("1", "wip"), commit("2", "wip 2"), commit("3", "Merge branch 'jo/prices' into 'main'\n\nNew prices\n\nSee merge request acme/app!7")])))).toEqual([["commit", "New prices", "https://gitlab.com/acme/app/-/commit/3"]]);
     expect(said(read(push(Array.from({ length: 20 }, (_, i) => commit(String(i), `Step ${i}`)), { total_commits_count: 5_000 })))).toEqual([["commit", "5000 commits", "https://gitlab.com/acme/app/-/compare/0a...9f"]]);
+    expect(said(read(push(Array.from({ length: 20 }, (_, i) => commit(String(i), `Step ${i}`)), { total_commits_count: 300, before: "0".repeat(40) })))).toEqual([["commit", "300 commits", "https://gitlab.com/acme/app/-/commits/9f"]]);
   });
   it("is nothing from another branch, or from the button for a test", () => {
     for (const other of [push([commit("1", "One")], { ref: "refs/heads/next" }), push([commit("0a", "Before"), commit("1", "One")]), push([commit("1", "One")], { project: { ...project, web_url: "http://test.example.com/gitlab/gitlab-test" } }), { object_kind: "issue" }, null, []]) expect(read(other)).toEqual([]);
@@ -311,8 +312,10 @@ describe("sources", () => {
     expect([await listSources(site), await written()]).toEqual([[], [["note", "Price up", null]]]);
     const again = await addSource(site, "posts", {}, person), next = await connectionOf(site, again.id);
     await answerHook("posts", next.secret!, new Request("https://stats.example.com/x", { method: "POST", body: '{"text":"Price down","key":"2"}' }));
+    await answerHook("posts", next.secret!, new Request("https://stats.example.com/x", { method: "POST", body: '{"text":"Price gone","key":"3"}' }));
+    await changeNote(site, (await listNotes(site, { text: "gone" }, member)).notes[0].id, { text: "It is free now" }, person);
     await removeSource(site, again.id, { withNotes: true });
-    expect(await written()).toEqual([["note", "Price up", null]]);
+    expect((await written()).sort()).toEqual([["note", "It is free now", null], ["note", "Price up", null]]);
   });
   it("show before they are switched on what they would have found", async () => {
     hosts["hn.algolia.com"] = () => ({ body: { hits: [{ objectID: "1", title: "Show HN: Acme", url: "https://example.com/", created_at: inDays(-2).toISOString() }, { objectID: "2", title: "Acme is hiring", created_at: inDays(-3).toISOString() }] } });

@@ -150,11 +150,16 @@ async function room(db: Queryable, siteId: string, more: number): Promise<number
   return Math.max(0, more - over + (rowCount ?? 0));
 }
 
-/** Changes what is named and leaves the rest. Null or "" takes a link or a time away. Undefined when there is no such note. */
+/**
+ * Changes what is named and leaves the rest. Null or "" takes a link or a time away. Undefined when there is no such note.
+ *
+ * New words belong to whoever wrote them. So those that somebody here put on a post that a search had found stay when the post
+ * goes, and nobody takes the words of an assistant for those of a person.
+ */
 export async function changeNote(site: Site, id: number, input: Omit<NoteInput, "key">, by: By): Promise<Note | undefined> {
   const there = await noteById(site, id);
   if (!there) return undefined;
-  const text = input.text === undefined ? there.text : textIn(input.text, there.by === "person" && by.kind === "member" ? TEXT.person : TEXT.other, site.privacy_guard);
+  const text = input.text === undefined ? there.text : textIn(input.text, by.kind === "member" ? Math.max(TEXT.person, there.text.length) : TEXT.other, site.privacy_guard), author = text && text !== there.text ? MADE[by.kind] : null;
   const linked = input.link === undefined ? (there.link ? linkOf(there.link) : null) : await linkIn(input.link, site.privacy_guard), link = linked?.link ?? null;
   if (!text && !link) throw new Error("Say what happened, or paste a link.");
   const kind = input.kind === undefined ? there.kind : kindIn(input.kind, linked), linkId = input.linkId === undefined ? there.linkId : await linkIdIn(site, input.linkId);
@@ -171,7 +176,8 @@ export async function changeNote(site: Site, id: number, input: Omit<NoteInput, 
       if (other && !other.gone) throw new Error("There is a note about this post already.");
       if (other) await db.query("delete from frondsight.notes where site_id = $1 and id = $2", [site.id, other.id]);
     }
-    await db.query("update frondsight.notes set body = $3, link = $4, kind = $5, link_id = $6, key = $7 where site_id = $1 and id = $2", [site.id, id, text, link, kind, linkId, key]);
+    await db.query("update frondsight.notes set body = $3, link = $4, kind = $5, link_id = $6, key = $7, made_by = coalesce($8, made_by), member_id = case when $8::text is null then member_id else $9::uuid end where site_id = $1 and id = $2",
+      [site.id, id, text, link, kind, linkId, key, author, by.kind === "member" ? by.id : null]);
     if (said) await db.query(`update frondsight.notes set day = ${DAY}, at = ${AT} where site_id = $1 and id = $6`, [site.id, ...whenValues(site, said), id]);
   });
   return noteById(site, id, viewerOf(by));

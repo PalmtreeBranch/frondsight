@@ -167,11 +167,11 @@ export async function renewSecret(site: Site, id: string): Promise<{ address: st
   await sql("update frondsight.note_sources set secret_enc = $3 where site_id = $1 and id = $2", [site.id, id, row.kind === "gitlab" && !row.settings.plain ? null : encrypt(randomToken(32))]);
   return connectionOf(site, id);
 }
-/** Removes a source. The notes that came through it stay, or go with it. */
+/** Removes a source. The notes that came through it stay, or go with it, except those that somebody here has written anew. */
 export async function removeSource(site: Site, id: string, { withNotes = false } = {}): Promise<void> {
   await mine(site, id);
   await tx(async db => {
-    if (withNotes) await db.query("delete from frondsight.notes where site_id = $1 and source_id = $2", [site.id, id]);
+    if (withNotes) await db.query("delete from frondsight.notes where site_id = $1 and source_id = $2 and made_by = 'source'", [site.id, id]);
     await db.query("delete from frondsight.note_sources where site_id = $1 and id = $2", [site.id, id]);
   });
 }

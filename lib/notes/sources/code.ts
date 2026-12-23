@@ -48,10 +48,11 @@ export function fromGitLab(body: unknown, wanted: Wanted, sent: Date | null, arr
   }
   const all = list(body, "commits"), before = text(body, "before");
   if (kind !== "push" || !wanted.commits || text(body, "ref") !== `refs/heads/${text(project, "default_branch")}`) return told();
+  const after = text(body, "after");
   // The button for a test sends the newest commits again, and only there one of them is also what came before. Out of an empty project it sends an example.
   if (all.some(commit => text(commit, "id") === before) || /^https?:\/\/test\.example\.com\//.test(address)) return told();
   const commits = all.map(commit => ({ message: text(commit, "message"), link: text(commit, "url") }));
   // It does not say which commits are new to it either, so a merge brings a whole branch along. Then the merge speaks for all of them.
   const merges = commits.filter(({ message }) => isMerge(message) && subject(message));
-  return told(commitsOf(merges.length ? merges : commits, { total: merges.length ? 0 : Number(text(body, "total_commits_count")) || 0, at, compare: `${address}/-/compare/${before}...${text(body, "after")}`, only: wanted.only }));
+  return told(commitsOf(merges.length ? merges : commits, { total: merges.length ? 0 : Number(text(body, "total_commits_count")) || 0, at, /* Before the first push there is nothing to compare with. */ compare: /^0*$/.test(before) ? `${address}/-/commits/${after}` : `${address}/-/compare/${before}...${after}`, only: wanted.only }));
 }

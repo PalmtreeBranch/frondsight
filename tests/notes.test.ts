@@ -220,6 +220,20 @@ describe("changing, hiding and deleting", () => {
     expect(await hideNote(other, id)).toBe(false);
     expect((await noteById(site, id))!.text).toBe("Price down");
   });
+  it("makes new words those of whoever wrote them, and leaves everything else as it was", async () => {
+    await saveFound(site, null, [{ kind: "mention", at: new Date("2026-12-01T10:00:00Z"), text: "Show HN", link: "https://news.ycombinator.com/item?id=1" }]);
+    const { id } = (await listNotes(site, {}, member)).notes[0], long = "x".repeat(400);
+    expect(await changeNote(site, id, { day: "2026-12-02", link: "https://news.ycombinator.com/item?id=2", text: "Show HN" }, person)).toMatchObject({ by: "self", author: null });
+    expect(await changeNote(site, id, { text: "Our own post" }, person)).toMatchObject({ by: "person", author: "jo@example.com", text: "Our own post" });
+    expect(await changeNote(site, id, { text: long }, app)).toMatchObject({ by: "app", author: null });
+    expect((await noteById(site, id))!.author).toBeNull();
+    // A person has less room, and need not cut what is longer already.
+    expect(await changeNote(site, id, { text: long.replace("x", "y") }, person)).toMatchObject({ by: "person", author: "jo@example.com" });
+    await expect(changeNote(site, id, { text: `${long}x` }, person)).rejects.toThrow(/room for 400 characters/);
+    // Without words of theirs there is nothing that is theirs.
+    await saveFound(site, null, [{ kind: "mention", at: new Date("2026-12-03T10:00:00Z"), text: "A headline", link: "https://news.ycombinator.com/item?id=3" }]);
+    expect(await changeNote(site, (await listNotes(site, { text: "headline" }, member)).notes[0].id, { text: "" }, person)).toMatchObject({ by: "self", text: "" });
+  });
   it("does not make two of one post, and lets a program find its own note after a change", async () => {
     const X = "https://x.com/i/status/463440424141459456";
     await addNote(site, { link: X }, person);

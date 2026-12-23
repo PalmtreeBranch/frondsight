@@ -10,7 +10,7 @@ import { noteTables } from "./note-tables.ts";
 const { noteChores } = await import("../lib/chores/notes.ts");
 const { postBehind } = await import("../lib/notes/post.ts");
 const { addSource, listSources } = await import("../lib/notes/sources.ts");
-const { addNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
+const { addNote, changeNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
 const { forgetKept } = await import("../lib/core/kept.ts");
 const { forgetSite } = await import("../lib/core/sites.ts");
 
@@ -61,9 +61,13 @@ describe("the post behind a note", () => {
     const third = await makeSite("s3"), fourth = await makeSite("s4");
     await addNote(third, { link }, person); await addNote(fourth, { text: "We are on Hacker News", link }, app);
     await addNote(site, { text: "Unlike this one", link: `${HN}102` }, person);
+    // Nor what somebody wrote on what a search had found.
+    const fifth = await makeSite("s5"), { id: last } = await source("s5", "hackernews");
+    await saveFound(fifth, { id: last }, found); await changeNote(fifth, (await listNotes(fifth, {}, member)).notes[0].id, { text: "Our launch" }, person);
     posts({ stories: { 101: { deleted: true }, 102: { title: "There" } } });
     expect(await postBehind(site, { link })).toMatchObject({ state: "gone" });
     expect([await written(), await written(other), await written(third), await written(fourth)]).toEqual([[["mention", "Unlike this one", `${HN}102`]], [], [], [["mention", "We are on Hacker News", null]]]);
+    expect(await written(fifth)).toEqual([["mention", "Our launch", null]]);
     // A search that is slower than the owner of the post does not bring it back.
     expect(await saveFound(site, { id }, found)).toEqual({ added: 0, left: 0 });
     expect(await written()).toHaveLength(1);
