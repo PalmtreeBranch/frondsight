@@ -130,7 +130,7 @@
 .delta[data-bad] { color: var(--danger); }
 
 .chartBody { padding: 14px 18px 12px; }
-.chartHead { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.chartHead { display: flex; min-height: 36px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .swatch, .swatchPrevious { display: inline-block; width: 12px; height: 2px; flex: none; border-radius: 2px; background: var(--series-1); }

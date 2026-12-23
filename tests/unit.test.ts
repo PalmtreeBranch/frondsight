@@ -6,7 +6,7 @@ import { countryFromZone, isBot, parseUa } from "../lib/ingest/client.ts";
 import { fromMinor } from "../lib/stripe/amounts.ts";
 import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { localMidnight, resolveRange } from "../lib/query/range.ts";
+import { before, beside, localMidnight, resolveRange, slotsOf } from "../lib/query/range.ts";
 import { narrow } from "../lib/narrow.ts";
 import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
@@ -98,10 +98,89 @@ describe("ranges", () => {
     expect(range.previousFrom.toISOString()).toBe("2026-12-08T23:00:00.000Z");
     expect(range.previousTo.toISOString()).toBe("2026-12-15T09:00:00.000Z");
   });
+  // What a period is, in the local time of its site, so that the tests below can be read.
+  const zone = "Europe/Stockholm", local = (at: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "short" }).format(at);
+  const spans = (input: Parameters<typeof resolveRange>[0], now: string, since: string | null = null) => { const range = resolveRange(input, zone, new Date(now), since ? new Date(since) : null); return [[range.from, range.to], [range.previousFrom, range.previousTo]].map(pair => pair.map(local).join(" > ")); };
+  it("begins this week on a Monday, and this month and this year on their first day", () => {
+    expect(spans({ range: "week" }, "2026-12-23T09:00:00Z")).toEqual(["2026-12-21 00:00 > 2026-12-23 10:00", "2026-12-14 00:00 > 2026-12-16 10:00"]);
+    expect(spans({ range: "week" }, "2026-12-27T22:00:00Z")).toEqual(["2026-12-21 00:00 > 2026-12-27 23:00", "2026-12-14 00:00 > 2026-12-20 23:00"]);
+    expect(spans({ range: "week" }, "2026-12-27T23:30:00Z")).toEqual(["2026-12-28 00:00 > 2026-12-28 00:30", "2026-12-21 00:00 > 2026-12-21 00:30"]);
+    expect(spans({ range: "month" }, "2026-12-23T09:00:00Z")).toEqual(["2026-12-01 00:00 > 2026-12-23 10:00", "2026-11-01 00:00 > 2026-11-23 10:00"]);
+    expect(spans({ range: "year" }, "2026-02-10T09:00:00Z")).toEqual(["2026-01-01 00:00 > 2026-02-10 10:00", "2025-01-01 00:00 > 2025-02-10 10:00"]);
+    expect(spans({ range: "24h" }, "2026-12-23T09:40:00Z")).toEqual(["2026-12-22 11:00 > 2026-12-23 10:40", "2026-12-21 11:00 > 2026-12-22 10:40"]);
+  });
+  it("holds a whole month against a whole month, however long that was", () => {
+    expect(spans({ from: "2026-03-01", to: "2026-03-31" }, "2026-12-23T09:00:00Z")).toEqual(["2026-03-01 00:00 > 2026-04-01 00:00", "2026-02-01 00:00 > 2026-03-01 00:00"]);
+    expect(spans({ from: "2026-02-01", to: "2026-02-28" }, "2026-12-23T09:00:00Z")).toEqual(["2026-02-01 00:00 > 2026-03-01 00:00", "2026-01-01 00:00 > 2026-02-01 00:00"]);
+    expect(spans({ from: "2025-01-01", to: "2025-12-31" }, "2026-12-23T09:00:00Z")).toEqual(["2025-01-01 00:00 > 2026-01-01 00:00", "2024-01-01 00:00 > 2025-01-01 00:00"]);
+    // March 30 has no day in February to be held against, so it is held against all of February.
+    expect(spans({ range: "month" }, "2026-03-30T09:00:00Z")).toEqual(["2026-03-01 00:00 > 2026-03-30 11:00", "2026-02-01 00:00 > 2026-03-01 00:00"]);
+    expect(spans({ range: "12m" }, "2026-12-23T09:00:00Z")).toEqual(["2026-01-01 00:00 > 2026-12-23 10:00", "2025-01-01 00:00 > 2025-12-23 10:00"]);
+    // From the first to a day in the middle is not a whole month.
+    expect(spans({ from: "2026-03-01", to: "2026-03-30" }, "2026-12-23T09:00:00Z")[1]).toBe("2026-01-30 00:00 > 2026-03-01 00:00");
+  });
+  it("holds a period against the same days a year earlier, or against nothing", () => {
+    expect(spans({ range: "7d", versus: "year" }, "2026-12-23T09:00:00Z")).toEqual(["2026-12-17 00:00 > 2026-12-23 10:00", "2025-12-17 00:00 > 2025-12-23 10:00"]);
+    expect(spans({ from: "2028-02-01", to: "2028-02-29", versus: "year" }, "2028-12-23T09:00:00Z")[1]).toBe("2027-02-01 00:00 > 2027-03-01 00:00");
+    expect(spans({ from: "2028-02-29", to: "2028-02-29", versus: "year" }, "2028-12-23T09:00:00Z")[1]).toBe("2027-03-01 00:00 > 2027-03-02 00:00");
+    expect(spans({ from: "2025-01-01", to: "2026-11-30", versus: "year" }, "2026-12-23T09:00:00Z")[1]).toBe("2024-01-01 00:00 > 2025-12-01 00:00");
+    const alone = resolveRange({ range: "7d", versus: "none" }, zone, new Date("2026-12-23T09:00:00Z"));
+    expect([alone.versus, alone.previousFrom, alone.previousTo]).toEqual(["none", alone.from, alone.from]);
+    expect(resolveRange({ range: "7d", versus: "sideways" }, zone).versus).toBe("before");
+  });
+  it("counts days and not hours where the clocks change", () => {
+    // October 25 has 25 hours, March 29 has 23.
+    expect(spans({ from: "2026-10-20", to: "2026-10-26" }, "2026-12-23T09:00:00Z")).toEqual(["2026-10-20 00:00 > 2026-10-27 00:00", "2026-10-13 00:00 > 2026-10-20 00:00"]);
+    expect(spans({ range: "today" }, "2026-10-25T22:30:00Z")).toEqual(["2026-10-25 00:00 > 2026-10-25 23:30", "2026-10-24 00:00 > 2026-10-25 00:30"]);
+    expect(spans({ range: "30d" }, "2026-04-10T09:00:00Z")[1]).toBe("2026-02-10 00:00 > 2026-03-11 11:00");
+    const day = resolveRange({ from: "2026-10-25", to: "2026-10-25" }, zone, new Date("2026-12-23T09:00:00Z"));
+    expect([slotsOf(day, zone).length, slotsOf(before(day), zone).length]).toEqual([25, 24]);
+  });
+  it("lets all time begin with the first thing that happened, and compares it with nothing", () => {
+    const all = resolveRange({ range: "all", versus: "year" }, zone, new Date("2026-12-23T09:00:00Z"), new Date("2024-05-06T21:00:00Z"));
+    expect([local(all.from), all.versus, all.bucket, all.buckets]).toEqual(["2024-05-06 00:00", "none", "month", ["week", "month"]]);
+    expect(local(resolveRange({ range: "all" }, zone, new Date("2026-12-23T09:00:00Z")).from)).toBe("2026-12-23 00:00");
+  });
+  it("cuts a chart as it was asked to where that gives neither too many points nor too few", () => {
+    const at = new Date("2026-12-23T09:00:00Z"), cut = (input: object) => { const { bucket, buckets } = resolveRange(input, zone, at); return [bucket, ...buckets]; };
+    expect(cut({ range: "24h" })).toEqual(["hour", "hour"]);
+    expect(cut({ range: "7d" })).toEqual(["day", "hour", "day"]);
+    expect(cut({ range: "7d", per: "hour" })).toEqual(["hour", "hour", "day"]);
+    expect(cut({ range: "30d", per: "week" })).toEqual(["week", "day", "week"]);
+    expect(cut({ range: "30d", per: "hour" })).toEqual(["day", "day", "week"]);
+    expect(cut({ range: "12m" })).toEqual(["month", "day", "week", "month"]);
+    expect(cut({ range: "12m", per: "day" })[0]).toBe("day");
+    expect(cut({ from: "2026-05-01", to: "2026-05-01", per: "month" })).toEqual(["hour", "hour"]);
+    // No period and no cut makes more points than a chart can show.
+    for (const key of ["24h", "7d", "30d", "90d", "12m", "week", "month", "year", "all"]) for (const per of ["hour", "day", "week", "month"]) {
+      const range = resolveRange({ range: key, per }, zone, at, new Date("2009-01-01T00:00:00Z"));
+      expect(slotsOf(range, zone).length, `${key} ${per}`).toBeLessThanOrEqual(410);
+    }
+  });
+  it("leads to the period before and back again", () => {
+    const now = new Date("2026-12-23T09:00:00Z"), go = (input: { range?: string | null; from?: string | null; to?: string | null }, ...way: (-1 | 1)[]) => { let at: ReturnType<typeof beside> = { range: null, from: null, to: null, ...input }; for (const direction of way) at = at && beside(resolveRange(at, zone, now), direction, zone, now); return at; };
+    expect(go({ range: "month" }, -1)).toEqual({ range: "custom", from: "2026-11-01", to: "2026-11-30" });
+    expect(go({ range: "month" }, -1, -1)).toEqual({ range: "custom", from: "2026-10-01", to: "2026-10-31" });
+    expect(go({ range: "month" }, -1, -1, 1, 1)).toEqual({ range: "month", from: null, to: null });
+    expect(go({ range: "week" }, -1)).toEqual({ range: "custom", from: "2026-12-14", to: "2026-12-20" });
+    expect(go({ range: "week" }, -1, 1)).toEqual({ range: "week", from: null, to: null });
+    expect(go({ range: "year" }, -1)).toEqual({ range: "custom", from: "2025-01-01", to: "2025-12-31" });
+    expect(go({ range: "today" }, -1)).toEqual({ range: "yesterday", from: null, to: null });
+    expect(go({ range: "today" }, -1, -1, 1, 1)).toEqual({ range: "today", from: null, to: null });
+    expect(go({ range: "24h" }, -1)).toEqual({ range: "yesterday", from: null, to: null });
+    expect(go({}, -1)).toEqual({ range: "custom", from: "2026-10-25", to: "2026-11-23" });
+    // The usual period has no name in the address.
+    expect(go({}, -1, 1)).toEqual({ range: null, from: null, to: null });
+    for (const range of ["today", "24h", "week", "month", "year", "7d", "30d", "12m"]) expect(go({ range }, 1), range).toBeNull();
+    expect([go({ range: "all" }, -1), go({ range: "all" }, 1)]).toEqual([null, null]);
+  });
   it("accepts custom dates and ignores nonsense", () => {
     expect(resolveRange({ from: "2026-11-01", to: "2026-11-30" }, "UTC", new Date("2026-12-22T09:00:00Z")).to.toISOString()).toBe("2026-12-01T00:00:00.000Z");
     expect(resolveRange({ from: "2026-12-01", to: "2026-11-30" }, "UTC").key).toBe("30d");
     expect(resolveRange({ range: "drop table" }, "UTC").key).toBe("30d");
+    expect(resolveRange({ from: "2026-11-01", to: "2026-11-30" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("November 2026");
+    expect(resolveRange({ from: "2025-01-01", to: "2025-12-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025");
+    expect(resolveRange({ from: "2025-02-01", to: "2026-01-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025-02-01 to 2026-01-31");
   });
 });
 

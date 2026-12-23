@@ -74,19 +74,27 @@ function wholeMonths(from: Date, to: Date, timeZone: string): number {
   return a.day === 1 && b.day === 1 ? (b.year - a.year) * 12 + b.month - a.month : 0;
 }
 
+/** How many local dates lie between two moments, counting the first and not the last. */
+const daysBetween = (from: Date, to: Date, timeZone: string) => { const [a, b] = [from, to].map(at => localDate(at, timeZone)); return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / DAY); };
+/** The same with the date a period ends in, which midnight does not belong to any more. */
+const daysOf = ({ key, from, to }: Pick<Range, "key" | "from" | "to">, timeZone: string) => key === "24h" ? 1 : key === "week" ? 7 : daysBetween(from, new Date(to.getTime() - 1), timeZone) + 1;
+
 function finish(range: Pick<Range, "key" | "from" | "to" | "label" | "months">, input: RangeInput, timeZone: string): Range {
-  const { key, from, to, months } = range, length = Math.max(1, to.getTime() - from.getTime()), first = localDate(from, timeZone), week = key === "week";
+  const { key, from, to, months } = range, length = Math.max(1, to.getTime() - from.getTime()), first = localDate(from, timeZone);
   // Nothing comes before all time.
   const versus: Versus = key === "all" || input.versus === "none" ? "none" : input.versus === "year" ? "year" : "before";
   // Whole days back, so a Tuesday morning is compared with an earlier morning and not with a full day. Months are held against as many months, however long those were.
-  const back = Math.max(1, Math.ceil(length / DAY)) * DAY, midnight = (years: number, monthsBack: number, daysBack: number) => localMidnight(first.year - years, first.month - monthsBack, first.day - daysBack, timeZone);
-  const previousFrom = versus === "none" ? from : versus === "year" ? new Date(midnight(1, 0, 0).getTime() + from.getTime() - midnightOf(from, timeZone).getTime()) : months ? midnight(0, months, 0) : week ? midnight(0, 0, 7) : new Date(from.getTime() - back);
-  // What is over is held against all of the earlier one, and what goes on against as much of it as has passed by now.
-  const over = months > 0 && wholeMonths(from, to, timeZone) === months;
-  const previousTo = versus === "none" ? from : versus === "before" && over ? from : versus === "before" && !months && !week ? new Date(to.getTime() - back) : new Date(Math.min(previousFrom.getTime() + length, from.getTime()));
+  const [years, monthsBack, daysBack] = versus === "year" ? [1, 0, 0] : months ? [0, months, 0] : [0, 0, daysOf(range, timeZone)];
+  const earlier = (monthsOn: number, daysOn: number) => localMidnight(first.year - years, first.month - monthsBack + monthsOn, first.day - daysBack + daysOn, timeZone).getTime(), sinceMidnight = (at: Date) => at.getTime() - midnightOf(at, timeZone).getTime();
+  const start = earlier(0, 0) + sinceMidnight(from), over = wholeMonths(from, to, timeZone) === months;
+  // Months that are over are held against all of the earlier ones, and one that goes on against as much as has passed by now.
+  const end = !months ? earlier(0, daysBetween(from, to, timeZone)) + sinceMidnight(to) : over ? earlier(months, 0) : Math.min(start + length, earlier(months, 0));
   const fits: Record<Bucket, boolean> = { hour: length <= 14 * DAY + HOUR, day: length > DAY + HOUR && length <= 400 * DAY, week: length >= 14 * DAY - HOUR && length <= 2_800 * DAY, month: length >= 60 * DAY };
   const buckets = (Object.keys(BUCKETS) as Bucket[]).filter(bucket => fits[bucket]), usual: Bucket = length <= 2 * DAY + HOUR ? "hour" : length <= 100 * DAY ? "day" : length <= 200 * DAY ? "week" : "month";
-  return { ...range, days: Math.max(1, Math.round(length / DAY)), previousFrom, previousTo, versus, buckets, bucket: buckets.find(bucket => bucket === input.per) ?? usual };
+  return {
+    ...range, days: Math.max(1, Math.round(length / DAY)), versus, previousFrom: versus === "none" ? from : new Date(start), previousTo: versus === "none" ? from : new Date(end),
+    buckets, bucket: buckets.find(bucket => bucket === input.per) ?? usual,
+  };
 }
 
 /** What an address has to say for a period. */
@@ -95,9 +103,9 @@ export type RangeAddress = Record<"range" | "from" | "to", string | null>;
 export function beside(range: Pick<Range, "key" | "from" | "to" | "months">, direction: -1 | 1, timeZone: string, now = new Date()): RangeAddress | null {
   if (range.key === "all") return null;
   // The last 24 hours lie in two days. The whole day before today lies beside them.
-  const first = localDate(range.key === "24h" ? now : range.from, timeZone), last = localDate(new Date(range.to.getTime() - 1), timeZone);
+  const first = localDate(range.key === "24h" ? now : range.from, timeZone);
   const iso = (year: number, month: number, day: number) => new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10), today = isoDate(now, timeZone);
-  const days = range.key === "week" ? 7 : Math.round((Date.UTC(last.year, last.month - 1, last.day) - Date.UTC(first.year, first.month - 1, first.day)) / DAY) + 1, by = direction * (range.months || days);
+  const days = daysOf(range, timeZone), by = direction * (range.months || days);
   const from = range.months ? iso(first.year, first.month + by, 1) : iso(first.year, first.month, first.day + by), end = range.months ? iso(first.year, first.month + by + range.months, 0) : iso(first.year, first.month, first.day + by + days - 1);
   if (from > today) return null;
   const to = end < today ? end : today;
