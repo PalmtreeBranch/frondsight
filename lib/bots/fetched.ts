@@ -21,7 +21,7 @@ export interface Found {
   lists?: Record<string, { at: string; blocks: string; left?: Record<string, string> }>;
   keys?: Record<string, { at: string; keys: PublicKey[] }>;
   /** Files that could not be fetched or read, by the id of the list or the address of the keys. */
-  failing?: Record<string, { since: string; tried: string; why: string }>;
+  failing?: Record<string, { since: string; tried: string; why: string; /** Whoever runs the install has heard of it. */ told?: true }>;
 }
 const HOUR = 3_600_000;
 export const isFetched = (list: (typeof LISTS)[string] | undefined): list is Fetched => !!list && "url" in list;
@@ -60,7 +60,7 @@ export function nextList(id: string, found: Found, blocks: string[], now: Date):
 }
 
 // Pages and routes each have a copy of this file.
-interface Held { found: Found; /** The row it was read from, by its time. */ seen?: Date; asked: number; blocks: Map<string, { at: string; blocks: Blocks }>; tries: Map<string, number>; running: Map<string, Promise<unknown>> }
+interface Held { found: Found; /** The run that left it behind, by the time it was done. */ seen?: Date; asked: number; blocks: Map<string, { at: string; blocks: Blocks }>; tries: Map<string, number>; running: Map<string, Promise<unknown>> }
 const holder = globalThis as unknown as { __frondsightBotLists?: Held };
 const held = (): Held => (holder.__frondsightBotLists ??= { found: {}, asked: -Infinity, blocks: new Map(), tries: new Map(), running: new Map() });
 
@@ -69,9 +69,9 @@ export async function readFound(now = Date.now()): Promise<void> {
   const own = held();
   if (now - own.asked < 5 * 60_000) return;
   own.asked = now;
-  const row = await one<{ state: Found; last_at: Date }>("select state, last_at from frondsight.chores where id = $1 and site_id is null and last_at is not null and ($2::timestamptz is null or last_at <> $2)", [CHORE, own.seen ?? null]).catch(() => undefined);
+  const row = await one<{ state: Found; ok_at: Date }>("select state, ok_at from frondsight.chores where id = $1 and site_id is null and ok_at is not null and ($2::timestamptz is null or ok_at <> $2)", [CHORE, own.seen ?? null]).catch(() => undefined);
   if (!row) return;
-  own.seen = row.last_at;
+  own.seen = row.ok_at;
   // What this process fetched by itself in the meantime can be the newer one.
   const newer = <T extends { at: string }>(theirs: Record<string, T> = {}, mine: Record<string, T> = {}) => Object.fromEntries([...new Set([...Object.keys(theirs), ...Object.keys(mine)])].map(id => [id, !theirs[id] || mine[id]?.at > theirs[id].at ? mine[id] : theirs[id]]));
   own.found = { lists: newer(row.state.lists, own.found.lists), keys: newer(row.state.keys, own.found.keys), failing: row.state.failing };

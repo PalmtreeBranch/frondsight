@@ -129,7 +129,7 @@ const MOST_LINES = 10;
 export async function botSeries(site: Site, range: Range, by: BotSplit, filters: BotFilters = {}, lines?: readonly string[]): Promise<BotSeries> {
   const slots = slotsOf(range, site.timezone), at = slots.map(slot => slot.at);
   if (range.from >= range.to) return { at: [], lines: [], exact: true };
-  const ticked = lines?.slice(0, MOST_LINES), paths = by !== "page" ? undefined : ticked ?? (await botPages(site, range, filters, { limit: 5 })).pages.map(page => page.path);
+  const ticked = lines?.slice(0, MOST_LINES), paths = by !== "page" ? undefined : ticked ?? (await mostFetched(site, range, filters, { limit: 5 })).map(page => page.path);
   const params = new Params(), months = monthsOf(range, site.timezone), id = params.add(site.id), where = `${whereSql(params, filters)}${paths ? ` and c.path = any(${params.add(paths)}::text[])` : ""}`, key = paths ? "c.path" : "c.bot";
   const slot = range.bucket === "hour" ? "c.hour" : `date_trunc('${range.bucket}', c.hour at time zone ${params.add(site.timezone)})`;
   // One text for each group. The earliest hour of a group tells its place without another look at the time zone.
@@ -155,30 +155,39 @@ export async function botSeries(site: Site, range: Range, by: BotSplit, filters:
 export interface BotPage extends BotSums { /** Empty for all pages beyond the 200 that are kept for one bot in an hour, or the 100 in a month. */ path: string; before: number; last: string; statuses: { status: number; fetches: number }[]; /** The most active first. */ bots: { id: string; name: string; fetches: number }[] }
 export interface BotPages { pages: BotPage[]; /** How many there are in all. */ of: number; exact: boolean }
 export interface PagesAsked { /** Only what was asked for in vain (404 and 410), most often first. */ missed?: boolean; /** 1 to 100. */ limit?: number; offset?: number }
+const between = (value: number, least: number, most: number, usual: number) => Math.min(most, Math.max(least, Math.trunc(value) || usual));
+const onlyMissed = `c.status in (${MISSED.join(", ")})`;
+/** Which pages come first. The rest has no page to look at, so it comes last. */
+function mostFetched(site: Site, range: Range, filters: BotFilters, { missed, limit = 100, offset = 0 }: PagesAsked): Promise<{ path: string; of: number }[]> {
+  const params = new Params(), rows = rowsSql(params, site, range, filters, missed ? onlyMissed : "");
+  return ask(site.id, `select path, count(*) over () as of from ${rows} r group by path order by path = '', sum(hits) desc, path limit ${params.add(between(limit, 1, 100, 100))} offset ${params.add(between(offset, 0, 1_000_000, 0))}`, params.values);
+}
 /** The pages that bots fetched, the most fetched first, each with its bots and what the server answered. */
-export async function botPages(site: Site, range: Range, filters: BotFilters = {}, { missed = false, limit = 100, offset = 0 }: PagesAsked = {}): Promise<BotPages> {
-  if (range.from >= range.to) return { pages: [], of: 0, exact: true };
-  const also = missed ? `c.status in (${MISSED.join(", ")})` : "", params = new Params(), rows = rowsSql(params, site, range, filters, also);
-  // The rest has no page to look at, so it comes last.
-  const found = await ask<{ path: string; bot: string; proof: string; status: number; fetches: number; last: Date; cut: boolean; place: number; of: number }>(site.id, `
-    with each as materialized (select path, bot, proof, status, sum(hits) as hits, max(hour) as last, bool_or(cut) as cut from ${rows} r group by 1, 2, 3, 4),
-      pages as (select path, row_number() over (order by path = '', sum(hits) desc, path) as place, count(*) over () as of from each group by 1),
-      shown as (select * from pages order by place limit ${params.add(Math.min(100, Math.max(1, Math.trunc(limit) || 100)))} offset ${params.add(Math.min(1_000_000, Math.max(0, Math.trunc(offset) || 0)))})
-    select e.path, e.bot, e.proof, e.status, round(e.hits)::bigint as fetches, e.last, e.cut, s.place, s.of from shown s join each e using (path) order by s.place`, params.values);
-  const pages = new Map<string, BotPage>(), add = <T extends object>(list: (T & { fetches: number })[], key: keyof T, entry: T & { fetches: number }) => { const known = list.find(one => one[key] === entry[key]); if (known) known.fetches += entry.fetches; else list.push(entry); };
-  for (const row of found) {
-    const last = row.last.toISOString(), page = pages.get(row.path) ?? { ...none(), path: row.path, before: 0, last, statuses: [], bots: [] };
-    pages.set(row.path, page); put(page, row);
-    if (page.last < last) page.last = last;
-    add(page.statuses, "status", { status: row.status, fetches: row.fetches }); add(page.bots, "id", { id: row.bot, name: botById(row.bot)?.name ?? row.bot, fetches: row.fetches });
+export async function botPages(site: Site, range: Range, filters: BotFilters = {}, asked: PagesAsked = {}): Promise<BotPages> {
+  const found = range.from < range.to ? await mostFetched(site, range, filters, asked) : [], earlier = before(range);
+  if (!found.length) return { pages: [], of: 0, exact: true };
+  // First which pages, then everything about these few: half as long as grouping all of them by everything.
+  const about = <T extends object>(period: Period, columns: string, groups: string): Promise<T[]> => {
+    if (period.from >= period.to) return Promise.resolve([]);
+    const params = new Params(), rows = rowsSql(params, site, period, { ...filters, page: undefined }, `${asked.missed ? `${onlyMissed} and ` : ""}c.path = any(${params.add(found.map(page => page.path))}::text[])`);
+    return ask<T>(site.id, `select path, ${columns}, round(sum(hits))::bigint as fetches from ${rows} r group by ${groups}`, params.values);
+  };
+  const [rows, then] = await Promise.all([
+    about<{ path: string; bot: string | null; proof: string; status: number; fetches: number; last: Date; cut: boolean }>(range, "bot, proof, status, max(hour) as last, bool_or(cut) as cut", "grouping sets ((path, bot), (path, proof, status))"),
+    about<{ path: string; fetches: number }>(earlier, "null as bot", "path"),
+  ]);
+  const pages = new Map(found.map(({ path }): [string, BotPage] => [path, { ...none(), path, before: 0, last: "", statuses: [], bots: [] }]));
+  for (const { path, bot, proof, status, fetches, last } of rows) {
+    const page = pages.get(path)!, at = last.toISOString();
+    if (page.last < at) page.last = at;
+    if (bot !== null) { page.bots.push({ id: bot, name: botById(bot)?.name ?? bot, fetches }); continue; }
+    put(page, { proof, status, fetches });
+    const known = page.statuses.find(one => one.status === status);
+    if (known) known.fetches += fetches; else page.statuses.push({ status, fetches });
   }
-  const earlier = before(range);
-  if (pages.size && earlier.from < earlier.to) {
-    const params = new Params(), rows = rowsSql(params, site, earlier, { ...filters, page: undefined }, `${also ? `${also} and ` : ""}c.path = any(${params.add([...pages.keys()])}::text[])`);
-    for (const { path, fetches } of await ask<{ path: string; fetches: number }>(site.id, `select path, round(sum(hits))::bigint as fetches from ${rows} r group by 1`, params.values)) pages.get(path)!.before = fetches;
-  }
-  for (const page of pages.values()) for (const list of [page.statuses, page.bots]) list.sort((a, b) => b.fetches - a.fetches);
-  return { pages: [...pages.values()], of: found[0]?.of ?? 0, exact: !found.some(row => row.cut) };
+  for (const { path, fetches } of then) pages.get(path)!.before = fetches;
+  for (const page of pages.values()) { page.bots.sort((a, b) => b.fetches - a.fetches || a.name.localeCompare(b.name)); page.statuses.sort((a, b) => b.fetches - a.fetches || a.status - b.status); }
+  return { pages: [...pages.values()], of: found[0].of, exact: !rows.some(row => row.cut) };
 }
 
 /** What a site has for bots, and how its path looks. */
@@ -219,7 +228,7 @@ export async function neverFetched(site: Site, range: Period, bots: readonly str
         select e.path, count(*) as views, 0::bigint as others from frondsight.events e where e.site_id = ${id} and e.name = '$pageview' and e.ts >= ${from} and e.ts < ${to} and e.path is not null and ${notExcluded("e")} group by 1
         union all select c.path, 0, sum(c.hits) from frondsight.crawls c where c.site_id = ${id} and c.span = 'hour' and c.hour >= ${from} and c.hour < ${to} and c.path <> '' and c.status < 400 and c.bot <> all(${ids}::text[]) group by 1),
       never as (select path, sum(views)::bigint as views, sum(others)::bigint as others from known k where not exists (select 1 from seen where seen.path = k.path) group by 1),
-      shown as (select *, count(*) over () as of from never order by views desc, others desc, path limit ${params.add(Math.min(100, Math.max(1, Math.trunc(limit) || 100)))} offset ${params.add(Math.max(0, Math.trunc(offset) || 0))})
+      shown as (select *, count(*) over () as of from never order by views desc, others desc, path limit ${params.add(between(limit, 1, 100, 100))} offset ${params.add(between(offset, 0, 1_000_000, 0))})
     select s.*, sure from (select not exists (select 1 from seen where path = '') as sure) x left join shown s on true order by views desc, others desc, path`, params.values);
   return { pages: found.flatMap(({ path, views, others }) => (path === null ? [] : [{ path, views, others }])), of: found[0]?.of ?? 0, sure: found[0]?.sure ?? true };
 }
@@ -237,7 +246,7 @@ export interface BotState {
 export async function botState(site: Site): Promise<BotState> {
   const [ends, latest, day] = await Promise.all([
     askOne<{ first: Date | null; last: Date | null; days: number }>(site.id, `with ends as (select (select min(hour) from frondsight.crawls where site_id = $1 and span = 'hour') as hour, (select min(hour) from frondsight.crawls where site_id = $1 and span = 'month') as month, (select max(hour) from frondsight.crawls where site_id = $1 and span = 'hour') as last)
-      select least(hour, month) as first, last, (select count(distinct date_trunc('day', c.hour)) from frondsight.crawls c where c.site_id = $1 and c.span = 'hour' and c.hour > last - interval '7 days' and c.hour <= last)::int as days from ends`, [site.id]),
+      select least(hour, month) as first, last, (select count(*) from generate_series(0, 6) d where exists (select 1 from frondsight.crawls c where c.site_id = $1 and c.span = 'hour' and c.hour > last - (d + 1) * interval '1 day' and c.hour <= last - d * interval '1 day'))::int as days from ends`, [site.id]),
     ask<{ bot: string; proof: string; path: string; status: number; hour: Date }>(site.id, "select bot, proof, path, status, hour from frondsight.crawls where site_id = $1 and span = 'hour' order by hour desc, bot, path limit 5", [site.id]),
     askOne<{ checked: number; failed: number }>(site.id, "select coalesce(sum(hits), 0)::bigint as checked, coalesce(sum(hits) filter (where proof = 'failed'), 0)::bigint as failed from frondsight.crawls where site_id = $1 and span = 'hour' and hour > now() - interval '24 hours' and bot = any($2::text[])", [site.id, LISTED]),
   ]);

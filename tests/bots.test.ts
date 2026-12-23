@@ -220,7 +220,7 @@ describe("the name of an address", () => {
 });
 
 describe("lists that are kept up to date", () => {
-  const row = (state: Found, at = new Date()) => sql("insert into frondsight.chores (id, last_at, state) values ($1, $2, $3) on conflict (id, coalesce(site_id, '')) do update set last_at = excluded.last_at, state = excluded.state", [CHORE, at, JSON.stringify(state)]);
+  const row = (state: Found, at = new Date()) => sql("insert into frondsight.chores (id, ok_at, state) values ($1, $2, $3) on conflict (id, coalesce(site_id, '')) do update set ok_at = excluded.ok_at, state = excluded.state", [CHORE, at, JSON.stringify(state)]);
   const gptbot = botById("gptbot")!, later = (minutes: number) => Date.now() + minutes * 60_000;
   it("come with the code, and the newer ones from the row of the chore", async () => {
     expect(isListed(gptbot, "132.196.86.7")).toBe(true); expect(isListed(gptbot, "203.0.113.9")).toBe(false);
