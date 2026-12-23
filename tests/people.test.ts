@@ -179,14 +179,33 @@ describe("an invitation", () => {
     const mine = async (email: string) => (await invitationsFor(email))[0]?.id;
     const before = await everything();
     // Somebody else's, or no id at all, changes nothing and says nothing.
-    for (const which of [{ memberId: lena.id, id: await mine("sam@example.com") }, { memberId: sam.id, id: STRANGE }, { memberId: STRANGE, id: await mine("sam@example.com") }, { memberId: sam.id, id: undefined }, { token: "x".repeat(43) }, { token: undefined }, { signup: "x".repeat(43), id: await mine("third@example.com") }]) await decline(which);
+    for (const which of [{ memberId: lena.id, id: await mine("sam@example.com") }, { memberId: sam.id, id: STRANGE }, { memberId: STRANGE, id: await mine("sam@example.com") }, { memberId: sam.id, id: undefined }, { signup: "x".repeat(43), id: await mine("third@example.com") }]) await decline(which);
+    for (const token of ["x".repeat(43), "x", undefined]) await expect(decline({ token })).rejects.toThrow(DEAD.invitation);
     expect(await everything()).toEqual(before);
-    await decline({ token: linkTo("new@example.com") }); await decline({ token: linkTo("new@example.com") });
+    await decline({ token: linkTo("new@example.com") });
     await decline({ memberId: sam.id, id: await mine("sam@example.com") });
     askToSignUp({ email: "third@example.com", headers }, later); await answered();
     await decline({ signup: linkTo("third@example.com"), id: await mine("third@example.com") });
     expect(await openInvitations(workspace)).toEqual([]);
     expect(await sql("select 1 from frondsight.members where email not in ('boss@example.com', 'sam@example.com', 'lena@example.com')")).toEqual([]);
+  });
+});
+
+describe("an invitation that is sent again", () => {
+  it("is not declined with the link before, and whoever tries reads that it is still there", async () => {
+    const { workspace, boss } = await team(), old = await asked(boss, workspace), [{ id }] = await openInvitations(workspace);
+    expect(await joinPage(old)).toBeDefined();
+    await inviteAgain(boss.id, workspace, id);
+    // The page with the old link stood open all the while.
+    await expect(decline({ token: old })).rejects.toThrow(DEAD.invitation);
+    expect(await openInvitations(workspace)).toHaveLength(1);
+    await decline({ token: linkTo("new@example.com") });
+    expect(await openInvitations(workspace)).toEqual([]);
+  });
+  it("does not come back for somebody who declines or deletes their account at that moment", async () => {
+    const { workspace, boss } = await team(); await asked(boss, workspace); const [{ id }] = await openInvitations(workspace);
+    expect(await whileItWaits(() => inviteAgain(boss.id, workspace, id), `frondsight.invitations where id = '${id}'`, `delete from frondsight.invitations where id = '${id}'`)).toBe("This invitation was answered or withdrawn in the meantime.");
+    expect(await openInvitations(workspace)).toEqual([]);
   });
 });
 

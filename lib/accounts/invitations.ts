@@ -44,7 +44,8 @@ async function send(memberId: string, workspaceId: string, email: string, role: 
   await sendNow(email, invitationMail({ by: place.by, workspace: place.name, role, url: pageLink("join", token) }));
   await tx(async db => {
     await mayInvite(db, memberId, place.id, email);
-    if (again && !(await db.query("select 1 from frondsight.invitations where id = $1", [again])).rows.length) throw new Error(ANSWERED);
+    // Held, because whoever declines or deletes their account at this very moment does not hold the workspace, and would find it back.
+    if (again && !(await db.query("select 1 from frondsight.invitations where id = $1 for update", [again])).rows.length) throw new Error(ANSWERED);
     await db.query(`insert into frondsight.invitations (workspace_id, email, role, token_hash, invited_by, expires_at) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day')
       on conflict (workspace_id, email) do update set role = excluded.role, token_hash = excluded.token_hash, invited_by = excluded.invited_by, created_at = now(), expires_at = excluded.expires_at`, [place.id, email, role, sha256(token), memberId, INVITE_DAYS]);
   });
@@ -130,9 +131,14 @@ export async function accept(memberId: string, which: { token: unknown } | { id:
     return { workspace: (await goIn(db, known, async () => ({ id: memberId }))).workspace };
   });
 }
-/** Somebody says no: with the link of the invitation, signed in as that address, or with a link for signing up with it. Their address goes at once, and nobody is told. It is no error when it is gone already. */
+/**
+ * Somebody says no: with the link of the invitation, signed in as that address, or with a link for signing up with it. Their
+ * address goes at once, and nobody is told. From a list it is no error when the invitation is gone already. A link that no
+ * longer works is one: a newer mail can have taken its place while the page stood open, and then the address is still here.
+ */
 export async function decline(which: { token: unknown } | { memberId: string; id: unknown } | { signup: unknown; id: unknown }): Promise<void> {
   mustBeHosted();
   const email = "memberId" in which ? (await one("select email from frondsight.members where id = $1", [which.memberId]))?.email : "signup" in which ? (await lookAt("signup", which.signup))?.email : undefined;
-  await sql(`delete from frondsight.invitations i where ${WHICH}`, values("token" in which ? { token: isToken(which.token) ? which.token : undefined } : { id: isUuid(which.id) ? which.id : undefined, email }));
+  const gone = await sql(`delete from frondsight.invitations i where ${WHICH} returning 1`, values("token" in which ? { token: isToken(which.token) ? which.token : undefined } : { id: isUuid(which.id) ? which.id : undefined, email }));
+  if ("token" in which && !gone.length) throw dead("invitation");
 }
