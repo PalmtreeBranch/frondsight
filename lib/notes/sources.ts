@@ -16,7 +16,7 @@ import { fetchFeed, NoFeed, type Entry, type Version } from "./sources/feed.ts";
 import { searchHackerNews } from "./sources/hackernews.ts";
 import { type Hit, isRefused } from "./sources/shape.ts";
 import { holdsWord, isDomain, line } from "./texts.ts";
-import { SOURCES, type SourceKind } from "./types.ts";
+import { isSourceKind, SOURCES, type SourceKind } from "./types.ts";
 
 /**
  * Where notes come from by themselves. GitHub, GitLab and everything that can call an address send what is new. Feeds, Hacker
@@ -119,6 +119,7 @@ export const isWelcome = (hit: Pick<Hit, "words">, { without = [] }: Settings) =
  * its own, which `changeSource` takes, except where somebody chose `plain`. A feed is read first, so nobody follows a page that is none.
  */
 export async function addSource(site: Site, kind: SourceKind, input: Settings, by: By): Promise<SourceView> {
+  if (!isSourceKind(kind)) throw new Error("There is no such source.");
   let settings: Settings = {}, secret: string | null = null;
   if (kind === "github" || kind === "gitlab") { settings = codeSettings(input); secret = kind === "github" || settings.plain ? randomToken(32) : null; }
   if (kind === "posts") secret = randomToken(32);
@@ -133,6 +134,7 @@ export async function addSource(site: Site, kind: SourceKind, input: Settings, b
     await roomForSource(db, site);
     return (await db.query("insert into frondsight.note_sources (site_id, kind, settings, secret_enc, created_by) values ($1, $2, $3, $4, $5) returning id", [site.id, kind, JSON.stringify(settings), secret && encrypt(secret), by.kind === "member" ? by.id : null])).rows[0].id as string;
   });
+  if (kind === "hackernews" || kind === "bluesky") await forgetWords(site, id, wordsOf(site, kind, settings));
   return viewOf(await mine(site, id));
 }
 /** Changes what is named: whether it is on, what it takes, and the token that GitLab showed. */

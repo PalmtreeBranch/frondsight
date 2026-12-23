@@ -12,6 +12,7 @@ const { postBehind } = await import("../lib/notes/post.ts");
 const { addSource, listSources } = await import("../lib/notes/sources.ts");
 const { addNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
 const { forgetKept } = await import("../lib/core/kept.ts");
+const { forgetSite } = await import("../lib/core/sites.ts");
 
 const [feeds, words, gone, newSites] = noteChores, member = memberView("editor"), app: By = { kind: "app", id: "a1", name: "Assistant" }, HOUR = 3_600_000, DAY = 24 * HOUR;
 let site: Site, person: By;
@@ -236,9 +237,22 @@ describe("words to watch", () => {
     await watch("hackernews", ["wrong", "acme"]);
     await run();
     expect((await listSources(site))[0]).toMatchObject({ error: "Hacker News cannot search for this.", notes: 1, okAt: expect.any(String) });
-    // The error stays there to be read while the others go well, and goes once somebody takes the word out.
+    const error = async () => (await listSources(site))[0].error;
+    // It stays there to be read while the others go well, and goes once somebody takes the word out.
     await run(later(HOUR));
-    expect((await listSources(site))[0].error).toBe("Hacker News cannot search for this.");
+    expect(await error()).toBe("Hacker News cannot search for this.");
+    await addSource(site, "hackernews", { words: ["acme"] }, person);
+    expect(await error()).toBeNull();
+    // The same with an address that the site no longer has, of which nobody says so here.
+    await sql("update frondsight.sites set hostnames = '{wrong.example.com}'"); forgetSite("s1");
+    search(word => (word === "wrong.example.com" ? 400 : []));
+    await run(later(2 * HOUR));
+    expect(await error()).toBe("Hacker News cannot search for this.");
+    await sql("update frondsight.sites set hostnames = '{}'"); forgetSite("s1");
+    await run(later(3 * HOUR));
+    expect(await error()).toBe("Hacker News cannot search for this.");
+    await run(later(27 * HOUR));
+    expect(await error()).toBeNull();
   });
   it("are never more questions than a service allows", async () => {
     search(() => []);

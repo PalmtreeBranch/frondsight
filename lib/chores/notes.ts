@@ -81,9 +81,9 @@ async function wordsNow(now: Date): Promise<Word[]> {
   }
   return [...words.values()].filter(({ waited }) => waited >= HOUR - ALMOST).sort((a, b) => b.waited - a.waited);
 }
-/** Writes down how it went, for all who want the word. What went wrong with another word of theirs stays there to be read. */
+/** Writes down how it went, for all who want the word. What went wrong with another word of theirs stays there to be read, as long as that one is looked for. */
 const WORDS = "coalesce(s.state->'words', '{}') || jsonb_build_object($2::text, (coalesce(s.state->'words'->$2::text, '{}') - 'error') || $3::jsonb)";
-const wordWent = ({ word, wanted }: Word, now: Date, error?: string) => sql(`update frondsight.note_sources s set asked_at = $4, ok_at = case when $5 then $4 else s.ok_at end, state = s.state || jsonb_build_object('words', ${WORDS}), error = (select one.value->>'error' from jsonb_each(${WORDS}) one where one.value ? 'error' limit 1)
+const wordWent = ({ word, wanted }: Word, now: Date, error?: string) => sql(`update frondsight.note_sources s set asked_at = $4, ok_at = case when $5 then $4 else s.ok_at end, state = s.state || jsonb_build_object('words', ${WORDS}), error = (select one.value->>'error' from jsonb_each(${WORDS}) one where one.value ? 'error' and (one.value->>'asked')::timestamptz > $4 - interval '1 day' limit 1)
   where s.id = any($1)`, [wanted.map(({ row }) => row.id), word, JSON.stringify({ asked: now.toISOString(), ...(error ? { error: error.slice(0, 300) } : { ok: now.toISOString() }) } satisfies NonNullable<SourceState["words"]>[string]), now, !error]);
 async function share({ word, wanted }: Word, hits: Hit[], now: Date) {
   for (const { row, last } of wanted) {

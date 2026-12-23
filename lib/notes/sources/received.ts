@@ -6,10 +6,9 @@ import { dig, list, text } from "./shape.ts";
 /**
  * The one address that takes everything else: our own form, a link alone from an automation, and the alert services, which are
  * known by their shape. What others wrote comes along with a link, a headline at most, and the word that was looked for. Their
- * own words are asked for when somebody opens the box, and of X there is nothing but the link.
+ * own words are asked for when somebody opens the box.
  */
-const isX = (link: string | null) => !!link && linkOf(link)?.service.id === "x";
-const mention = ({ at, title, link, word }: { at: unknown; title?: unknown; link: string; word: string }): Found[] => (linkOf(link) ? [{ kind: "mention", at: instant(at), text: isX(link) ? "" : line(title, 200), link, ...(word ? { word: line(word, 60) } : {}) }] : []);
+const mention = ({ at, title, link, word }: { at: unknown; title?: unknown; link: string; word: string }): Found[] => (linkOf(link) ? [{ kind: "mention", at: instant(at), text: line(title, 200), link, ...(word ? { word: line(word, 60) } : {}) }] : []);
 
 /** Null for a message that is not from one of them. */
 function alert(body: unknown): Found[] | null {
@@ -29,7 +28,7 @@ const KEY = 128;
 /** Our own form: kind, time, text, link and key, each of them only if there is something to say. */
 function own(body: unknown): Found[] {
   const said = dig(body, "time") ?? dig(body, "at"), at = instant(said), linked = linkOf(dig(body, "link") ?? dig(body, "url")), kind = dig(body, "kind"), key = text(body, "key").slice(0, KEY);
-  const words = isX(linked?.link ?? null) ? "" : line(text(body, "text").slice(0, READ));
+  const words = line(text(body, "text").slice(0, READ));
   // A time that nobody can read is no reason to write down another one.
   if (!words && !linked || said !== undefined && said !== null && said !== "" && !at) return [];
   return [{ kind: isKind(kind) && kind !== "source" ? kind : linked ? "mention" : "note", at: at ?? linked?.at ?? null, text: words, link: linked?.link ?? null, ...(key ? { key } : {}) }];

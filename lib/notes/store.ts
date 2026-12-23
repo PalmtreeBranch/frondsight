@@ -204,12 +204,12 @@ export interface From { id: string }
 /**
  * Stores what a source found, or what FrondSight noticed itself, and says how much of it was new and how much was left out
  * because there was too much. What is there already, was hidden or was deleted stays as it is. `past` is for the first look
- * back, which the limit for a day does not count.
+ * back, which the limit for a day does not count. Of X nothing but the link is stored, whoever hands it in.
  */
 export async function saveFound(site: Site, from: From | null, found: (Found | Omit<Found, "kind"> & { kind: "source" })[], { now = new Date(), past = false } = {}): Promise<{ added: number; left: number }> {
   const rows = new Map<string, Row>();
   for (const one of found.slice(0, 1_000)) {
-    const linked = one.link ? linkOf(one.link, now.getTime()) : null, kept = linked && !linked.named && !(site.privacy_guard && linkIsPersonal(linked)) ? linked : null, text = guarded(line(one.text), site.privacy_guard);
+    const linked = one.link ? linkOf(one.link, now.getTime()) : null, kept = linked && !linked.named && !(site.privacy_guard && linkIsPersonal(linked)) ? linked : null, text = linked?.service.id === "x" ? "" : guarded(line(one.text), site.privacy_guard);
     if (!text && !kept) continue;
     // A clock over there can be wrong, but nothing that was sent has yet to happen.
     const said = one.at && one.at.getUTCFullYear() >= 2000 ? (one.at > now ? now : one.at) : null, key = keyOf({ kind: one.kind, own: one.key, linked: kept, text, at: said });

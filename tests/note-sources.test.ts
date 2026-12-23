@@ -17,7 +17,7 @@ const { searchBluesky, withNumber } = await import("../lib/notes/sources/bluesky
 const { isRefused } = await import("../lib/notes/sources/shape.ts");
 const { addSource, changeSource, connectionOf, domainsOf, findFeed, listSources, previewWords, readWords, removeSource, renewSecret } = await import("../lib/notes/sources.ts");
 const { answerHook } = await import("../lib/notes/hook.ts");
-const { deleteNote, listNotes } = await import("../lib/notes/store.ts");
+const { deleteNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
 const { sign, standardHeaders, standardKey } = await import("../lib/core/signature.ts");
 const { limits } = await import("../lib/ingest/ratelimit.ts");
 
@@ -101,9 +101,10 @@ describe("messages of everybody else", () => {
     expect(fromMessage({ action: "view_created", data: { url: REDDIT } })).toEqual([]);
     expect(fromMessage({ update_id: 5, topic_name: "acme", headline: "Acme is in the news", content: words, created_at: "2026-12-20T09:00:00Z" })).toEqual([{ kind: "mention", at, text: "Acme is in the news", link: null, key: "ayewatch:5", word: "acme" }]);
   });
-  it("of X are nothing but the link, whoever sends them", () => {
-    const X = "https://x.com/someuser/status/463440424141459456";
-    for (const body of [{ platform: "twitter", link: X, content: "Words", datetime: "2026-12-20 09:00:00" }, { action: "mention_created", data: { title: "Words", url: X } }, { text: "Words", link: X }, { kind: "note", text: "Words", link: X }]) expect(fromMessage(body)[0].text, JSON.stringify(body)).toBe("");
+  it("of X are nothing but the link, whoever hands them in", async () => {
+    const link = (n: number) => `https://x.com/someuser/status/46344042414145945${n}`, feed = readFeed(`<rss><item><title>Words</title><link>${link(5)}</link><pubDate>Sun, 20 Dec 2026 09:00:00 GMT</pubDate></item></rss>`, "https://example.org/")!;
+    await saveFound(site, null, [...[{ platform: "twitter", link: link(1), content: "Words", datetime: "2026-12-20 09:00:00" }, { action: "mention_created", data: { title: "Words", url: link(2) } }, { text: "Words", link: link(3) }, { kind: "note", text: "Words", link: link(4) }].flatMap(fromMessage), ...foundIn(feed.entries, "mention")]);
+    expect((await written()).map(([, text, there]) => [text, there]).sort()).toEqual([1, 2, 3, 4, 5].map(n => ["", `https://x.com/i/status/46344042414145945${n}`]));
   });
   it("can be our own form, a form of a tool, many at once, or a link alone", () => {
     expect(fromMessage({ text: "Price up", time: "2026-12-20T09:00:00Z", key: "price-1" })).toEqual([{ kind: "note", at, text: "Price up", link: null, key: "price-1" }]);
@@ -269,6 +270,7 @@ describe("sources", () => {
     for (const [words, text] of [[["jo@example.com"], /never for a person/], [["+46 70 123 45 67"], /never for a person/], [["@someuser"], /never for a person/], [["ab"], /too short/], [["x".repeat(41)], /too long/], [["one", "two", "three", "four"], /room for 3 words/]] as const) expect(() => readWords({ words }), String(words)).toThrow(text);
     expect(() => readWords({ without: Array.from({ length: 21 }, (_, i) => `word${i}`) })).toThrow(/room for 20/);
     await expect(addSource(await makeSite("s2"), "bluesky", {}, person)).rejects.toThrow(/which address/);
+    for (const kind of ["x", "constructor", "", null]) await expect(addSource(site, kind as "github", {}, person), String(kind)).rejects.toThrow("There is no such source.");
   });
   it("of a feed are found behind a page, a project and a channel", async () => {
     hosts["example.org"] = url => (url.pathname === "/feed.xml" ? { body: RSS("Acme &amp; friends") } : { body: `<html><head><link rel="stylesheet" href="/a.css"><link rel='alternate' type='application/rss+xml' href='/feed.xml?a=1&amp;b=2'></head></html>` });
