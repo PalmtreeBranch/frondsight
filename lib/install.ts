@@ -8,7 +8,7 @@ export const EXTRAS: { key: keyof Extras; label: string; description: string }[]
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
   { key: "forms", label: "Sent forms", description: "That a form was sent, never what was written in it." },
-  { key: "payments", label: "Stripe payment links", description: "Ties a payment to the visit it came from." },
+  { key: "payments", label: "Payment links of Stripe and Polar", description: "Ties a payment to the visit it came from." },
   { key: "hash", label: "Addresses with #/", description: "For apps that put the page after a # sign." },
   { key: "local", label: "Visits on localhost", description: "Only while you try it out." },
 ];
@@ -109,7 +109,7 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
     note: "If a caching plugin combines scripts, leave f.js out of it.",
     code: (origin, siteId, extras) => `add_action('wp_head', function () { ?>\n${indent(html(origin, siteId, extras), "  ")}\n<?php });`,
   },
-  { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Send the order from your server, or connect Stripe.", code: html },
+  { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Connect Shopify under Settings, Payments, and the orders come in by themselves.", code: html },
   { key: "webflow", label: "Webflow", file: "Head code", language: "html", where: "In the site settings under Custom code, Head code. Then publish the site.", code: html },
   { key: "framer", label: "Framer", file: "Start of head", language: "html", where: "In the project settings under Custom code, Add script. Put it at the start of the head, let it run once, and publish the site.", code: html },
   { key: "wix", label: "Wix", file: "Custom code", language: "html", where: "In the dashboard under Settings, Custom code. Choose all pages, load it once, and place it in the head.", note: "Wix lets sites with a plan and a domain of their own add code.", code: html },
@@ -147,7 +147,7 @@ ${snippet(origin, siteId, written(attributes(extras)))}
 
 frondsight("identify", { accountId: "<the ${noun} id from our database>", userId: "<the user id>" });
 
-   On sign-out call frondsight("reset").
+   If every user pays for themselves, send the userId alone, here and on the server. On sign-out call frondsight("reset").
 
 3. On the server, copy ${origin}/sdk/frondsight.mjs into the project and make one client. The key comes from the environment, never from code:
 
