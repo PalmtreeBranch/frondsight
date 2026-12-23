@@ -1,0 +1,56 @@
+# Takes out who was visiting, what comes after a question mark, and the id of a customer's customer.
+(nobody) {
+	request>remote_ip delete
+	request>remote_port delete
+	request>client_ip delete
+	request>headers delete
+	request>uri regexp "(\?|/accounts/).*" ""
+	error regexp "\S+->\S+" ""
+}
+
+{
+	servers {
+		# HTTP/3 needs another port, and a browser would try it in vain before it sends a page view.
+		protocols h1 h2
+		# Whoever begins to send something and never ends would fill the memory of the app.
+		timeouts {
+			read_body 10s
+		}
+	}
+	# Visits are not logged. Errors are, but not whose they were. When a request fails, the message can name the address too,
+	# and Caddy cannot change a message. So these have a log of their own, without one.
+	log {
+		exclude http.log.error
+		format filter {
+			import nobody
+		}
+	}
+	log failed {
+		include http.log.error
+		# An error that was answered below counts as less than one.
+		level DEBUG
+		format filter {
+			import nobody
+			wrap json {
+				message_key ""
+			}
+		}
+	}
+}
+
+{$DOMAIN} {
+	# While the app restarts, a request waits here until it is back. A connection that is kept open would lead to the old one.
+	reverse_proxy web:3000 {
+		lb_try_duration 60s
+		# A page view is sent only once. When the app went away in the middle of it, it goes there again. The app counts it once.
+		lb_retry_match method GET
+		lb_retry_match path /api/e
+		request_buffers 64KiB
+		transport http {
+			keepalive off
+		}
+	}
+	handle_errors {
+		respond "This service does not answer right now. Try again in a few minutes."
+	}
+}

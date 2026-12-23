@@ -5,6 +5,7 @@
 .env
 .env.*
 node_modules
+deploy
 docs
 tests
 *.tsbuildinfo
