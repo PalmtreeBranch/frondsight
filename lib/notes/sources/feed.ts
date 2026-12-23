@@ -74,7 +74,11 @@ export function readFeed(body: string, base: string, own = false): { title: stri
 /** What a server says about the version it gave, to ask next time whether there is another one. */
 export interface Version { etag?: string; modified?: string }
 export type Fetched = { feed: { title: string; entries: Entry[] }; version: Version; address: string } | "same";
-const NONE = "There is no feed at this address. It has to be RSS, Atom or JSON Feed.";
+/** What stands at an address in place of a feed. A page often says in its head where its feed is. */
+export class NoFeed extends Error {
+  readonly page: { html: string; address: string };
+  constructor(page: { html: string; address: string }) { super("There is no feed at this address. It has to be RSS, Atom or JSON Feed."); this.page = page; }
+}
 
 /** Reads a feed that somebody named. Every step that it leads on to is looked at like the first one. What went wrong is thrown as a sentence. */
 export async function fetchFeed(address: string, { own = false, version = {}, signal }: { own?: boolean; version?: Version; signal?: AbortSignal } = {}): Promise<Fetched> {
@@ -87,8 +91,8 @@ export async function fetchFeed(address: string, { own = false, version = {}, si
   if ([401, 403].includes(answer.status)) throw new Error(`This address does not let everybody read it (${answer.status}).`);
   if (answer.status === 429) throw new Error("This server asks to be left alone for a while (429).");
   if (!answer.ok) throw new Error(`The server of this feed has a problem of its own right now (${answer.status}).`);
-  const feed = readFeed(answer.text().replace(/^\ufeff/, ""), answer.address, own);
-  if (!feed) throw new Error(NONE);
+  const body = answer.text().replace(/^\ufeff/, ""), feed = readFeed(body, answer.address, own);
+  if (!feed) throw new NoFeed({ html: body, address: answer.address });
   const head = (name: string) => answer.headers.get(name)?.slice(0, 200) || undefined;
   return { feed, address: answer.address, version: { etag: head("etag"), modified: head("last-modified") } };
 }

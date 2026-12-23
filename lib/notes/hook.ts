@@ -4,12 +4,13 @@ import { standardId, standardKey, signedBy } from "../core/signature.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { Limiter, limitKey, limits } from "../ingest/ratelimit.ts";
+import { refusal } from "../usage/meter.ts";
 import { linkOf } from "./links.ts";
 import { heardFrom, holdsSecret, openSource, readKey, type SourceRow } from "./sources.ts";
 import { withNumber } from "./sources/bluesky.ts";
 import { fromGitHub, fromGitLab, type Told, type Wanted } from "./sources/code.ts";
 import { bodyOf, fromMessage } from "./sources/received.ts";
-import { dig, text } from "./sources/shape.ts";
+import { text } from "./sources/shape.ts";
 import { saveFound } from "./store.ts";
 import { line } from "./texts.ts";
 import type { Found } from "./types.ts";
@@ -40,18 +41,18 @@ function isSigned(row: SourceRow, headers: Headers, body: string, key: string | 
   return standardId(headers, body, [standardKey(secret)]) ? { sent: new Date(Number(headers.get("webhook-timestamp")) * 1_000) } : null;
 }
 
-/** What a message says, and the name of the project behind it when it is time to show that. */
+/** What a message says, and the name of the project behind it. */
 function read(row: SourceRow, headers: Headers, raw: string, sent: Date | null): Told {
   const body = bodyOf(raw, headers.get("content-type")), now = new Date(), wanted = row.settings as Wanted;
   if (row.kind === "posts") return { name: "", found: fromMessage(body) };
   if (row.kind === "gitlab") return fromGitLab(body, wanted, sent, now);
   const event = headers.get("x-github-event") ?? headers.get("x-forgejo-event") ?? headers.get("x-gitea-event") ?? "";
-  // A whole organization can have one address for all it does, and then no single project is its name.
-  return event === "ping" ? { name: line(text(body, "repository", "full_name") || text(dig(body, "organization"), "login"), 200), found: [] } : fromGitHub(event, body, wanted, now);
+  return event === "ping" ? { name: line(text(body, "repository", "full_name") || text(body, "organization", "login"), 200), found: [] } : fromGitHub(event, body, wanted, now);
 }
 
 /** Links that hold a name get the number in its place. What nobody can see any more is left out, and `silent` says that Bluesky gave no answer. */
 async function numbered(found: Found[]): Promise<{ found: Found[]; silent: boolean }> {
+  if (!found.some(({ link }) => link && linkOf(link)?.named)) return { found, silent: false };
   let silent = false;
   const end = AbortSignal.timeout(PATIENCE), late = new Promise<null>(resolve => end.addEventListener("abort", () => { silent = true; resolve(null); }, { once: true }));
   let asked = 0;
@@ -81,11 +82,15 @@ export async function answerHook(kind: "github" | "gitlab" | "posts", id: string
   const signed = isSigned(row, request.headers, raw, given.secret);
   if (!signed) { const answer = refused(); if (answer.status === 401) await noted(row); return answer; }
   if (!row.enabled) return json({ notes: 0, skipped: "This source is switched off in FrondSight." });
+  // How full the month is counts events, and a note is none.
+  const no = await refusal(site, "key");
+  if (no && no.reason !== "full") return json({ notes: 0, skipped: no.text });
   if (!few(site)) return json({ notes: 0, skipped: "More messages came in than one site can send." });
-  const told = read(row, request.headers, raw, signed.sent), { found, silent } = await numbered(told.found);
+  // One address can serve every project of an organization. Then the first of them, or the test after a change, gives it its name.
+  const told = read(row, request.headers, raw, signed.sent), { found, silent } = await numbered(told.found), name = row.settings.name && request.headers.get("x-github-event") !== "ping" ? undefined : told.name;
   return through(site, async () => {
     const { added, left } = found.length ? await saveFound(site, row, found) : { added: 0, left: 0 };
-    await heardFrom(row.id, { name: told.name && told.name !== row.settings.name ? told.name : undefined });
+    await heardFrom(row.id, { name });
     if (silent) return json({ notes: added, error: "Bluesky did not answer, so a link to it could not be checked. Send it again later." }, 503, { "retry-after": "300" });
     return json({ notes: added, ...(left ? { skipped: `${left} more would have been too many for one day.` } : {}) });
   });

@@ -12,7 +12,7 @@ import type { By } from "../reports/types.ts";
 import { standingOf, WORKSPACE, type WorkspaceRow } from "../workspace/standing.ts";
 import { searchBluesky } from "./sources/bluesky.ts";
 import type { Wanted } from "./sources/code.ts";
-import { fetchFeed, type Entry, type Version } from "./sources/feed.ts";
+import { fetchFeed, NoFeed, type Entry, type Version } from "./sources/feed.ts";
 import { searchHackerNews } from "./sources/hackernews.ts";
 import { type Hit, isRefused } from "./sources/shape.ts";
 import { holdsWord, isDomain, line } from "./texts.ts";
@@ -33,7 +33,7 @@ export type Settings = Partial<CodeSettings & FeedSettings & WatchSettings>;
 export interface SourceState {
   /** How many notes came in on a day, and how many more there would have been. */ came?: { day: string; n: number; left: number };
   version?: Version; /** How often in a row it went wrong. */ failed?: number;
-  /** What was looked for when it last went well, and since when that is complete. */ since?: string; looked?: string[];
+  /** For every word in lower case when it was last asked for, when that last went well, and what went wrong since. */ words?: Record<string, { asked: string; ok?: string; error?: string }>;
 }
 export interface SourceRow { id: string; site_id: string; kind: SourceKind; settings: Settings; secret_enc: string | null; enabled: boolean; last_at: Date | null; asked_at: Date | null; ok_at: Date | null; error: string | null; state: SourceState; created_at: Date }
 
@@ -151,8 +151,12 @@ export async function changeSource(site: Site, id: string, input: Settings & { e
   if (kind === "hackernews" || kind === "bluesky") settings = readWords({ words: input.words ?? row.settings.words, without: input.without ?? row.settings.without });
   if (kind === "feed" && input.as) settings = { ...settings, as: input.as === "release" ? "release" : "mention" };
   await sql("update frondsight.note_sources set settings = $3, secret_enc = $4, enabled = $5 where site_id = $1 and id = $2", [site.id, id, JSON.stringify(settings), secret, input.enabled ?? row.enabled]);
+  if (kind === "hackernews" || kind === "bluesky") await forgetWords(site, id, wordsOf(site, kind, settings));
   return viewOf(await mine(site, id));
 }
+/** What is remembered of words that nobody looks for any more goes, and with it what went wrong with them. */
+const forgetWords = (site: Site, id: string, words: string[]) => sql(`update frondsight.note_sources s set state = s.state || jsonb_build_object('words', w.words), error = (select one.value->>'error' from jsonb_each(w.words) one where one.value ? 'error' limit 1)
+  from (select n.id, coalesce((select jsonb_object_agg(one.key, one.value) from jsonb_each(n.state->'words') one where one.key = any($3)), '{}') as words from frondsight.note_sources n where n.site_id = $1 and n.id = $2 and n.state ? 'words') w where s.id = w.id`, [site.id, id, words.map(word => word.toLowerCase())]);
 /** A new secret in place of one that got out. From then on nothing that was sent with the old one is taken. */
 export async function renewSecret(site: Site, id: string): Promise<{ address: string; secret: string | null }> {
   const row = await mine(site, id);
@@ -199,8 +203,8 @@ export async function findFeed(site: Site, address: unknown, own = false): Promi
   slowly(site);
   const typed = typeof address === "string" ? address.trim() : "", given = knownFeed(/^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`);
   try { readAddress(given); } catch (error) { throw typed ? error : new Error("Paste the address of a feed, or of a page that has one."); }
-  let page = "";
-  try { return await feedAt(given, own); } catch (error) { page = (error as { page?: string }).page ?? ""; const inside = page && feedIn(page, given); if (!inside || inside === given) throw error; return feedAt(inside, own); }
+  try { return await feedAt(given, own); }
+  catch (error) { const inside = error instanceof NoFeed && feedIn(error.page.html, error.page.address); if (!inside) throw error; return feedAt(inside, own); }
 }
 async function feedAt(address: string, own: boolean) {
   const answer = await fetchFeed(address, { own });

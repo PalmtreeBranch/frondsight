@@ -1,4 +1,6 @@
+import { Busy } from "../../core/gate.ts";
 import { callOut, OutsideProblem } from "../../core/outside.ts";
+import { Limiter } from "../../ingest/ratelimit.ts";
 import { isOnHost } from "../links.ts";
 import { decode, holdsWord, instant, isDomain, plain } from "../texts.ts";
 import { dig, list, Refused, text, type Hit, type Look } from "./shape.ts";
@@ -8,6 +10,9 @@ import { dig, list, Refused, text, type Hit, type Look } from "./shape.ts";
  * people are not asked for. The pages themselves are never read: their terms forbid that.
  */
 const SEARCH = "https://hn.algolia.com/api/v1/search_by_date", ITEM = "https://hacker-news.firebaseio.com/v0/item/";
+const holder = globalThis as unknown as { __frondsightHackerNews?: Limiter };
+/** 8,000 an hour for the whole install, whoever wants to know, so there is always something left below what is allowed. */
+const few = () => (holder.__frondsightHackerNews ??= new Limiter(125, 500, 1)).allow("all");
 export const itemLink = (id: string) => `https://news.ycombinator.com/item?id=${id}`;
 
 /** The newest hundred stories and comments with this word, or with a link to this domain. The search looks for words and not for hosts, so every hit is looked at again here. */
@@ -16,6 +21,7 @@ export async function searchHackerNews(word: string, { since, signal }: { since?
     query: `"${word}"`, tags: "(story,comment)", restrictSearchableAttributes: `url,story_text,comment_text${domain ? "" : ",title"}`, typoTolerance: "false", hitsPerPage: "100",
     ...(since ? { numericFilters: `created_at_i>${Math.floor(since.getTime() / 1000)}` } : {}), attributesToRetrieve: "title,url,story_text,comment_text,created_at", attributesToHighlight: "none",
   });
+  if (!few()) throw new Busy("Hacker News is asked as often as it allows right now. Try again in a minute.");
   const answer = await callOut(`${SEARCH}?${params}`, { ours: true, hosts: ["hn.algolia.com"], most: 3_000_000, timeout: 10_000, signal });
   if ([401, 403, 404, 410, 429].includes(answer.status)) throw new Refused(`The search of Hacker News no longer answers us (${answer.status}).`);
   if (answer.status === 400) throw new Error("Hacker News cannot search for this.");

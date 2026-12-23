@@ -5,7 +5,7 @@ import { count, several } from "../format.ts";
 import { looksPersonal } from "../ingest/privacy.ts";
 import type { By } from "../reports/types.ts";
 import type { Viewer } from "../share/view.ts";
-import { linkIsPersonal, linkOf, SERVICES, serviceOf, titleOf, type Linked } from "./links.ts";
+import { linkIsPersonal, linkOf, serviceAt, SERVICES, serviceOf, titleOf, type Linked } from "./links.ts";
 import { withNumber } from "./sources/bluesky.ts";
 import { guarded, instant, line } from "./texts.ts";
 import { isKind, KINDS, TEXT, type Found, type MadeBy, type Note, type NoteKind, type SourceKind } from "./types.ts";
@@ -180,17 +180,24 @@ export async function changeNote(site: Site, id: number, input: Omit<NoteInput, 
 /** Takes a note out of every chart, for good or until somebody shows it again. What came in by itself does not come in again. */
 export const hideNote = async (site: Site, id: number, hidden = true) => (await sql(`update frondsight.notes n set hidden = $3 where n.site_id = $1 and n.id = $2 and not (${GONE}) returning n.id`, [site.id, id, hidden])).length > 0;
 
+const EMPTY = "hidden = true, body = '', link = null, word = null, link_id = null, member_id = null, day = (now() at time zone 'UTC')::date, at = null";
 /** Deletes a note with its words and its link. Of one that could come in again only its key stays. */
 export async function deleteNote(site: Site, id: number): Promise<boolean> {
   return tx(async db => {
     await inTurn(db, site.id);
-    const { rowCount } = await db.query(`update frondsight.notes n set hidden = true, body = '', link = null, word = null, link_id = null, member_id = null, day = (now() at time zone 'UTC')::date, at = null
-      where n.site_id = $1 and n.id = $2 and n.key is not null and not (${GONE})`, [site.id, id]);
+    const { rowCount } = await db.query(`update frondsight.notes n set ${EMPTY} where n.site_id = $1 and n.id = $2 and n.key is not null and not (${GONE})`, [site.id, id]);
     // Keys are small, but nothing grows without an end.
     if (rowCount) await db.query(`delete from frondsight.notes where id in (select n.id from frondsight.notes n where n.site_id = $1 and ${GONE} order by n.created_at desc, n.id desc offset $2)`, [site.id, PER_SITE]);
     return !!rowCount || !!(await db.query("delete from frondsight.notes n where n.site_id = $1 and n.id = $2 and n.key is null", [site.id, id])).rowCount;
   });
 }
+
+/**
+ * A post is gone, so nothing leads there any more, on no site. What a source had found goes with it, and so does the note of
+ * somebody here who had only pasted the link. What they wrote about it themselves stays theirs. Says how many notes went.
+ */
+export const forgetPost = async (link: string) => (await sql<{ gone: boolean }>(`with had as (update frondsight.notes n set link = null, link_id = null where n.link collate "C" = $1 and n.made_by not in ('source', 'self') and n.body <> '' returning false as gone),
+    went as (update frondsight.notes n set ${EMPTY} where n.link collate "C" = $1 and (n.made_by in ('source', 'self') or n.body = '') returning true as gone) select gone from had union all select gone from went`, [link])).filter(({ gone }) => gone).length;
 
 /** A source of notes, as far as this file has to know it. */
 export interface From { id: string }
@@ -206,7 +213,7 @@ export async function saveFound(site: Site, from: From | null, found: (Found | O
     if (!text && !kept) continue;
     // A clock over there can be wrong, but nothing that was sent has yet to happen.
     const said = one.at && one.at.getUTCFullYear() >= 2000 ? (one.at > now ? now : one.at) : null, key = keyOf({ kind: one.kind, own: one.key, linked: kept, text, at: said });
-    rows.set(key ?? `${one.kind}|${text}|${kept?.link}`, { key, kind: one.kind, body: text, link: kept?.link ?? null, word: one.word ? line(one.word, 60) : null, at: said ?? now });
+    rows.set(key ?? `${one.kind}|${text}|${kept?.link}`, { key, kind: one.kind, body: text, link: kept?.link ?? null, word: one.word ? guarded(line(one.word, 60), site.privacy_guard) || null : null, at: said ?? now });
   }
   if (!rows.size) return { added: 0, left: 0 };
   return tx(async db => {
@@ -236,7 +243,7 @@ const read = (zone: string, workspace: string) => `n.id, n.kind, coalesce(n.day,
 function noteOf(row: Row, viewer: Pick<Viewer, "kind">): Note {
   const link = row.link as string | null, member = viewer.kind === "member";
   return {
-    id: row.id, kind: row.kind, day: row.day, at: row.at?.toISOString() ?? null, text: row.body, link, service: serviceOf(link)?.label ?? null, title: titleOf({ kind: row.kind, text: row.body, link }),
+    id: row.id, kind: row.kind, day: row.day, at: row.at?.toISOString() ?? null, text: row.body, link, service: (serviceOf(link) ?? (row.kind === "source" && row.word ? serviceAt(row.word) : null))?.label ?? null, title: titleOf({ kind: row.kind, text: row.body, link }),
     by: row.made_by, author: member ? row.author : null, source: row.source as SourceKind | null, word: viewer.kind === "share" ? null : row.word, hidden: row.hidden, linkId: viewer.kind === "share" ? null : row.link_id, created: row.created_at.toISOString(),
   };
 }
@@ -258,7 +265,7 @@ export async function listNotes(site: Site, search: NoteSearch, viewer: Viewer):
   if (search.kinds) where.push(`n.kind = any(${params.add(search.kinds.filter(isKind))})`);
   if (search.text?.trim()) { const words = params.add(search.text.slice(0, 200).trim().toLowerCase()); where.push(`(position(${words} in lower(n.body)) > 0 or position(${words} in lower(coalesce(n.link, ''))) > 0 or position(${words} in lower(coalesce(n.word, ''))) > 0)`); }
   if (search.service) {
-    const known = Object.hasOwn(SERVICES, search.service) ? SERVICES[search.service as keyof typeof SERVICES] : null, hosts = params.add(known?.hosts ?? [search.service.toLowerCase()]), host = "split_part(split_part(coalesce(n.link, ''), '/', 3), ':', 1)";
+    const known = Object.hasOwn(SERVICES, search.service) ? SERVICES[search.service as keyof typeof SERVICES] : null, hosts = params.add(known?.hosts ?? [search.service.toLowerCase()]), host = "case when n.kind = 'source' then n.word else split_part(split_part(coalesce(n.link, ''), '/', 3), ':', 1) end";
     where.push(`(exists (select 1 from unnest(${hosts}::text[]) one where ${host} = one or right(${host}, length(one) + 1) = '.' || one)${known?.id === "mastodon" ? ` or n.link ~ ${params.add(MASTODON)}` : ""})`);
   }
   if (search.sourceId) where.push(isUuid(search.sourceId) ? `n.source_id = ${params.add(search.sourceId)}` : "false");

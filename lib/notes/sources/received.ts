@@ -5,20 +5,24 @@ import { dig, list, text } from "./shape.ts";
 
 /**
  * The one address that takes everything else: our own form, a link alone from an automation, and the alert services, which are
- * known by their shape. What others wrote comes along with a link and a headline at most. Their words are asked for when
- * somebody opens the box, and of X there is nothing but the link.
+ * known by their shape. What others wrote comes along with a link, a headline at most, and the word that was looked for. Their
+ * own words are asked for when somebody opens the box, and of X there is nothing but the link.
  */
-const mention = (at: unknown, title: unknown, link: string): Found[] => (linkOf(link) ? [{ kind: "mention", at: instant(at), text: isX(link) ? "" : line(title, 200), link }] : []);
 const isX = (link: string | null) => !!link && linkOf(link)?.service.id === "x";
+const mention = ({ at, title, link, word }: { at: unknown; title?: unknown; link: string; word: string }): Found[] => (linkOf(link) ? [{ kind: "mention", at: instant(at), text: isX(link) ? "" : line(title, 200), link, ...(word ? { word: line(word, 60) } : {}) }] : []);
 
 /** Null for a message that is not from one of them. */
 function alert(body: unknown): Found[] | null {
-  if (typeof dig(body, "action") === "string" && dig(body, "data")) return dig(body, "action") === "mention_created" ? mention(dig(body, "data", "timestamp"), dig(body, "data", "title"), text(body, "data", "url")) : []; // Octolens
-  if (typeof dig(body, "item_url") === "string") return mention(dig(body, "timestamp"), dig(body, "title"), text(body, "item_url")); // Syften
-  if (typeof dig(body, "platform") === "string" && typeof dig(body, "link") === "string") return mention(dig(body, "datetime"), "", text(body, "link")); // KWatch
-  if (typeof dig(body, "content_html") === "string") return mention(dig(body, "date_published"), dig(body, "title"), text(body, "url")); // F5Bot
-  const id = text(body, "update_id"), headline = line(text(body, "headline") || text(body, "content"), 200);
-  return id ? (headline ? [{ kind: "mention", at: instant(dig(body, "created_at")), text: headline, link: null, key: `ayewatch:${id}` }] : []) : null; // AyeWatch
+  const read = (name: string) => text(body, name);
+  if (typeof dig(body, "action") === "string" && dig(body, "data")) { const data = dig(body, "data"); return dig(body, "action") === "mention_created" ? mention({ at: dig(data, "timestamp"), title: dig(data, "title"), link: text(data, "url"), word: text(data, "keyword") }) : []; } // Octolens
+  if (typeof dig(body, "item_url") === "string") return mention({ at: dig(body, "timestamp"), title: dig(body, "title"), link: read("item_url"), word: read("filter") }); // Syften
+  if (typeof dig(body, "platform") === "string" && typeof dig(body, "link") === "string") return mention({ at: dig(body, "datetime"), link: read("link"), word: read("query").replace(/^keywords?: */i, "") }); // KWatch
+  if (typeof dig(body, "content_html") === "string") { // F5Bot, which writes the word and the service in front of the headline
+    const front = `${list(body, "tags").join(" - ")} - `, title = read("title");
+    return mention({ at: dig(body, "date_published"), title: title.startsWith(front) ? title.slice(front.length) : title, link: read("url"), word: text(body, "tags", 0) });
+  }
+  const id = read("update_id"), headline = line(read("headline") || read("content"), 200), topic = line(read("topic_name"), 60);
+  return id ? (headline ? [{ kind: "mention", at: instant(dig(body, "created_at")), text: headline, link: null, key: `ayewatch:${id}`, ...(topic ? { word: topic } : {}) }] : []) : null; // AyeWatch
 }
 
 const KEY = 128;
