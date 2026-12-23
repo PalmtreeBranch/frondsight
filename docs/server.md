@@ -81,7 +81,7 @@ An account is whatever pays you, such as a company, and a user is one person in 
 
 When your server or your database names an account for a user, people do share accounts. What that user did and paid before moves into the account they are in, and from then on a user alone makes no account any more. A page cannot decide this, because anybody can write anything there. **Settings → Site** says which of the two holds, and an admin can settle it. When it changes to users, those who are here already become accounts within minutes, with what they did and the day of their signup.
 
-The names `account_id` and `user_id` work as well, and a number is as good as a text. An email address is refused as an id. No id of your own to give? Make one on your server: `hmac_sha256(a secret of yours, the address in small letters)`.
+The names `account_id` and `user_id` work as well, and a number is as good as a text. An email address, a phone number or an IP address is refused as an id. No id of your own to give? Make one on your server: `hmac_sha256(a secret of yours, the email address in small letters)`.
 
 ### On a service
 
