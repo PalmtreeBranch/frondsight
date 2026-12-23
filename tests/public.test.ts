@@ -53,7 +53,7 @@ describe("an install that somebody runs for themselves", () => {
   it("has no public page, whatever else is set", async () => {
     service({ HOSTED: undefined });
     const missing = /NEXT_HTTP_ERROR_FALLBACK;404/;
-    expect(() => PublicLayout({ children: null })).toThrow(missing); expect(() => Pricing()).toThrow(missing);
+    expect(() => Pricing()).toThrow(missing); for (const name of TEXTS) await expect(show(`/${name}`), name).rejects.toThrow(missing);
     await expect(robots()).rejects.toThrow(missing); await expect(sitemap()).rejects.toThrow(missing);
     expect(generateMetadata()).toEqual({});
   });
@@ -70,9 +70,11 @@ describe("what search engines see of a service", () => {
     service();
     const said = (path: string) => proxy(new NextRequest(`https://stats.example.com${path}`)).headers.get("x-robots-tag");
     for (const path of PUBLIC_PAGES) { expect(said(path), path).toBe("all"); expect(said(`${path}?utm_source=news`), path).toBe("all"); }
-    for (const path of ["/login", "/signup", "/account", "/demo-ab12", "/demo-ab12/pricing", "/pricing/", "/pricing/x", "/Pricing", "/terms.txt", "//pricing", "/robots.txt"]) expect(said(path), path).toBeNull();
+    for (const path of ["/login", "/signup", "/account", "/demo-ab12", "/demo-ab12/pricing", "/pricing/", "/pricing/x", "/Pricing", "/terms.txt", "//pricing", "/robots.txt", "/docs/search", "/docs/tracking.md", "/docs/a/b/c", "/docs/", "/docs//x", "/news/feed.xml", "/news/next"]) expect(said(path), path).toBeNull();
     expect(await robots()).toEqual({ rules: { userAgent: "*", allow: "/" }, sitemap: "https://stats.example.com/sitemap.xml" });
-    expect(await sitemap()).toEqual(["/", "/pricing", "/terms", "/privacy", "/dpa"].map(path => ({ url: `https://stats.example.com${path}` })));
+    // The documentation and the versions stand in it one by one. Every page in the list may be listed, and none stands there twice.
+    const listed = (await sitemap()).map(({ url }) => { expect(url).toMatch(/^https:\/\/stats\.example\.com\//); return url.slice("https://stats.example.com".length); });
+    expect(listed.slice(0, PUBLIC_PAGES.length)).toEqual(PUBLIC_PAGES); expect(new Set(listed).size).toBe(listed.length); expect(listed).toEqual(expect.arrayContaining(["/docs/tracking", "/docs/install/next", "/news/0.2.0"])); for (const path of listed) expect(said(path), path).toBe("all");
   });
   it("is nothing at all while strangers cannot sign up", async () => {
     // Each of them leaves the pages whole, but not one that somebody should find.
