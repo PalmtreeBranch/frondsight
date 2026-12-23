@@ -245,6 +245,9 @@ describe("a message about a site", () => {
       expect(Buffer.byteLength(whole), letter).toBeLessThanOrEqual(2_600);
       expect(JSON.parse(whole).notification.body.length).toBeGreaterThan(20);
     }
+    const [one, other] = ["a", "b"].map(end => pushText({ ...words, tag: `${"t".repeat(5_000)}${end}` }));
+    expect([Buffer.byteLength(one) <= 2_600, JSON.parse(one).notification.tag === JSON.parse(other).notification.tag]).toEqual([true, false]);
+    const started = performance.now(); expect(text({ title: "x.".repeat(2_000_000), body: "y ".repeat(2_000_000) })).toMatchObject({ title: `${"x.".repeat(49)}x…` }); expect(performance.now() - started).toBeLessThan(200);
     // Half of a letter that takes two places would make the whole message unreadable.
     expect(text({ title: "\u{1f600}\ud83d" }).title).toBe("\u{1f600}\ufffd");
   });

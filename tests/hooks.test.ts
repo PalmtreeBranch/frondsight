@@ -76,6 +76,15 @@ describe("one message in each chat", () => {
       if (one.lines.length) { const { links, text } = channel.seen[0]; expect(text).toContain(`${300 - links.length} more did not fit here.`); expect(links).toEqual(lines.slice(0, links.length).map(line => line.url)); }
     }
   });
+  it("is not held up by a name of any length", async () => {
+    const huge = "x.@\u{1f600}".repeat(500_000), one = note({ subject: huge, intro: huge, footer: huge, lines: [{ text: huge, url: `${HOME}/${"x".repeat(5_000)}` }, { text: "" }, { text: "the next one" }], link: { label: huge, url: HOME } }), started = performance.now();
+    for (const channel of [chats.slack(), chats.discord(), chats.teams()]) { expect(await sendChat(channel.url, one)).toMatchObject({ state: "sent" }); expect([channel.came.length, channel.seen[0].text.isWellFormed(), channel.seen[0].links]).toEqual([1, true, [HOME]]); }
+    const body = ownBody({ type: "a.b", at: new Date(), site: { id: "s1", name: "x" } }, one), { shortened, message } = JSON.parse(body).data;
+    expect([Buffer.byteLength(body) <= 20_000, shortened, message.lines.length, message.lines[0].url, message.lines[1]?.text]).toEqual([true, undefined, 2, undefined, "the next one"]);
+    // Letters of two halves, none of them cut in the middle.
+    expect(JSON.parse(ownBody({ type: "a.b", at: new Date(), site: { id: "s1", name: "x" } }, note({ subject: "\u{1f600}".repeat(201) }))).data.message.subject).toBe(`${"\u{1f600}".repeat(199)}…`);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
   it("goes also when there is hardly anything to say", async () => {
     for (const channel of [chats.slack(), chats.discord(), chats.teams()]) for (const one of [{ subject: "", intro: "", lines: [] }, { subject: "Only this", intro: "", lines: [{ text: "" }], body: [] }]) expect(await sendChat(channel.url, one)).toMatchObject({ state: "sent" });
   });
@@ -164,7 +173,8 @@ describe("a program of the customer's own", () => {
   });
   it("gets at most 20 kB", () => {
     const happened = { type: "a.b", at: new Date(), site: { id: "s1", name: "x" } }, lines = Array.from({ length: 900 }, (_, i) => ({ text: `${i} ${"ä".repeat(60)}`, url: HOME }));
-    for (const body of [ownBody(happened, note({ lines })), ownBody({ ...happened, about: { big: "x".repeat(30_000) } }, note({ lines }))]) { expect(Buffer.byteLength(body)).toBeLessThanOrEqual(20_000); expect(JSON.parse(body).data.message.lines.length).toBeGreaterThan(10); }
+    for (const body of [ownBody(happened, note({ lines })), ownBody({ ...happened, about: { big: "x".repeat(30_000) } }, note({ lines }))]) { expect(Buffer.byteLength(body)).toBeLessThanOrEqual(20_000); expect(JSON.parse(body).data.message.lines.length).toBeGreaterThan(10); expect(JSON.parse(body).data.shortened).toBe(true); }
+    expect(JSON.parse(ownBody(happened, note({ lines: lines.slice(0, 5) }))).data).toMatchObject({ message: { lines: lines.slice(0, 5) } }); expect(ownBody(happened, note({ lines: lines.slice(0, 5) }))).not.toContain("shortened");
     expect(JSON.parse(ownBody({ ...happened, about: { big: "x".repeat(30_000) } })).data).toEqual({ shortened: true, site: { id: "s1", name: "x" } });
   });
   it("is told in short what came back, and is asked again while it could still work", async () => {

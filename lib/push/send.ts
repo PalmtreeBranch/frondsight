@@ -53,13 +53,15 @@ export interface Words {
 }
 /** Firefox on a phone takes no more than this. */
 const ROOM = 2_600;
-const cut = (text: string, most: number) => { const letters = [...text.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").toWellFormed().trim()]; return letters.length > most ? `${letters.slice(0, most - 1).join("").trimEnd()}…` : letters.join(""); };
+const cut = (text: string, most: number) => { const letters = [...text.slice(0, 4 * most).replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").toWellFormed().trim()]; return letters.length > most ? `${letters.slice(0, most - 1).join("").trimEnd()}…` : letters.join(""); };
 /** The text of a message, in the form that iPhones, Macs and Firefox show by themselves. Everywhere else public/sw.js shows it. */
 export function pushText({ title, body = "", path, tag, again }: Words): string {
   const home = publicUrl() || "http://localhost:3000", to = URL.parse(path, home);
   // An address of somebody else would open under our name, and a very long one leaves no room for words.
   const navigate = to && to.origin === new URL(home).origin && to.href.length <= 1_000 ? to.href : `${home}/`;
-  const write = (letters: number) => JSON.stringify({ web_push: 8030, notification: { title: cut(title, 100) || "FrondSight", body: cut(body, letters), navigate, tag, icon: `${home}/icon-192.png`, ...(again ? { renotify: true } : {}) } });
+  // Two long ones that begin alike are still two.
+  const mark = tag && tag.length > 64 ? hmac(tag, "push topic") : tag;
+  const write = (letters: number) => JSON.stringify({ web_push: 8030, notification: { title: cut(title, 100) || "FrondSight", body: cut(body, letters), navigate, tag: mark, icon: `${home}/icon-192.png`, ...(again ? { renotify: true } : {}) } });
   for (let letters = 300; ; letters -= 50) { const text = write(letters); if (letters <= 50 || Buffer.byteLength(text) <= ROOM) return text; }
 }
 

@@ -20,17 +20,25 @@ function cut(parts: Part[], letters: number): Part[] {
   }
   return kept;
 }
+const short = (text: string, most: number) => { const letters = [...text.slice(0, 2 * most)]; return letters.length > most || text.length > 2 * most ? `${letters.slice(0, most - 1).join("").trimEnd()}…` : text; };
+const reachable = (url: string | undefined) => (url && url.length <= 2_000 ? url : undefined);
+/** A name from outside can have any length, so each text is cut once, before anything is written and measured. */
+const bounded = (note: Note): Note => ({
+  ...note, subject: short(note.subject, 200), intro: short(note.intro, 4_000), body: note.body && cut(note.body, 4_000), footer: note.footer && short(note.footer, 1_000), link: note.link && reachable(note.link.url) ? { label: short(note.link.label, 100), url: note.link.url } : undefined,
+  lines: note.lines.filter(line => line.text).map(line => ({ text: short(line.text, 1_000), url: reachable(line.url) })),
+});
 interface Laid { subject: Part[]; head: Part[]; list: Part[]; foot: Part[][] }
 function lay(note: Note, most: number, letters: number): Laid {
   const left = note.lines.length - most;
   return {
-    subject: [said(note.subject || "FrondSight")], head: cut(note.body ?? (note.intro ? [said(note.intro)] : []), letters), list: note.lines.slice(0, most).filter(line => line.text).map(line => said(line.text, line.url)),
+    subject: [said(note.subject || "FrondSight")], head: cut(note.body ?? (note.intro ? [said(note.intro)] : []), letters), list: note.lines.slice(0, most).map(line => said(line.text, line.url)),
     foot: [...(left > 0 ? [[said(`${left} more did not fit here.`)]] : []), ...(note.footer ? [[said(note.footer)]] : []), ...(note.link ? [[{ text: note.link.label, url: note.link.url }]] : [])],
   };
 }
 /** Writes a message so that it fits. First whole lines go from the end of the list, then the end of the text. */
-function fit<T>(note: Note, write: (laid: Laid) => T, size: (written: T) => number, most: number): T {
-  for (let lines = note.lines.length, letters = 4_000; ;) {
+function fit<T>(whole: Note, write: (laid: Laid) => T, size: (written: T) => number, most: number): T {
+  const note = bounded(whole);
+  for (let lines = Math.min(200, note.lines.length), letters = 4_000; ;) {
     const written = write(lay(note, lines, letters));
     if (size(written) <= most || letters < 50) return written;
     if (lines) lines = Math.floor(lines * .8); else letters = Math.floor(letters * .8);
@@ -47,7 +55,7 @@ const slackText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&
  */
 export function slackBody(note: Note) {
   const section = (elements: object[]) => ({ type: "rich_text_section", elements });
-  const text = slackText(asJson([...lay(note, 0, 200).subject]).slice(0, 200));
+  const text = slackText(short(note.subject || "FrondSight", 200));
   return fit(note, ({ subject, head, list, foot }) => ({
     text, mrkdwn: false, parse: "none", unfurl_links: false, unfurl_media: false,
     blocks: [{ type: "rich_text", elements: [section(asSlack(subject, true)), ...(head.length ? [section(asSlack(head))] : []), ...(list.length ? [{ type: "rich_text_list", style: "bullet", elements: list.map(line => section(asSlack([line]))) }] : []), ...foot.map(line => section(asSlack(line)))] }],
@@ -80,10 +88,11 @@ export function teamsBody(note: Note) {
 
 /** What another program gets, by the rules of Standard Webhooks: what happened, when, and everything about it. */
 export interface Happening { /** Such as `alert.payment`. */ type: string; at: Date; site: { id: string; name: string }; /** What is known, by its names: the account, the amount, the plan. */ about?: Record<string, unknown> }
-export function ownBody({ type, at, site, about }: Happening, note?: Note): string {
+export function ownBody({ type, at, site, about }: Happening, given?: Note): string {
+  const note = given && bounded(given);
   const write = (known?: Record<string, unknown>) => fit(note ?? { subject: "", intro: "", lines: [] }, laid => JSON.stringify({
     type, timestamp: at.toISOString(),
-    data: { ...known, site: { id: site.id, name: site.name }, ...(note ? { message: { subject: note.subject, text: asJson(laid.head), lines: note.lines.slice(0, laid.list.length).map(({ text, url }) => ({ text, ...(url ? { url } : {}) })), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { url: note.link.url } : {}) } } : {}) },
+    data: { ...known, ...(note && laid.list.length < note.lines.length ? { shortened: true } : {}), site: { id: site.id, name: site.name }, ...(note ? { message: { subject: note.subject, text: asJson(laid.head), lines: laid.list.map(({ text, url }) => ({ text, ...(url ? { url } : {}) })), ...(note.footer ? { footer: note.footer } : {}), ...(note.link ? { url: note.link.url } : {}) } } : {}) },
   }), body => Buffer.byteLength(body), 20_000);
   const whole = write(about);
   return Buffer.byteLength(whole) <= 20_000 ? whole : write({ shortened: true });
