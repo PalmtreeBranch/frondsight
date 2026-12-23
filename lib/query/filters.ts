@@ -289,6 +289,8 @@ const FOUND = Symbol("whom the filters name");
 type Found = Map<string, string[]>;
 export const askedOf = ({ name, values }: Pick<FilterTest, "name" | "values">) => JSON.stringify([name, ...values]);
 export const withFound = (filters: Filters, found: Found): Filters => Object.defineProperty({ ...filters }, FOUND, { value: found });
+/** The same filters without one of them. What was looked up about the others stays. */
+export function without(filters: Filters, name: FilterName): Filters { const { [name]: _, ...rest } = filters, found = (filters as { [FOUND]?: Found })[FOUND]; return found ? withFound(rest, found) : rest; }
 /** Whether a person passes a filter about people. `person` is an expression such as `personSql("s")`. */
 function personPasses(params: Params, site: SiteParam, filters: Filters, item: FilterTest, person: string): string {
   const keys = (filters as { [FOUND]?: Found })[FOUND]?.get(askedOf(item)), others = othersThan(item);
