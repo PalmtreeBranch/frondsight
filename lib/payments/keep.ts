@@ -21,6 +21,7 @@ import { countSubscriptions } from "../money/counted.ts";
 import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
+import { goneAmong } from "../ingest/erase.ts";
 import { askAgain, chargedFor, claimed, holdStripe, numbersIn, type Charged, type Row } from "./charge.ts";
 import { freshCheckout } from "./checkouts.ts";
 import { customerOf, keyOf, round, whoIs } from "./common.ts";
@@ -139,7 +140,12 @@ class Keeper {
     await this.byKey([...keys, ...this.out, ...refunds.map(refund => this.key(refund.id)), ...disputes.map(dispute => this.disputed(dispute)), ...[...this.starts.keys()].map(order => this.key(order))]);
     // A refund can have been here before its payment.
     await this.by("payment", [...keys, ...this.out]);
-    for (const key of this.out) if (this.sure && this.lines.has(key)) for (const line of [this.lines.get(key)!, ...this.backOf(key)]) this.drop(line.key);
+    for (const key of this.out) if (this.sure && this.lines.has(key)) {
+      const line = this.lines.get(key)!;
+      // A person chose that this product of the shop does not count. The money is one of the payments at Stripe again, and those are read there.
+      if (line.props.charge && this.provider !== "dodo") this.missing = true;
+      for (const { key: gone } of [line, ...this.backOf(key)]) this.drop(gone);
+    }
     for (const payment of payments) await this.pay(payment);
     for (const refund of refunds) this.giveBack(refund);
     for (const dispute of disputes) this.takeBack(dispute);
@@ -200,13 +206,14 @@ class Keeper {
     const mine = payments.filter(({ stripe }) => stripe).sort((a, b) => a.at.getTime() - b.at.getTime());
     if (!mine.length) return [];
     await this.byKey(mine.map(({ id }) => this.key(id)));
-    const others = await claimed(this.db, this.site.id, unique(mine.flatMap(({ stripe }) => stripe!.ids)));
+    const others = await claimed(this.db, this.site.id, unique(mine.flatMap(({ stripe }) => stripe!.ids))), gone = await goneAmong(this.db, this.site.id, { payment: mine.map(({ id }) => this.key(id)) });
     this.charged = await chargedFor(this.db, this.site.id, mine.map(({ id, at, amount, currency, stripe }) => {
       const key = this.key(id), { charge, guess } = this.lines.get(key)?.props ?? {}, told = numbersIn(...stripe!.ids.filter(number => (others.get(number) ?? key) === key)), wrong = !!guess && !!told[0]?.startsWith("pi_") && told[0] !== charge;
       for (const number of told) others.set(number, key);
       // It was taken for the money of another sale, and now the shop says which one it is. That other one is only at Stripe any more.
       if (wrong) this.missing = true;
-      return { key, ids: numbersIn(...told, wrong ? null : charge), at: [at, ...(stripe!.held ? [stripe!.held] : [])], amount: round(amount), currency };
+      // One that was erased or ignored takes nothing with it but its own money.
+      return { key, ids: numbersIn(...told, wrong ? null : charge), at, held: stripe!.held, amount: round(amount), currency, sure: gone("payment", key) };
     }));
     for (const { id, stripe } of mine) { const charged = this.charged.get(this.key(id))!, before = this.lines.get(this.key(id))?.props; if (before?.guess && before.charge === charged.id && !stripe!.ids.includes(charged.id)) charged.guess = true; }
     return mine.flatMap(({ id }) => this.charged.get(this.key(id))!.rows.flatMap((row): Dispute[] => (row.props.dispute ? [{ id: row.key.slice(3), at: row.at, amount: -row.amount, currency: row.currency, payment: id, customer: null, state: "lost", test: false }] : [])));
@@ -304,7 +311,7 @@ class Keeper {
     if (!owner || this.owners.gone("payment", key)) {
       kept.gone++; this.out.add(key);
       // Nor does it come back as the payment that it was at Stripe.
-      if (charged) { await leaveOut(this.db, this.site.id, unique([...numbersIn(...payment.stripe!.ids, charged.id), ...charged.rows.map(row => row.props.payment as string)]).map(id => `st:${id}`)); for (const row of charged.rows) this.drop(row.key); }
+      if (charged && !charged.guess) { await leaveOut(this.db, this.site.id, unique([...numbersIn(...payment.stripe!.ids, charged.id), ...charged.rows.map(row => row.props.payment as string)]).map(id => `st:${id}`)); for (const row of charged.rows) this.drop(row.key); }
       return;
     }
     const turned = !!charged?.rows.length && await this.takeOver(payment, charged), line = this.lines.get(key);
@@ -327,12 +334,13 @@ class Keeper {
   }
 
   /** What Stripe told of a payment makes way for the order. The money itself turns into it: whoever was told of it is not told again, and it needs no more room. */
-  private async takeOver(payment: Payment, { rows }: Charged): Promise<boolean> {
+  private async takeOver(payment: Payment, { rows, guess }: Charged): Promise<boolean> {
     const key = this.key(payment.id), money = this.lines.has(key) ? undefined : rows.find(row => row.name !== "refund");
     for (const row of rows) if (row !== money) this.drop(row.key);
     if (!money) return false;
-    await this.db.query("update frondsight.events set dedupe_key = $3, source = $4 where site_id = $1 and id = $2", [this.site.id, money.id, key, this.provider]);
-    this.lines.set(key, { key, name: "checkout_paid", at: payment.at, account: money.account, user: money.user, amount: round(payment.amount), currency: payment.currency, props: {}, received: money.received, was: "" });
+    // Where it only looks like the same money, nobody knows whether the same person paid it.
+    const { account, user } = (await this.db.query("update frondsight.events set dedupe_key = $3, source = $4, account_id = case when $5 then null else account_id end, user_id = case when $5 then null else user_id end where site_id = $1 and id = $2 returning account_id as account, user_id as \"user\"", [this.site.id, money.id, key, this.provider, guess])).rows[0];
+    this.lines.set(key, { key, name: "checkout_paid", at: payment.at, account, user, amount: round(payment.amount), currency: payment.currency, props: {}, received: money.received, was: "" });
     return true;
   }
 

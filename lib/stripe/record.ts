@@ -4,10 +4,10 @@ import { one, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
-import { nameCharge, numbersIn, orderLike, orderOf, rowsOf, THROUGH, type Through } from "../payments/charge.ts";
+import { isUnknown, nameCharge, numbersIn, orderLike, orderOf, rowsOf, type Through } from "../payments/charge.ts";
 import { numberOf } from "../payments/common.ts";
 import { keep as keepTold } from "../payments/keep.ts";
-import { leaveOut, oneBuyer } from "../payments/owner.ts";
+import { dropAlone, leaveOut, oneBuyer, standsIn } from "../payments/owner.ts";
 import { nothing } from "../payments/types.ts";
 import { dropEvents, insertEvent, tallyEvents, toCount } from "../ingest/event.ts";
 import { signal } from "../ingest/signals.ts";
@@ -68,8 +68,9 @@ interface How {
   whole?: boolean;
   room?: Room;
 }
+const unique = (values: unknown[]) => [...new Set(values.filter((value): value is string => typeof value === "string"))];
 /** Every number that an object has for the payment that it is about. */
-const numbersOn = (object: any, ...more: unknown[]) => numbersIn(...more, ...[object, object?.payment_intent, object?.latest_charge, object?.charge].map(idOf));
+const numbersOn = (object: any, ...more: unknown[]) => numbersIn(...more, ...[object, object?.payment_intent, object?.latest_charge, object?.charge, object?.charges?.data?.[0]].map(idOf));
 /**
  * The order of a shop that this payment is the money of. It says more about it, so it counts, and what Stripe told makes way. Of
  * one that nobody knows a number of, only the amount and the moment can say so, and those are given in `like`.
@@ -82,12 +83,14 @@ async function orderFor(db: Queryable, site: Site, numbers: string[], customer: 
   await oneAtATime(db, site.id, first.provider);
   const order = await look();
   if (!order) return undefined;
-  const alike = order.props.charge === THROUGH;
+  const alike = isUnknown(order.props.charge);
   if (alike || (order.props.charge !== numbers[0] && numbers[0].startsWith("pi_"))) await nameCharge(db, site.id, order, numbers[0], alike || !!order.props.guess);
   const rows = await rowsOf(db, site.id, numbers);
   if (rows.length) await dropEvents(db, "site_id = $1 and dedupe_key = any($2)", [site.id, rows.map(row => row.key)]);
   for (const row of rows) if (row.props.dispute) await takenBack(db, site, order, { id: row.key.slice(3), at: row.at, amount: -row.amount, currency: row.currency, state: "lost" }, room);
-  if (!order.props.guess && customer) await oneBuyer(db, site.id, { customer: (order.props.customer as string | undefined) ?? null, account: order.account }, { customer });
+  // Where the two only look like the same money, nobody knows who paid. So whoever is left with nothing goes.
+  if (order.props.guess) await dropAlone(db, site.id, unique(rows.map(row => row.props.customer)), unique(rows.map(row => (standsIn(row.account, (row.props.customer as string | undefined) ?? null) ? row.account : null))));
+  else if (customer) await oneBuyer(db, site.id, { customer: (order.props.customer as string | undefined) ?? null, account: order.account }, { customer });
   return order;
 }
 /** A shop never hears that a bank took the money of an order back. Only Stripe tells it, and it is taken off from the order. */

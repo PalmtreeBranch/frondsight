@@ -1,3 +1,4 @@
+import { runSoon } from "../chores/soon.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetKept } from "../core/kept.ts";
@@ -9,6 +10,7 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { signals } from "../ingest/signals.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "../payments/held.ts";
+import { PAYMENTS } from "../payments/names.ts";
 import { dropGuests, LONE, OURS } from "../payments/owner.ts";
 import { takenOut } from "../payments/twice.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
@@ -109,6 +111,8 @@ async function connect(site: Site, key: string, stripe: StripeClient, old: Old |
     if (now && !same) takeBack(db, now);
     // Nobody would say any more when a subscription of the former account ends. What a sandbox brought goes as a whole.
     if (now ? !same : drop) await forget(db, siteId, !!now?.test || drop);
+    // What Dodo took through this account counts there from now on, so its payments are looked at once more and leave.
+    if (!now) await db.query("update frondsight.payment_connections set again_at = now(), asked_at = null, counts = counts - 'next' where site_id = $1 and provider = 'dodo'", [siteId]);
     await db.query(
       `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, null)
        on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
@@ -116,6 +120,7 @@ async function connect(site: Site, key: string, stripe: StripeClient, old: Old |
       [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now())]);
   }, { slow: true, together: true });
   if (!same) forgetKept(siteId);
+  if (!before) await runSoon(PAYMENTS, siteId);
 }
 
 /** Payments stay, except the ones from a sandbox. */

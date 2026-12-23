@@ -11,6 +11,7 @@ import { ask, patiently } from "../query/ask.ts";
 import { linkCustomer } from "../stripe/owner.ts";
 import { storing } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
+import { numbersIn } from "./charge.ts";
 import { round, whoIs } from "./common.ts";
 import { TWICE, type Provider } from "./names.ts";
 import { standsIn, tieCustomer } from "./owner.ts";
@@ -38,9 +39,9 @@ async function ownPage(siteId: string, since: string | null, after: Place | null
   return rows.map(({ ts, key, props, ...row }) => ({ ...row, at: ts.getTime(), words: wordsOf(key, props) }) as Mine);
 }
 
-const THEIRS = `${COLUMNS}, e.props ->> 'payment' as payment, e.props ->> 'customer' as customer`;
-/** A refund has a number of its own, and the shop may name that or the payment that it gives back. */
-const theirsOf = (rows: Record<string, any>[]): Theirs[] => rows.map(({ ts, key, payment, account, ...row }) => ({ ...row, at: ts.getTime(), account: standsIn(account, row.customer) ? null : account, words: [numberIn(row.source, key), row.source === "stripe" ? payment : numberIn(row.source, payment)].filter(Boolean) }) as Theirs);
+const THEIRS = `${COLUMNS}, e.props ->> 'payment' as payment, e.props ->> 'customer' as customer, e.props ->> 'charge' as charge`;
+/** A refund has a number of its own, and the shop may name that or the payment that it gives back. An order that went through Stripe has one over there as well. */
+const theirsOf = (rows: Record<string, any>[]): Theirs[] => rows.map(({ ts, key, payment, account, charge, ...row }) => ({ ...row, at: ts.getTime(), account: standsIn(account, row.customer) ? null : account, words: [numberIn(row.source, key), row.source === "stripe" ? payment : numberIn(row.source, payment), charge].filter(Boolean) }) as Theirs);
 /** Theirs around the times of these, as far as they are over one of these amounts. */
 async function around(siteId: string, own: readonly Mine[]): Promise<Theirs[]> {
   return theirsOf(await ask(siteId, `select ${THEIRS} from frondsight.events e where e.site_id = $1 and ${PAID} and e.ts between $2 and $3 and coalesce(e.was, e.revenue)::float8 = any($4::float8[]) limit ${MANY + 1}`,
@@ -52,7 +53,8 @@ async function named(siteId: string, own: readonly Mine[], here: ReadonlySet<str
   if (!keys.length) return [];
   // One look for each: Postgres knows nothing about how rare the number of a payment is, and for a list it reads the whole table.
   return theirsOf(await ask(siteId, `select ${THEIRS} from unnest($2::text[]) k (key) join frondsight.events e on e.site_id = $1 and e.dedupe_key = k.key and ${PAID}
-    union all select ${THEIRS} from unnest($3::text[]) k (payment) cross join lateral (select * from frondsight.events t where t.site_id = $1 and t.source not in ('browser', 'server', 'sync') and t.props ->> 'payment' = k.payment and t.revenue is not null limit 5) e`, [siteId, keys.map(({ key }) => key), keys.map(({ payment }) => payment)]));
+    union all select ${THEIRS} from unnest($3::text[]) k (payment) cross join lateral (select * from frondsight.events t where t.site_id = $1 and t.source not in ('browser', 'server', 'sync') and t.props ->> 'payment' = k.payment and t.revenue is not null limit 5) e
+    union all select ${THEIRS} from unnest($4::text[]) k (charge) cross join lateral (select * from frondsight.events t where t.site_id = $1 and t.source not in ('browser', 'server', 'sync') and t.props ->> 'charge' = k.charge and t.revenue is not null limit 5) e`, [siteId, keys.map(({ key }) => key), keys.map(({ payment }) => payment), numbersIn(...keys.map(({ payment }) => payment))]));
 }
 
 /** What a look has found. */

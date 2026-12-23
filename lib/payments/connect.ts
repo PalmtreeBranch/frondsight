@@ -11,6 +11,7 @@ import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
+import { askAgain, holdStripe } from "./charge.ts";
 import { customerOf, numberOf } from "./common.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "./held.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
@@ -42,6 +43,8 @@ async function forget(db: Queryable, siteId: string, provider: Other, all: boole
   const ids = (await db.query("select id from frondsight.subscriptions where site_id = $1 and source = $2", [siteId, provider])).rows.map(row => row.id as string);
   for (let at = 0; at < ids.length; at += 1_000) await dropSubscriptions(db, siteId, ids.slice(at, at + 1_000));
   if (!all) return;
+  // What a shop took through a Stripe account of its own made way at Stripe. Now it counts there again.
+  if ((await db.query("select 1 from frondsight.events where site_id = $1 and source = $2 and props ->> 'charge' is not null limit 1", [siteId, provider])).rowCount) await askAgain(db, siteId);
   await dropEvents(db, "site_id = $1 and source = $2", [siteId, provider]);
   const { rows } = await db.query(`delete from frondsight.stripe_customers where site_id = $1 and ${OURS} and starts_with(customer_id, $2) returning customer_id, ${sizeOf("stripe_customers")} as bytes`, [siteId, customerOf(provider, "")]);
   tallyRoom(db, -rows.reduce((sum, row) => sum + row.bytes, 0));
@@ -92,6 +95,8 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
   // What the old key could not read is missing here, back to the first day.
   const more = same && before.without.some(text => !checked.without.includes(text));
   await storing(site, async db => {
+    // Whoever stores an order holds Stripe first, and the connection of the shop last.
+    await holdStripe(db, site.id);
     const now = (await db.query("select * from frondsight.payment_connections where site_id = $1 and provider = $2 for update", [site.id, provider.id])).rows[0] as Connection | undefined;
     if (now ? !same : drop) await forget(db, site.id, provider.id, !!now?.test || drop);
     await db.query(
@@ -111,6 +116,7 @@ export async function disconnectProvider(siteId: string, id: unknown): Promise<v
   if (!site) return;
   await unhook(provider, await connection(site.id, provider.id));
   await storing(site, async db => {
+    await holdStripe(db, site.id);
     const row = (await db.query("delete from frondsight.payment_connections where site_id = $1 and provider = $2 returning *", [site.id, provider.id])).rows[0] as Connection | undefined;
     if (row) await forget(db, site.id, provider.id, row.test);
   }, { slow: true, together: true });

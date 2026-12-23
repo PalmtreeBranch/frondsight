@@ -4,7 +4,7 @@ import { goneAmong } from "../ingest/erase.ts";
 import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { freshCheckout } from "../payments/checkouts.ts";
 import { whoseOf } from "../payments/common.ts";
-import { HEARSAY, Owners } from "../payments/owner.ts";
+import { HEARSAY, onlyNumber, Owners } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -50,8 +50,8 @@ export async function linkCustomer(db: Queryable, siteId: string, customer: stri
   const old = (corrected || link?.made_by === HEARSAY) && before && before !== accountId ? before : null;
   await db.query("update frondsight.events set account_id = $3 where site_id = $1 and source = 'stripe' and (account_id is null or account_id = $4) and props ->> 'customer' = $2", [siteId, customer, accountId, old]);
   await db.query("update frondsight.subscriptions set account_id = $3 where site_id = $1 and customer_id = $2 and (account_id is null or account_id = $4)", [siteId, customer, accountId, old]);
-  // Somebody bought straight from a page, and got an account under the customer's own id. Now the real one is known.
-  if (before === customer) await moveAccount(db, siteId, customer, accountId);
+  // Somebody bought straight from a page, and got an account under the customer's own id, or under the number that they have in a shop. Now the real one is known.
+  if (before && (before === customer || (link.made_by === HEARSAY && before !== accountId && await onlyNumber(db, siteId, before)))) await moveAccount(db, siteId, before, accountId);
 }
 
 /**

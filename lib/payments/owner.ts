@@ -47,7 +47,7 @@ export const standsIn = (account: string | null, customer: string | null): boole
 export const LONE = `(a.channel is null and (e.account_id is null or e.account_id = e.props ->> 'customer' or e.account_id ~ '^buyer_[0-9a-f]{12}$'))`;
 
 /** Payments that never come back, under every key by which somebody can tell of them. Only a hash of each is kept. */
-export const leaveOut = (db: Queryable, siteId: string, keys: string[]) => forget(db, siteId, "payment" as Parameters<typeof forget>[2], keys);
+export const leaveOut = (db: Queryable, siteId: string, keys: string[]) => forget(db, siteId, "payment", keys);
 
 /** The visits with these keys, as far as they are here. Somebody can be signing in in one of them just now, and either sees what the other has done. */
 export async function visitsBy(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
@@ -74,9 +74,9 @@ export async function tieCustomer(db: Queryable, siteId: string, customer: strin
   // Until now their own number stood in for the account, or the one that they have in a shop.
   if (before && (before === customer || (link.made_by === HEARSAY && before !== account && await onlyNumber(db, siteId, before)))) await moveAccount(db, siteId, before, account);
 }
-/** Whether an account is nothing but the number of a customer somewhere: no date, no property, no user, and nobody has said whose number it is. */
+/** Whether an account is nothing but a visit, or the number of a customer somewhere: no date, no property, no user, and nobody has said whose it is. */
 export const onlyNumber = async (db: Queryable, siteId: string, account: string): Promise<boolean> => !!(await db.query(`select 1 from frondsight.accounts a where a.site_id = $1 and a.id = $2 and a.created_at is null and a.props = '{}'
-  and exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = a.id and c.account_id = a.id) and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id)`, [siteId, account])).rowCount;
+  and (a.id ~ '^buyer_[0-9a-f]{12}$' or exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = a.id and c.account_id = a.id)) and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id)`, [siteId, account])).rowCount;
 
 /**
  * An order of a shop and a payment at Stripe are the same money, so whoever paid has a number at both. The account that one of
@@ -219,7 +219,7 @@ export class Owners {
   private back = new Map<string, string>();
   /** Whether an account holds users here. Where it does not, each user is an account. */
   private own = false;
-  gone: (kind: Parameters<Gone>[0] | "payment", id: string | null | undefined) => boolean = () => false;
+  gone: Gone = () => false;
   private constructor(db: Queryable, siteId: string) { this.db = db; this.siteId = siteId; }
 
   /** `others` are customers of Stripe who turned out to be some of these. They are held together with them, and `tied` knows them too. */
@@ -236,8 +236,7 @@ export class Owners {
       owners.accounts = new Set((await db.query("select id from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => row.id as string));
       owners.users = new Map((await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.account_id as string | null]));
     }
-    // `payment` is a kind that a person can have left out for good. The table has room for it, and the list of kinds follows.
-    owners.gone = await goneAmong(db, site.id, { account: [...ids, ...customers, ...owners.links.values()], user: ids, customer: customers, payment: payments } as Parameters<typeof goneAmong>[2]) as Owners["gone"];
+    owners.gone = await goneAmong(db, site.id, { account: [...ids, ...customers, ...owners.links.values()], user: ids, customer: customers, payment: payments });
     return owners;
   }
 
