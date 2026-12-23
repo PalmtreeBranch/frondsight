@@ -14,7 +14,7 @@ import { standing } from "../workspace/standing.ts";
 import { numbersIn } from "./charge.ts";
 import { round, whoIs } from "./common.ts";
 import { TWICE, type Provider } from "./names.ts";
-import { standsIn, tieCustomer } from "./owner.ts";
+import { HEARSAY, standsIn, tieCustomer } from "./owner.ts";
 import { leftOut, OWN } from "./own.ts";
 import { DAY, LOOKING, LOOKS, MARKS, numberIn, pairsOf, REACH, wordsOf, type Half, type Pair } from "./pairs.ts";
 
@@ -115,9 +115,9 @@ async function tie(db: Queryable, siteId: string, pairs: Pair<Mine, Theirs>[]) {
   const known = new Map<string, Set<string>>();
   for (const { own, theirs: { customer, account }, sure } of pairs) if (sure && own.account && customer && account === null) known.set(customer, (known.get(customer) ?? new Set()).add(own.account));
   for (const [customer, accounts] of known) {
-    const [account, another] = accounts, link = (await db.query("select account_id from frondsight.stripe_customers where site_id = $1 and customer_id = $2", [siteId, customer])).rows[0];
-    // Two accounts pay as one customer, or somebody else knew better in the meantime.
-    if (another || account === customer || (link && link.account_id !== customer)) continue;
+    const [account, another] = accounts, link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2", [siteId, customer])).rows[0];
+    // Two accounts pay as one customer, or somebody else knew better in the meantime. What a visit has said of them is no more than a guess.
+    if (another || account === customer || (link && link.account_id !== customer && link.made_by !== HEARSAY)) continue;
     await (whoIs(customer) ? tieCustomer : linkCustomer)(db, siteId, customer, account);
   }
 }

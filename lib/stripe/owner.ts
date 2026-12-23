@@ -4,7 +4,7 @@ import { goneAmong } from "../ingest/erase.ts";
 import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { freshCheckout } from "../payments/checkouts.ts";
 import { whoseOf } from "../payments/common.ts";
-import { claimPayments, DATABASE, HEARSAY, onlyNumber, Owners } from "../payments/owner.ts";
+import { claimPayments, DATABASE, HEARSAY, Owners, takeAlong } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -35,9 +35,9 @@ export async function moveAccount(db: Queryable, siteId: string, from: string, t
  * From here on, everything this customer pays belongs to that account, and so does what came before it was known. That is one
  * of Stripe, or one of any provider that a connected database names.
  * `corrected` is for when the customer itself names the account: then what went to the old one goes along. `database` is the
- * connected one that says so, when Stripe does not.
+ * connected one that says so, when Stripe does not. True when they were known by a number until now, and all of that is the account's.
  */
-export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}) {
+export async function linkCustomer(db: Queryable, siteId: string, customer: string, accountId: string, { corrected = false, database = null }: { corrected?: boolean; database?: string | null } = {}): Promise<boolean> {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], before = link?.account_id;
   if (before !== accountId || (link.made_by && !database)) {
     const { rows } = await db.query(link
@@ -51,7 +51,7 @@ export async function linkCustomer(db: Queryable, siteId: string, customer: stri
   const old = (corrected || link?.made_by === HEARSAY) && before && before !== accountId ? before : null;
   await claimPayments(db, siteId, [[customer, accountId]], old);
   // Somebody bought straight from a page, and got an account under the customer's own id, or under the number that they have in a shop. Now the real one is known.
-  if (before && (before === customer || (link.made_by === HEARSAY && before !== accountId && await onlyNumber(db, siteId, before)))) await moveAccount(db, siteId, before, accountId);
+  return !!before && takeAlong(db, siteId, customer, before, accountId, link.made_by === HEARSAY);
 }
 
 /**
@@ -102,6 +102,5 @@ export async function ownerOf(db: Queryable, site: Site, object: any, { customer
   const owner = await owners.find(paid, stored ?? beside ?? told[0]?.account ?? null, { only: !pays, past, corrected: object?.object === "customer" });
   if (!owner) return null;
   await owners.save();
-  const accountId = owner.account === customer ? owners.tied(customer) ?? customer : owner.account;
-  return { accountId, userId: owner.user, named: owner.said && !!accountId };
+  return { accountId: owner.account, userId: owner.user, named: owner.said && !!owner.account };
 }

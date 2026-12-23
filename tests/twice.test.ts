@@ -10,7 +10,7 @@ import { insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { forgetRates } from "../lib/money/rates.ts";
 import { disconnectProvider } from "../lib/payments/connect.ts";
-import { tieCustomer } from "../lib/payments/owner.ts";
+import { HEARSAY, tieCustomer } from "../lib/payments/owner.ts";
 import { pairsOf, wordsOf, type Half } from "../lib/payments/pairs.ts";
 import { areDifferent, countBoth, countOnce, lookTwice, toldAll, twiceOf } from "../lib/payments/twice.ts";
 import { twiceWords } from "../lib/payments/words.ts";
@@ -229,6 +229,14 @@ describe("on a site", () => {
     expect(await sql("select customer_id, account_id from frondsight.stripe_customers order by 1")).toEqual([{ customer_id: "cus_1", account_id: "acme" }, { customer_id: "polar:c1", account_id: "globex" }]);
     expect(await sql("select source, account_id from frondsight.events where revenue is not null order by 1")).toEqual([{ source: "polar", account_id: "globex" }, { source: "stripe", account_id: "acme" }]);
     expect(await sql("select id from frondsight.accounts order by 1")).toEqual([{ id: "acme" }, { id: "globex" }]);
+  });
+  it("and with them whoever paid in the same visit, when that is all that was known", async () => {
+    await makeSite("s1", { currency: "EUR" }); await stripe(); const guest = "buyer_0123456789ab"; await sql("insert into frondsight.accounts (site_id, id) values ('s1', $1)", [guest]);
+    for (const [dedupe, revenue, props] of [["st:pi_1MtHbELkdIwHu6", 9, {}], ["st:in_1MtHbELkdIwHu7", 49, { customer: "cus_1" }]] as const) await told({ dedupe, revenue, ts: inDays(-3), accountId: guest, props });
+    await tx(db => tieCustomer(db, "s1", "cus_1", guest)); await sql("update frondsight.stripe_customers set made_by = $1", [HEARSAY]);
+    await send(paid("in_1MtHbELkdIwHu7", 49, inDays(-3), { accountId: "acme" })); await seen(); await countOnce(await site(), true);
+    expect(await sql("select customer_id, account_id, made_by from frondsight.stripe_customers")).toEqual([{ customer_id: "cus_1", account_id: "acme", made_by: null }]);
+    expect(await sql("select distinct account_id from frondsight.events where revenue is not null")).toEqual([{ account_id: "acme" }]); expect(await sql("select id from frondsight.accounts")).toEqual([{ id: "acme" }]);
   });
 
   it("still says so after the provider is gone, and then the shop's own count again", async () => {

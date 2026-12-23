@@ -44,7 +44,7 @@ const buys = (minutes: number, more: any = {}, type = "checkout.session.complete
 const accounts = () => sql("select id, created_at, channel from frondsight.accounts order by id"), visits = async () => (await sql("select account_id from frondsight.sessions order by started_at, id")).map(row => row.account_id);
 const owners = async () => (await sql("select account_id from frondsight.events where revenue is not null order by ts, id")).map(row => row.account_id), kept = () => sql("select key, visit, customer_id from frondsight.checkouts");
 const links = async () => Object.fromEntries((await sql("select customer_id, account_id from frondsight.stripe_customers order by 1")).map(row => [row.customer_id, row.account_id]));
-const bySource = async () => Object.fromEntries((await sourceReport(site, resolveRange({ range: "30d" }, site.timezone, at(60)))).rows.map(row => [row.value, { signups: row.signups, customers: row.customers, revenue: row.revenue }]));
+const bySource = async (until = 60) => Object.fromEntries((await sourceReport(site, resolveRange({ range: "30d" }, site.timezone, at(until)))).rows.map(row => [row.value, { signups: row.signups, customers: row.customers, revenue: row.revenue }]));
 
 const nobody = { customer: null, account: null, user: null, external: null, hints: [], visit: null, datafast: null }, told = (more: Partial<Told>): Told => ({ payments: [], refunds: [], disputes: [], subscriptions: [], bills: [], people: [], unread: [], ...more });
 const paid = (more: Partial<Payment>): Payment => ({ ...nobody, id: "one", at: at(2), amount: 49, currency: "USD", reason: null, subscription: null, products: [], checkout: null, test: false, ...more });
@@ -191,5 +191,90 @@ describe("whoever pays first and signs up after that", () => {
   it("a transaction that breaks off leaves everything as it was", async () => {
     await look(0, AD); await buys(2, { customer: "cus_1" }); await look(3, { co: NUMBER }); const { comeForward } = await import("../lib/payments/owner.ts"), before = await accounts();
     await expect(tx(async db => { await comeForward(db, "s1", { accountId: "cus_1", visitorId: "x" }, "org_1"); throw new Error("away"); })).rejects.toThrow("away"); expect(await accounts()).toEqual(before);
+  });
+});
+
+describe("whoever pays more than once", () => {
+  const second = NUMBER.replace("a1", "z9"), third = NUMBER.replace("a1", "y8"), vid = "a".repeat(20), WEEK = 7 * 1440, mark = (visit: string) => ({ client_reference_id: `fs_visit_${visit}` });
+  const whole = async () => ({ accounts: (await accounts()).map(({ id, channel }) => `${id}, ${channel}`), visits: await visits(), owners: await owners(), links: await links() }), said = async () => Object.fromEntries((await sql("select customer_id, made_by from frondsight.stripe_customers")).map(row => [row.customer_id, row.made_by]));
+  const again = (minutes: number, more: any = {}) => buys(minutes, { id: second, customer: "cus_2", payment_intent: "pi_2", ...more }), database = async () => (await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Own', 'SOURCE_OWN_URL', '{}') returning id"))[0].id as string;
+  const knows = (id: string, customer: string, account: string) => storing(site, db => linkCustomers(db, "s1", [[customer, account]], id, async () => [[customer, account]])), one = { accounts: ["org_1, Paid search"], owners: ["org_1", "org_1"] };
+
+  it.each([["as a guest", {}], ["as a new customer", { customer: "cus_1" }]])("is one account from when the shop says who it was: first %s", async (_, first) => {
+    const mine = await look(0, AD); await buys(2, { ...first, ...mark(mine) }); await again(6, { ...mark(mine), metadata: { account_id: "org_1" } }); expect(await whole()).toMatchObject({ ...one, visits: ["org_1"] }); expect(await bySource()).toEqual({ "Paid search": { signups: 0, customers: 1, revenue: 98 } });
+    // Nobody has said it of the first number itself, so whoever does is believed.
+    if ("customer" in first) { expect(await said()).toEqual({ cus_1: HEARSAY, cus_2: null }); await buys(9, { id: third, customer: "cus_1", payment_intent: "pi_3", metadata: { account_id: "org_7" } }); expect(await links()).toEqual({ cus_1: "org_7", cus_2: "org_1" }); }
+  });
+  it("is one also when only the page that they come back to knows the visit", async () => {
+    await look(0, AD); await buys(2); await look(3, { co: NUMBER }); await again(6, { metadata: { account_id: "org_1" } }); await look(7, { co: second }); expect(await whole()).toMatchObject({ ...one, visits: ["org_1"] });
+  });
+  it("is one at another provider, together or one by one, and stays that when it is read again", async () => {
+    const mine = await look(0, AD), first = paid({ id: "one", customer: null, visit: mine }), later = paid({ id: "two", at: at(6), customer: "c2", account: "org_1", visit: mine }), number = paid({ id: "three", at: at(4), customer: "c3", visit: mine });
+    vi.setSystemTime(at(8)); await save(site, "polar", told({ payments: [first, number, later] }), { sure: true }); expect(await whole()).toMatchObject({ accounts: one.accounts, owners: ["org_1", "org_1", "org_1"], visits: ["org_1"], links: { "polar:c2": "org_1", "polar:c3": "org_1" } }); expect(await said()).toEqual({ "polar:c2": null, "polar:c3": HEARSAY });
+    const before = await whole(); await save(site, "polar", told({ payments: [first, number, later] }), { sure: true, past: true }); expect(await whole()).toEqual(before);
+    const other = await look(20, AD, "8.8.8.8"); await save(site, "polar", told({ payments: [{ ...first, id: "four", at: at(22), visit: other }] }), { sure: true }); expect((await accounts()).map(row => row.id)).toEqual([expect.stringMatching(/^buyer_/), "org_1"]);
+    await save(site, "polar", told({ payments: [{ ...later, id: "five", at: at(25), visit: other, customer: "c5", account: "org_5" }] }), { sure: true }); expect(await accounts()).toMatchObject([{ id: "org_1" }, { id: "org_5", channel: "Paid search" }]); expect(await owners()).toEqual(["org_1", "org_1", "org_1", "org_5", "org_5"]);
+  });
+  it("is known weeks later by an id that the visitor agreed to keep", async () => {
+    await look(0, { ...AD, vid, uid: "u1", aid: "org_1" }); await again(WEEK + 2, mark(await look(WEEK, { vid }))); expect(await whole()).toMatchObject({ accounts: one.accounts, visits: ["org_1", "org_1"], owners: ["org_1"], links: { cus_2: "org_1" } });
+  });
+  it.each([["guests", {}, null, "buyer_"], ["customers", { customer: "cus_1" }, "cus_2", "cus_1"]])("so are %s of whom nobody knows more", async (_, first, customer, account) => {
+    await buys(2, { ...first, ...mark(await look(0, { ...AD, vid })) }); await again(WEEK + 2, { customer, ...mark(await look(WEEK, { vid })) }); const { accounts: all, owners: whose } = await whole(); expect(all).toEqual([expect.stringMatching(new RegExp(`^${account}.*, Paid search$`))]); expect(new Set(whose).size).toBe(1);
+    await buys(2 * WEEK, { id: third, customer, payment_intent: "pi_3", metadata: { account_id: "org_1" }, ...mark(await look(2 * WEEK - 1, { vid })) }); expect(await whole()).toMatchObject({ accounts: one.accounts, owners: ["org_1", "org_1", "org_1"] });
+  });
+  it("is nobody that we know when the browser belongs to two accounts, or when they did not agree", async () => {
+    await look(0, { vid, uid: "u1", aid: "org_1" }); await look(100, { vid, uid: "u2", aid: "org_2" }); await again(WEEK + 2, mark(await look(WEEK, { vid }))); expect(await links()).toEqual({ cus_2: "cus_2" });
+    await look(0, { uid: "u1", aid: "org_1" }, "8.8.8.8"); await buys(102, { id: third, customer: "cus_3", payment_intent: "pi_3", ...mark(await look(100, {}, "8.8.8.8")) }); expect(await links()).toMatchObject({ cus_3: "cus_3" });
+  });
+  it.each([["a guest", {}], ["a new customer", { customer: "cus_1" }]])("is put right with all of it when the shop's own database, or Stripe, says it of the second number: first %s", async (_, first) => {
+    const mine = await look(0, AD); await buys(2, { ...first, ...mark(mine) }); await again(6, mark(mine)); expect(await said()).toMatchObject({ cus_2: HEARSAY });
+    if ("customer" in first) await buys(9000, { id: third, customer: "cus_2", payment_intent: "pi_3", metadata: { account_id: "org_1" } }); else expect(await knows(await database(), "cus_2", "org_1")).toBe(0);
+    expect(await whole()).toMatchObject({ accounts: one.accounts, visits: ["org_1"] }); expect(new Set(await owners())).toEqual(new Set(["org_1"]));
+  });
+  it.each([["a guest", {}], ["a new customer", { customer: "cus_1" }]])("goes on when they renew and nobody names a visit: first %s", async (_, first) => {
+    const mine = await look(0, AD); await buys(2, { ...first, ...mark(mine) }); await again(6, mark(mine)); await again(30 * 1440, { id: third, payment_intent: "pi_3" }); const { accounts: all, owners: whose } = await whole(); expect(all).toHaveLength(1); expect(whose).toHaveLength(3); expect(new Set(whose).size).toBe(1);
+    expect(await bySource(30 * 1440 + 60)).toEqual({ "Paid search": { signups: 0, customers: 0, revenue: 49 } });
+    // Later on they sign in in another visit, and the payment names that one.
+    const later = await look(31 * 1440, { uid: "u1", aid: "org_1" }, "8.8.8.8"); await again(31 * 1440 + 2, { id: NUMBER.replace("a1", "x7"), payment_intent: "pi_4", ...mark(later) }); expect(await whole()).toMatchObject({ accounts: one.accounts, owners: Array(4).fill("org_1"), visits: ["org_1", "org_1"] });
+  });
+  it("the same at another provider, and for a customer who has paid in the visits of two others", async () => {
+    const mine = await look(0, AD), number = paid({ id: "two", at: at(6), customer: "c2", visit: mine }); vi.setSystemTime(at(8)); await save(site, "polar", told({ payments: [paid({ id: "one", customer: null, visit: mine }), number] }), {}); vi.setSystemTime(at(30 * 1440)); await save(site, "polar", told({ payments: [{ ...number, id: "three", at: at(30 * 1440), visit: null }] }), {});
+    const [{ id }] = await accounts(); expect(id).toMatch(/^buyer_/); expect(await owners()).toEqual([id, id, id]);
+    await buys(31 * 1440, { customer: "cus_9", ...mark(await look(31 * 1440 - 1, {}, "8.8.8.8")) }); const other = await look(31 * 1440 + 1, {}, "8.8.8.8"), before = await links();
+    for (const [name, visit] of [["four", other], ["five", mine], ["six", other]]) { vi.setSystemTime(at(32 * 1440)); await save(site, "polar", told({ payments: [{ ...number, id: name, at: at(32 * 1440), visit }] }), {}); expect(await links()).toEqual(before); }
+  });
+  it("goes to whom the database names, when only a page had said something else. What Stripe says itself stays", async () => {
+    await buys(2, { customer: "cus_1", ...mark(await look(0, { ...AD, uid: "u1", aid: "wrong" })) }); expect(await links()).toEqual({ cus_1: "wrong" }); const id = await database(); expect(await knows(id, "cus_1", "org_1")).toBe(0); expect(await links()).toEqual({ cus_1: "org_1" }); expect(await owners()).toEqual(["org_1"]);
+    await again(60, mark(await look(50, { uid: "u2", aid: "org_2" }, "8.8.8.8"))); expect(await said()).toMatchObject({ cus_2: HEARSAY }); await buys(70, { id: third, customer: "cus_2", payment_intent: "pi_3", metadata: { account_id: "org_2" } }); expect(await said()).toMatchObject({ cus_2: null }); expect(await knows(id, "cus_2", "org_9")).toBe(1); expect(await links()).toMatchObject({ cus_2: "org_2" });
+  });
+});
+
+/** Numbers that are the same at every run. */
+function dice(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/**
+ * Three visits, some of them signed in, and six payments of guests and three customers, some of which name an account or a
+ * visit, and a database that knows one of the customers. A provider can tell of them in one message each or all on one page,
+ * and does so again at every full reading. Whose everything is has to be the same.
+ */
+describe("whose a payment is does not depend on how it was told", () => {
+  /** What anybody can see. An account that only stands in goes by what it has, because its number depends on the visit. */
+  const seen = async (visitOf: Map<string, string>) => {
+    const id = [site.id], visits = await sql("select s.account_id, min(e.dedupe_key) as key from frondsight.sessions s join frondsight.events e on e.site_id = s.site_id and e.session_id = s.id where s.site_id = $1 and e.name = '$pageview' group by s.id order by min(e.ts)", id), ties = await sql("select customer_id, account_id, made_by from frondsight.stripe_customers where site_id = $1 order by 1", id);
+    const money = await sql("select dedupe_key, account_id from frondsight.events where site_id = $1 and revenue is not null order by 1", id), all = [...ties.map(row => [row.customer_id, row.account_id]), ...visits.map(row => [visitOf.get(row.key.slice(2)), row.account_id]), ...money.map(row => [row.dedupe_key, row.account_id])];
+    const call = (account: string | null) => (account && !account.startsWith("org_") ? `<${all.filter(([, whose]) => whose === account).map(([name]) => name).join(" ")}>` : account);
+    return { all: all.map(([name, account]) => `${name}: ${call(account)}`), heard: ties.filter(row => row.made_by === HEARSAY).map(row => row.customer_id), accounts: (await sql("select id, channel from frondsight.accounts where site_id = $1", id)).map(row => `${call(row.id)}, ${row.channel}`).sort() };
+  };
+  it.each(Array.from({ length: 30 }, (_, i) => i + 1))("shop %i", async seed => {
+    const results: Awaited<ReturnType<typeof seen>>[] = [];
+    for (const together of [false, true]) {
+      site = await makeSite(`shop_${together}`, { currency: "USD", workspace_id: workspace }); const next = dice(seed), pick = <T,>(list: T[]): T => list[Math.floor(next() * list.length)], visitOf = new Map<string, string>(), vid = next() < 0.4 ? "a".repeat(20) : undefined;
+      for (let n = 0; n < 3; n++) for (const page of next() < 0.3 ? [0, 1] : [0]) visitOf.set(await look(n * 100 + page, { ...(page ? {} : AD), ...(vid ? { vid } : {}), ...(page || next() < 0.75 ? {} : { uid: `u${n}`, aid: pick(["org_1", "org_2"]) }) }, `9.9.9.${n + 1}`), `visit ${n}`);
+      const payments = Array.from({ length: 6 }, (_, i) => paid({ id: `p${i}`, at: at(300 + i * 10), customer: pick([null, "c1", "c1", "c2", "c2", "c3"]), visit: pick([null, ...visitOf.keys()]), account: next() < 0.3 ? pick(["org_1", "org_2"]) : null }));
+      const [customer, account, when] = [`polar:${pick(["c1", "c2", "c3"])}`, pick(["org_1", "org_3"]), pick(["never", "before", "after"])]; vi.setSystemTime(at(400));
+      const database = async () => { const [{ id }] = await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ($1, 'Own', 'SOURCE_OWN_URL', '{}') returning id", [site.id]); await storing(site, db => linkCustomers(db, site.id, [[customer, account]], id, async () => [[customer, account]])); };
+      if (when === "before") await database(); for (const part of together ? [payments] : payments.map(payment => [payment])) await save(site, "polar", told({ payments: part }), {}); if (when === "after") await database(); results.push(await seen(visitOf));
+      await save(site, "polar", told({ payments }), { sure: true, past: true }); const { accounts: _, ...again } = await seen(visitOf), { accounts: __, ...before } = results.at(-1)!; expect(again).toEqual(before);
+    }
+    expect(results[1]).toEqual(results[0]);
   });
 });

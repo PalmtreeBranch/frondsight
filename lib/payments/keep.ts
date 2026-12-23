@@ -240,22 +240,31 @@ class Keeper {
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
     const inTable = new Map([...payments.map((item): [object, string | null] => [item, item.subscription]), ...subscriptions.map((item): [object, string | null] => [item, item.id])].flatMap(([item, id]) => { const told = id ? this.inTables.get(this.key(id)) : undefined; return told ? [[item, told] as const] : []; }));
     await this.owners.hear([...inTable].map(([item, told]) => ({ ...told, customer: whose.get(item)!.customer })));
+    // What is here already goes along when something of this page says whose it is.
+    const here = new Map([...whose].flatMap(([item, { customer }]) => {
+      const { id } = item as { id?: string }, account = id ? known.get(this.key(id)) ?? this.subs.get(this.key(id))?.account_id ?? inTable.get(item)?.account : null;
+      return account ? [[item, this.owners.hold({ account }, customer)] as const] : [];
+    }));
+    for (const row of theirs.values()) this.owners.hold(row, (row.props.customer as string | undefined) ?? null);
     // Whoever pays or has a subscription gets an account. Somebody who took something for nothing, or paid elsewhere, gets none from that alone.
     const maybe = new Set<object>([...through, ...people]);
     // The older ones first, so that the newest word about a customer is the last.
     for (const [item, entry] of [...whose].sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())) {
-      const stored = (item as { id?: string }).id ? known.get(this.key((item as Payment).id)) ?? this.subs.get(this.key((item as Subscribed).id))?.account_id ?? inTable.get(item)?.account ?? null : null, row = theirs.get(item), customer = (row?.props.customer as string | undefined) ?? null, account = row ? this.owners.tied(customer) ?? row.account : null;
+      const stored = here.get(item)?.account ?? null, row = theirs.get(item), customer = (row?.props.customer as string | undefined) ?? null, account = row ? this.owners.tied(customer) ?? row.account : null;
       // Stripe can know the account where the shop has nothing but a number.
       const better = account && !standsIn(account, customer) && !whoIs(account) && standsIn(stored, entry.customer) && standsIn(this.owners.tied(entry.customer), entry.customer);
       this.found.set(item, await this.owners.find(entry, better ? account : stored, { only: maybe.has(item), past: this.options.past }));
     }
     await this.owners.save();
-    for (const [item, { account, props }] of theirs) if (this.found.get(item) && !this.owners.gone("payment", this.key((item as Payment).id))) await oneBuyer(this.db, this.site.id, { customer: whose.get(item)!.customer, account: this.accountOf(item) }, { customer: (props.customer as string | undefined) ?? null, account });
+    for (const [item, { account, props }] of theirs) if (this.found.get(item) && !this.owners.gone("payment", this.key((item as Payment).id))) {
+      const went = await oneBuyer(this.db, this.site.id, { customer: whose.get(item)!.customer, account: this.accountOf(item) }, { customer: (props.customer as string | undefined) ?? null, account });
+      if (went) this.owners.rename(...went);
+    }
     for (const item of whose.keys()) this.use(this.accountOf(item));
   }
   private use(account: string | null) { if (account) this.accounts.add(account); return account; }
   /** The account that something belongs to, now that all of the page has been looked at. */
-  private accountOf(item: object): string | null { const owner = this.found.get(item), customer = this.whose.get(item)?.customer; return owner?.account === customer ? this.owners.tied(customer) : owner?.account ?? null; }
+  private accountOf(item: object): string | null { return this.found.get(item)?.account ?? null; }
 
   // ---- Subscriptions ----
 

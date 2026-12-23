@@ -63,6 +63,8 @@ await polar.checkouts.create({ products: [plan], metadata: { account_id: org.id,
 
 Without a visit, leave its line out.
 
+Whoever buys twice without an account is one customer when both payments name the same visit, or two visits of somebody who [agreed to be recognised](tracking.md#returning-visitors). Once one of the payments or your database names the account, all of it goes over to that.
+
 The settings say how many payments have no known visit.
 
 ## What counts
