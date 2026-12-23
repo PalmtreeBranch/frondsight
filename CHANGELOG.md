@@ -27,7 +27,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A site that sells in several currencies can have all of them counted in its own, by the last rate that the European Central Bank had published before the day. A refund takes the rate of its payment.
 - A site can pass the script and the visits on by itself, so blockers that stop other domains no longer hide its visitors. Settings has the text for thirteen kinds of server.
 - The front page of a service can lead to a live example: a page that its operator shared, named in `EXAMPLE_LINK`.
-- After the update every connected Stripe account is read once more, and earlier revenue can change: a first payment after a trial counts as new, an upgrade in the middle of a month does not, and disputes that you lost are taken off.
+- Within a day after the update everything is read once more from Stripe and every other connected provider, and earlier revenue can change: a first payment after a trial counts as new, an upgrade in the middle of a month does not, and disputes that you lost are taken off.
 - The overview of a site can be shared by a link, for people without an account. It shows sums and never single people, and amounts of money only when you tick that. It can have a password and a last day, and it ends at once when you say so.
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there.

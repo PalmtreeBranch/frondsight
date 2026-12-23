@@ -25,12 +25,12 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     const had = `${count(state.payments)} ${state.payments === 1 ? "payment" : "payments"}`;
     if (state.stopped) return "Waits until this workspace has room again";
     if (state.reading) return `Reading everything since your first day. ${had} so far`;
-    return `${had}, ${count(state.subscriptions)} running and ${count(state.ended)} ended subscriptions. ${state.waiting ? "Asked in a moment" : `Asked ${ago(state.asked, now).toLowerCase()}`}, with the key that ends in ${state.key}`;
+    return `${had}, ${count(state.subscriptions)} running and ${count(state.ended)} ended subscriptions. ${state.again ? "Everything is being read once more" : state.waiting ? "Asked in a moment" : `Asked ${ago(state.asked, now).toLowerCase()}`}, with the key that ends in ${state.key}`;
   };
   const row = (state: ProviderState): ProviderRow => {
     const provider = providerBy(state.provider)!, { hook } = provider, heard = state.messages ? `It works. The last message came ${ago(state.heard, now).toLowerCase()}.` : "Nothing has come yet. It speaks up with the next payment.";
     return {
-      ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
+      ...guideOf(provider), steps: provider.steps(state.test), page: provider.keyPage(state.test), test: state.test, shop: state.name, said: said(state), reading: state.reading || state.again || state.waiting, stopped: state.stopped, error: state.error, without: state.without,
       until: state.until && state.until.getTime() - now < 14 * 86_400_000 ? date(state.until, site.timezone) : null,
       alone: state.payments > 0 && !state.reading && state.alone > 0 ? (state.alone === state.payments ? "No payment has a known visit yet" : `${count(state.alone)} of ${count(state.payments)} payments have no known visit`) : null, place: PLACE[provider.id],
       hook: { state: state.hook, said: heard, steps: hook.words(hookAddress(origin, site.id, provider.id), state.test), events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin) },

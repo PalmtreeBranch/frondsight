@@ -25,13 +25,29 @@ async function note(db: Queryable, { id, connected_at }: Connection, set: string
 }
 const own: Queryable = { query: async (text, values) => { const rows = await sql(`${text} returning 1`, values as unknown[]); return { rows, rowCount: rows.length } as never; } };
 
+/** Has everything asked for once more, when its time has come: after an update that counts some of it in another way, or because somebody wants it. Nothing is taken away for that. What is there is put right. */
+async function beginAgain(row: Connection, now: Date) {
+  if (row.stage || !row.again_at || row.again_at > now) return;
+  const again = now.getTime(), { settled, ...counts } = row.counts;
+  await note(own, row, "stage = 'past', after_id = null, again_at = null, counts = (counts - 'settled') || $3::jsonb", [JSON.stringify({ again, ...(row.after_id === null ? {} : { news: row.after_id }) } satisfies Counts)]);
+  Object.assign(row, { stage: "past", after_id: null, again_at: null, counts: { ...counts, again, ...(row.after_id === null ? {} : { news: row.after_id }) } } satisfies Partial<Connection>);
+}
+
 /** Reads on from where it stopped. True when there is more, which comes with the next turn. */
-async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Connection, until: number, signal: AbortSignal): Promise<boolean> {
+async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Connection, until: number, signal: AbortSignal, now: Date): Promise<boolean> {
   let { stage, after_id: place } = row;
+  const fine = "ok_at = now(), error = null, counts = counts - 'failed' - 'next'", missing = "without = case when $5::text[] is null then without else $5 end";
+  // While everything is asked for once more, what is new does not wait for the end of that. It has a place of its own until then, and is asked for once a minute.
+  const { news: other, fresh = 0 } = row.counts, due = stage === "past" && other !== undefined && (row.asked_at === null || now.getTime() - fresh >= MINUTE);
+  for (let news = other!, done = !due; !done;) {
+    const { page } = await turn(site, provider, link, news, { since: row.since, signal }, (db, { page }) => note(db, row, `${fine} || jsonb_build_object('news', $3::text, 'fresh', $4::bigint), ${missing}`, [page.place, page.done ? now.getTime() : fresh, page.without ?? null]));
+    ({ place: news, done } = page);
+    if (!done && performance.now() > until) return true;
+  }
   while (stage !== "settle") {
-    const { page } = await turn(site, provider, link, place, { since: row.since, signal }, (db, { page }) => {
+    const { page } = await turn(site, provider, link, place, { since: row.since, again: stage === "past" && row.counts.again !== undefined, signal }, (db, { page }) => {
       stage = page.done ? (stage === "past" ? "settle" : null) : stage;
-      return note(db, row, "after_id = $3, stage = $4, ok_at = now(), error = null, counts = counts - 'failed' - 'next', without = case when $5::text[] is null then without else $5 end", [page.place, stage, page.without ?? null]);
+      return note(db, row, `after_id = $3, stage = $4, ${fine}, ${missing}`, [page.place, stage, page.without ?? null]);
     });
     place = page.place;
     if (page.done && stage === null) return false;
@@ -39,7 +55,7 @@ async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Co
   }
   for (let after: string | null = row.counts.settled ?? ""; ;) {
     after = await settlePage(site, provider.id, after);
-    await note(own, row, after === null ? "stage = null, counts = counts - 'settled'" : "counts = counts || jsonb_build_object('settled', $3::text)", after === null ? [] : [after]);
+    await note(own, row, after === null ? "stage = null, counts = counts - 'settled' - 'news' - 'fresh'" : "counts = counts || jsonb_build_object('settled', $3::text)", after === null ? [] : [after]);
     if (after === null) { await settleSources(site.id); await toldAll(site.id); return false; }
     if (performance.now() > until) return true;
   }
@@ -61,7 +77,8 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
       const link = linkOf(row);
       if (!link) throw new PaymentProblem("key", "The saved key cannot be read any more, because APP_SECRET on the server is another one now. Paste the key again.");
       await note(own, row, "asked_at = now()");
-      if (await readOn(site, provider, link, row, end, signal)) again = 0;
+      await beginAgain(row, now);
+      if (await readOn(site, provider, link, row, end, signal, now)) again = 0;
       problem = null;
     } catch (error) {
       // It took too long, or somebody changed it while it was read. Both go on in a minute.
@@ -90,7 +107,8 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
 export async function hear(site: Site, provider: PaymentProvider, row: Connection, link: Link, message: Message, { id, timed }: Verified): Promise<void> {
   const heard = "heard_at = now(), counts = counts || jsonb_build_object('messages', coalesce((counts ->> 'messages')::int, 0) + 1)";
   if (provider.hook.wakes?.(message)) { await note(own, row, `${heard}, asked_at = null`); await runSoon(PAYMENTS, site.id); return; }
-  await save(site, provider.id, provider.read(message, link), { tests: link.test, whole: true, past: row.stage !== null }, async db => {
+  // While the past comes in for the first time, nobody can tell yet whether a payment is the first one of a subscription. The reading that is under way says it.
+  await save(site, provider.id, provider.read(message, link), { tests: link.test, whole: row.stage === null || row.counts.again !== undefined, past: row.stage !== null }, async db => {
     // Without a time in the signature somebody could send an old one again, so each counts once.
     if (!timed && id && (await db.query("select 1 from frondsight.payment_connections where id = $1 and $2 = any(heard) for update", [row.id, id])).rowCount) throw new Again();
     await note(db, row, timed || !id ? heard : `${heard}, heard = (heard || $3::text)[greatest(1, cardinality(heard) - 498):]`, timed || !id ? [] : [id]);

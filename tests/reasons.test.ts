@@ -7,16 +7,16 @@ import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, stripeState } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe } from "../lib/stripe/run.ts";
-import { storing, written } from "../lib/usage/meter.ts";
+import { storing } from "../lib/usage/meter.ts";
 import { charge, customer, dispute, event, FakeStripe, invoice, price, refund, seconds, subscription } from "./fake-stripe.ts";
 import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
-import { expectCounted, recount } from "./recount.ts";
+import { asItIs as countAnew, expectCounted } from "./recount.ts";
 
 /* Which payment of a subscription is which, what a bank took back, and what somebody called off and took back again. All of it on a hosted install, where every row is counted. */
 
 const NOW = new Date("2026-12-22T12:00:00Z"), KEY = "rk_live_working1234567890", DAY = 86_400_000;
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY), iso = (days: number) => ago(days).toISOString();
-const quick = (key: string) => stripeClient(key, async () => {});
+const quick = (key: string) => stripeClient(key, async () => {}), asItIs = () => countAnew(workspace);
 let shop: FakeStripe, site: Site, workspace: string, off: () => void;
 beforeEach(async () => {
   await reset(); vi.useFakeTimers({ toFake: ["Date"], now: NOW }); off = hostedOn(); shop = new FakeStripe(); process.env.STRIPE_API_URL = await shop.start();
@@ -165,11 +165,6 @@ describe("what goes back", () => {
   });
 });
 
-/** The meter gets the numbers of what is there right now, because the test changed rows behind its back. */
-async function asItIs() {
-  await written(true); await sql("delete from frondsight.usage"); const there = await recount(workspace);
-  await sql("insert into frondsight.usage (workspace_id, day, events, browser, bytes) values ($1, $2, $3, $4, $5)", [workspace, NOW, there.events, there.browser, there.bytes]);
-}
 /** Everything is read once more, as after an update or when somebody asks for it. */
 const readAgain = async () => { await sql("update frondsight.stripe_connections set again_at = $1", [new Date(Date.now() - 1_000)]); await read(); };
 

@@ -16,11 +16,11 @@ import { LONE } from "./owner.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
-export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number }
+export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number; /** When everything was begun to be asked for once more, in milliseconds. */ again?: number; /** Where what is new goes on in the meantime, and when it was asked for last. */ news?: string; fresh?: number }
 export interface Connection {
   id: string; site_id: string; provider: Other; name: string | null; key_enc: string | null; key_end: string | null; key_until: Date | null; secret_enc: string | null; settings: Record<string, string>; test: boolean;
   connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[]; /** `past` while everything since the first day is read, `settle` while the past of subscriptions is put together, null after that. */ stage: "past" | "settle" | null;
-  after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[];
+  after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[]; /** When everything is asked for once more. */ again_at: Date | null;
 }
 export const connections = (siteId: string) => sql<Connection>("select * from frondsight.payment_connections where site_id = $1 order by connected_at", [siteId]);
 export const connection = (siteId: string, provider: Other) => one<Connection>("select * from frondsight.payment_connections where site_id = $1 and provider = $2", [siteId, provider]);
@@ -73,14 +73,16 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
   // Payments are read with the key as well, so a web address that could not be made is no reason to refuse it.
   if (provider.hook.make && (out || provider.hook.queue)) made = await provider.hook.make(link, out ? hookAddress(origin, site.id, provider.id) : null).catch(() => undefined);
   const secret = made?.secret ?? link.secret ?? (provider.hook.ours ? (before?.secret_enc && decrypt(before.secret_enc)) || randomToken() : null), shop = checked.shop ?? made?.shop, counts: Counts = { ...(shop ? { shop } : {}), ...(made ? { hook: made.id } : {}) };
+  // What the old key could not read is missing here, back to the first day.
+  const more = same && before.without.some(text => !checked.without.includes(text));
   await storing(site, async db => {
     const now = (await db.query("select * from frondsight.payment_connections where site_id = $1 and provider = $2 for update", [site.id, provider.id])).rows[0] as Connection | undefined;
     if (now && !same) await forget(db, site.id, provider.id, now.test);
     await db.query(
-      `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()))
+      `insert into frondsight.payment_connections as c (site_id, provider, name, key_enc, key_end, key_until, secret_enc, settings, test, without, stage, counts, created_by, connected_at, again_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'past', $11, $12, date_trunc('milliseconds', now()), null)
        on conflict (site_id, provider) do update set name = excluded.name, key_enc = excluded.key_enc, key_end = excluded.key_end, key_until = excluded.key_until, settings = excluded.settings, test = excluded.test, without = excluded.without, created_by = excluded.created_by,
          connected_at = greatest(date_trunc('milliseconds', now()), c.connected_at + interval '1 millisecond'), asked_at = null, error = null,
-         ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}'"}`,
+         ${same ? "secret_enc = coalesce(excluded.secret_enc, c.secret_enc), counts = (c.counts - 'failed' - 'next' - 'hook') || excluded.counts" : "secret_enc = excluded.secret_enc, counts = excluded.counts, stage = 'past', after_id = null, since = null, ok_at = null, heard = '{}', again_at = null"}${more ? ", again_at = now()" : ""}`,
       [site.id, provider.id, checked.name, encrypt(link.key), link.key.slice(-4), checked.until, secret ? encrypt(secret) : null, JSON.stringify({ ...link.settings, ...made?.settings }), link.test, checked.without, JSON.stringify(counts), by]);
   }, { slow: true, together: true });
   await runSoon(PAYMENTS, site.id);
@@ -111,7 +113,7 @@ export async function saveHookSecret(siteId: string, id: unknown, given: string)
 }
 
 export interface ProviderState {
-  provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; reading: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
+  provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; /** Everything since the first day comes in for the first time. */ reading: boolean; /** All of it was here before, and is only read once more. */ again: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
   asked: Date | null; without: string[]; payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; subscriptions: number; ended: number;
   /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
 }
@@ -126,7 +128,7 @@ export async function providerStates(site: Site): Promise<ProviderState[]> {
   return rows.map(row => {
     const sum = sums.find(item => item.source === row.provider), sub = subs.find(item => item.source === row.provider), secret = row.secret_enc && decrypt(row.secret_enc);
     return {
-      provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, without: row.without,
+      provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null && row.counts.again === undefined, again: row.stage !== null && row.counts.again !== undefined, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, without: row.without,
       payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, alone: sum?.alone ?? 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
       hook: row.secret_enc && !secret ? "broken" : row.counts.hook ? "made" : secret ? "set" : "none", secret: providerBy(row.provider)?.hook.ours ? secret : null, messages: row.counts.messages ?? 0, heard: row.heard_at,
     };

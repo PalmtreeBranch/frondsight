@@ -113,6 +113,10 @@ describe("what a subscription was worth", () => {
     // Told again, it stays as it is.
     await read({ bills: [bill("sub", 100, 49), bill("sub", 40, 99, "Team")] }); expect(await worth()).toEqual(["100 49 Pro bill", "40 99 Team bill"]);
   });
+  it("is what the last bill says where the price alone does not tell it", async () => {
+    await read({ subscriptions: [plan("sub", 40, { at: ago(0), monthly: 60, rough: true })] }); expect((await sql("select monthly, props from frondsight.subscriptions"))[0]).toEqual({ monthly: 60, props: { interval: "month", product: "p1", rough: true } }); await expectCounted(workspace);
+    await read({ bills: [bill("sub", 10, 48)] }); expect((await sql("select monthly, props from frondsight.subscriptions"))[0]).toEqual({ monthly: 48, props: { interval: "month", product: "p1" } });
+  });
   it("ends when it moves to a product that does not count here", async () => {
     await read({ subscriptions: [plan("sub", 50)] }); await read({ subscriptions: [plan("sub", 10, { startedAt: ago(50), products: [{ id: "other", name: "Other" }] })] }, { only: { products: ["p1"], nameless: true } });
     expect(await sql("select 1 from frondsight.subscriptions")).toEqual([]); expect(await sql("select 1 from frondsight.events")).toEqual([]);

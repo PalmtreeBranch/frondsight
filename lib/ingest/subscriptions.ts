@@ -141,6 +141,13 @@ export async function subscriptionById(db: Queryable, siteId: string, id: string
 export const factsOf = async (db: Queryable, siteId: string, id: string): Promise<Fact[]> =>
   (await db.query("select at, coalesce(was_monthly, monthly) as monthly, plan, how from frondsight.subscription_changes where site_id = $1 and subscription_id = $2 order by at", [siteId, id])).rows;
 
+/** What it is for was never said before, and now it is. It was for that all along, as long as it brought the same. The events follow with the next `saveSubscription`. */
+export async function namePast(db: Queryable, siteId: string, id: string, plan: string, monthly: number) {
+  const { rows } = await db.query(`update frondsight.subscription_changes c set plan = $3 where c.site_id = $1 and c.subscription_id = $2 and c.plan is null and (c.monthly = 0 or abs(coalesce(c.was_monthly, c.monthly) - $4) < .005)
+    returning ${grown("subscription_changes", "c", "before.subscription_id = c.subscription_id and before.at = c.at")}`, [siteId, id, plan, monthly]);
+  tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
+}
+
 /** Stores what a subscription is now, and what that says about its past and its future. `at` is when it became like this. Amounts are in the currency that it is paid in. */
 export async function saveSubscription(db: Queryable, siteId: string, sub: Subscription, at: Date, now = new Date()) {
   const old = (await db.query("select source, account_id, status, canceled_at, kept from frondsight.subscriptions where site_id = $1 and id = $2 for update", [siteId, sub.id])).rows[0];

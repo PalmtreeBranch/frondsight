@@ -128,7 +128,10 @@ async function pageOf(link: Pick<Link, "key" | "test">, path: string, params: Pa
 }
 
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
-  const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, day = Date.parse(place.began), later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
+  const place = keptPlace<Place>(text) ?? begin(now);
+  // A round begins with its first question. The place for it was written when the last one ended, and what was bought since then would wait for the round after this one.
+  if (place.list === "queue") Object.assign(place, { began: now.toISOString(), daily: place.day !== now.toISOString().slice(0, 10) });
+  const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, day = Date.parse(place.began), later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
   const next = (list: List) => { place.list = list; place.page = 1; place.up = undefined; }, whole = past || place.daily || (place.many ?? 0) <= FEW, without: string[] = [];
   if (place.list === "queue" && (past || !settings.queue)) next(whole ? "subscriptions" : "transactions");
   let done = false, at: Date | null = null, stored: Page["stored"];

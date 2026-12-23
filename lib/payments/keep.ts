@@ -18,7 +18,7 @@ import { dropEvents, insertEvent } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanProps, type Props } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
-import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import type { Visit } from "../ingest/visit.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
@@ -44,6 +44,8 @@ export interface Keeping {
   whole?: boolean;
   /** The first round is not finished. What subscriptions were worth is put together after it, by `settlePage`. */
   past?: boolean;
+  /** Everything is read once more, because some of it is counted in another way than before. So nothing is left as it is only because the provider says the same. */
+  again?: boolean;
   /** When the question was asked that `told` answers. What came in after it is not missing there. */
   asked?: Date;
   /** The first moment that counts. */
@@ -219,11 +221,12 @@ class Keeper {
       if ((this.since && item.endedAt && item.endedAt < this.since) || (old?.told_at && item.at < old.told_at)) continue;
       const next = this.shape(item, id, old), row: Stored = { id, account_id: next.accountId ?? old?.account_id ?? null, customer_id: next.customerId ?? null, plan: next.plan, status: next.status, currency: next.currency, monthly: next.monthly, started_at: next.startedAt, trial_ends_at: next.trialEndsAt ?? null, canceled_at: next.canceledAt ?? null, ends_at: next.endsAt ?? null, ended_at: next.endedAt ?? null, props: next.props ?? {}, lasting: next.lasting ?? [], told_at: item.at, last: old?.last ?? null };
       seen.set(id, item.at); this.subs.set(id, row);
-      if (old && facts(old) === facts(row)) continue;
+      if (old && !this.options.again && facts(old) === facts(row)) continue;
       this.changed.add(id);
       if (!old) kept.subscriptions++;
       // An amount in another currency cannot be compared with the one before it, so it begins anew.
       if (old && old.currency !== row.currency) await dropSubscriptions(db, site.id, [id]);
+      else if (old && !old.plan && row.plan) await namePast(db, site.id, id, row.plan, old.monthly);
       // What a bill told of a later day stays known.
       await saveSubscription(db, site.id, next, later(item.at, old?.currency === row.currency ? old.last : null), this.now);
       if (item.before) await this.join(item, next);
@@ -429,7 +432,11 @@ export async function settle(db: Queryable, siteId: string, ids: string[], now =
     if (!sub || !known.some(fact => fact.how === "bill")) continue;
     const { rough, ...props } = sub.props ?? {};
     // Its price alone did not tell what it is worth. The last bill did.
-    if (rough && paid) { Object.assign(sub, { monthly: paid.monthly, props }); await db.query("update frondsight.subscriptions set monthly = $3, currency = $4, was_monthly = null, was_currency = null, props = props - 'rough' where site_id = $1 and id = $2", [siteId, id, paid.monthly, sub.currency]); }
+    if (rough && paid) {
+      Object.assign(sub, { monthly: paid.monthly, props });
+      const { rows } = await db.query(`update frondsight.subscriptions s set monthly = $3, currency = $4, was_monthly = null, was_currency = null, props = props - 'rough' where site_id = $1 and id = $2 returning ${grown("subscriptions", "s", "before.id = s.id")}`, [siteId, id, paid.monthly, sub.currency]);
+      tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
+    }
     // Nobody says when an old one was paused. It was paid for until the end of its last period.
     if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval as string | undefined) * MONTH));
     await saveFacts(db, siteId, sub, known, settled(known, sub, now), now);
