@@ -538,18 +538,18 @@ current() {
 # After the questions: what has changed is taken over, Stripe gets what it needs, and then it says what is left. $1 is the part that
 # was asked for, or "all", and $2 what stayed open.
 finish() {
-  local need open=" $2 "
+  local need left=" $2 "
   for need in "${NEEDS[@]}"; do [ -n "$(value "${need%%|*}")" ] || { tell "" "The service can start as soon as it has an address and a storage for its backups. Go on with that at any time: ./service.sh setup"; return 1; }; done
   if ! current; then
     if [ "$1" != all ] && runs && ! yes "The service takes this over when it starts again. Do that now?" yes; then tell "Later: ./service.sh start"; return 0; fi
     launch || return 1
   fi
-  if [[ "$open" == *" address "* ]]; then
+  if [[ "$left" == *" address "* ]]; then
     tell "" "Looking again whether the name leads here."
-    if address_look; then open=${open/ address / }; else tell "" "The service runs, and nobody can open it before the name leads here. Then this goes on: ./service.sh setup"; fi
+    if address_look; then left=${left/ address / }; else tell "" "The service runs, and nobody can open it before the name leads here. Then this goes on: ./service.sh setup"; fi
   fi
-  if [[ "$1" =~ ^(all|address)$ && "$open" != *" address "* ]]; then opened || true; fi
-  if [[ "$1" =~ ^(all|stripe)$ && "$open" != *" stripe "* ]] && [ -n "$(value BILLING_STRIPE_KEY)" ] && ! none BILLING_STRIPE_KEY; then plans || true; fi
+  if [[ "$1" =~ ^(all|address)$ && "$left" != *" address "* ]]; then opened || true; fi
+  if [[ "$1" =~ ^(all|stripe)$ && "$left" != *" stripe "* ]] && [ -n "$(value BILLING_STRIPE_KEY)" ] && ! none BILLING_STRIPE_KEY; then plans || true; fi
   # In the way through all of them it stands in the list that comes now.
   if [ "$1" = stripe ] && [ "$(side "$(value BILLING_STRIPE_KEY)")" = test ]; then tell "" "THIS IS A KEY FOR TESTS, SO NOBODY PAYS WITH REAL MONEY. When everything works, take the live one with the same command."; fi
   if [ "$1" = all ]; then tell "" ""; ready --check || tell "" "This shows the list again, and asks for what only you can know: ./service.sh ready"; fi

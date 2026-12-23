@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { openStorage, type MadeUpStorage } from "./bucket.ts";
 import { certificate } from "./certificates.ts";
 import { FakeBilling } from "./fake-billing.ts";
@@ -10,6 +10,8 @@ import { openMailbox, type Mailbox } from "./mailbox.ts";
 import type { Lines } from "./nameserver.ts";
 import { CTRL_C, openPad, type Pad, type Talk } from "./pad.ts";
 
+/** The scripts are for a server with Linux, and use what is there. */
+const describe = suite.skipIf(process.platform !== "linux");
 /** The whole way of somebody who types: the real service.sh and the real checks, against services on this computer that answer as the real ones do. */
 const NAME = "stats.example.com", authority = certificate(["made-up authority of mail"], { authority: true }), mailer = certificate(["smtp.example.com"], { by: authority });
 /** Secrets as people have them, with everything in them that could go wrong on the way. */
@@ -160,7 +162,7 @@ describe("--check", () => {
   }, 60_000);
 });
 
-describe.skipIf(!/util-linux/.test(spawnSync("script", ["--version"], { encoding: "utf8" }).stdout ?? ""))("on a terminal", () => {
+suite.skipIf(!/util-linux/.test(spawnSync("script", ["--version"], { encoding: "utf8" }).stdout ?? ""))("on a terminal", () => {
   it("shows no secret while it is typed, and shows everything again after Ctrl-C", async () => {
     const { said } = await pad.run(["setup", "storage"], [...store().slice(0, 4), [/^The secret/, CTRL_C]], 60);
     expect(said).toContain("> backups\n"); expect(said).not.toContain(KEY); expect(said).toContain("Taken, 12 characters."); expect(said).toContain("ended with 130"); expect(said).toMatch(/Stopped\. Every answer until here is in/);

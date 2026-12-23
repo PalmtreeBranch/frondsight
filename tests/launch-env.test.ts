@@ -2,8 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 
+/** The scripts are for a server with Linux, and use what is there. */
+const describe = suite.skipIf(process.platform !== "linux");
 /** The way of a value from somebody's keyboard through .env to what Docker gives to the parts. */
 const hosted = join(import.meta.dirname, "../deploy/hosted");
 /** What people have as passwords and keys, and what could go wrong with it. */

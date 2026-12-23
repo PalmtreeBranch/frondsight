@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { openPad, type Pad, type Talk } from "./pad.ts";
 
+/** The scripts are for a server with Linux, and use what is there. */
+const describe = suite.skipIf(process.platform !== "linux");
 /** What is still missing before the first customer, and the copy of .env. The settings are never tried for real here, which launch-setup.test.ts does. */
 const SETTINGS = {
   DOMAIN: "stats.example.com", APP_SECRET: "a".repeat(64), POSTGRES_PASSWORD: "b".repeat(64), BACKUP_KEY: "c".repeat(64), BACKUP_S3_ENDPOINT: "s3.eu-1.example.com", BACKUP_S3_REGION: "eu-1", BACKUP_S3_BUCKET: "backups", BACKUP_S3_KEY: "key", BACKUP_S3_SECRET: "secretOfTheStorage", BACKUP_DAYS: "35",

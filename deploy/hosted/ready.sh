@@ -115,7 +115,7 @@ ready() {
 strangers() {
   local port mine; mine=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}') || mine=''
   { docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -vE '^ *(127\.|\[::1\])' | sed -nE 's/^.*:([0-9]+(-[0-9]+)?)->.*$/\1/p'
-    [ "$(id -u)" != 0 ] || ufw status 2>/dev/null | grep -q '^Status: active' || ss -Hltn 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' | sed 's/.*://'
+    [ "$(id -u)" != 0 ] || grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)" || ss -Hltn 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' | sed 's/.*://'
   } | sort -nu | while read -r port; do case " 22 80 443 ${mine//$'\n'/ } " in *" $port "*) ;; *) printf '%s\n' "$port" ;; esac; done
 }
 asked() {
