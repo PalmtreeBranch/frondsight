@@ -4,6 +4,7 @@ import { keepable, testColumns } from "../lib/sync/columns.ts";
 import { compare } from "../lib/sync/compare.ts";
 import { parseMapping, type EventStream, type Mapping } from "../lib/sync/mapping.ts";
 import { singular, snake } from "../lib/sync/names.ts";
+import { theirIdColumns, theirKey } from "../lib/sync/offers.ts";
 import { atTime, customerTables, followable, freeName, merge, suggest, type Site, type Suggestion } from "../lib/sync/suggest.ts";
 import { conditionWords, describeAccount, describeEvent, eventLabel, isOpen, listLines, sayOnce } from "../lib/sync/words.ts";
 
@@ -219,6 +220,7 @@ describe("how it is said", () => {
     expect(eventLabel(event({ event: { column: "step" } }), ["profile_added", "first_project"])).toBe("Profile added and first project");
     expect(eventLabel(event({ event: { column: "step" }, table: "public.onboarding_steps" }))).toBe("Onboarding steps");
     expect(describeAccount({ name: "x", table: "subscriptions", id: "id", account: "org_id", props: { subscription_plan: "plan", status: "status" } })).toBe("Status and subscription_plan");
+    expect(describeAccount({ name: "x", table: "payers", id: "id", account: "org_id", stripe_customer: "paddle_customer_id" })).toBe("Who pays (paddle_customer_id)");
     expect([{ column: "a", op: "gt" as const, value: "2026-01-31" }, { column: "a", op: "gt" as const, value: 5 }, { column: "a", op: "is_null" as const }].map(conditionWords)).toEqual(["a is after 2026-01-31", "a is more than 5", "a is empty"]);
   });
   it("knows when a condition is only half written", () => {
@@ -325,6 +327,12 @@ describe("tables with subscriptions", () => {
     for (const event of ["trial_started", "subscription_started", "subscription_activated", "subscription_canceled"]) expect(line(plan, event)).toMatchObject({ on: false, note: "told" });
     checked(plan);
   });
+  it("ties customers to whoever pays, at each provider that is connected", () => {
+    const paying = (columns: string, keys?: string[]) => { const plan = suggest([table("organizations", `id uuid!, name text, ${columns}, created_at time, updated_at time`, 240)], { ...site, keys }); checked(plan); return plan.accounts.map(({ stream, on }) => [stream.name, stream.table, stream.cursor, stream.stripe_customer, on]); };
+    expect(paying("polar_id uuid?")).toEqual([["organizations", "public.organizations", "updated_at", "polar_id", true]]); expect(paying("external_customer_id text?")).toEqual([["organizations", "public.organizations", "updated_at", undefined, true]]);
+    const both = "stripe_id text?, paddle_customer_id text?"; expect(paying(both, ["paddle"])).toEqual([["organizations", "public.organizations", "updated_at", "paddle_customer_id", true]]);
+    expect(paying(both, ["stripe", "paddle"])).toEqual([["organizations", "public.organizations", "updated_at", "stripe_id", true], ["organizations_2", "public.organizations", "updated_at", "paddle_customer_id", true]]);
+  });
   it("reads Laravel's names, where the price stands in Stripe", () => {
     const plan = only("name text, stripe_id text, stripe_status text, stripe_price text?, quantity int?, trial_ends_at time?, ends_at time?, created_at time, updated_at time");
     expect(plan.subscriptions).toEqual([]);
@@ -357,8 +365,33 @@ describe("tables with subscriptions", () => {
     // Until then, its dates are followed as before.
     expect(line(priceless, "subscription_started").on).toBe(true);
     expect(suggest([orgs, table("contracts", "id uuid!, organization_id uuid > organizations, price num, created_at time")], site).subscriptions[0]).toMatchObject({ on: false, note: "unsure" });
-    expect(only("plan text, price num, created_at time", [], { stripe: true, stripeKey: true }).subscriptions[0]).toMatchObject({ on: false, note: "stripe" });
-    expect(only("plan text, price num, stripe_subscription_id text, created_at time", [], { stripe: true, stripeKey: true }).subscriptions[0].on).toBe(true);
+    expect(only("plan text, price num, created_at time", [], { stripe: true, keys: ["stripe"] }).subscriptions[0]).toMatchObject({ on: false, note: "stripe" });
+    expect(only("plan text, price num, stripe_subscription_id text, created_at time", [], { stripe: true, keys: ["stripe"] }).subscriptions[0].on).toBe(true);
+  });
+  it("finds what any payment provider calls them, whoever is connected", () => {
+    const of = (columns: string, keys: string[] = []) => { const { stream, on, note } = only(`plan text, price num, ${columns}, created_at time`, [], { stripe: keys.length > 0, keys }).subscriptions[0]; return [stream.stripe_subscription, stream.stripe_customer, on ? "on" : note]; };
+    expect(of("polar_subscription_id uuid, polar_customer_id uuid", ["polar"])).toEqual(["polar_subscription_id", "polar_customer_id", "on"]);
+    expect(of("paddle_id text, paddleCustomerId text", ["paddle"])).toEqual(["paddle_id", "paddleCustomerId", "on"]);
+    expect(of("dodo_payments_subscription_id text, dodo_customer_id text", ["dodo"])).toEqual(["dodo_payments_subscription_id", "dodo_customer_id", "on"]);
+    expect(of("creem_sub_id text, creem_customer text", ["creem"])).toEqual(["creem_sub_id", "creem_customer", "on"]);
+    // A shop counts its own, and everybody else writes letters.
+    expect(of("wc_subscription_id big, wc_customer_id int", ["woocommerce"])).toEqual(["wc_subscription_id", "wc_customer_id", "on"]); expect(of("paddle_subscription_id int, paddle_customer_id int", ["paddle"])).toEqual([undefined, undefined, "stripe"]);
+    // A column called "provider" does not make it a table of a sign-in library.
+    expect(of("provider text(paddle|polar), provider_subscription_id text, provider_customer_id text", ["paddle"])).toEqual(["provider_subscription_id", "provider_customer_id", "on"]); expect(of("external_subscription_id text, external_customer_id text", ["creem"])).toEqual(["external_subscription_id", undefined, "on"]);
+    // Whoever moved has a column for each. The one that is connected says more, and next to two of them one of the columns would count twice.
+    const moved = "stripe_subscription_id text?, stripe_customer_id text?, paddle_subscription_id text?, paddle_customer_id text?";
+    expect(of(moved)).toEqual(["stripe_subscription_id", "stripe_customer_id", "on"]); expect(of(moved, ["paddle"])).toEqual(["paddle_subscription_id", "paddle_customer_id", "on"]); expect(of(moved, ["stripe", "paddle"])).toEqual(["stripe_subscription_id", "stripe_customer_id", "stripe"]);
+    // It says nothing about those at the provider that is connected, so a person has to.
+    expect(of("stripe_subscription_id text", ["polar"])).toEqual(["stripe_subscription_id", undefined, "stripe"]);
+  });
+  it("offers the columns that could be it, and the id of a row when others may have made it", () => {
+    const offered = (columns: string) => { const made = table("subscriptions", columns); return [theirIdColumns(made), theirKey(made)].map(list => list.map(column => column.name)); };
+    expect(offered("id text!, userId text, customerId text, customer_name text, customer_email text, productId text, checkoutId text, external_ref text, status text, seats int")).toEqual([["customerId", "external_ref"], ["id"]]);
+    expect(offered("id int!, wc_order_id big, payment_provider_id uuid, billing_day int")).toEqual([["wc_order_id", "payment_provider_id"], []]); expect(offered("stripe_subscription_id text!, plan text")).toEqual([["stripe_subscription_id"], []]);
+  });
+  it("counts whole numbers next to an id of Polar or Paddle in cents, and next to one of WooCommerce it does not", () => {
+    const of = (columns: string) => only(`plan text, price int, ${columns}, created_at time`).subscriptions[0].stream.divide_by;
+    expect([of("polar_subscription_id uuid"), of("paddle_id text"), of("woo_subscription_id int"), of("reference text")]).toEqual([100, 100, undefined, undefined]);
   });
   it("does not take a log of the same moments along with it", () => {
     const log = table("lifecycle_events", "id uuid!, organization_id uuid > organizations, event text(activated|subscription_started|trial_started), occurred_at time", 900);

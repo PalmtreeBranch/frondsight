@@ -419,6 +419,7 @@ describe.each<[Other, string, string]>([
   const tell = async (more: Partial<Told>, sure = true) => save((await siteById("s1", true))!, provider, { payments: [], refunds: [], disputes: [], subscriptions: [], bills: [], people: [], unread: [], ...more }, sure ? { sure: true, whole: true } : { whole: false });
   const mapping = (more: Record<string, unknown> = {}) => mappingOf({ stripe_subscription: "stripe_id", ...more }), key = keyOf(provider, number), payer = customerOf(provider, customer);
   const all = async () => (await subs()).map(row => [row.source, row.account_id, row.monthly, row.status]).sort((a, b) => (a[1]! < b[1]! ? -1 : 1)), money = async () => (await sql("select account_id from frondsight.events where revenue is not null order by dedupe_key")).map(row => row.account_id);
+  const once = [[provider, "o_a", 500, "active"], ["sync", "o_b", 8, "active"]];
   beforeEach(async () => { await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]); });
 
   it("never counts one twice, and lets your table say whose it is", async () => {
@@ -485,7 +486,12 @@ describe.each<[Other, string, string]>([
     if (as !== "a") await sql("with s as (update frondsight.subscriptions set id = $1 where id = $2) update frondsight.subscription_changes set subscription_id = $1 where subscription_id = $2", [as, `y:${id}:subs:a`]);
     expect((await all()).filter(row => row[1] !== "o_b").sort((a, b) => a[2]! - b[2]!)).toEqual([["sync", "o_a", 7, "active"], [provider, payer, 500, "active"]]); return id;
   };
-  const once = [[provider, "o_a", 500, "active"], ["sync", "o_b", 8, "active"]];
+
+  it.runIf(!number.startsWith("sub_"))("reads the ids from there in the type that such a column has", async () => {
+    const type = provider === "polar" ? "uuid" : "bigint"; await put({ id: "a", stripe_id: number, payer: customer, price: 7 }); await put({ id: "b", price: 8 }); await tell({ subscriptions: [sub()], payments: [paid("1001")] });
+    await admin(`create view own.typed as select id, org_id, plan, price, currency, every, seats, state, created_at, trial_ends_at, canceled_at, ends_at, ended_at, updated_at, stripe_id::${type} as number, payer::${type} as who from own.subs`);
+    try { const id = await connect(mapping({ table: "own.typed", stripe_subscription: "number", stripe_customer: "who" })); for (let i = 0; i < 2; i++) { await read(id); expect(await all()).toEqual(once); } expect(await money()).toEqual(["o_a"]); } finally { await admin("drop view own.typed"); }
+  });
 
   it("puts right what counted twice, with one more look at the table from its start", async () => {
     const id = await twice(), place = async () => (await sql("select cursor_ts is null as begins, (select version from frondsight.sources) as version from frondsight.source_cursors"))[0];

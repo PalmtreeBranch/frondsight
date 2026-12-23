@@ -42,10 +42,10 @@ const CODES = new Set(Intl.supportedValuesOf("currency").filter(code => code !==
 /** The currency in a name such as "amount_sek". */
 export const currencyNamed = (name: string): string | undefined => { const code = name.match(/_([a-z]{3})$/)?.[1].toUpperCase(); return code && CODES.has(code) ? code : undefined; };
 
-/** The amount in a column, and whether it is written in cents. Whole numbers next to a Stripe id, or named the way Stripe does, are. One that is named after its currency is not. */
+/** The amount in a column, and whether it is written in cents. Whole numbers next to an id from Stripe or another provider that counts in them, or named the way Stripe does, are. One that is named after its currency is not. */
 export function moneyFrom(table: Table, amount: Column, currency: string): NonNullable<EventStream["revenue"]> {
   const name = snake(amount.name), own = by(table, ["currency", "currency_code"], isText), named = currencyNamed(name);
-  const cents = /cents|_ore$|minor|pence/.test(name) || (!named && /^(smallint|integer|bigint)/.test(amount.type) && (/^amount_(paid|total|due)$/.test(name) || table.columns.some(column => snake(column.name).startsWith("stripe_"))));
+  const cents = /cents|_ore$|minor|pence/.test(name) || (!named && /^(smallint|integer|bigint)/.test(amount.type) && (/^amount_(paid|total|due)$/.test(name) || table.columns.some(column => /^(stripe|polar|paddle|dodo|dodopayments|creem)_/.test(snake(column.name)))));
   return { amount: amount.name, currency: own ? { column: own.name } : named ?? currency, ...(cents ? { divide_by: 100 } : {}) };
 }
 

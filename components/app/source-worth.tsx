@@ -9,11 +9,11 @@ import type { Column, Table } from "@/lib/sync/catalog.ts";
 import type { SourceCheck, Word, Worded } from "@/lib/sync/check.ts";
 import { amountColumns, currencyColumns, dateColumns } from "@/lib/sync/columns.ts";
 import { columnIn, plansColumn, priceColumn, type Means, type SubscriptionStream } from "@/lib/sync/mapping.ts";
-import { snake, tableOf } from "@/lib/sync/names.ts";
-import { intervalColumns, planColumns, plansOf, pricedBy, statusColumns } from "@/lib/sync/offers.ts";
+import { tableOf } from "@/lib/sync/names.ts";
+import { intervalColumns, planColumns, plansOf, pricedBy, statusColumns, theirIdColumns, theirKey } from "@/lib/sync/offers.ts";
 import { intervalIn, ONCE, statusIn } from "@/lib/sync/worth.ts";
 import { plainTable } from "@/lib/sync/words.ts";
-import { ColumnSelect, Keep, named, Only, OwnerSelect, plainText, withChosen, type Option } from "./source-line";
+import { ColumnSelect, Keep, named, Only, OwnerSelect, withChosen, type Option } from "./source-line";
 import { ui } from "./ui";
 
 /** Somebody may write 49,50 or 1 200. */
@@ -58,7 +58,7 @@ export function SubscriptionFields({ stream, table, tables, words, noun, currenc
     set({ ...none, currency: undefined, ...pricedBy(inPlans ? plans!.table : table, columnOf(next)!, currency, column => (inPlans ? PLANS + column : column)) });
   };
   const each = wordsOf("plan", stream.plan, prices), periods = typeof interval === "object" && !prices ? wordsOf("interval", interval.column, interval.means).filter(({ word }) => interval.means?.[word] || !intervalIn(word)) : [], fixed = typeof stream.currency === "string" ? stream.currency : undefined;
-  const dates = dateColumns(table).map(named), texts = plainText(table).filter(column => /stripe|external|subscription|customer|billing|payment|provider/.test(snake(column.name))).map(named), canPrice = !!stream.plan || both(planColumns).length > 0;
+  const dates = dateColumns(table).map(named), customers = theirIdColumns(table).map(named), subscriptions = [...customers, ...theirKey(table).map(named)], canPrice = !!stream.plan || both(planColumns).length > 0;
   return <div className={ui.lineBody}>
     <div className={ui.fields}>
       <OwnerSelect label={`Column with the ${noun}`} stream={stream} table={table} required onChange={change => set(change as Pick<SubscriptionStream, "account" | "through">)} />
@@ -83,9 +83,9 @@ export function SubscriptionFields({ stream, table, tables, words, noun, currenc
       <div className={ui.fields}><ColumnSelect label="Status" value={status?.column} none="The dates say it" options={statusColumns(table).map(named)} onChange={column => set({ status: column ? { column } : undefined })} /></div>
       {status && <Meanings legend={`What the words in ${status.column} mean`} list={wordsOf("status", status.column, status.means)} options={MEANS} means={status.means} understood={word => statusIn(word)} onChange={means => set({ status: { column: status.column, ...(means ? { means } : {}) } })} />}</div>
 
-    {(texts.length > 0 || stream.stripe_subscription || stream.stripe_customer) && <details className={ui.more} open={!!(stream.stripe_subscription || stream.stripe_customer) || undefined}><summary className={ui.link}>The same subscription in Stripe</summary><div className={ui.stack} style={{ paddingTop: 12 }}>
-      <p className={ui.hint}>Once Stripe is connected as well, a row that names its subscription there counts once. Stripe then says what it costs, and this table whose it is.</p>
-      <div className={ui.fields}><ColumnSelect label="Id of the subscription" value={stream.stripe_subscription} options={texts} onChange={next => set({ stripe_subscription: next })} /><ColumnSelect label="Id of the customer" value={stream.stripe_customer} options={texts} onChange={next => set({ stripe_customer: next })} /></div></div></details>}
+    {(subscriptions.length > 0 || stream.stripe_subscription || stream.stripe_customer) && <details className={ui.more} open={!!(stream.stripe_subscription || stream.stripe_customer) || undefined}><summary className={ui.link}>The same subscription at your payment provider</summary><div className={ui.stack} style={{ paddingTop: 12 }}>
+      <p className={ui.hint}>Once Stripe, Polar or another provider is connected as well, a row that names its subscription there counts once. The provider then says what it costs, and this table whose it is.</p>
+      <div className={ui.fields}><ColumnSelect label="Id of the subscription" value={stream.stripe_subscription} options={subscriptions} onChange={next => set({ stripe_subscription: next })} /><ColumnSelect label="Id of the customer" value={stream.stripe_customer} options={customers} onChange={next => set({ stripe_customer: next })} /></div></div></details>}
     <Only table={table} time={stream.started} where={stream.where ?? []} onChange={where => set({ where: where.length ? where : undefined })} />
     <Keep legend="Keep with every subscription" table={table} line={{ kind: "subscriptions", stream }} onChange={props => set({ props })} />
   </div>;

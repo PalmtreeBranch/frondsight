@@ -19,13 +19,14 @@ import type { SourceCheck } from "@/lib/sync/check.ts";
 import { compare } from "@/lib/sync/compare.ts";
 import { fullName, linesOf, parseMapping, startFrom, startOf, type AccountStream, type EventStream, type LeadStream, type Mapping, type SubscriptionStream } from "@/lib/sync/mapping.ts";
 import { tableOf } from "@/lib/sync/names.ts";
+import { theirIdColumns } from "@/lib/sync/offers.ts";
 import type { Example } from "@/lib/sync/readers.ts";
 import { customerTables, followable, freeName, merge, suggest, toldBySubscription, type Followed, type Note, type Site, type Suggested } from "@/lib/sync/suggest.ts";
 import { conditionWords, describeAccount, describeEvent, describeLead, describeSubscription, eventLabel, isOpen, leadLabel, listed, listLines, nameOf, plainTable, sayOnce } from "@/lib/sync/words.ts";
 import { useAct } from "./act";
 import { useService, useToast } from "./providers";
 import { AddressField, Beginning, hasOwn, placeText, ReaderSteps, sameDatabase, titleOf, understand, type NewUser } from "./source-address";
-import { AddLine, EventFields, Keep, LeadFields } from "./source-line";
+import { AddLine, ColumnSelect, EventFields, Keep, LeadFields, named } from "./source-line";
 import { SubscriptionFields } from "./source-worth";
 import { cx, Table, ui } from "./ui";
 
@@ -73,7 +74,7 @@ function unfinished(draft: Draft): string | undefined {
 const about = (rows: number | null) => (rows === null ? undefined : `about ${count(rows)} ${rows === 1 ? "row" : "rows"}`);
 const EMPTY = "This table is still empty.", WHY = {
   events: { sent: "This event already arrives in another way, and would count twice.", logged: "A log in this database already has this event, and it would count twice.", stripe: "A payment provider already sends your payments, and they would count twice.", unsure: "Which of these rows are paid is not clear. Say it under Change, then tick this.", empty: EMPTY, large: "Over five million rows, so the first read takes a long time." },
-  subscriptions: { prices: "No column says what they cost. Write it down under Change.", unsure: "Tick this if they are paid again and again, such as every month.", stripe: "A payment provider already tells about its own. Tick this if these are others, such as the ones you invoice yourself.", empty: EMPTY }, leads: { empty: EMPTY },
+  subscriptions: { prices: "No column says what they cost. Write it down under Change.", unsure: "Tick this if they are paid again and again, such as every month.", stripe: "A payment provider already tells about its own. Tick this if these are others, such as the ones you invoice yourself, or if a column that you choose under Change holds their ids from there.", empty: EMPTY }, leads: { empty: EMPTY },
 } satisfies Record<string, Partial<Record<Note, string>>>;
 
 /** Who the customers are, and what is worth knowing about each of them. */
@@ -82,13 +83,14 @@ function Customers({ found, draft, noun, nouns, onChange, onChoose }: Words & { 
   // Kept while the box is unticked, so ticking it again brings the same condition back.
   const on = !!main?.on, demo = useRef(main?.stream.exclude_when); if (main?.stream.exclude_when) demo.current = main.stream.exclude_when;
   const from = useRef(main?.stream.attribution); if (main?.stream.attribution) from.current = main.stream.attribution;
-  const set = (change: Partial<AccountStream>) => onChange([{ ...main, stream: { ...main.stream, ...change } }, ...others]);
+  const set = (change: Partial<AccountStream>) => onChange([{ ...main, stream: { ...main.stream, ...change } }, ...others]), payers = table ? theirIdColumns(table) : [];
   return <div className={cx(ui.card, ui.form)}>
     <div><h3 className={ui.cardTitle}>Your {nouns}</h3><p className={ui.hint}>One row for each {noun}. Funnels, retention and revenue are counted per row here.</p></div>
     {!main && <p className={ui.hint}>No table here looks like it. Pick the one that is, or leave this empty when your {nouns} are in another database.</p>}
     <div className={ui.fields}><Combobox label={`Table with your ${nouns}`} options={options} value={on ? fullName(main.stream.table) : ""} placeholder="Not in this database" onValueChange={value => (main && (!value || value === fullName(main.stream.table)) ? onChange([{ ...main, on: !!value }, ...others]) : value && onChoose(value))} /></div>
     {on && table && <>
       <Keep legend={`Keep about each ${noun}`} table={table} line={{ kind: "accounts", stream: main.stream }} onChange={props => set({ props })} />
+      {(payers.length > 0 || main.stream.stripe_customer) && <div className={ui.fields}><ColumnSelect label="Their id at your payment provider" description={`So that a payment finds its ${noun}.`} value={main.stream.stripe_customer} options={payers.map(named)} onChange={next => set({ stripe_customer: next })} /></div>}
       {(from.current || demo.current) && <div className={ui.checks} style={{ paddingTop: 0 }}>
         {from.current && <Checkbox label="Where they came from" description={`Taken from ${listed(Object.values(from.current), "and")}`} checked={!!main.stream.attribution} onCheckedChange={on => set({ attribution: on === true ? from.current : undefined })} />}
         {demo.current && <Checkbox label="Leave out demos and tests" description={`When ${demo.current.map(conditionWords).join(" and ")}`} checked={!!main.stream.exclude_when} onCheckedChange={on => set({ exclude_when: on === true ? demo.current : undefined })} />}

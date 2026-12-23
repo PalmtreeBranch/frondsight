@@ -74,7 +74,7 @@ Run the lines of the SQL that begin with `grant`. Then press **Change** next to 
 
 ## Subscriptions
 
-If you keep your subscriptions in a table, [recurring revenue](attribution.md#recurring-revenue) is worked out from it. That covers what Stripe does not know: customers you invoice yourself, and those who pay through another service.
+If you keep your subscriptions in a table, [recurring revenue](attribution.md#recurring-revenue) is worked out from it. That covers what your payment provider does not know: customers you invoice yourself, and those who pay through another service.
 
 Every row is one subscription. The page asks four things about it:
 
@@ -89,7 +89,9 @@ Your table says what a subscription costs today, and not what it cost last year.
 
 That a subscription started, changed or ended also becomes an event, so funnels and alerts can use it. The page leaves out lines that would say the same a second time.
 
-**Together with Stripe.** Both can be connected at once. If a column holds the id that Stripe gave the subscription, the two are recognised as one: Stripe says what it costs, and your table whose it is. Without such a column, add a condition that leaves out what is paid through Stripe.
+**Together with a payment provider.** Stripe, Polar and the others can be connected at the same time. If a column holds the id that the provider gave the subscription, the two are recognised as one: the provider says what it costs, and your table whose it is. That can also be the `id` of the row itself. Without such a column, add a condition that leaves out what is paid there.
+
+The same goes for customers. If your table keeps the id that they have at the provider, choose that column under **Their id at your payment provider**. Every payment there then finds its customer, the earlier ones too.
 
 ## Leads
 
@@ -236,7 +238,7 @@ For a subscription:
 | `trial_ends`, `paid_from` | The last day of the trial, and the first day that is paid for. |
 | `canceled`, `ends`, `ended` | When the customer said no, the last day if it is known beforehand, and when it was over. |
 | `status` | The column that says how it is. `means` explains your own words: `trial`, `active`, `late`, `paused`, `ended`, or `skip` for what never was a subscription. |
-| `stripe_subscription`, `stripe_customer` | Columns with the ids from Stripe. |
+| `stripe_subscription`, `stripe_customer` | Columns with the ids that the subscription and the customer have at your payment provider. They are called this for every provider. `stripe_customer` also works for customers. |
 
 For a lead:
 

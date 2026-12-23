@@ -1,8 +1,9 @@
 /** Which of your tables hold subscriptions or leads, and what each of their columns would be used for. Runs in the browser too, so it only knows the catalog. */
+import { namesPerson } from "../ingest/privacy.ts";
 import type { Column, Table } from "./catalog.ts";
 import { cameFrom, currencyNamed, cursorOf, keep, moneyFrom } from "./columns.ts";
 import { columnIn, columnsOf, plansColumn, type EventStream, type LeadStream, type SubscriptionStream } from "./mapping.ts";
-import { base, by, CREATED, isNumber, isText, isTime, singular, snake } from "./names.ts";
+import { base, by, CREATED, isNumber, isText, isTheirId, isTime, singular, snake, theirId } from "./names.ts";
 import { intervalIn } from "./worth.ts";
 
 /** A line without its name and its table, which whoever proposes it knows. */
@@ -47,6 +48,12 @@ export const intervalColumns = (table: Table) => table.columns.filter(column => 
 export const planColumns = (table: Table, isPlans = false) => table.columns.filter(column => isText(column) && (PLAN.includes(snake(column.name)) || (isPlans ? NAMED : /(^|_)(plan|tier|package|product|level|name)(_|$)/).test(snake(column.name))));
 export const statusColumns = (table: Table) => table.columns.filter(column => column.type === "boolean" || (isText(column) && (!!column.values?.length || /(^|_)(status|state)$/.test(snake(column.name)))));
 
+const THEIRS = /(^|_)(stripe|polar|paddle|dodo|dodopayments|creem|woocommerce|woo|wc|shopify|external|subscription|customer|billing|payments?|provider|processor|gateway)(_|$)/;
+/** Columns that could hold what a payment provider calls a customer or a subscription. */
+export const theirIdColumns = (table: Table) => table.columns.filter(column => isTheirId(column) && THEIRS.test(snake(column.name)) && !namesPerson(snake(column.name)));
+/** A table can also go by the id from there. */
+export const theirKey = (table: Table) => table.columns.filter(column => table.key?.length === 1 && column.name === table.key[0] && isTheirId(column) && !theirIdColumns(table).includes(column));
+
 /** The table of plans that a row points into, by a foreign key or by a name such as "plan_id". */
 export function plansOf(table: Table, tables: Table[]): { column: string; table: Table; id: string } | undefined {
   for (const column of table.columns) {
@@ -57,10 +64,10 @@ export function plansOf(table: Table, tables: Table[]): { column: string; table:
 }
 
 export const soldAgain = (table: Table) => /(^|_)(subscription|billing|contract|license|licence|agreement|plan)$/.test(singular(base(table.name)));
-export interface Sold { stream: Line<SubscriptionStream>; /** A column says what it costs. */ priced: boolean; /** It is about something that is paid again and again. */ sure: boolean }
+export interface Sold { stream: Line<SubscriptionStream>; /** A column says what it costs. */ priced: boolean; /** It is about something that is paid again and again. */ sure: boolean; /** A column says what it is called at the provider that is connected, so it counts once. */ named: boolean }
 
 /** What a table of subscriptions says about them. Nothing when it does not lead to a customer, or has no first day. */
-export function soldIn(table: Table, tables: Table[], link: Pick<EventStream, "account" | "through">, currency: string): Sold | undefined {
+export function soldIn(table: Table, tables: Table[], link: Pick<EventStream, "account" | "through">, currency: string, connected?: readonly string[]): Sold | undefined {
   const started = by(table, STARTED, column => isTime(column) && !column.empty) ?? by(table, CREATED, isTime) ?? by(table, STARTED, isTime);
   if (!link.account || !started) return undefined;
   const date = (names: string[]) => by(table, names, column => isTime(column) && column.empty && column !== started)?.name, text = (names: string[]) => by(table, names, isText)?.name, trial = by(table, TRIAL, isTime)?.name;
@@ -73,14 +80,14 @@ export function soldIn(table: Table, tables: Table[], link: Pick<EventStream, "a
   // A price for one of something is multiplied. "seats" next to any other price can be how many are allowed.
   const count = by(table, price && /unit|seat|user/.test(snake(price.name)) ? list("quantity seats seat_count number_of_seats units users") : own ? [] : ["quantity"], isNumber)?.name;
   const paid = date(trial ? PAID_FROM : PAID_FROM.filter(name => name !== "activated_at")), canceled = date(CANCELED), ends = date(ENDS), ended = date(ENDED), changed = cursorOf(table);
-  const subscription = text(list("stripe_subscription_id stripe_subscription stripe_sub_id stripe_id")), customer = text(list("stripe_customer_id stripe_customer"));
+  const { column: subscription, sure: named } = theirId(table, "subscription", connected, true), { column: customer } = theirId(table, "customer", connected);
   const stream: Line<SubscriptionStream> = {
     ...(changed ? { cursor: changed } : {}), account: link.account, ...(link.through ? { through: link.through } : {}), started: started.name, ...(trial ? { trial_ends: trial } : {}), ...(paid ? { paid_from: paid } : {}), ...(canceled ? { canceled } : {}), ...(ends ? { ends } : {}), ...(ended ? { ended } : {}),
     ...(status ? { status: { column: status.name } } : {}), ...(plan ? { plan } : {}),
     ...(money ?? (plan ? { prices: {} } : {})), ...(every ? { interval: { column: every } } : {}), ...(count ? { quantity: count } : {}), ...(subscription ? { stripe_subscription: subscription } : {}), ...(customer ? { stripe_customer: customer } : {}),
   };
   if (plans && JSON.stringify(stream).includes(`"${plansColumn("")}`)) stream.plans = { column: plans.column, table: plans.table.name, id: plans.id };
-  return { stream: others("subscriptions", stream, table, 4), priced: !!money, sure: /(^|_)(subscription|billing)$/.test(singular(base(table.name))) || !!(trial || every || money?.interval || (price && paidEvery(price))) };
+  return { stream: others("subscriptions", stream, table, 4), priced: !!money, named, sure: /(^|_)(subscription|billing)$/.test(singular(base(table.name))) || !!(trial || every || money?.interval || (price && paidEvery(price))) };
 }
 
 /* Leads */
