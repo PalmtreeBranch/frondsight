@@ -30,7 +30,7 @@ const bill = (subscription: string, days: number, monthly: number, name: string 
 /** A page that was read with the key, and a message that came by itself. */
 const read = (more: Partial<Told>, options: Keeping = {}, provider: Other = "polar") => save(site, provider, told(more), { sure: true, ...options });
 const hear = (more: Partial<Told>, options: Keeping = {}, provider: Other = "polar") => save(site, provider, told(more), { whole: false, ...options });
-const rows = async () => (await sql("select dedupe_key as key, name, source, revenue, account_id, props from frondsight.events where revenue is not null order by ts, dedupe_key")).map(({ key, props, ...row }) => ({ ...row, props, id: String(key).replace(/^(po|s:wc|creem|pa|dodo|sh):/, "") }));
+const rows = async () => (await sql<{ key: string; name: string; source: string; revenue: number; account_id: string | null; props: any }>("select dedupe_key as key, name, source, revenue, account_id, props from frondsight.events where revenue is not null order by ts, dedupe_key")).map(({ key, props, ...row }) => ({ ...row, props, id: key.replace(/^(po|s:wc|creem|pa|dodo|sh):/, "") }));
 /** Each payment with what it was: "o1 49 new". */
 const words = async () => (await rows()).map(row => [row.id, row.revenue, ...(row.props.reason ? [row.props.reason] : []), ...(row.props.dispute ? ["bank"] : [])].join(" "));
 const worth = async () => (await sql("select monthly, plan, how, at from frondsight.subscription_changes order by at")).map(row => `${Math.round((NOW.getTime() - row.at.getTime()) / DAY)} ${row.monthly} ${row.plan} ${row.how}`);
