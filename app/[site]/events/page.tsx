@@ -8,6 +8,7 @@ import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { ShowEvent } from "@/components/app/event-actions";
 import { EventLines, LineTick } from "@/components/app/event-lines";
+import lined from "@/components/app/event-lines.module.css";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { SearchBox } from "@/components/app/search-box";
 import { cx, Delta, Download, Page, Section, Table, ui, type Head } from "@/components/app/ui";
@@ -52,7 +53,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   const list = listed.length ? <Table label="Events" head={head}>{listed.map(row => {
     const most = Math.max(...row.trend, 1);
     return <tr key={row.name}>
-      <td><span className={ui.row} style={{ gap: 8, flexWrap: "nowrap" }}><LineTick name={row.name} title={title(row.name)} /><span className={ui.itemText}><Link className={ui.rowLink} href={to(row.name)}>{title(row.name)}</Link><span className={ui.cellSub}><span className={ui.code}>{row.name}</span>{from.length > 1 && `, ${row.origins.map(item => ORIGINS[item]).join(" and ")}`}</span></span></span></td>
+      <td><span className={lined.name}><LineTick name={row.name} title={title(row.name)} /><span className={ui.itemText}><Link className={ui.rowLink} href={to(row.name)}>{title(row.name)}</Link><span className={ui.cellSub}><span className={ui.code}>{row.name}</span>{from.length > 1 && `, ${row.origins.map(item => ORIGINS[item]).join(" and ")}`}</span></span></span></td>
       <td className={ui.num}>{count(row.count)}</td>{range.versus !== "none" && <td className={ui.num}><Delta range={range} value={row.count} previous={row.previous} /></td>}
       {has.visitors && <td className={ui.num}>{row.visitors ? count(row.visitors) : ""}{share(row.visitors, all.visitors, "of all")}</td>}{has.accounts && <td className={ui.num}>{row.accounts ? count(row.accounts) : ""}{row.activity && share(row.accounts, all.accounts, "of active")}</td>}
       {has.revenue && <td className={ui.num}>{row.revenue ? money(row.revenue, site.currency) : ""}</td>}

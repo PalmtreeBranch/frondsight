@@ -5,9 +5,13 @@ import EventPage from "../app/[site]/events/[name]/page.tsx";
 import Events from "../app/[site]/events/page.tsx";
 import { aimAtEvent, hideEvent, renameEvent } from "../app/actions/event.ts";
 import { GET as file } from "../app/api/app/[site]/export/route.ts";
+import { forgetKept } from "../lib/core/kept.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { colorsOf, drawnOf, type EventLine } from "../lib/event-lines.ts";
 import { hiddenEvents, MOST_NAMES, nameEvent, nameOfEvent, titles } from "../lib/event-names.ts";
+import { filterWords } from "../lib/labels.ts";
+import { runFunnel } from "../lib/query/funnels.ts";
+import { choiceRows } from "../lib/query/outcomes.ts";
 import { eventProps, everybody, inOrderOfTime, shareOf } from "../lib/query/events.ts";
 import { known } from "../lib/query/known.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -18,7 +22,7 @@ import { reportByName } from "../lib/reports/registry.ts";
 let site: Site;
 const HOUR = 3_600_000, ago = (ms: number) => new Date(Date.now() - ms), month = () => resolveRange({}, "Europe/Stockholm"), run = (name: string, args: object = {}): Promise<any> => reportByName(name)!.run(site, args);
 const put = (name: string, back = HOUR, more: Record<string, unknown> = {}) => insert("events", { site_id: "s1", ts: ago(back), name, source: "server", props: "{}", ...more });
-beforeEach(async () => { await reset(); site = await makeSite("s1"); });
+beforeEach(async () => { await reset(); forgetKept("s1"); site = await makeSite("s1"); });
 afterAll(stop);
 
 describe("the name of an event", () => {
@@ -89,6 +93,18 @@ describe("all properties at once", () => {
     expect(props[0].top).toEqual([{ value: "pro", count: 9, people: 3 }, { value: "free", count: 3, people: 3 }]); expect(props[1].top).toHaveLength(2);
     await put("bare"); expect(await eventProps(site, month(), "bare", "account")).toEqual({ props: [], read: 1, more: false });
     expect((await run("get_event", { event: "order", by: "prop:id", limit: 1_000 }))).toMatchObject({ values: 12, cameWith: [{ property: "plan", top: [{ value: "pro", times: 9, accounts: 3 }, { value: "free" }] }, { property: "size" }, { property: "id" }] });
+  });
+});
+
+describe("elsewhere", () => {
+  it("a name stands in filters, funnels and lists, and a hidden event leaves only the lists", async () => {
+    const visit = "00000000-0000-4000-8000-000000000001"; await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at) values ($1, 's1', 'v1', now() - interval '2 hours', now() - interval '1 hour')", [visit]);
+    for (const name of ["demo_booked", "noise"]) await put(name, HOUR, { source: "browser", visitor_id: "v1", session_id: visit });
+    await nameEvent(site, "demo_booked", { title: "Booked a demo" }); await nameEvent(site, "noise", { title: "Rustling", hidden: true }); const named = await titles("s1");
+    expect(filterWords({ key: "event", test: "is", values: ["demo_booked", "noise"] }, undefined, undefined, false, named).value).toBe("Booked a demo or Rustling"); expect(filterWords({ key: "event", test: "is", values: ["demo_booked"] }).value).toBe("Demo booked");
+    const { steps } = await runFunnel(site, { entity: "visitor", ordering: "sequential", window_hours: 24, steps: [{ event: "demo_booked" }, { event: "noise" }, { event: "demo_booked", label: "Mine" }] }, month()); expect(steps.map(step => step.label)).toEqual(["Booked a demo", "Rustling", "Mine"]); expect(steps[0].count).toBe(1);
+    const list = async (filters = {}) => (await choiceRows(site, month(), "event", { filters, limit: 10, results: false, viewer: { kind: "member", accounts: true } as never })).map(row => row.value);
+    expect(await list()).toEqual(["demo_booked"]); expect((await list({ event: "noise" })).sort()).toEqual(["demo_booked", "noise"]);
   });
 });
 

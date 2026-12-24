@@ -17,9 +17,10 @@ const LinesContext = createContext<Lines>({ drawn: new Map(), toggle: () => {} }
 /**
  * One chart for the events of the list, and the ticks in the list that choose its lines. All curves are on the page already, so a
  * tick asks nobody. The choice stands in the address as `line`, and holds while somebody sorts, searches or changes the period.
+ * Whoever comes back to the page gets it as it was when the server was last asked, so the address itself goes first.
  */
 export function EventLines({ lines, asked, points, openFrom, children }: { /** The events of the list, the most frequent first. */ lines: EventLine[]; /** The names in the address. */ asked: string[]; points: { label: string; long: string }[]; openFrom?: number; children: ReactNode }) {
-  const [ticked, setTicked] = useState<string[] | null>(asked.length ? asked.filter(name => name !== NONE) : null), search = useSearchParams(), pathname = usePathname(), toast = useToast();
+  const search = useSearchParams(), [ticked, setTicked] = useState<string[] | null>(() => { const there = search.getAll("line"), named = there.length ? there : asked; return named.length ? named.filter(name => name !== NONE) : null; }), pathname = usePathname(), toast = useToast();
   const shown = useMemo(() => drawnOf(lines, ticked), [lines, ticked]), drawn = useMemo(() => colorsOf(shown), [shown]);
   useEffect(() => {
     const wanted = ticked && (ticked.length ? ticked : [NONE]), there = search.getAll("line");

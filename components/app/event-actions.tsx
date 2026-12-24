@@ -12,13 +12,14 @@ import { COLORS, IN_ORDER, isColor, paint } from "@/lib/colors.ts";
 import type { EventName } from "@/lib/event-names.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { useAct } from "./act";
+import { useWayBack } from "./confirm";
 import { useToast } from "./providers";
 import { ui } from "./ui";
 import styles from "./event-lines.module.css";
 
 /** Everything that can be done with an event. Without the right to change something, only the ways to other reports are there. */
 export function EventActions({ siteId, event, ways, manages, aimed }: { siteId: string; event: EventName; /** Links to other reports, with what each is called. */ ways: { label: string; href: string }[]; manages: boolean; /** The overview begins with it already. */ aimed: boolean }) {
-  const [naming, setNaming] = useState(false), router = useRouter(), { busy, error, setError, act } = useAct(), toast = useToast(), { name, title, note, color, hidden } = event;
+  const [naming, setNaming] = useState(false), { way } = useWayBack(), router = useRouter(), { busy, error, setError, act } = useAct(), toast = useToast(), { name, title, note, color, hidden } = event;
   return <>
     <DropdownMenu label="Actions" items={[
       ...ways.map(({ label, href }) => ({ label, onSelect: () => router.push(href) })),
@@ -29,7 +30,8 @@ export function EventActions({ siteId, event, ways, manages, aimed }: { siteId: 
       ] : []),
     ]} />
     <Dialog open={naming} onOpenChange={next => { setNaming(next); setError(undefined); }}>
-      <DialogContent title="Rename this event" description="Everybody who can open this site sees it by this name. What your site sends stays the same.">
+      <DialogContent title="Rename this event" description="Everybody who can open this site sees it by this name. What your site sends stays the same." {...way}
+        onOpenAutoFocus={event => { way.onOpenAutoFocus(); event.preventDefault(); (event.currentTarget as HTMLElement).querySelector("input")?.focus(); }}>
         <form className={ui.form} onSubmit={submitted => {
           submitted.preventDefault();
           const form = new FormData(submitted.currentTarget), picked = form.get("color");

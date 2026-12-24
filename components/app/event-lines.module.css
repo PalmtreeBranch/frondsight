@@ -1,6 +1,8 @@
-/* The box of a line that is drawn has the colour of the line. */
-.tick { display: inline-grid; margin: -10px -6px -10px -10px; }
-.tick[style] { --control-on: var(--mine); }
+/* The box of a line that is drawn has the colour of the line. White would fade on yellow and pink, so the tick is a dark shade of the same. */
+.tick { display: inline-grid; flex: none; margin: -10px -6px -10px -10px; }
+.tick[style] { --control-on: var(--mine); --control-glyph: color-mix(in oklab, var(--mine) 22%, black); }
+/* The tick reaches out over its edge, which a table does not see when it shares out the width. */
+.name { display: flex; min-width: 208px; align-items: center; gap: 8px; }
 
 .colors { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; }
 .colors legend { margin-bottom: 8px; padding: 0; font-size: var(--text-sm); font-weight: 500; }
