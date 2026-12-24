@@ -14,6 +14,7 @@ import type { Viewer } from "../share/view.ts";
 import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
 import { DIMENSIONS, eventsIn, filterSql, meanwhile, NONE, notExcluded, placeIn, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { noMoney } from "./meaning.ts";
 import { outcomes } from "./outcomes.ts";
 import { visitorsSql } from "./people.ts";
 import { periodOf } from "./period.ts";
@@ -133,10 +134,10 @@ export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): L
 
 /**
  * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
- * in the meantime. The filter "Event in the visit" goes by the same rule.
+ * in the meantime. The filter "Event in the visit" goes by the same rule. Whoever may see no customers hears of no payment.
  */
 export const happened = (viewer: Viewer, columns: string) => `(select ${columns} from frondsight.events e where e.session_id = s.id and e.site_id = s.site_id${viewer.accounts ? `
-  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ""})`;
+  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ` and ${noMoney("e")}`})`;
 /** How many visits the person of visit `s` has made, by what they are known as there. */
 const soFar = (viewer: Viewer) => { const by = (column: string) => `(select count(*)::int from (select 1 from frondsight.sessions v where v.site_id = s.site_id and v.${column} = s.${column} limit ${VISITS}) v)`; return viewer.accounts ? `case when s.user_id is not null then ${by("user_id")} when s.account_id is not null then ${by("account_id")} else ${by("visitor_id")} end` : by("visitor_id"); };
 
@@ -166,7 +167,7 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   // How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day of a large site.
   const day = Date.now() - 24 * 3_600_000, far = follow && narrow && !only.visit ? await askOne<{ at: Date | null }>(site.id, "select (select s.last_at from frondsight.sessions s where s.site_id = $1 and s.last_at > $2 order by s.last_at desc offset $3 limit 1) as at", [site.id, new Date(day), LOOKED]) : undefined;
   const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
-  const wanted = kind === "all" ? `true${unhidden(log)}` : kind === "signups" ? `e.name = ${log.add(site.signup_event)}` : kind === "payments" ? "e.revenue is not null" : `e.name <> '$pageview'${unhidden(log)}`, from = new Date(Math.max(day, far?.at?.getTime() ?? 0)), late = `${wanted} and e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`;
+  const wanted = kind === "all" ? `true${unhidden(log)}` : kind === "signups" ? `e.name = ${log.add(site.signup_event)}` : kind === "payments" ? "e.revenue is not null" : `e.name <> '$pageview'${unhidden(log)}`, from = new Date(Math.max(day, far?.at?.getTime() ?? 0)), late = `${wanted} and e.ts <= now() + interval '1 minute' and ${notExcluded("e")}${viewer.accounts ? "" : ` and ${noMoney("e")}`} order by e.ts desc, e.id desc limit ${EVENTS}`;
   const events = only.visit ? `select ${columns} from frondsight.sessions s cross join lateral ${happened(viewer, "e.*")} e ${account} where s.last_at > now() - interval '24 hours' and ${passed(log, site, only)} and s.site_id = ${site3} and ${late}`
     // An event without a visit passes as it does in every other report: by what its account took along.
     : narrow ? `select ${columns} from ${eventsIn(log, site.id, from, new Date(day + 25 * 3_600_000), only.filters, ` ${account}`)} and e.site_id = ${site3} and ${late}`

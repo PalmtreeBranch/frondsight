@@ -11,6 +11,12 @@ export const STEPS = [{ page: "/pricing", match: "ends", host: "example.com", la
  */
 export async function before(name: string, siteId: string, make: (name: string, body: Record<string, unknown>) => Promise<unknown>): Promise<void> {
   if (name.endsWith("_event")) { await sql("delete from frondsight.event_names where site_id = $1", [siteId]); await sql("insert into frondsight.events (site_id, ts, name, source) values ($1, now(), 'demo_booked', 'server')", [siteId]); if (name === "hide_event") await make("name_event", CHANGES.name_event.send); return; }
+  // The note that is changed or deleted is there, and the one that is added is not.
+  if (name.endsWith("_note")) {
+    await sql("delete from frondsight.notes where id = 12 or (site_id = $1 and body = 'Version 2.4')", [siteId]);
+    if (name !== "add_note") await sql("insert into frondsight.notes (id, site_id, at, kind, body, link, made_by) overriding system value values (12, $1, now(), 'release', 'Version 2.4', 'https://example.com/changes', 'key')", [siteId]);
+    return;
+  }
   if (/_funnels?$/.test(name)) {
     await sql("delete from frondsight.funnels where site_id = $1", [siteId]); if (name === "save_funnel") return; const { ids } = CHANGES.order_funnels.send as { ids: string[] };
     for (const [i, id] of ids.toReversed().entries()) await sql("insert into frondsight.funnels (id, site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, 'mixed', 720, $4, $5)", [id, siteId, i ? "Other" : "Pricing to payment", JSON.stringify(i ? STEPS : CHANGES.save_funnel.send.steps), i]);

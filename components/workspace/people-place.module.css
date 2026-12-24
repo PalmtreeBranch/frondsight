@@ -26,3 +26,7 @@
 .who > span { display: inline-flex; align-items: center; gap: 6px; }
 /* On a touch screen the word that explains itself is as high as a finger, and the row stays as high as it was. */
 .who > span > [tabindex] { display: inline-flex; align-items: center; margin-block: -12px; }
+/* Rights and sites of a key. A list of rights is as long as it is, because each has to be read before it is ticked. */
+.option + .option { border-top: 1px solid var(--border-subtle); }
+.sites:first-child { border-top: 0; }
+.rights { position: relative; display: grid; }

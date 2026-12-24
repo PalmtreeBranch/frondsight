@@ -233,6 +233,6 @@ describe("a key", () => {
 
 it("never lets a connected assistant connect or disconnect anything", async () => {
   expect(changes.map(item => item.name)).toEqual(["connect_payments", "disconnect_payments", "read_payments_again", "count_payments_once"]); for (const item of changes) { expect(item.right).toBe("share"); expect(APP_RIGHTS).not.toContain(item.right); }
-  const tools = await answerMcp({ key: "s1", sites: [site], every: false } as never, { jsonrpc: "2.0", id: 1, method: "tools/list" } as never, new Headers()) as { body?: { result: { tools: { name: string }[] } } }, names = tools.body!.result.tools.map(tool => tool.name);
+  const tools = await answerMcp({ key: "s1", sites: [site], every: false, rights: APP_RIGHTS } as never, { jsonrpc: "2.0", id: 1, method: "tools/list" } as never, new Headers()) as { body?: { result: { tools: { name: string }[] } } }, names = tools.body!.result.tools.map(tool => tool.name);
   expect(names).toContain("get_payment_connections"); for (const item of changes) expect(names).not.toContain(item.name);
 });

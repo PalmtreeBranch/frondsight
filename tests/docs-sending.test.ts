@@ -8,6 +8,7 @@ import { createKey } from "../lib/auth/keys.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
 import { changes } from "../lib/reports/changes.ts";
+import { siteChanges } from "../lib/reports/sites.ts";
 import type { Fields } from "../lib/docs/answers.ts";
 
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -28,7 +29,7 @@ beforeAll(async () => {
 afterAll(stop);
 
 it("has every address that takes data, and no other", () => {
-  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "openapi.json"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
+  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "sites", "export", "openapi.json", "[...rest]"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
   for (const { about, says } of Object.values(TAKES)) { expect(about).toMatch(/^[A-Z].{10,108}[.]$/); expect(says).not.toMatch(/\]\(/); }
   for (const { about } of Object.values(CHANGES)) expect(about).toMatch(/^[A-Z].{10,108}[.]$/);
 });
@@ -55,15 +56,16 @@ describe("the address", () => {
 
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
-  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "open" ? "" : one)));
-  for (const { name } of changes) {
+  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at"].includes(key) ? "" : one)));
+  // tests/api-sites.test.ts does the same for sites, which need another key.
+  for (const { name } of changes.filter(change => !siteChanges.includes(change))) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
     const ready = () => before(name, "s1", make);
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
-    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true);
+    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); // Only what an assistant deletes is hidden, and this is a key.
     // Not every example has a step with everything in it.
     const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
-    expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
+    expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
 });
 

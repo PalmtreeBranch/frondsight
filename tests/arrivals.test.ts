@@ -955,7 +955,7 @@ describe("a visitor who agreed to be recognised", () => {
     expect(await send({ visitorId: day })).toEqual([400, { error: `This id lasts one day and can belong to several people. ${take}` }]);
     for (const id of ["anna", 7, {}, [VID], "x".repeat(60), `${VID}'`]) expect(await send({ visitorId: id }), String(id)).toEqual([400, { error: `This is not the id of a visitor. ${take}` }]);
     expect(await send({ visitorId: VID, userId: "u1" })).toEqual([400, { error: "Send one id at a time." }]); expect(await send({ visitorId: "" })).toEqual([400, { error: "Send accountId, userId or visitorId." }]);
-    expect((await send({ visitorId: VID }, read))[0]).toBe(401); expect(await left()).toEqual([1, 1, 0]); expect(await sql("select 1 from frondsight.erased")).toEqual([]);
+    expect((await send({ visitorId: VID }, read))[0]).toBe(403); expect(await left()).toEqual([1, 1, 0]); expect(await sql("select 1 from frondsight.erased")).toEqual([]);
     expect(await send({ visitor_id: ID })).toEqual([200, { ok: true, found: true, eventsDeleted: 1, visitsDeleted: 1 }]); expect(await send({ visitorId: VID })).toEqual([200, { ok: true, found: false, eventsDeleted: 0, visitsDeleted: 0 }]);
   });
   it("takes along the visit they are in, and none of the others behind the same address", async () => {

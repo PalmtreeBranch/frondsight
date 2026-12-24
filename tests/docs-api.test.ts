@@ -21,7 +21,7 @@ const STRANGE = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
 const MORE: Record<string, Record<string, unknown>[]> = {
   get_overview: [{ goal: "first_real_call" }, { range: "today", versus: "none" }], get_breakdown: [{ by: "event", goal: "first_real_call" }, { by: "region" }, { by: "city" }, { by: "whole_link" }],
   get_visits: [{ limit: 100, range: "90d" }, { account_id: ":account" }, { range: "90d", filters: { event: "signup_clicked" } }, { range: "90d", account_id: ":trying" }], get_sources: [{ by: "utm_campaign", goal: "first_real_call", credit: "linear" }, { by: "entry" }, { by: "whole_link", goal: "first_real_call" }], get_leads: [{ by: "prop:size", range: "90d", limit: 100 }, { by: "kind", versus: "none" }, { by: "whole_link", range: "90d" }],
-  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }, { by: "whole_link" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }, { by: "whole_link", range: "90d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes" }, { event: "signup_clicked" }, { event: "first_real_call" }],
+  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }, { by: "whole_link" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }, { by: "whole_link", range: "90d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes", limit: 1 }, { event: "signup_clicked" }, { event: "first_real_call" }],
   run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }, { steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "visitor" }, { steps: [{ event: "signup_completed" }, { event: "invoice_paid", absent: true }] }, { funnel_id: ":off" }], list_events: [{}, { hidden: true, versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
   get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }, { steps: [{ event: "signup_completed" }, { event: "first_real_call", absent: true }, { event: "invoice_paid" }], step: 1, limit: 50 }, { steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", step: 1 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }, { unit: "account", show: "events", filters: { country: "SE" } }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }, { pays: "customers", sort: "first_paid" }, { pays: "trial", sort: "trial_ends" }, { pays: "cancelled", sort: "canceled" }, { new: "paid", range: "90d" }, { search: ":user" }], get_buyers: [{ range: "12m", by: "country" }, { range: "7d", parts: ["when", "time"] }],
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
@@ -43,6 +43,7 @@ const UNSEEN: Record<string, string> = {
   // On which hours the first payments fall in the made-up site changes from day to day, and often two have as many.
   ...Object.fromEntries(["", ".weekday", ".hours"].map(what => [`get_buyers.when.peakOfFirstPayments${what}`, "when one time has more first payments than every other"])),
   "list_segments.leftOut": "for somebody who may not see customers",
+  ...Object.fromEntries(["", ".weekday", ".hours"].map(part => [`get_buyers.when.peakOfFirstPayments${part}`, "when enough first payments fell on the same hours, which hangs on the hour that the example is drawn at"])),
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
@@ -51,6 +52,7 @@ async function lived(): Promise<void> {
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);
   await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' and id = $1", [known.account]);
+  await sql("update frondsight.links set utm_term = 'crm' where site_id = 'demo'"); await sql("update frondsight.spend set impressions = 900, clicks = 12 where site_id = 'demo'");
   await sql("insert into frondsight.chores (id, state) values ('places', '{\"used\":[\"DBIP-City-Lite\"]}')");
   await sql("update frondsight.accounts set country = 'SE', region = 'Stockholm', device = 'Mobile', browser = 'Safari', os = 'iOS', hostname = 'www.demo.example', made_by = (select id from frondsight.sources where site_id = 'demo') where site_id = 'demo'");
   // Of some a server told, so nobody knows where they are.
@@ -112,7 +114,8 @@ it("says what every setting means, and what a report takes when it is left out",
 
 describe("the answer of", () => {
   it("many reports depends on what they are split by", () => expect(reports.filter(report => splits(report.name).length > 15).map(report => report.name)).toEqual(["get_breakdown", "run_funnel", "get_sources", "get_leads", "get_revenue", "get_recurring"]));
-  it.each(reports.map(report => report.name))("%s holds what the reference says", async name => {
+  // What stands there by hand is held against real answers in a test of its own.
+  it.each(reports.map(report => report.name).filter(name => !ANSWERS[name].given))("%s holds what the reference says", async name => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));
     const { ask } = ANSWERS[name], narrowed = "filters" in reportByName(name)!.input.properties ? NARROWED.map(more => ({ ...ask, ...more })) : [];
     for (const settings of [ask, ...(MORE[name] ?? []), ...splits(name).map(by => ({ ...ask, by })), ...narrowed]) {

@@ -1,6 +1,5 @@
 import { after } from "next/server";
-import { json, noKey, parse, readBody } from "@/lib/api/http.ts";
-import { siteForKey } from "@/lib/auth/keys.ts";
+import { forKey, json, parse, readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { inLine } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
@@ -9,8 +8,8 @@ import { firstSkipped } from "@/lib/ingest/skipped.ts";
 import { written } from "@/lib/usage/meter.ts";
 
 export async function POST(request: Request) {
-  const site = await siteForKey(request.headers, "write");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "send"); if (door instanceof Response) return door;
+  const { site } = door;
   if (!limits.identify.allow(limitKey(site))) return json({ error: "Too many requests. Up to 1,200 a minute are handled." }, 429, { "retry-after": "5" });
   const text = await readBody(request, 100_000);
   if (text === null) return json({ error: "The body is larger than 100 kB." }, 413);

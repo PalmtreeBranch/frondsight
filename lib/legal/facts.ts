@@ -94,7 +94,7 @@ export function facts() {
     database: "You can connect your own Postgres database. We read the columns that you pick, over an encrypted connection, with a user that can only read.",
     stripe: "You can connect your own account at Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify. We read payments and subscriptions there, and change none of them. Names, emails and card details of your customers are not stored.",
     secrets: "The address of your database and the keys of your payment providers are stored encrypted, and they are not shown again.",
-    assistants: "You can connect Claude or another assistant. It sees the same reports as you do, and it can change nothing.",
+    assistants: "You can connect Claude or another assistant. It sees the same reports as you do. It can change something only if you allow that when you connect it.",
     blocked: "A browser can block the script, and anybody can send made-up events to a public address. What your server, your database and your payment providers tell us does not have that weakness.",
     selfhost: "You can also run FrondSight on your own server. It is the same code, it costs nothing, and there is no limit on events.",
     support: support ? `Help in the app says what the open page is for and searches the docs. It also begins a mail to ${support} for you, with the site and the page in it.` : "",

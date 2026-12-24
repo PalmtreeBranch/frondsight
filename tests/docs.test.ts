@@ -7,6 +7,7 @@ import { INVITE_DAYS } from "../lib/billing/plans.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { parseMapping } from "../lib/sync/mapping.ts";
+import { placeReports } from "../lib/reports/manage.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { parseSpend } from "../lib/spend.ts";
 import { RIGHTS } from "../lib/stripe/client.ts";
@@ -71,14 +72,12 @@ describe("settings", () => {
 
 it("says of each role what it may do, and leaves nothing out", () => {
   // What each row of the table is about, in the same order.
-  const about: Right[][] = [["read", "visits", "money"], ["read"], ["notes", "spend"], ["manage"], ["share"], ["share"], ["manage"], ["keys"], ["keys"], ["export"], ["erase"], ["delete"], ["people"], ["plan"]];
+  const about: Right[][] = [["read", "visits", "money"], ["read"], ["notes", "spend"], ["manage"], ["share"], ["share"], ["manage"], ["read"], ["keys"], ["export"], ["erase"], ["delete"], ["people"], ["plan"]];
   const guide = read("docs/people.md"), [head, , ...rows] = guide.split("\n").filter(line => line.startsWith("|")).map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
   expect(head.slice(1)).toEqual(Object.values(ROLES).map(role => role.label)); expect(rows.length).toBe(about.length);
   // An empty cell is a no. Where a role may do a part of it, or not everybody may, the cell says which.
   rows.forEach(([what, ...cells], i) => (Object.keys(ROLES) as Role[]).forEach((role, n) => { if (/^(Yes)?$/.test(cells[n])) expect(about[i].every(right => can(role, right)), `${what}: ${role}`).toBe(cells[n] === "Yes"); }));
-  expect(rows.flatMap(([, ...cells]) => cells).filter(cell => !/^(Yes)?$/.test(cell))).toEqual(["Whoever is in for all sites", "For bots and ad costs"]);
-  // A key for those two is made by whoever may send the same by hand.
-  expect([can("editor", "bots"), can("editor", "spend"), can("editor", "keys")]).toEqual([true, true, false]);
+  expect(rows.flatMap(([, ...cells]) => cells).filter(cell => !/^(Yes)?$/.test(cell))).toEqual(["Whoever is in for all sites"]);
   expect((Object.keys(ALL) as Right[]).filter(right => !about.flat().includes(right))).toEqual(["send", "bots"]); expect(guide).toContain(`one of the ${PER_WORKSPACE.people} people`); expect([INVITE_DAYS, /works for seven days/.test(guide)]).toEqual([7, true]);
 });
 
@@ -110,6 +109,6 @@ describe("examples", () => {
 
   it("lists every report, and no other", () => {
     const rows = read("docs/claude.md").split("\n").filter(line => /^\| `/.test(line)).map(line => line.split(" | ")[0]).join();
-    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual(reports.map(report => report.name).sort());
+    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual([...reports, ...placeReports].map(report => report.name).sort());
   });
 });

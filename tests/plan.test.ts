@@ -56,7 +56,7 @@ describe("the actions", () => {
 const show = (who: Browser, Page: unknown, params: Record<string, string>, query: Record<string, string> = {}): Promise<string> =>
   who.show(props => createElement(Providers, { service: { hosted: true, support: supportEmail()! }, children: createElement(Page as ComponentType<any>, props) }), params, query);
 /** The tab without the tabs above it and the line below it. */
-const tab = async (who: Browser, id: string, query: Record<string, string> = {}) => (await show(who, WorkspacePage, { id }, { tab: "plan", ...query })).split(/data-value="people".*?<\/button>(?:<button[^>]*data-value="data".*?<\/button>)?|<p[^>]*>Something does not work/s)[1];
+const tab = async (who: Browser, id: string, query: Record<string, string> = {}) => (await show(who, WorkspacePage, { id }, { tab: "plan", ...query })).split(/data-value="people".*?<\/button>(?:<button[^>]*data-value="(?:keys|data)".*?<\/button>)*|<p[^>]*>Something does not work/s)[1];
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 /** Everything that can be pressed or followed. */
 const pressable = (html: string) => [...html.matchAll(/<(button|a) .*?<\/\1>/gs)].map(([found]) => /^<[^>]* aria-label="([^"]*)"/.exec(found)?.[1] ?? words(found));

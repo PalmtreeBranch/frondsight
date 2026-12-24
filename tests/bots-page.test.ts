@@ -61,11 +61,11 @@ describe("the settings for bots", () => {
   it("make a key that tells about bots and opens nothing else", async () => {
     const { ann } = await start(), made = await ann.run(() => makeBotKey("s1")) as { ok: true; key: string }, { key } = made; expect(key).toMatch(/^fs_write_/);
     expect(await siteForKey(new Headers({ authorization: `Bearer ${key}` }), "write")).toBeUndefined();
-    expect((await events(post("events", key, JSON.stringify({ event: "x", userId: "u" })))).status).toBe(401); expect((await erase(post("erase", key, JSON.stringify({ accountId: "a" })))).status).toBe(401);
+    expect((await events(post("events", key, JSON.stringify({ event: "x", userId: "u" })))).status).toBe(403); expect((await erase(post("erase", key, JSON.stringify({ accountId: "a" })))).status).toBe(403);
     const log = JSON.stringify({ url: "https://example.com/pricing", method: "GET", status: 200, ua: "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)", ip: "203.0.113.9", time: new Date().toISOString() });
     const answer = await ann.run(() => crawls(post("crawls?site=https://example.com", key, log))) as Response; expect([answer.status, await answer.json()]).toMatchObject([200, { visits: 1 }]); await written(true);
     const state = await (await ann.ask(stateOf, "/api/app/s1/bots", { site: "s1" })).json(); expect(state).toMatchObject({ latest: [{ name: "GPTBot", proof: "failed", path: "/pricing" }], heard: { visits: 1 } }); expect(JSON.stringify(state)).not.toContain("203.0.113.9");
-    expect(words(await ann.show(Settings, { site: "s1" }, { tab: "install" }))).toContain("Visits of bots");
+    expect(words(await ann.show(Settings, { site: "s1" }, { tab: "api" }))).toContain("Bots only");
   });
   it("show every way with its steps, and keep what is left out", async () => {
     const { ann, vic } = await start(), page = words(await ann.show(Settings, { site: "s1" }, { tab: "bots" })); for (const text of ["See which bots read your site", "What is counted", "Cloudflare", "Make a key", "Create a Logpush job", "curl -A"]) expect(page).toContain(text);

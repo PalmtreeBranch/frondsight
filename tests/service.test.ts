@@ -18,7 +18,8 @@ import { front, leave, network } from "./strangers.ts";
 import { askForSignup, joinWorkspace, signIn, welcome } from "../app/actions/auth.ts";
 import { linkStripe, saveStripe, unlinkStripe } from "../app/actions/payments.ts";
 import { invite } from "../app/actions/people.ts";
-import { createKey, createSite, deleteSite, eraseAccount } from "../app/actions/site.ts";
+import { makeKey } from "../app/actions/keys.ts";
+import { createSite, deleteSite, eraseAccount } from "../app/actions/site.ts";
 import { deleteSource, saveSource } from "../app/actions/sources.ts";
 import { POST as openBilling } from "../app/api/billing/webhook/route.ts";
 import { GET as openCron } from "../app/api/cron/route.ts";
@@ -82,7 +83,7 @@ async function signUp(name = "anna"): Promise<Customer> {
   const person = await signedIn(), email = `${name}@example.com`; await person.run(() => askForSignup(null, form({ email })));
   const id = (await person.run(() => welcome(null, form({ token: tokenFor(email), password: PASSWORD, company: "Acme AB", country: "Sweden", accepts: "on" })))).split("workspace=")[1], site = await addSite(person, id);
   await done(person.run(() => saveStripe(site, form({ secret: SECRET }))));
-  return { person, email, id, site, write: (await done(person.run(() => createKey(site, "Server", "write")))).key, read: (await done(person.run(() => createKey(site, "Claude", "read")))).key, knocks: 0 };
+  return { person, email, id, site, write: (await done(person.run(() => makeKey(id, { name: "Server", rights: ["send", "bots", "spend", "notes", "erase"], sites: [site] })))).key, read: (await done(person.run(() => makeKey(id, { name: "Claude", rights: ["read", "visits", "money"], sites: [site] })))).key, knocks: 0 };
 }
 /** Nobody stays signed in for longer than 30 days. */
 const signInAgain = async ({ person, email }: Customer) => { expect(await person.run(() => signIn(null, form({ email, password: PASSWORD })))).toMatch(/^\//); };
@@ -214,7 +215,7 @@ describe("a customer, from the first day to the last", () => {
 
     // Leaves for good. What is paid at Stripe ends with it, and nobody can tell from outside that there was ever anything here.
     await on("2026-05-02"); await closeWorkspace(id, "anna@example.com"); expect([...stripe.subscriptions.values()].map(sub => [sub.status, sub.cancel_at_period_end])).toEqual([["canceled", true], ["active", true]]);
-    const [write, read] = ["write", "read"].map(kind => `401 Send a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.`);
+    const write = `401 Send a key: "Authorization: Bearer fs_...". You make one under Settings, API and assistants. One that was revoked, that ended, or whose maker is gone opens nothing.`, read = write;
     expect(await look(acme)).toEqual({ ...QUIET, state: "closed", title: "This workspace no longer exists.", facts: [], mails: ['anna@example.com: The workspace "Acme AB" was deleted'], doors: { script: "404 not counted", payments: "400 The signature does not match.", key: write, erase: write, reports: read, claude: "401", stored: 0 } });
     await on("2026-05-10"); expect(mail()).toEqual(['anna@example.com: The workspace "Acme AB" is deleted']); expect(charged()).toEqual([]); expect([...stripe.subscriptions.values()].map(sub => sub.status)).toEqual(["canceled", "canceled"]);
     // What is kept: what was agreed on, who had a trial, what was deleted, and two people who can still sign in. The rest is about this install.
