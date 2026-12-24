@@ -8,7 +8,7 @@ import styles from "./docs.module.css";
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
 
-/** A long address may go on in the next line after a slash, and a long host after a dot, and so leaves room for what stands beside it in a table. An option such as --dry stays in one piece, which a browser would tear after its first line. */
+/** A long address may go on in the next line after a slash, and a long host after a dot, and so leaves room for what stands beside it in a table. An option such as --dry stays in one piece, which a browser would tear after its first hyphen. */
 const written = (code: string): ReactNode => {
   const after = code.length <= 20 ? undefined : /^(?:https?:\/)?\/\S+$/.test(code) ? /(?<=[^/:]\/)(?=[^/])/ : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(code) ? /(?<=\.)/ : undefined;
   if (after) return code.split(after).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
