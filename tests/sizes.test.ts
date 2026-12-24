@@ -2,7 +2,8 @@
 import { signedIn, type Browser } from "./signed-in.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createElement, type ReactNode } from "react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -252,5 +253,23 @@ describe("a size", () => {
     expect(run("2000000", "--free", "30000000000", "--yes")).toEqual({ status: 1, said: "2,000,000 events a month for 24 months take up about 38 GB with the small customers beside them, and 2 GB more while they are made. This disk has 28 GB left." });
     for (const words of [[], ["many"], ["0"], ["2000000", "5000000"], ["2000000", "--months", "25"], ["2000000", "--months", "0"], ["2000000", "--fast"]]) { const { status, said } = run(...words); expect(status).toBe(1); expect(said).toContain("node scripts/try-size.ts <events a month>"); }
     const { status, said } = run("2000000", "--yes"); expect(status).toBe(1); expect(said).toMatch(/There is no build of the app yet|The database did not answer/);
+  });
+  it("is tried by one at a time, never where there are customers, and again after a trial that was cut off", () => {
+    const folder = mkdtempSync(`${tmpdir()}/frondsight-size-`), env = `${folder}/.env`, asked = () => (existsSync(`${folder}/asked`) ? readFileSync(`${folder}/asked`, "utf8") : "");
+    try {
+      copyFileSync("deploy/hosted/try-size.sh", `${folder}/try-size.sh`);
+      // It keeps what it was asked, and while the size is tried it does what the test wants.
+      writeFileSync(`${folder}/docker`, `#!/bin/bash\necho "$*" >>"${folder}/asked"\ncase "$*" in info*) echo / ;; *try-size.ts*) eval "$MEANWHILE" ;; esac\n`, { mode: 0o755 });
+      const run = (meanwhile = "") => { rmSync(`${folder}/asked`, { force: true }); const { status, stdout, stderr } = spawnSync("bash", [`${folder}/try-size.sh`, "2000000", "--yes"], { encoding: "utf8", env: { PATH: `${folder}:${process.env.PATH}`, MEANWHILE: meanwhile, HERE: folder } as unknown as NodeJS.ProcessEnv }); return { status, said: (stdout + stderr).trim() }; };
+      const DOWN = /down -v --remove-orphans/g;
+      writeFileSync(env, "DOMAIN=stats.example.com\n"); expect(run()).toEqual({ status: 1, said: expect.stringContaining("this is the server of the service") }); expect(asked()).toBe(""); expect(readFileSync(env, "utf8")).toBe("DOMAIN=stats.example.com\n");
+      rmSync(env); expect(run()).toEqual({ status: 0, said: "" }); expect(asked().match(DOWN)).toHaveLength(1); expect(existsSync(env)).toBe(false);
+      // The server went down in the middle: what it had begun goes away before the next one begins.
+      writeFileSync(env, ""); expect(run()).toEqual({ status: 0, said: "" }); expect(asked()).toMatch(/^compose --progress quiet down -v --remove-orphans\ncompose build/); expect(asked().match(DOWN)).toHaveLength(2); expect(existsSync(env)).toBe(false);
+      // A second one beside it stops at once, and takes nothing away from the first.
+      expect(run(`bash "$HERE/try-size.sh" 5000000 --yes; test -e "$HERE/.env"`)).toEqual({ status: 0, said: "A size is being tried here already. Wait until that is over." }); expect(asked().match(DOWN)).toHaveLength(1);
+      // Somebody set the service up while it ran. Without the settings nobody could read what is encrypted.
+      run(`echo APP_SECRET=kept >"$HERE/.env"`); expect(readFileSync(env, "utf8")).toBe("APP_SECRET=kept\n");
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });
