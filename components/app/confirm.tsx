@@ -10,12 +10,12 @@ import { ui } from "./ui";
 
 interface Question { title: string; text: string; confirm: string; action: () => Promise<Result>; /** Said in a toast once it is done. */ done?: string; /** Whom to ask, for somebody who may see what would go and not do it. */ ask?: ReactNode }
 
-/** Where the focus goes when a dialog closes. The button that opened it has often left with its row (`gone`), so the page itself takes the focus. The item of a menu has left as well, and there the button of the menu is still where it was. */
+/** Where the focus goes when a dialog closes. The button that opened it has often left with its row (`gone`), so the page itself takes the focus. The item of a menu has left as well, and there the button of the menu is still where it was. A dialog without a trigger of its own knows nothing of the button that opened it, so that one is kept here too. */
 export function useWayBack() {
-  const gone = useRef(false), menu = useRef<HTMLElement | null>(null);
+  const gone = useRef(false), from = useRef<HTMLElement | null>(null);
   return { gone, way: {
-    onOpenAutoFocus: () => { menu.current = document.getElementById(document.activeElement?.closest("[role=menu]")?.getAttribute("aria-labelledby") ?? ""); },
-    onCloseAutoFocus: (event: Event) => { const to = gone.current ? document.querySelector("main") : menu.current; gone.current = false; if (!to) return; event.preventDefault(); to.focus({ preventScroll: true }); },
+    onOpenAutoFocus: () => { const at = document.activeElement; from.current = document.getElementById(at?.closest("[role=menu]")?.getAttribute("aria-labelledby") ?? "") ?? (at instanceof HTMLElement && at !== document.body ? at : null); },
+    onCloseAutoFocus: (event: Event) => { const to = gone.current ? document.querySelector("main") : from.current; gone.current = false; if (!to?.isConnected) return; event.preventDefault(); to.focus({ preventScroll: true }); },
   } };
 }
 
