@@ -288,6 +288,15 @@ describe("whose a payment is does not depend on how it was told", () => {
     const call = (account: string | null) => (account && !account.startsWith("org_") ? `<${all.filter(([, whose]) => whose === account).map(([name]) => name).join(" ")}>` : account);
     return { all: all.map(([name, account]) => `${name}: ${call(account)}`), heard: ties.filter(row => row.made_by === HEARSAY).map(row => row.customer_id), accounts: (await sql("select id, channel from frondsight.accounts where site_id = $1", id)).map(row => `${call(row.id)}, ${row.channel}`).sort() };
   };
+  it("leaves the number of a guest alone when a customer pays in their visit who is new on the same page", async () => {
+    const results: unknown[] = [];
+    for (const together of [false, true]) {
+      site = await makeSite(`page_${together}`, { currency: "USD", workspace_id: workspace }); const one = await look(0, AD, "9.9.9.1"), two = await look(100, AD, "9.9.9.2"), visitOf = new Map([[one, "one"], [two, "two"]]);
+      const payments = [paid({ id: "p0", at: at(300), visit: two }), paid({ id: "p1", at: at(301), customer: "c1", visit: one }), paid({ id: "p2", at: at(302), customer: "c2", visit: one }), paid({ id: "p3", at: at(303), customer: "c2", visit: two })]; vi.setSystemTime(at(400));
+      for (const part of together ? [payments] : payments.map(payment => [payment])) await save(site, "polar", told({ payments: part }), {}); results.push(await seen(visitOf));
+    }
+    expect(results[0]).toMatchObject({ all: ["polar:c1: <polar:c1 polar:c2 one po:p1 po:p2 po:p3>", "polar:c2: <polar:c1 polar:c2 one po:p1 po:p2 po:p3>", "one: <polar:c1 polar:c2 one po:p1 po:p2 po:p3>", "two: <two po:p0>", "po:p0: <two po:p0>", ...["p1", "p2", "p3"].map(id => `po:${id}: <polar:c1 polar:c2 one po:p1 po:p2 po:p3>`)] }); expect(results[1]).toEqual(results[0]);
+  });
   it.each(Array.from({ length: 30 }, (_, i) => i + 1))("shop %i", async seed => {
     const results: Awaited<ReturnType<typeof seen>>[] = [];
     for (const together of [false, true]) {

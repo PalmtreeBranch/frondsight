@@ -354,8 +354,8 @@ export class Owners {
     const { db, siteId } = this, theirs = [...this.visits.values()].filter(({ visitorId }) => visitorId === visit.visitorId);
     // The account has to be there to take its source from the visit.
     await touchAccount(db, siteId, { id: account, trusted: true });
-    // Somebody who paid in a visit of theirs can stand on this page as well, and is only known as one who did once they are written down.
-    if (theirs.some(({ accountId }) => accountId && accountId !== account && this.fresh.has(accountId))) await this.save();
+    // Somebody who paid in a visit of theirs can stand on this page as well, and so can the number that this account is. Both are only known as such once they are written down.
+    if (theirs.some(({ accountId }) => accountId && accountId !== account && (this.fresh.has(accountId) || this.fresh.has(account)))) await this.save();
     const { gone, claimed } = await give(db, siteId, visit, account, user);
     for (const number of gone) this.rename(number, account);
     // The other pages of the visit go along, and so does every visit of somebody who agreed to be known again.
